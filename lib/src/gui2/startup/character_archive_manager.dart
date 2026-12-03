@@ -71,7 +71,7 @@ class CharacterArchiveManager {
     await outFile.parent.create(recursive: true);
     final encoder = ZipEncoder();
     final outBytes = encoder.encode(archive);
-    if (outBytes != null) await outFile.writeAsBytes(outBytes);
+    await outFile.writeAsBytes(outBytes);
 
     onProgress?.call(1.0, 'Export complete');
     return outPath;
@@ -83,7 +83,7 @@ class CharacterArchiveManager {
   Future<CharacterArchiveMetadata?> readMetadata(String filePath) async {
     try {
       final bytes = await File(filePath).readAsBytes();
-      final archive = ZipDecoder().decodeBytes(bytes);
+      final archive = ZipDecoder().decodeBytes(bytes, throwOnError: true);
       final entry = archive.findFile('characters.json');
       if (entry == null) return null;
       final json = jsonDecode(utf8.decode(entry.content as List<int>));
@@ -104,7 +104,7 @@ class CharacterArchiveManager {
   }) async {
     onProgress?.call(null, 'Reading archive…');
     final bytes = await File(filePath).readAsBytes();
-    final archive = ZipDecoder().decodeBytes(bytes);
+    final archive = ZipDecoder().decodeBytes(bytes, throwOnError: true);
     final dest = await charDir;
     final imported = <String>[];
 
