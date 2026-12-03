@@ -92,7 +92,10 @@ class CharacterSaver {
   Future<String?> save(SaveTarget c) async {
     final path = c.filePath;
     if (!filenameValid(path)) return saveAs(c);
-    if (await _write(c, path!)) return path;
+    final r = await _write(c, path!);
+    if (r == _WriteResult.written) return path;
+    // The text could not be built: a chooser would fail the same way.
+    if (r == _WriteResult.contentFailed) return null;
     return saveAs(c);
   }
 
@@ -122,11 +125,16 @@ class CharacterSaver {
           !await ui.confirmOverwrite(path)) {
         continue;
       }
-      if (extension == pcgExtension) c.filePath = path;
-      if (await _write(c, path)) {
+      final r = await _write(c, path);
+      if (r == _WriteResult.written) {
+        // Only a written file becomes the character's file.
+        if (extension == pcgExtension) c.filePath = path;
         lastDirectory = p.dirname(path);
         return path;
       }
+      // The text could not be built (already reported): asking for another
+      // file would fail the same way.
+      if (r == _WriteResult.contentFailed) return null;
       ui.showError('Could not save to $path.');
     }
   }
@@ -144,31 +152,32 @@ class CharacterSaver {
     for (var n = 2; File(path).existsSync(); n++) {
       path = p.join(dir, '${base}_$n.$pcgExtension');
     }
-    final previous = c.filePath;
-    c.filePath = path;
-    if (await _write(c, path)) return path;
-    c.filePath = previous;
-    ui.showError('Could not save to $path.');
+    final r = await _write(c, path);
+    if (r == _WriteResult.written) {
+      c.filePath = path;
+      return path;
+    }
+    if (r == _WriteResult.writeFailed) ui.showError('Could not save to $path.');
     return null;
   }
 
   /// Writes [c] to [path]: content first, then the .bak, then the file.
-  Future<bool> _write(SaveTarget c, String path) async {
+  Future<_WriteResult> _write(SaveTarget c, String path) async {
     final String text;
     try {
       text = c.content();
     } catch (e) {
       ui.showError('Could not prepare the character for saving: $e');
-      return false;
+      return _WriteResult.contentFailed;
     }
     try {
       final file = File(path);
       if (createBackup) backupFor(file);
       await file.parent.create(recursive: true);
       await file.writeAsString(text, flush: true);
-      return true;
+      return _WriteResult.written;
     } on FileSystemException {
-      return false;
+      return _WriteResult.writeFailed;
     }
   }
 
@@ -195,3 +204,5 @@ class CharacterSaver {
   static bool _samePath(String a, String? b) =>
       b != null && p.equals(p.normalize(p.absolute(a)), p.normalize(p.absolute(b)));
 }
+
+enum _WriteResult { written, contentFailed, writeFailed }

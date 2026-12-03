@@ -194,6 +194,30 @@ void main() {
       expect(own.readAsStringSync(), 'safe');
       expect(File('${own.path}.bak').existsSync(), isFalse);
       expect(ui.errors, isNotEmpty);
+      expect(ui.chooserDirs, isEmpty,
+          reason: 'a content failure does not open the chooser (N2)');
+    });
+
+    test('a failing writer in Save As asks once, not again and again (N2)',
+        () async {
+      final c = FakeChar('T', 'x')..fail = true;
+      ui.choices.addAll([p.join(tmp.path, 'a', 'T.pcg'), p.join(tmp.path, 'b', 'T.pcg')]);
+      expect(await saver.saveAs(c), isNull);
+      expect(ui.chooserDirs, hasLength(1));
+      expect(ui.errors, hasLength(1));
+      expect(c.filePath, isNull);
+    });
+
+    test('a failed Save As keeps the character on its old file (N1)',
+        () async {
+      final own = file('a/Tordek.pcg', 'v1');
+      file('blocker', 'a file, so no folder can be made under it');
+      final c = FakeChar('Tordek', 'v2', filePath: own.path);
+      ui.choices.addAll([p.join(tmp.path, 'blocker', 'Tordek.pcg'), null]);
+      expect(await saver.saveAs(c), isNull);
+      expect(ui.errors.single, startsWith('Could not save to'));
+      expect(c.filePath, own.path);
+      expect(own.readAsStringSync(), 'v1');
     });
   });
 
