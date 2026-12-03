@@ -23,6 +23,7 @@ import 'package:file_selector/file_selector.dart' as fs;
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
+import 'package:flutter_pcgen/src/gui2/character_file_groups.dart';
 import 'package:flutter_pcgen/src/gui2/startup/data_packs_screen.dart';
 import 'package:flutter_pcgen/src/gui2/startup/character_archive_screen.dart';
 import 'package:flutter/services.dart';
@@ -381,7 +382,7 @@ class PCGenFrameState extends State<PCGenFrame> {
                 controller: controller,
                 autofocus: true,
                 decoration: const InputDecoration(
-                  labelText: 'Filename (without .pcg)',
+                  labelText: 'Filename (without .${CharacterSaver.saveExtension})',
                   border: OutlineInputBorder(),
                   isDense: true,
                 ),
@@ -874,6 +875,14 @@ class _FrameSaveUi implements SaveUi {
       _FrameUIDelegate(_frame.context).showErrorMessage('Save', message);
     }
   }
+
+  @override
+  void showInfo(String message) {
+    if (_frame.mounted) {
+      ScaffoldMessenger.maybeOf(_frame.context)?.showSnackBar(SnackBar(
+          content: Text(message), duration: const Duration(seconds: 6)));
+    }
+  }
 }
 
 class _FrameUIDelegate implements UIDelegate {
@@ -1075,7 +1084,7 @@ class _ExportDialogState extends State<_ExportDialog> {
 }
 
 // ---------------------------------------------------------------------------
-// Load Character dialog — lists saved .pcg files
+// Load Character dialog — lists saved .pcg, .pcgft and .json files
 // ---------------------------------------------------------------------------
 
 class _LoadCharacterDialog extends StatefulWidget {
@@ -1120,7 +1129,7 @@ class _LoadCharacterDialogState extends State<_LoadCharacterDialog> {
         final files = dir
             .listSync()
             .whereType<File>()
-            .where((f) => f.path.endsWith('.pcg') || f.path.endsWith('.json'))
+            .where((f) => CharacterSaver.isCharacterFile(f.path) || f.path.endsWith('.json'))
             .toList()
           ..sort((a, b) {
             final an = p.basenameWithoutExtension(a.path).toLowerCase();
@@ -1157,75 +1166,10 @@ class _LoadCharacterDialogState extends State<_LoadCharacterDialog> {
   //   1. FLUTTERPCG_SAVEVERSION (highest = most recent) when present
   //   2. FLUTTERPCG_SAVED timestamp when present
   //   3. File system modification time as final fallback
-  Map<String, List<File>> get _groups {
-    final q = _search.text.trim().toLowerCase();
-    // uuid/name → files
-    final byId  = <String, List<File>>{};
-    // uuid → display name (use the name from the newest file in the group)
-    final names = <String, String>{};
-
-    for (final file in _allFiles) {
-      final header = _headerCache[file.path];
-      final name   = header?['name']?.isNotEmpty == true
-          ? header!['name']! : p.basenameWithoutExtension(file.path);
-      if (q.isNotEmpty && !name.toLowerCase().contains(q)) continue;
-
-      // Group key priority:
-      // 1. FLUTTERPCG_UUID — definitive; copies get a new UUID so stay separate.
-      // 2. name + race + firstClass — two characters can share a name but differ
-      //    in race or starting class; require all three to match before grouping.
-      // 3. name only — no class data at all (empty character, pre-class file).
-      final uuid       = header?['charUuid'] ?? '';
-      final race       = header?['race'] ?? '';
-      final firstClass = header?['firstClass'] ?? '';
-      final String key;
-      if (uuid.isNotEmpty) {
-        key = uuid;
-      } else if (race.isNotEmpty || firstClass.isNotEmpty) {
-        // Composite identity: name + race + firstClass (all lower-case for comparison)
-        key = '${name.toLowerCase()}|${race.toLowerCase()}|${firstClass.toLowerCase()}';
-      } else {
-        key = name; // fallback for files with no header data yet
-      }
-      byId.putIfAbsent(key, () => []).add(file);
-      names[key] = name;
-    }
-
-    // Sort each group: highest saveVersion first, then savedAt desc, then mtime desc
-    for (final files in byId.values) {
-      files.sort((a, b) {
-        final ha = _headerCache[a.path];
-        final hb = _headerCache[b.path];
-        final va = int.tryParse(ha?['saveVersion'] ?? '') ?? -1;
-        final vb = int.tryParse(hb?['saveVersion'] ?? '') ?? -1;
-        if (va != vb) return vb.compareTo(va);
-        final ta = ha?['savedAt'] ?? '';
-        final tb = hb?['savedAt'] ?? '';
-        if (ta.isNotEmpty && tb.isNotEmpty) return tb.compareTo(ta);
-        return b.lastModifiedSync().compareTo(a.lastModifiedSync());
-      });
-    }
-
-    // Re-key by display name for the UI.
-    // After sorting newest-first, use the name from the newest save so the
-    // group always shows the character's most recent name (e.g. if renamed).
-    final result = <String, List<File>>{};
-    for (final entry in byId.entries) {
-      final files    = entry.value; // already sorted newest-first
-      final newest   = _headerCache[files.first.path];
-      final dispName = newest?['name']?.isNotEmpty == true
-          ? newest!['name']!
-          : names[entry.key]!;
-      result[dispName] = files;
-    }
-
-    // Sort groups alphabetically by character name (case-insensitive).
-    final sorted = Map.fromEntries(
-      result.entries.toList()
-        ..sort((a, b) => a.key.toLowerCase().compareTo(b.key.toLowerCase())),
-    );
-    return sorted;
-  }
+  // FP-30 R1: one grouping for both lists (character_file_groups.dart);
+  // a Java .pcg and the port's .pcgft are separate, labelled rows.
+  Map<String, List<File>> get _groups =>
+      groupCharacterFiles(_allFiles, _headerCache, query: _search.text);
 
   @override
   Widget build(BuildContext context) {
@@ -1639,7 +1583,7 @@ class _CharacterLauncherDialogState extends State<_CharacterLauncherDialog> {
       final dir = Directory(await CharacterFileIO.getCharDir());
       if (await dir.exists()) {
         final files = dir.listSync().whereType<File>()
-            .where((f) => f.path.endsWith('.pcg') || f.path.endsWith('.json'))
+            .where((f) => CharacterSaver.isCharacterFile(f.path) || f.path.endsWith('.json'))
             .toList()
           ..sort((a, b) => p.basenameWithoutExtension(a.path)
               .toLowerCase()
@@ -1656,60 +1600,10 @@ class _CharacterLauncherDialogState extends State<_CharacterLauncherDialog> {
     if (mounted) setState(() => _scanning = false);
   }
 
-  Map<String, List<File>> get _groups {
-    final q = _search.text.trim().toLowerCase();
-    final byId  = <String, List<File>>{};
-    final names = <String, String>{};
-
-    for (final file in _files) {
-      final header = _headers[file.path];
-      final name   = header?['name']?.isNotEmpty == true
-          ? header!['name']! : p.basenameWithoutExtension(file.path);
-      if (q.isNotEmpty && !name.toLowerCase().contains(q)) continue;
-
-      final uuid       = header?['charUuid'] ?? '';
-      final race       = header?['race'] ?? '';
-      final firstClass = header?['firstClass'] ?? '';
-      final String key;
-      if (uuid.isNotEmpty) {
-        key = uuid;
-      } else if (race.isNotEmpty || firstClass.isNotEmpty) {
-        key = '${name.toLowerCase()}|${race.toLowerCase()}|${firstClass.toLowerCase()}';
-      } else {
-        key = name;
-      }
-      byId.putIfAbsent(key, () => []).add(file);
-      names[key] = name;
-    }
-
-    for (final files in byId.values) {
-      files.sort((a, b) {
-        final ha = _headers[a.path];
-        final hb = _headers[b.path];
-        final va = int.tryParse(ha?['saveVersion'] ?? '') ?? -1;
-        final vb = int.tryParse(hb?['saveVersion'] ?? '') ?? -1;
-        if (va != vb) return vb.compareTo(va);
-        final ta = ha?['savedAt'] ?? '';
-        final tb = hb?['savedAt'] ?? '';
-        if (ta.isNotEmpty && tb.isNotEmpty) return tb.compareTo(ta);
-        return b.lastModifiedSync().compareTo(a.lastModifiedSync());
-      });
-    }
-
-    final result = <String, List<File>>{};
-    for (final entry in byId.entries) {
-      final files    = entry.value;
-      final newest   = _headers[files.first.path];
-      final dispName = newest?['name']?.isNotEmpty == true
-          ? newest!['name']! : names[entry.key]!;
-      result[dispName] = files;
-    }
-
-    return Map.fromEntries(
-      result.entries.toList()
-        ..sort((a, b) => a.key.toLowerCase().compareTo(b.key.toLowerCase())),
-    );
-  }
+  // FP-30 R1: one grouping for both lists (character_file_groups.dart);
+  // a Java .pcg and the port's .pcgft are separate, labelled rows.
+  Map<String, List<File>> get _groups =>
+      groupCharacterFiles(_files, _headers, query: _search.text);
 
   Future<void> _select(File file) async {
     final header = _headers[file.path] ?? {};

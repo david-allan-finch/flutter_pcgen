@@ -5,6 +5,7 @@ import 'package:file_selector/file_selector.dart' as fs;
 import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/gui2/startup/character_archive_manager.dart';
 import 'package:flutter_pcgen/src/gui2/startup/pack_metadata.dart';
+import 'package:flutter_pcgen/src/io/character_saver.dart';
 
 class CharacterArchiveScreen extends StatefulWidget {
   /// Called after a successful import so the character list can refresh.
@@ -52,7 +53,7 @@ class _CharacterArchiveScreenState extends State<CharacterArchiveScreen>
     setState(() => _loadingFiles = true);
     final dir = await CharacterArchiveManager.charDir;
     _pcgFiles = dir.listSync().whereType<File>()
-        .where((f) => f.path.endsWith('.pcg')).toList()
+        .where((f) => CharacterSaver.isCharacterFile(f.path)).toList()
       ..sort((a, b) => a.path.compareTo(b.path));
     _selected = _pcgFiles.map((f) => f.path).toSet();
     if (mounted) setState(() => _loadingFiles = false);
@@ -164,7 +165,7 @@ class _CharacterArchiveScreenState extends State<CharacterArchiveScreen>
             itemBuilder: (_, i) {
               final f = _pcgFiles[i];
               final name = f.path.split(RegExp(r'[\\/]')).last
-                  .replaceAll('.pcg', '');
+                  .replaceAll(RegExp(r'\.pcg(ft)?$'), '');
               return CheckboxListTile(
                 value: _selected.contains(f.path),
                 title: Text(name),

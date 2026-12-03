@@ -139,7 +139,8 @@ class CharacterFileIO {
     }
   }
 
-  /// List all saved character files (.pcg and .json) ordered newest-first.
+  /// List all saved character files (.pcg, .pcgft and .json) ordered
+  /// newest-first.
   static Future<List<File>> listSaved() async {
     try {
       final dir = await _getCharDir();
@@ -147,7 +148,8 @@ class CharacterFileIO {
           .listSync()
           .whereType<File>()
           .where((f) =>
-              f.path.endsWith('.pcg') || f.path.endsWith('.json'))
+              CharacterSaver.isCharacterFile(f.path) ||
+              f.path.endsWith('.json'))
           .toList()
         ..sort(
             (a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()));
@@ -166,7 +168,7 @@ class CharacterFileIO {
   /// action.
   static const bool migrationEnabled = false;
 
-  /// Re-save all .pcg character files whose game mode matches the current
+  /// Re-save all character files (as .pcgft, FP-30) whose game mode matches the current
   /// loaded dataset, updating their CAMPAIGN: headers to include all active
   /// source books. Returns counts of (migrated, skipped, failed).
   ///
@@ -184,7 +186,7 @@ class CharacterFileIO {
 
     int migrated = 0, skipped = 0, failed = 0;
     final files = await listSaved();
-    for (final file in files.where((f) => f.path.endsWith('.pcg'))) {
+    for (final file in files.where((f) => CharacterSaver.isCharacterFile(f.path))) {
       try {
         final content = await file.readAsString();
         final header = PCGCharacterIO.peekHeader(content);
@@ -196,9 +198,11 @@ class CharacterFileIO {
         }
         final character = await load(file.path);
         if (character == null) { failed++; continue; }
-        _syncCampaignNames(character);
-        CharacterSaver.backupFor(file);
-        await file.writeAsString(PCGCharacterIO.write(character), flush: true);
+        // FP-30: the result goes to <name>.pcgft beside the file; a Java
+        // .pcg is never written or backed up over.
+        final target = File(CharacterSaver.savePathFor(file.path));
+        CharacterSaver.backupFor(target);
+        await target.writeAsString(saveText(character), flush: true);
         migrated++;
       } catch (_) {
         failed++;
