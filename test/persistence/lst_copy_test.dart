@@ -151,4 +151,20 @@ void main() {
     expect(r.objects, isEmpty);
     expect(r.logs.where((l) => l.message.contains('PObject CATEGORY=Class|Fighter not found')), hasLength(1));
   });
+
+  test('a file listed in full and again with INCLUDE keeps every object', () async {
+    // e.g. arg_spells.lst: in full from the ARG .pcc, and with
+    // (INCLUDE:Stone Shield|...) from the ACG .pcc. Java keeps the first
+    // object active and forgets only the excluded second one.
+    final f = File('${tmp.path}/twice${fileNo++}.lst')
+      ..writeAsStringSync('Mudball\tCOST:1\nStone Shield\tCOST:2\nWeb Bolt\tCOST:3\n');
+    final full = CampaignSourceEntry(Campaign(), Uri.file(f.path).toString());
+    final some = CampaignSourceEntry(Campaign(), Uri.file(f.path).toString())
+      ..getIncludeItems().add('Mudball');
+    final ctx = RuntimeLoadContext();
+    await equipLoader().loadLstFiles(ctx, [full, some]);
+    final keys = ctx.getReferenceContext().getAllConstructed<Equipment>(Equipment)
+        .map((e) => e.getKeyName()).toSet();
+    expect(keys, {'Mudball', 'Stone Shield', 'Web Bolt'});
+  });
 }

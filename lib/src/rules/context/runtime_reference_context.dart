@@ -117,11 +117,22 @@ abstract class AbstractReferenceContext {
   // Keyed object registry: runtimeType → (keyName → object)
   final Map<Type, Map<String, Loadable>> _objectRegistry = {};
 
+  // Objects a later registration under the same key displaced, newest last.
+  // Java keeps such an object as the manufacturer's duplicate; if the newer
+  // one is forgotten (e.g. excluded by a second INCLUDE entry for the same
+  // file), the older one is active again (forgetLoadable).
+  final Map<Type, Map<String, List<Loadable>>> _displaced = {};
+
   // Register a Loadable into the keyed object registry.
   void register<T extends Loadable>(T obj) {
     // Abilities by category + key (abilityRegistryKey), as Java does.
     final key = registryKeyOf(obj);
-    _objectRegistry.putIfAbsent(obj.runtimeType, () => {})[key] = obj;
+    final byKey = _objectRegistry.putIfAbsent(obj.runtimeType, () => {});
+    final prev = byKey[key];
+    if (prev != null && !identical(prev, obj)) {
+      _displaced.putIfAbsent(obj.runtimeType, () => {}).putIfAbsent(key, () => []).add(prev);
+    }
+    byKey[key] = obj;
   }
 
   // Returns all registered objects of type T.
@@ -148,9 +159,18 @@ abstract class AbstractReferenceContext {
   bool forgetLoadable<T extends Loadable>(T obj) {
     final byKey = _objectRegistry[obj.runtimeType];
     if (byKey == null) return false;
-    final before = byKey.length;
-    byKey.removeWhere((_, v) => identical(v, obj));
-    return byKey.length != before;
+    final displaced = _displaced[obj.runtimeType];
+    displaced?.values.forEach((l) => l.removeWhere((v) => identical(v, obj)));
+    final keys = [for (final e in byKey.entries) if (identical(e.value, obj)) e.key];
+    for (final key in keys) {
+      final older = displaced?[key];
+      if (older != null && older.isNotEmpty) {
+        byKey[key] = older.removeLast();
+      } else {
+        byKey.remove(key);
+      }
+    }
+    return keys.isNotEmpty;
   }
 
   // Returns the current source URI.
