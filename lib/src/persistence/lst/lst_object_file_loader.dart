@@ -20,6 +20,7 @@ import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/rules/context/load_context.dart' hide Campaign, CampaignSourceEntry;
 import 'package:flutter_pcgen/src/persistence/persistence_layer_exception.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
+import 'package:flutter_pcgen/src/persistence/lst/load_drop_report.dart';
 import 'package:flutter_pcgen/src/persistence/lst/lst_file_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/source_entry.dart';
 
@@ -177,7 +178,12 @@ abstract class LstObjectFileLoader<T extends CDOMObject> {
     if (nameStart > 0) key = key.substring(nameStart + 1);
 
     T? object = getObjectKeyed(context, key);
-    if (object == null) return;
+    if (object == null) {
+      for (final _ in entryList) {
+        LoadDropReport.drop('.MOD target not found', key);
+      }
+      return;
+    }
 
     for (final modEntry in entryList) {
       context.setSourceURI(modEntry.source.getURI());

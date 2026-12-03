@@ -1,0 +1,10 @@
+# FP-6: the compatibility check (test/compat, tag `compat`) is slow (about
+# 3 minutes) and reads upstream pcgen-java, so a plain `flutter test` skips it.
+#   Normal tests:          flutter test
+#   Compatibility check:   flutter test --tags compat --run-skipped
+# (`flutter test` has no presets; --run-skipped lifts the skip below, and
+# --tags compat keeps only the check's tests.)
+tags:
+  compat:
+    timeout: 60m
+    skip: "the slow compatibility check; run it with: flutter test --tags compat --run-skipped"

@@ -61,17 +61,25 @@ class CharacterFileIO {
     if (names.isNotEmpty) character.setActiveCampaignNames(names);
   }
 
+  /// The exact text every save writes for [character]: the loaded dataset's
+  /// campaign names are synced onto it, then it is written in PCG v2 format.
+  /// Public so the compatibility check (test/compat) goes through the same
+  /// step as a real save without touching the disk.
+  static String saveText(CharacterFacadeImpl character) {
+    _syncCampaignNames(character);
+    return PCGCharacterIO.write(character);
+  }
+
   /// Save [character] to disk in PCG v2 format.
   /// Filename derives from the character name. Returns the path, or null on error.
   static Future<String?> save(CharacterFacadeImpl character) async {
     try {
-      _syncCampaignNames(character);
       final dir = await _getCharDir();
       final name =
           character.getName().trim().isEmpty ? 'unnamed' : character.getName().trim();
       final safeName = name.replaceAll(RegExp(r'[^\w\s\-]'), '_');
       final file = File(p.join(dir.path, '$safeName.pcg'));
-      await file.writeAsString(PCGCharacterIO.write(character), flush: true);
+      await file.writeAsString(saveText(character), flush: true);
       character.setFilePath(file.path);
       return file.path;
     } catch (e) {
@@ -86,7 +94,6 @@ class CharacterFileIO {
   static Future<String?> saveNewVersion(
       CharacterFacadeImpl character, String suggestedName) async {
     try {
-      _syncCampaignNames(character);
       final dir      = await _getCharDir();
       final safeName = suggestedName.trim().isEmpty
           ? character.getName().replaceAll(RegExp(r'[^\w\s\-]'), '_')
@@ -98,7 +105,7 @@ class CharacterFileIO {
         path = p.join(dir.path, '${safeName}_$counter.pcg');
         counter++;
       }
-      await File(path).writeAsString(PCGCharacterIO.write(character), flush: true);
+      await File(path).writeAsString(saveText(character), flush: true);
       // Update the character's file path to point to the new file
       character.setFilePath(path);
       return path;
@@ -111,10 +118,9 @@ class CharacterFileIO {
   /// Save [character] to an explicit [path] in PCG v2 format.
   static Future<bool> saveAs(CharacterFacadeImpl character, String path) async {
     try {
-      _syncCampaignNames(character);
       final file = File(path);
       await file.parent.create(recursive: true);
-      await file.writeAsString(PCGCharacterIO.write(character), flush: true);
+      await file.writeAsString(saveText(character), flush: true);
       character.setFilePath(path);
       return true;
     } catch (e) {
