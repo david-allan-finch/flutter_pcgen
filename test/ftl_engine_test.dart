@@ -1,6 +1,7 @@
 // FP-9: FreeMarker directives and white-space rules used by PCGen's sheets.
 import 'dart:io';
 
+import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/character_file_io.dart';
 import 'package:flutter_pcgen/src/io/freemarker/ftl_context.dart';
@@ -268,11 +269,19 @@ void main() {
     addTearDown(() => tmp.deleteSync(recursive: true));
     final f = File(p.join(tmp.path, 'C.pcg'))..writeAsBytesSync(src.readAsBytesSync());
     final c = (await CharacterFileIO.load(f.path))!;
-    // Game modes are not loaded here, so the stored GAMEMODE value is used;
-    // with them loaded it is the folder name ("Pathfinder"), as in Java.
+    // Java: gamemodename = GameMode.getName(), set by GAMEMODEKEY.
+    // Without a dataset, the stored GAMEMODE (already the key in a PCG file).
     final ctx = PcgenTokenContext(c, null);
     expect(c.getGameMode(), 'Pathfinder_RPG');
     expect(ctx.vars['gamemodename'], 'Pathfinder_RPG');
+    // With a dataset: its key (folder "Pathfinder", key "Pathfinder_RPG"),
+    // else its name.
+    final ds = DataSet()
+      ..gameModeStr = 'Pathfinder'
+      ..gameModeKey = 'Pathfinder_RPG';
+    expect(PcgenTokenContext(c, ds).vars['gamemodename'], 'Pathfinder_RPG');
+    final noKey = DataSet()..gameModeStr = '35e';
+    expect(PcgenTokenContext(c, noKey).vars['gamemodename'], '35e');
     // Standard.htm.ftl:452 accepts both names.
     expect(engine.render('<#if (gamemodename = "Pathfinder" || gamemodename = '
         '"Pathfinder_RPG")>pf<#else>other</#if>', ctx), 'pf');

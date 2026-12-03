@@ -10,7 +10,7 @@
 //   SKILL.0.TOTAL       → first skill total
 //   ABILITY.FEAT.0.NAME → first feat name
 
-import 'package:flutter_pcgen/src/core/system_collections.dart';
+import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
@@ -29,15 +29,22 @@ class PcgenTokenContext extends FtlContext {
   static const _saveNames = ['Fortitude', 'Reflex', 'Will'];
 
   PcgenTokenContext(this._pc, this._dataset) {
-    // Java's data model has gamemodename (GameMode.getName()); templates test
-    // it (Standard.htm.ftl:452). Set here so every export path has it (A2).
-    vars['gamemodename'] = gameModeName(_pc.getGameMode());
+    // Java's data model has gamemodename = GameMode.getName(), which the
+    // GAMEMODEKEY token sets (e.g. "Pathfinder_RPG"; FreeMarkerExportHandler
+    // :86). Templates test it (Standard.htm.ftl:452). Set here so every
+    // export path has it (FP-9 A2).
+    vars['gamemodename'] = gameModeName(_pc.getGameMode(), _dataset);
   }
 
-  /// Java's gamemodename is GameMode.getName(), the game mode's folder name
-  /// ("Pathfinder"); a PCG file may hold its GAMEMODEKEY ("Pathfinder_RPG").
-  static String gameModeName(String stored) =>
-      SystemCollections.getGameModeNamed(stored)?.getName() ?? stored;
+  /// The loaded dataset's game mode key (DataSet.pcgGameMode: key, else
+  /// name); without a dataset, the character's stored GAMEMODE, which a PCG
+  /// file holds as the key already.
+  static String gameModeName(String stored, dynamic dataset) {
+    if (dataset is DataSet && dataset.pcgGameMode.isNotEmpty) {
+      return dataset.pcgGameMode;
+    }
+    return stored;
+  }
 
   /// Java EquipSetLoopDirective runs the body once per top-level equipment
   /// set with that set active. The port's tokens read one set only (FP-45),
