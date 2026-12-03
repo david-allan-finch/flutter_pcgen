@@ -21,6 +21,7 @@
 //   NOTE:name|ID:1|PARENTID:-1|VALUE:text
 
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/io/entity_encoder.dart';
 
 class PCGCharacterIO {
   static const String _pcgVersion = '2.0';
@@ -96,29 +97,35 @@ class PCGCharacterIO {
 
     // Character bio
     buf.writeln('# Character Bio');
-    buf.writeln('CHARACTERNAME:${_esc(character.getName())}');
-    buf.writeln('TABNAME:');
-    buf.writeln('PLAYERNAME:${_esc(character.getPlayersName())}');
+    // Java's order and form (PCGVer2Creator append*Line): every text goes
+    // through EntityEncoder.encode; values are written back as read.
+    String enc(String key) => EntityEncoder.encode(data[key]?.toString() ?? '');
+    buf.writeln('CHARACTERNAME:${EntityEncoder.encode(character.getName())}');
+    buf.writeln('TABNAME:${enc('tabName')}');
+    buf.writeln('PLAYERNAME:${EntityEncoder.encode(character.getPlayersName())}');
     buf.writeln('HEIGHT:${data['height'] ?? 0}');
     buf.writeln('WEIGHT:${data['weight'] ?? 0}');
     buf.writeln('AGE:${data['age'] ?? 0}');
-    buf.writeln('GENDER:${data['gender'] ?? ''}');
-    buf.writeln('HANDED:Right');
-    buf.writeln('SKINCOLOR:${data['skinColor'] ?? ''}');
-    buf.writeln('EYECOLOR:${data['eyeColor'] ?? ''}');
-    buf.writeln('HAIRCOLOR:${data['hairColor'] ?? ''}');
-    buf.writeln('HAIRSTYLE:');
-    buf.writeln('LOCATION:');
-    buf.writeln('CITY:');
-    buf.writeln('BIRTHDAY:');
-    buf.writeln('BIRTHPLACE:');
-    buf.writeln('PERSONALITYTRAIT1:');
-    buf.writeln('PERSONALITYTRAIT2:');
-    buf.writeln('SPEECHPATTERN:');
-    buf.writeln('PHOBIAS:');
-    buf.writeln('INTERESTS:');
-    buf.writeln('CATCHPHRASE:');
-    buf.writeln('PORTRAIT:');
+    buf.writeln('GENDER:${enc('gender')}');
+    final handed = data['handed']?.toString() ?? '';
+    buf.writeln('HANDED:${EntityEncoder.encode(handed.isEmpty ? 'Right' : handed)}');
+    buf.writeln('SKINCOLOR:${enc('skinColor')}');
+    buf.writeln('EYECOLOR:${enc('eyeColor')}');
+    buf.writeln('HAIRCOLOR:${enc('hairColor')}');
+    buf.writeln('HAIRSTYLE:${enc('hairStyle')}');
+    buf.writeln('LOCATION:${enc('location')}');
+    buf.writeln('CITY:${enc('city')}');
+    buf.writeln('BIRTHDAY:${enc('birthday')}');
+    buf.writeln('BIRTHPLACE:${enc('birthplace')}');
+    buf.writeln('PERSONALITYTRAIT1:${enc('personalityTrait1')}');
+    buf.writeln('PERSONALITYTRAIT2:${enc('personalityTrait2')}');
+    buf.writeln('SPEECHPATTERN:${enc('speechTendency')}');
+    buf.writeln('PHOBIAS:${enc('phobias')}');
+    buf.writeln('INTERESTS:${enc('interests')}');
+    buf.writeln('CATCHPHRASE:${enc('catchPhrase')}');
+    buf.writeln('PORTRAIT:${enc('portraitPath')}');
+    final thumb = data['portraitThumbnailRect']?.toString() ?? '';
+    if (thumb.isNotEmpty) buf.writeln('PORTRAITTHUMBNAILRECT:$thumb');
     buf.writeln();
 
     // Attributes
@@ -131,6 +138,10 @@ class PCGCharacterIO {
     if (alignKey.isNotEmpty) buf.writeln('ALIGN:$alignKey');
     final raceKey = data['raceKey'] as String? ?? '';
     if (raceKey.isNotEmpty) buf.writeln('RACE:$raceKey');
+    final favoredClass = data['favoredClass']?.toString() ?? '';
+    if (favoredClass.isNotEmpty) {
+      buf.writeln('FAVOREDCLASS:${EntityEncoder.encode(favoredClass)}');
+    }
     buf.writeln();
 
     // Classes
@@ -409,12 +420,12 @@ class PCGCharacterIO {
 
     // Bio / Description
     buf.writeln('# Character Description/Bio/History');
-    buf.writeln('CHARACTERBIO:${_esc(data['biography'] as String? ?? '')}');
-    buf.writeln('CHARACTERDESC:${_esc(data['appearance'] as String? ?? '')}');
-    buf.writeln('CHARACTERCOMP:');
-    buf.writeln('CHARACTERASSET:');
-    buf.writeln('CHARACTERMAGIC:');
-    buf.writeln('CHARACTERDMNOTES:');
+    buf.writeln('CHARACTERBIO:${enc('biography')}');
+    buf.writeln('CHARACTERDESC:${enc('appearance')}');
+    buf.writeln('CHARACTERCOMP:${enc('characterComp')}');
+    buf.writeln('CHARACTERASSET:${enc('characterAsset')}');
+    buf.writeln('CHARACTERMAGIC:${enc('characterMagic')}');
+    buf.writeln('CHARACTERDMNOTES:${enc('characterDmNotes')}');
     buf.writeln();
 
     // Kits
@@ -442,7 +453,7 @@ class PCGCharacterIO {
     final notes = data['notes'] as String? ?? '';
     buf.writeln('# Character Notes Tab');
     if (notes.isNotEmpty) {
-      buf.writeln('NOTE:Character Sheet Notes|ID:1|PARENTID:-1|VALUE:${_esc(notes)}');
+      buf.writeln('NOTE:Character Sheet Notes|ID:1|PARENTID:-1|VALUE:${EntityEncoder.encode(notes)}');
     }
     buf.writeln();
 
@@ -662,43 +673,46 @@ class PCGCharacterIO {
           }
           break;
         case 'USERPOOL':
-        case 'LOCATION':
-        case 'CITY':
-        case 'BIRTHDAY':
-        case 'BIRTHPLACE':
-          break; // biographical fields not needed for character sheet rendering
-        case 'HAIRSTYLE':         data['hairStyle']        = value.trim(); break;
-        case 'PERSONALITYTRAIT1': data['personalityTrait1'] = value.trim(); break;
-        case 'PERSONALITYTRAIT2': data['personalityTrait2'] = value.trim(); break;
-        case 'SPEECHPATTERN':     data['speechTendency']   = value.trim(); break;
-        case 'PHOBIAS':           data['phobias']          = value.trim(); break;
-        case 'INTERESTS':         data['interests']        = value.trim(); break;
-        case 'CATCHPHRASE':       data['catchPhrase']      = value.trim(); break;
-        case 'PORTRAIT':
+          break;
+        // Bio texts: Java's PCGVer2Parser decodes each with
+        // EntityEncoder.decode and does not trim.
+        case 'LOCATION':          data['location']          = EntityEncoder.decode(value); break;
+        case 'CITY':              data['city']              = EntityEncoder.decode(value); break;
+        case 'BIRTHDAY':          data['birthday']          = EntityEncoder.decode(value); break;
+        case 'BIRTHPLACE':        data['birthplace']        = EntityEncoder.decode(value); break;
+        case 'HAIRSTYLE':         data['hairStyle']         = EntityEncoder.decode(value); break;
+        case 'PERSONALITYTRAIT1': data['personalityTrait1'] = EntityEncoder.decode(value); break;
+        case 'PERSONALITYTRAIT2': data['personalityTrait2'] = EntityEncoder.decode(value); break;
+        case 'SPEECHPATTERN':     data['speechTendency']    = EntityEncoder.decode(value); break;
+        case 'PHOBIAS':           data['phobias']           = EntityEncoder.decode(value); break;
+        case 'INTERESTS':         data['interests']         = EntityEncoder.decode(value); break;
+        case 'CATCHPHRASE':       data['catchPhrase']       = EntityEncoder.decode(value); break;
+        case 'PORTRAIT':          data['portraitPath']      = EntityEncoder.decode(value); break;
+        case 'PORTRAITTHUMBNAILRECT': data['portraitThumbnailRect'] = value; break;
         case 'SPELLBOOK':
           break; // explicitly ignored
 
         case 'CHARACTERNAME':
         case 'NAME':
-          data['name'] = _unesc(value);
+          data['name'] = _text(value);
           break;
         case 'TABNAME':
-          if (value.isNotEmpty) data['tabName'] = value;
+          data['tabName'] = EntityEncoder.decode(value);
           break;
         case 'PLAYERNAME':
-          data['playerName'] = _unesc(value);
+          data['playerName'] = _text(value);
           break;
         case 'AGE':
           data['age'] = int.tryParse(value.trim()) ?? 0;
           break;
         case 'GENDER':
-          data['gender'] = value.trim();
+          data['gender'] = EntityEncoder.decode(value).trim();
           break;
         case 'HANDED':
-          data['handed'] = value.trim();
+          data['handed'] = EntityEncoder.decode(value).trim();
           break;
         case 'FAVOREDCLASS':
-          data['favoredClass'] = value.trim();
+          data['favoredClass'] = EntityEncoder.decode(value).trim();
           break;
         case 'HEIGHT':
           data['height'] = int.tryParse(value.trim()) ?? 0;
@@ -707,13 +721,13 @@ class PCGCharacterIO {
           data['weight'] = int.tryParse(value.trim()) ?? 0;
           break;
         case 'EYECOLOR':
-          if (value.trim().isNotEmpty) data['eyeColor'] = value.trim();
+          data['eyeColor'] = EntityEncoder.decode(value);
           break;
         case 'HAIRCOLOR':
-          if (value.trim().isNotEmpty) data['hairColor'] = value.trim();
+          data['hairColor'] = EntityEncoder.decode(value);
           break;
         case 'SKINCOLOR':
-          if (value.trim().isNotEmpty) data['skinColor'] = value.trim();
+          data['skinColor'] = EntityEncoder.decode(value);
           break;
         case 'STAT':
           _readStat(data, value);
@@ -792,17 +806,16 @@ class PCGCharacterIO {
           break;
         case 'CHARACTERBIO':
         case 'BIOGRAPHY':
-          data['biography'] = _unesc(value);
+          data['biography'] = _text(value);
           break;
         case 'CHARACTERDESC':
         case 'APPEARANCE':
-          data['appearance'] = _unesc(value);
+          data['appearance'] = _text(value);
           break;
-        case 'CHARACTERCOMP':
-        case 'CHARACTERASSET':
-        case 'CHARACTERMAGIC':
-        case 'CHARACTERDMNOTES':
-          break; // additional bio fields — could map later
+        case 'CHARACTERCOMP':   data['characterComp']    = EntityEncoder.decode(value); break;
+        case 'CHARACTERASSET':  data['characterAsset']   = EntityEncoder.decode(value); break;
+        case 'CHARACTERMAGIC':  data['characterMagic']   = EntityEncoder.decode(value); break;
+        case 'CHARACTERDMNOTES': data['characterDmNotes'] = EntityEncoder.decode(value); break;
         case 'NOTE':
           _readNote(data, value);
           break;
@@ -1445,7 +1458,7 @@ class PCGCharacterIO {
     // NOTE:name|ID:n|PARENTID:n|VALUE:text
     final valueMatch = RegExp(r'VALUE:(.*)$').firstMatch(value);
     if (valueMatch != null) {
-      final text = _unesc(valueMatch.group(1) ?? '');
+      final text = _text(valueMatch.group(1) ?? '');
       if (text.isNotEmpty) {
         final existing = data['notes'] as String? ?? '';
         data['notes'] = existing.isEmpty ? text : '$existing\n$text';
@@ -1457,10 +1470,13 @@ class PCGCharacterIO {
   // Helpers
   // ---------------------------------------------------------------------------
 
-  static String _esc(String s) =>
-      s.replaceAll('\r', '').replaceAll('\n', '\\n');
-
   static String _unesc(String s) => s.replaceAll('\\n', '\n');
+
+  /// Decodes a text the port wrote before FP-10 with [_esc] (newline as a
+  /// literal `\n`) or Java writes with EntityEncoder. Used only for the five
+  /// texts the old writer escaped: name, player name, bio, description and
+  /// note value.
+  static String _text(String s) => _unesc(EntityEncoder.decode(s));
 
   /// Returns true if content is a PCGen PCG file.
   /// Lightweight parse of a PCG file for history reconstruction.
@@ -1706,7 +1722,7 @@ class PCGCharacterIO {
           result['savedAt'] = val;
         case 'CHARACTERNAME':
         case 'NAME':
-          result['name'] = _unesc(val);
+          result['name'] = _text(val);
         case 'GAMEMODE':
           result['gameMode'] = val;
         case 'RACE':

@@ -107,6 +107,110 @@ void main() {
     });
   });
 
+  group('bio tags are decoded on read and encoded on write, as Java does', () {
+    // Java: PCGVer2Parser parse*Line decodes with EntityEncoder.decode;
+    // PCGVer2Creator append*Line writes EntityEncoder.encode(value).
+    const bio = {
+      'CHARACTERNAME': 'Tom &amp; Jerry',
+      'TABNAME': 'TJ&colon; tab',
+      'PLAYERNAME': 'Dave &lbracket;GM&rbracket;',
+      'GENDER': 'Female',
+      'HANDED': 'Left',
+      'SKINCOLOR': 'Pale',
+      'EYECOLOR': 'Green&pipe;Blue',
+      'HAIRCOLOR': 'Red',
+      'HAIRSTYLE': 'Braids',
+      'LOCATION': 'Waterdeep',
+      'CITY': 'Neverwinter',
+      'BIRTHDAY': '1 Hammer 1350',
+      'BIRTHPLACE': "Baldur's Gate",
+      'PERSONALITYTRAIT1': 'Brave',
+      'PERSONALITYTRAIT2': 'Rash',
+      'SPEECHPATTERN': 'Loud',
+      'PHOBIAS': 'Spiders',
+      'INTERESTS': 'Ale&colon; lots',
+      'CATCHPHRASE': 'For the&nl;king!',
+      'PORTRAIT': r'C&colon;\pics\tj.png',
+      'PORTRAITTHUMBNAILRECT': '1,2,30,40',
+      'FAVOREDCLASS': 'Fighter',
+      'CHARACTERBIO': 'Born&nl;raised',
+      'CHARACTERDESC': 'Tall',
+      'CHARACTERCOMP': 'A dog',
+      'CHARACTERASSET': '100 gp',
+      'CHARACTERMAGIC': 'A ring',
+      'CHARACTERDMNOTES': 'Secret&colon; yes',
+    };
+    String pcg() => '$header${bio.entries.map((e) => '${e.key}:${e.value}').join('\n')}\n';
+
+    test('every tag is written back exactly as read', () {
+      final out = roundTrip(pcg());
+      for (final e in bio.entries) {
+        expect(linesFor(out, [e.key]), ['${e.key}:${e.value}'], reason: e.key);
+      }
+    });
+
+    test('the model holds the decoded text', () {
+      final d = PCGCharacterIO.read(pcg()).toJson();
+      expect(d['name'], 'Tom & Jerry');
+      expect(d['tabName'], 'TJ: tab');
+      expect(d['playerName'], 'Dave [GM]');
+      expect(d['eyeColor'], 'Green|Blue');
+      expect(d['interests'], 'Ale: lots');
+      expect(d['catchPhrase'], 'For the\nking!');
+      expect(d['portraitPath'], r'C:\pics\tj.png');
+      expect(d['biography'], 'Born\nraised');
+      expect(d['characterDmNotes'], 'Secret: yes');
+      expect(d['handed'], 'Left');
+      expect(d['favoredClass'], 'Fighter');
+    });
+
+    test('an unknown entity is kept on read and its & encoded on write, as Java', () {
+      final c = PCGCharacterIO.read('${header}BIRTHPLACE:Baldur&apos;s Gate\n');
+      expect(c.toJson()['birthplace'], 'Baldur&apos;s Gate');
+      expect(linesFor(PCGCharacterIO.write(c), ['BIRTHPLACE']),
+          ['BIRTHPLACE:Baldur&amp;apos;s Gate']);
+    });
+
+    test('text the app sets is encoded', () {
+      final c = PCGCharacterIO.read(header);
+      final d = c.toJson();
+      d['name'] = 'A|B';
+      d['hairStyle'] = 'x:y';
+      d['biography'] = 'line1\nline2 & [more]';
+      final out = PCGCharacterIO.write(c);
+      expect(linesFor(out, ['CHARACTERNAME']), ['CHARACTERNAME:A&pipe;B']);
+      expect(linesFor(out, ['HAIRSTYLE']), ['HAIRSTYLE:x&colon;y']);
+      expect(linesFor(out, ['CHARACTERBIO']),
+          ['CHARACTERBIO:line1&nl;line2 &amp; &lbracket;more&rbracket;']);
+    });
+
+    test('files the port wrote before FP-10 (newline as \\n) still read', () {
+      final d = PCGCharacterIO.read('${header}CHARACTERNAME:A\\nB\nCHARACTERBIO:x\\ny\n').toJson();
+      expect(d['name'], 'A\nB');
+      expect(d['biography'], 'x\ny');
+    });
+
+    test('a new character: HANDED Right, no thumbnail, no favoured class', () {
+      final out = roundTrip(header);
+      expect(linesFor(out, ['HANDED']), ['HANDED:Right']);
+      expect(linesFor(out, ['PORTRAITTHUMBNAILRECT', 'FAVOREDCLASS']), isEmpty);
+      expect(linesFor(out, ['CITY']), ['CITY:']);
+    });
+
+    test('bio lines come in Java order', () {
+      final out = roundTrip(pcg());
+      const order = [
+        'CHARACTERNAME', 'TABNAME', 'PLAYERNAME', 'HEIGHT', 'WEIGHT', 'AGE',
+        'GENDER', 'HANDED', 'SKINCOLOR', 'EYECOLOR', 'HAIRCOLOR', 'HAIRSTYLE',
+        'LOCATION', 'CITY', 'BIRTHDAY', 'BIRTHPLACE', 'PERSONALITYTRAIT1',
+        'PERSONALITYTRAIT2', 'SPEECHPATTERN', 'PHOBIAS', 'INTERESTS',
+        'CATCHPHRASE', 'PORTRAIT', 'PORTRAITTHUMBNAILRECT',
+      ];
+      final got = linesFor(out, order).map((l) => l.substring(0, l.indexOf(':'))).toList();
+      expect(got, order);
+    });
+  });
+
   group('tags Java 6.09 does not have', () {
     test('TABLABEL, AUTOSORTGEAR and SUPPRESSBIOFIELDS are read and not written', () {
       final out = roundTrip('${header}TABLABEL:0\nAUTOSORTGEAR:Y\nSUPPRESSBIOFIELDS:\n');
