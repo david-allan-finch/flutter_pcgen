@@ -135,6 +135,31 @@ abstract class AbstractReferenceContext {
     byKey[key] = obj;
   }
 
+  /// Java keys an object by its KEY (KeyLst re-keys it when the token is
+  /// read). The loaders register an object by name before its tokens are
+  /// read, so once they are, this moves it to its key: any other entry that
+  /// is this object goes (bringing back an object it displaced there), and it
+  /// is registered under registryKeyOf. Without it, a copy named like a base's
+  /// name (`Breastplate (Base).COPY=Breastplate`) replaced the base.
+  void reassociateKey(Loadable obj) {
+    final key = registryKeyOf(obj);
+    final byKey = _objectRegistry[obj.runtimeType];
+    if (byKey != null) {
+      final displaced = _displaced[obj.runtimeType];
+      final stale = [for (final e in byKey.entries) if (identical(e.value, obj) && e.key != key) e.key];
+      for (final k in stale) {
+        final older = displaced?[k];
+        if (older != null && older.isNotEmpty) {
+          byKey[k] = older.removeLast();
+        } else {
+          byKey.remove(k);
+        }
+      }
+      if (identical(byKey[key], obj)) return;
+    }
+    register(obj);
+  }
+
   // Returns all registered objects of type T.
   List<T> getAllConstructed<T extends Loadable>(Type type) {
     final byKey = _objectRegistry[type];

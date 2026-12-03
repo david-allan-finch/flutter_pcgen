@@ -144,12 +144,14 @@ abstract class LstObjectFileLoader<T extends CDOMObject> {
   }
 
   void _storeObject(LoadContext context, T obj) {
-    final current = getMatchingObject(context, obj);
-    if (current != null && current != obj) {
-      context.getReferenceContext().register(obj);
-    } else if (current == null) {
-      context.getReferenceContext().register(obj);
+    final ref = context.getReferenceContext();
+    if (ref is RuntimeReferenceContext) {
+      // Under its KEY, as Java (it was registered by name before its tokens).
+      ref.reassociateKey(obj);
+      return;
     }
+    final current = getMatchingObject(context, obj);
+    if (current == null || current != obj) ref.register(obj);
   }
 
   T? getMatchingObject(LoadContext context, CDOMObject key) =>

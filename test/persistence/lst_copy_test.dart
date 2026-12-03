@@ -189,4 +189,18 @@ void main() {
         .map((a) => '${a.getCDOMCategory()},${a.getKeyName()}').toSet();
     expect(kept, {'Special Ability,Domain Power ~ Feed on Fear'});
   });
+
+  test('a copy named like its base\'s name leaves the base for later copies', () async {
+    // cr_equip_arms_armor.lst: Breastplate KEY:Breastplate (Base), then
+    // Breastplate (Base).COPY=Breastplate, then more copies of the base.
+    final r = await load<Equipment>(equipLoader(), Equipment, [
+      'Breastplate\tKEY:Breastplate (Base)\tCOST:200\n'
+          'Breastplate (Base).COPY=Breastplate\tKEY:Breastplate\n'
+          'Breastplate (Base).COPY=Breastplate of Command\tKEY:Breastplate of Command\tCOST:1000\n',
+    ]);
+    expect(r.drops, isEmpty);
+    expect(r.objects.map((e) => e.getKeyName()).toSet(),
+        {'Breastplate (Base)', 'Breastplate', 'Breastplate of Command'});
+    expect(r.objects, hasLength(3));
+  });
 }
