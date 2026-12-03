@@ -103,9 +103,10 @@ final class CharacterManager {
       'carriedItems': <String>[],
       'abilityChoices': <String, String>{},
       // The game mode of the data it is made with, as Java's PC has
-      // (written as GAMEMODE). Without it the writer fell back to 35e.
-      if (dataset is DataSet && dataset.gameModeStr.isNotEmpty)
-        'gameMode': dataset.gameModeStr,
+      // (written as GAMEMODE: the GAMEMODEKEY, else the name). Without it
+      // the writer fell back to 35e.
+      if (dataset is DataSet && dataset.pcgGameMode.isNotEmpty)
+        'gameMode': dataset.pcgGameMode,
     });
     // Wire the dataset so _rebuild() works immediately (race bonuses, feat
     // bonuses, etc. take effect as soon as the user makes selections).

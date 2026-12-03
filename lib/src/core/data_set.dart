@@ -60,6 +60,15 @@ class DataSet {
   Skill? speakLanguageSkill;
   String gameModeStr = '';
 
+  /// The game mode's GAMEMODEKEY (e.g. Pathfinder_RPG for the Pathfinder
+  /// folder), empty if it has none. Java's GAMEMODEKEY token sets the game
+  /// mode's name, which is what Java writes as GAMEMODE in a .pcg file.
+  String gameModeKey = '';
+
+  /// The GAMEMODE value for a .pcg file: the key, else the name (as
+  /// GameMode.getGameModeKey falls back).
+  String get pcgGameMode => gameModeKey.isNotEmpty ? gameModeKey : gameModeStr;
+
   // Add helpers
   void addRace(Race race) => races.add(race);
   void addClass(PCClass cls) => classes.add(cls);

@@ -53,7 +53,8 @@ class CharacterFileIO {
   /// Sync the currently loaded dataset's campaign KEYS and game mode onto
   /// [character], as Java writes them from the character's loaded data
   /// (PCGVer2Creator appendCampaignLine: campaign.getKeyName();
-  /// appendGameModeLine: getGameMode().getName()).
+  /// appendGameModeLine: getGameMode().getName(), which is the GAMEMODEKEY
+  /// when the game mode has one, e.g. Pathfinder_RPG).
   static void _syncFromLoadedDataSet(CharacterFacadeImpl character) {
     final dataset = loadedDataSet.value;
     if (dataset == null) return;
@@ -62,8 +63,8 @@ class CharacterFileIO {
         .where((n) => n.isNotEmpty)
         .toList();
     if (names.isNotEmpty) character.setActiveCampaignNames(names);
-    if (dataset.gameModeStr.isNotEmpty) {
-      character.setGameMode(dataset.gameModeStr);
+    if (dataset.pcgGameMode.isNotEmpty) {
+      character.setGameMode(dataset.pcgGameMode);
     }
   }
 

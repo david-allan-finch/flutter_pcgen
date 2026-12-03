@@ -384,32 +384,54 @@ void main() {
   });
 
   group('GAMEMODE comes from the loaded game mode', () {
-    // Java: appendGameModeLine writes getGameMode().getName(), the game mode
-    // of the character's loaded data. The port's DataSet.gameModeStr is
-    // GameMode.getName() (source_file_loader.dart).
-    DataSet pathfinder() => DataSet()..gameModeStr = 'Pathfinder';
+    // Java: appendGameModeLine writes getGameMode().getName(). The
+    // GAMEMODEKEY token (GamemodekeyToken) calls gameMode.setName(value), so
+    // for Pathfinder (miscinfo.lst GAMEMODEKEY:Pathfinder_RPG) Java writes
+    // GAMEMODE:Pathfinder_RPG, and parseGameMode refuses any other value.
+    // The port's DataSet keeps the folder name in gameModeStr and the key in
+    // gameModeKey (GameMode.getGameModeKey, source_file_loader).
+    DataSet pathfinder() => DataSet()
+      ..gameModeStr = 'Pathfinder'
+      ..gameModeKey = 'Pathfinder_RPG';
 
-    test('a new Pathfinder character is saved as Pathfinder, not 35e', () {
+    test('a new Pathfinder character is saved as Pathfinder_RPG, not 35e', () {
       final c = CharacterManager.createNewCharacter(null, pathfinder())
           as CharacterFacadeImpl;
       final before = loadedDataSet.value;
       try {
         loadedDataSet.value = null; // the character alone decides
-        expect(linesFor(CharacterFileIO.saveText(c), ['GAMEMODE']), ['GAMEMODE:Pathfinder']);
+        expect(linesFor(CharacterFileIO.saveText(c), ['GAMEMODE']), ['GAMEMODE:Pathfinder_RPG']);
         loadedDataSet.value = pathfinder();
-        expect(linesFor(CharacterFileIO.saveText(c), ['GAMEMODE']), ['GAMEMODE:Pathfinder']);
+        expect(linesFor(CharacterFileIO.saveText(c), ['GAMEMODE']), ['GAMEMODE:Pathfinder_RPG']);
       } finally {
         loadedDataSet.value = before;
         CharacterManager.closeCharacter(c);
       }
     });
 
-    test('a save writes the loaded game mode', () {
+    test('a save writes the loaded game mode key', () {
       final before = loadedDataSet.value;
-      loadedDataSet.value = pathfinder();
       try {
-        final c = PCGCharacterIO.read('PCGVERSION:2.0\n');
-        expect(linesFor(CharacterFileIO.saveText(c), ['GAMEMODE']), ['GAMEMODE:Pathfinder']);
+        loadedDataSet.value = pathfinder();
+        final c = PCGCharacterIO.read('PCGVERSION:2.0\nGAMEMODE:Pathfinder_RPG\n');
+        expect(linesFor(CharacterFileIO.saveText(c), ['GAMEMODE']), ['GAMEMODE:Pathfinder_RPG']);
+        loadedDataSet.value = DataSet()
+          ..gameModeStr = 'Fantasy_Craft'
+          ..gameModeKey = 'FantasyCraft';
+        expect(linesFor(CharacterFileIO.saveText(PCGCharacterIO.read('PCGVERSION:2.0\n')),
+            ['GAMEMODE']), ['GAMEMODE:FantasyCraft']);
+      } finally {
+        loadedDataSet.value = before;
+      }
+    });
+
+    test('a game mode with no key writes its name', () {
+      final before = loadedDataSet.value;
+      try {
+        loadedDataSet.value = DataSet()..gameModeStr = '35e';
+        expect(linesFor(CharacterFileIO.saveText(PCGCharacterIO.read('PCGVERSION:2.0\n')),
+            ['GAMEMODE']), ['GAMEMODE:35e']);
+        expect((DataSet()..gameModeStr = '35e').pcgGameMode, '35e');
       } finally {
         loadedDataSet.value = before;
       }

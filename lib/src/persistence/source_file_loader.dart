@@ -216,6 +216,7 @@ class SourceFileLoader extends PCGenTask {
 
     _dataset = DataSet()
       ..gameModeStr = _selectedGame.getName()
+      ..gameModeKey = _selectedGame.getGameModeKey()
       ..campaigns.addAll(_selectedCampaigns);
 
     // Extract registered objects from the reference context into the DataSet.
