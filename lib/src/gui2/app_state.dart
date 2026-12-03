@@ -26,14 +26,10 @@ final ValueNotifier<DataSet?> loadedDataSet = ValueNotifier(null);
 DataSet? lastLoadedDataSet;
 
 /// [character]'s own data set (Java: each PC holds its own): the one it
-/// was loaded or made with, else the registry's set for its game mode,
-/// else null. Never another character's data (FP-47).
-DataSet? dataSetFor(CharacterFacade? character) {
-  if (character is! CharacterFacadeImpl) return null;
-  final own = character.dataSet;
-  if (own != null) return own;
-  return datasetRegistry[character.getGameMode().toLowerCase()];
-}
+/// was loaded or made with, else null. Never another character's data, not
+/// even of the same game mode (FP-47, review F1: no registry fallback).
+DataSet? dataSetFor(CharacterFacade? character) =>
+    character is CharacterFacadeImpl ? character.dataSet : null;
 
 /// Select [character] (null: none): it becomes [currentCharacter], and the
 /// shown data set becomes its own ([dataSetFor]), or with none selected the
@@ -52,6 +48,27 @@ void registerLoadedSources(String gameMode, DataSet dataset, Iterable<String> ca
   datasetRegistryCampaigns[key] = campaignNames.map((c) => c.toLowerCase()).toSet();
   lastLoadedDataSet = dataset;
   if (currentCharacter.value == null) loadedDataSet.value = dataset;
+}
+
+/// The loaded data set a file of [gameMode] may be opened with (FP-47,
+/// review F1): the registry's set, only when it was built from exactly the
+/// file's campaigns. [fileCampaigns] are the file's CAMPAIGN names and
+/// [foundCampaigns] the display names of those found here. When one of the
+/// file's campaigns is missing, or the cached set has other campaigns, this
+/// is null: the caller loads sources for this file, or opens it with none,
+/// rather than with another character's set. A file with no CAMPAIGN line
+/// takes the game mode's loaded set, as before.
+DataSet? cachedDataSetForFile(
+    String gameMode, Iterable<String> fileCampaigns, Iterable<String> foundCampaigns) {
+  final key = gameMode.toLowerCase();
+  final cached = datasetRegistryCampaigns[key];
+  final dataset = datasetRegistry[key];
+  if (dataset == null || cached == null) return null;
+  final wanted = fileCampaigns.map((c) => c.toLowerCase()).toSet();
+  if (wanted.isEmpty) return dataset;
+  final found = foundCampaigns.map((c) => c.toLowerCase()).toSet();
+  if (found.length < wanted.length) return null; // some are missing here
+  return setEquals(found, cached) ? dataset : null;
 }
 
 /// Registry of loaded DataSets keyed by game mode name (lower-case).

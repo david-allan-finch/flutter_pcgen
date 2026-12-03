@@ -152,9 +152,65 @@ void main() {
     final f = File(p.join(tmp.path, 'Zed.pcgft'))..writeAsStringSync(text);
     // As PCGenFrame._loadCharacterWithSources when no source was found.
     final z = (await CharacterFileIO.load(f.path,
-        dataset: datasetRegistry['fp47z'], fallbackToShown: false))!;
+        dataset: cachedDataSetForFile('FP47Z', ['Campaign A'], ['Campaign A'])))!;
     expect(dataSetFor(z), isNull);
     expect(z.getGameMode(), 'FP47Z');
     expect(CharacterFileIO.saveText(z), contains('\nGAMEMODE:FP47Z'));
+  });
+
+  test('the cached set opens a file only when it was built from exactly the '
+      'file\'s campaigns (review F1)', () async {
+    final dsA = await dataSet('FP47A', 'Campaign A', 'Warrior A', 3);
+    registerLoadedSources('FP47A', dsA, ['Campaign A']);
+    expect(cachedDataSetForFile('FP47A', ['Campaign A'], ['Campaign A']), same(dsA));
+    expect(cachedDataSetForFile('fp47a', ['CAMPAIGN A'], ['campaign a']), same(dsA));
+    expect(cachedDataSetForFile('FP47A', ['Missing Book'], []), isNull,
+        reason: 'none of the file\'s campaigns is here');
+    expect(cachedDataSetForFile('FP47A', ['Campaign A', 'Missing Book'], ['Campaign A']), isNull,
+        reason: 'one is missing');
+    expect(cachedDataSetForFile('FP47A', ['Campaign C'], ['Campaign C']), isNull,
+        reason: 'the cached set has other campaigns');
+    expect(cachedDataSetForFile('FP47A', [], []), same(dsA), reason: 'no CAMPAIGN line: as before');
+    expect(cachedDataSetForFile('FP47B', ['Campaign A'], ['Campaign A']), isNull);
+  });
+
+  test('a file of the same game mode whose campaigns are missing opens with '
+      'no data set and keeps its own campaigns, not the open character\'s '
+      '(review F1)', () async {
+    final dsA = await dataSet('FP47A', 'Campaign A', 'Warrior A', 3);
+    registerLoadedSources('FP47A', dsA, ['Campaign A']);
+    final a = character('Alice', 'FP47A', 'Warrior A', dsA);
+    showCharacter(a);
+    final text = CharacterFileIO.saveText(a)
+        .replaceAll('CAMPAIGN:Campaign A', 'CAMPAIGN:Missing Book')
+        .replaceAll('CHARACTERNAME:Alice', 'CHARACTERNAME:Mona');
+    expect(text, contains('CAMPAIGN:Missing Book'));
+    final f = File(p.join(tmp.path, 'Mona.pcgft'))..writeAsStringSync(text);
+    // As PCGenFrame._loadCharacterWithSources: no cache hit, nothing found.
+    final ds = cachedDataSetForFile('FP47A', ['Missing Book'], []);
+    final mona = (await CharacterFileIO.load(f.path, dataset: ds))!;
+    expect(dataSetFor(mona), isNull, reason: 'not Alice\'s set of the same game mode');
+    final saved = CharacterFileIO.saveText(mona);
+    expect(saved, contains('CAMPAIGN:Missing Book'));
+    expect(saved, isNot(contains('CAMPAIGN:Campaign A')));
+    expect(saved, contains('\nGAMEMODE:FP47A'));
+  });
+
+  test('a character with no data set of its own gets none from the registry, '
+      'even of its own game mode (review F1)', () async {
+    final dsA = await dataSet('FP47A', 'Campaign A', 'Warrior A', 3);
+    registerLoadedSources('FP47A', dsA, ['Campaign A']);
+    final bare = CharacterFacadeImpl({'name': 'Bare', 'gameMode': 'FP47A'});
+    expect(dataSetFor(bare), isNull);
+  });
+
+  test('load does not take the shown data set unless asked (review N3)', () async {
+    final dsA = await dataSet('FP47A', 'Campaign A', 'Warrior A', 3);
+    registerLoadedSources('FP47A', dsA, ['Campaign A']);
+    final a = character('Alice', 'FP47A', 'Warrior A', dsA);
+    showCharacter(a);
+    final f = File(p.join(tmp.path, 'Alice.pcgft'))..writeAsStringSync(CharacterFileIO.saveText(a));
+    expect(dataSetFor((await CharacterFileIO.load(f.path))!), isNull);
+    expect(dataSetFor((await CharacterFileIO.load(f.path, fallbackToShown: true))!), same(dsA));
   });
 }

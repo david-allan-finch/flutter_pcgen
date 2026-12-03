@@ -117,11 +117,11 @@ class CharacterFileIO {
   /// Load a character from [path].
   /// Supports both PCG v2 format (Java PCGen compatible) and legacy JSON.
   /// Reconstructs live object references via [dataset], the data set of
-  /// the file's game mode (FP-47). Without one, the shown data set is used
-  /// only when [fallbackToShown] (the app passes false: a character whose
-  /// sources are not loaded is opened with none, not with another's).
+  /// the file's game mode (FP-47). Without one, the character is opened
+  /// with none, not with another's; the shown data set is used only when a
+  /// caller asks with [fallbackToShown] (review N3).
   static Future<CharacterFacadeImpl?> load(String path,
-      {DataSet? dataset, bool fallbackToShown = true}) async {
+      {DataSet? dataset, bool fallbackToShown = false}) async {
     try {
       final file = File(path);
       if (!file.existsSync()) return null;

@@ -37,6 +37,7 @@ import 'package:flutter_pcgen/src/gui2/info_guide_pane.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/facade/core/character_facade.dart';
 import 'package:flutter_pcgen/src/facade/core/source_selection_facade.dart';
+import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/facade/core/data_set_facade.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
 import 'package:flutter_pcgen/src/facade/util/default_reference_facade.dart';
@@ -142,20 +143,20 @@ class PCGenFrameState extends State<PCGenFrame> {
       if (found != null) matched.add(found);
     }
 
-    // Check if the cached dataset for this game mode was built from the same
-    // campaigns.  If so, reuse it; if not, reload with the correct sources.
-    final cachedCampaigns = datasetRegistryCampaigns[gameModeKey];
-    final neededCampaigns = matched.map((c) => c.getDisplayName().toLowerCase()).toSet();
-    final cacheMatches = cachedCampaigns != null &&
-        (neededCampaigns.isEmpty || neededCampaigns == cachedCampaigns);
-
-    if (datasetRegistry.containsKey(gameModeKey) && cacheMatches) {
+    // The data set this file is opened with: only the cached set whose
+    // campaigns are the file's (cachedDataSetForFile), or sources just loaded
+    // for this file. Never another character's set of the same game mode
+    // (FP-47 review F1).
+    DataSet? fileDataSet = cachedDataSetForFile(gameModeName, campaignNames,
+        matched.map((c) => c.getDisplayName()));
+    if (fileDataSet != null) {
       // 1. Correct dataset already loaded — reuse instantly. The shown data
       // set changes only when the character is selected (FP-47).
+      fileDataSet = datasetRegistry[gameModeKey];
     } else {
       // 2. Need to load (or reload) sources for this character.
       if (matched.isNotEmpty) {
-        await _loadSourcesWithOverlay(matched, gameModeName);
+        fileDataSet = await _loadSourcesWithOverlay(matched, gameModeName);
         // _loadSources stores the result in the registry (FP-47: it does not
         // change what the current character shows).
       } else {
@@ -164,7 +165,7 @@ class PCGenFrameState extends State<PCGenFrame> {
         // maps to the nearest RSRD equivalent we have).
         final fallback = _bestFallbackCampaign(allCampaigns, gameModeName);
         if (fallback != null) {
-          await _loadSourcesWithOverlay([fallback], gameModeName);
+          fileDataSet = await _loadSourcesWithOverlay([fallback], gameModeName);
           if (mounted && campaignNames.isNotEmpty) {
             ScaffoldMessenger.of(context).showSnackBar(SnackBar(
               content: Text(
@@ -195,8 +196,7 @@ class PCGenFrameState extends State<PCGenFrame> {
     if (!mounted) return;
     // The character is built with its own game mode's data set, never with
     // whatever another character shows (FP-47).
-    final character = await CharacterFileIO.load(path,
-        dataset: datasetRegistry[gameModeKey], fallbackToShown: false);
+    final character = await CharacterFileIO.load(path, dataset: fileDataSet);
     if (character != null) {
       CharacterManager.getCharacters().addElement(character);
       setCharacter(character);
@@ -229,9 +229,9 @@ class PCGenFrameState extends State<PCGenFrame> {
 
   /// Load sources with a modal progress overlay so the user sees that work
   /// is happening rather than the UI appearing frozen.
-  Future<void> _loadSourcesWithOverlay(
+  Future<DataSet?> _loadSourcesWithOverlay(
       List<Campaign> campaigns, String gameModeName) async {
-    if (!mounted) return;
+    if (!mounted) return null;
     showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -246,8 +246,9 @@ class PCGenFrameState extends State<PCGenFrame> {
         ),
       ),
     );
-    await _loadSources(campaigns, gameModeName);
+    final dataset = await _loadSources(campaigns, gameModeName);
     if (mounted) Navigator.of(context, rootNavigator: true).pop();
+    return dataset;
   }
 
 
@@ -578,7 +579,8 @@ class PCGenFrameState extends State<PCGenFrame> {
     );
   }
 
-  Future<void> _loadSources(
+  /// Loads [campaigns] for [gameModeName]; returns the data set, or null.
+  Future<DataSet?> _loadSources(
       List<Campaign> campaigns, String gameModeName) async {
     final delegate = _FrameUIDelegate(context);
     final loader = SourceFileLoader(delegate, campaigns, gameModeName);
@@ -589,6 +591,7 @@ class PCGenFrameState extends State<PCGenFrame> {
       registerLoadedSources(gameModeName, dataset, campaigns.map((c) => c.getDisplayName()));
       GenericLoader.flushUnknownTagReport();
     }
+    return dataset;
   }
 
   bool loadSourceSelection(SourceSelectionFacade sources) {
