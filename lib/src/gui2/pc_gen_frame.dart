@@ -124,6 +124,11 @@ class PCGenFrameState extends State<PCGenFrame> {
     });
   }
 
+  /// The open flow, for tests (FP-47): as the open dialog calls it.
+  @visibleForTesting
+  Future<void> openCharacterForTest(String path, Map<String, String> header) =>
+      _loadCharacterWithSources(path, header);
+
   /// Load sources matching the PCG file's CAMPAIGN header then load the character.
   Future<void> _loadCharacterWithSources(String path, Map<String, String> header) async {
     if (!mounted) return;

@@ -6,10 +6,20 @@
 // temp folder; the real characters folder is never touched.
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/facade/core/character_facade.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
+import 'package:flutter_pcgen/src/facade/util/default_reference_facade.dart';
+import 'package:flutter_pcgen/src/gui2/character_tabs.dart';
+import 'package:flutter_pcgen/src/gui2/csheet/html_sheet_panel.dart';
+import 'package:flutter_pcgen/src/system/configuration_settings.dart';
+import 'package:flutter_pcgen/src/gui2/pc_gen_frame.dart';
+import 'package:flutter_pcgen/src/gui2/ui_context.dart';
+import 'package:flutter_pcgen/src/core/globals.dart';
+import 'package:flutter_pcgen/src/system/character_manager.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/character_file_io.dart';
@@ -21,6 +31,23 @@ import 'package:path/path.dart' as p;
 class _QuietDelegate implements UIDelegate {
   @override
   dynamic noSuchMethod(Invocation i) => null;
+}
+
+/// The parts of PCGenFrame that CharacterTabs uses, done as the frame does
+/// them: setCharacter selects and calls showCharacter; closeCharacter
+/// removes the character from CharacterManager.
+class _Frame {
+  final _ref = DefaultReferenceFacade<CharacterFacade>();
+  DefaultReferenceFacade<CharacterFacade> getSelectedCharacterRef() => _ref;
+  void setCharacter(CharacterFacade? c) {
+    _ref.set(c);
+    showCharacter(c);
+  }
+  bool closeCharacter(CharacterFacade? c) {
+    if (c == null) return false;
+    CharacterManager.removeCharacter(c);
+    return true;
+  }
 }
 
 void main() {
@@ -212,5 +239,136 @@ void main() {
     final f = File(p.join(tmp.path, 'Alice.pcgft'))..writeAsStringSync(CharacterFileIO.saveText(a));
     expect(dataSetFor((await CharacterFileIO.load(f.path))!), isNull);
     expect(dataSetFor((await CharacterFileIO.load(f.path, fallbackToShown: true))!), same(dsA));
+  });
+
+  testWidgets('closing the shown character shows the other one with its own '
+      "data set, not the closed one's", (tester) async {
+    late DataSet dsA, dsB;
+    late CharacterFacadeImpl a, b;
+    await tester.runAsync(() async {
+      dsA = await dataSet('FP47A', 'Campaign A', 'Warrior A', 3);
+      registerLoadedSources('FP47A', dsA, ['Campaign A']);
+      dsB = await dataSet('FP47B', 'Campaign B', 'Warrior B', 5);
+      registerLoadedSources('FP47B', dsB, ['Campaign B']);
+      a = character('Alice', 'FP47A', 'Warrior A', dsA);
+      b = character('Bob', 'FP47B', 'Warrior B', dsB);
+    });
+    CharacterManager.getCharacters().clearContents();
+    addTearDown(() => CharacterManager.getCharacters().clearContents());
+    tester.view.physicalSize = const Size(1600, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final frame = _Frame();
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: CharacterTabs(frame: frame))));
+    // Open Alice, then Bob (shown), as the open flow does.
+    CharacterManager.getCharacters().addElement(a);
+    frame.setCharacter(a);
+    CharacterManager.getCharacters().addElement(b);
+    frame.setCharacter(b);
+    await tester.pump();
+    expect(loadedDataSet.value, same(dsB));
+
+    // Close Bob with his tab's close button: Alice is shown, with her own set.
+    final bobTab = find.ancestor(of: find.text('Bob'), matching: find.byType(Row)).first;
+    await tester.tap(find.descendant(of: bobTab, matching: find.byIcon(Icons.close)));
+    await tester.pump();
+    expect(CharacterManager.getCharacters().getSize(), 1);
+    expect(frame.getSelectedCharacterRef().get(), same(a));
+    expect(currentCharacter.value, same(a));
+    expect(loadedDataSet.value, same(dsA), reason: "Alice's own set, not closed Bob's");
+    expect(a.getBABInt(), 3);
+
+    // Close Alice too: nobody is shown, and the sources loaded last are.
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pump();
+    expect(currentCharacter.value, isNull);
+    expect(loadedDataSet.value, same(dsB));
+  });
+  testWidgets("the app's open flow builds a file with the set of its own "
+      "campaigns, and with none when they are missing, never with the open "
+      "character's set of the same game mode (review F1)", (tester) async {
+    late DataSet dsA;
+    late CharacterFacadeImpl a;
+    late File samFile, monaFile;
+    await tester.runAsync(() async {
+      dsA = await dataSet('FP47A', 'Campaign A', 'Warrior A', 3);
+      registerLoadedSources('FP47A', dsA, ['Campaign A']);
+      a = character('Alice', 'FP47A', 'Warrior A', dsA);
+      final text = CharacterFileIO.saveText(a);
+      samFile = File(p.join(tmp.path, 'Sam.pcgft'))
+        ..writeAsStringSync(text.replaceAll('CHARACTERNAME:Alice', 'CHARACTERNAME:Sam'));
+      monaFile = File(p.join(tmp.path, 'Mona.pcgft'))
+        ..writeAsStringSync(text
+            .replaceAll('CAMPAIGN:Campaign A', 'CAMPAIGN:Missing Book')
+            .replaceAll('CHARACTERNAME:Alice', 'CHARACTERNAME:Mona'));
+    });
+    // Campaign A is installed (as the preloader finds it); Missing Book is not.
+    Globals.addCampaign(Campaign()..setName('Campaign A')..setKeyName('Campaign A'));
+    CharacterManager.getCharacters().clearContents();
+    addTearDown(() => CharacterManager.getCharacters().clearContents());
+    tester.view.physicalSize = const Size(1600, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final key = GlobalKey<PCGenFrameState>();
+    await tester.pumpWidget(MaterialApp(home: PCGenFrame(UIContext(), key: key)));
+    final frame = key.currentState!;
+    CharacterManager.getCharacters().addElement(a);
+    frame.setCharacter(a);
+
+    // Same campaigns: the cached set, which was built from them.
+    await tester.runAsync(() => frame.openCharacterForTest(samFile.path,
+        {'gameMode': 'FP47A', 'campaigns': 'Campaign A'}));
+    final sam = currentCharacter.value as CharacterFacadeImpl;
+    expect(sam.getNameRef().get(), 'Sam');
+    expect(dataSetFor(sam), same(dsA));
+    expect(sam.getBABInt(), 3);
+
+    // Campaigns missing here: no set, not Alice's of the same game mode, and
+    // the save keeps the file's own campaign.
+    await tester.runAsync(() => frame.openCharacterForTest(monaFile.path,
+        {'gameMode': 'FP47A', 'campaigns': 'Missing Book'}));
+    final mona = currentCharacter.value as CharacterFacadeImpl;
+    expect(mona.getNameRef().get(), 'Mona');
+    expect(dataSetFor(mona), isNull);
+    expect(loadedDataSet.value, isNull);
+    expect(CharacterFileIO.saveText(mona), contains('CAMPAIGN:Missing Book'));
+    expect(dataSetFor(a), same(dsA), reason: 'Alice keeps her own');
+
+    // Let the frame's start-up dialog timer run out, then leave.
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets("the HTML sheet renders with the shown character's own set, "
+      'not the global one', (tester) async {
+    late DataSet dsA, dsX;
+    late CharacterFacadeImpl a;
+    final preview = Directory(p.join(tmp.path, 'preview'))..createSync();
+    File(p.join(preview.path, 'probe.htm.ftl'))
+        .writeAsStringSync(r"<p>SKILLS=${pcstring('COUNT[SKILLS]')}</p>");
+    await tester.runAsync(() async {
+      dsA = await dataSet('FP47A', 'Campaign A', 'Warrior A', 3); // no skills
+      // Another set, with two skills.
+      final f = File(p.join(tmp.path, 'x_skills.lst'))
+        ..writeAsStringSync('Climb\tKEYSTAT:STR\nListen\tKEYSTAT:WIS');
+      final c = Campaign()..setName('Campaign X')..setKeyName('Campaign X');
+      c.addToListFor(ListKey.getConstant<CampaignSourceEntry>('FILE_SKILL'),
+          CampaignSourceEntry(c, f.uri.toString()));
+      final loader = SourceFileLoader(_QuietDelegate(), [c], 'FP47X');
+      await loader.run();
+      dsX = loader.getDataSetFacade()!;
+      a = character('Alice', 'FP47A', 'Warrior A', dsA);
+    });
+    expect(dsX.skills.length, 2);
+    final settings = ConfigurationSettings.getInstance();
+    settings.setProperty(ConfigurationSettings.previewDir, preview.path);
+    addTearDown(() => settings.setProperty(ConfigurationSettings.previewDir, '@preview'));
+    showCharacter(a);
+    loadedDataSet.value = dsX; // the global holds another set
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: HtmlSheetPanel())));
+    await tester.pump(const Duration(milliseconds: 10)); // the render's timer
+    await tester.pump();
+    expect(find.textContaining('SKILLS=0', findRichText: true), findsWidgets,
+        reason: "Alice's own set has no skills");
+    expect(find.textContaining('SKILLS=2', findRichText: true), findsNothing);
   });
 }

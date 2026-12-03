@@ -70,10 +70,16 @@ class CharacterTabsState extends State<CharacterTabs>
       }
       _rebuildTabController();
     });
+    // FP-47: when the selected character was closed, select the one now on
+    // the tab (or none), so the shown data set is that character's own and
+    // not the closed one's.
+    final selected = widget.frame.getSelectedCharacterRef().get();
+    if (selected != null && !_characters.contains(selected)) _onTabChanged();
   }
 
   void _onSelectedCharacterChanged() {
     final selected = widget.frame.getSelectedCharacterRef().get();
+    if (selected == null) return; // none selected (the last one was closed)
     final idx = _characters.indexOf(selected);
     if (idx >= 0 && _tabController.index != idx) {
       _tabController.animateTo(idx);
