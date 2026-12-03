@@ -5,13 +5,17 @@
 // picks the active set. The rest of the port reads the active set through
 // `equippedSlots`, `carriedItems` and `containerContents`, which are built from
 // it on load and on a switch. When those change (the equip tab edits them), the
-// active set's lines are made again from them on save or switch, as before
-// FP-45; the other sets are never touched.
+// set's lines are made again from them on save, as before FP-45; the other sets
+// are never touched. A switch keeps an edited set's state in memory
+// (`equipSetEdits`) until save, so switching back gives it back exactly.
+// Gear (buying, quantities) is not part of a set's state (review F2).
 //
 // Java: pcgen.core.character.EquipSet, PCGVer2Parser.parseEquipSetLine,
 // PCGVer2Creator.appendEquipmentSetLines, EquipSetLoopDirective.
 
 import 'dart:convert';
+
+import 'package:flutter_pcgen/src/io/entity_encoder.dart';
 
 /// The equipment-set model kept in a character's data map.
 class EquipSets {
@@ -23,7 +27,8 @@ class EquipSets {
   /// set or location name (Java EquipSet name), `raw` the line as read.
   static Map<String, dynamic> parseLine(String value) {
     final parts = value.split('|');
-    final e = <String, dynamic>{'slot': parts.first.trim(), 'raw': value};
+    // Java PCGVer2Parser decodes the name and the value (EntityEncoder).
+    final e = <String, dynamic>{'slot': EntityEncoder.decode(parts.first.trim()), 'raw': value};
     var useTemp = false;
     for (final part in parts.skip(1)) {
       final c = part.indexOf(':');
@@ -31,10 +36,10 @@ class EquipSets {
       final tag = part.substring(0, c).toUpperCase(), v = part.substring(c + 1);
       switch (tag) {
         case 'ID': e['id'] = v.trim();
-        case 'VALUE': e['value'] = v.trim();
+        case 'VALUE': e['value'] = EntityEncoder.decode(v.trim());
         case 'QUANTITY': e['qty'] = v.trim();
         case 'NOTE': e['note'] = v;
-        case 'USETEMPMODS': useTemp = v.endsWith('Y');
+        case 'USETEMPMODS': useTemp = v.trim() == 'Y';
       }
     }
     e['useTempMods'] = useTemp;
@@ -46,9 +51,12 @@ class EquipSets {
   static String format(Map e) {
     final raw = e['raw'];
     if (raw is String) return raw;
-    final b = StringBuffer('${e['slot']}|ID:${e['id']}');
+    // Java writes the name and the value through EntityEncoder.encode.
+    final b = StringBuffer('${EntityEncoder.encode(e['slot'] as String?)}|ID:${e['id']}');
     final value = e['value'] as String? ?? '';
-    if (value.isNotEmpty) b.write('|VALUE:$value|QUANTITY:${e['qty'] ?? '1.0'}');
+    if (value.isNotEmpty) {
+      b.write('|VALUE:${EntityEncoder.encode(value)}|QUANTITY:${e['qty'] ?? '1.0'}');
+    }
     final note = e['note'] as String? ?? '';
     if (note.isNotEmpty) b.write('|NOTE:$note');
     if (e['useTempMods'] == true) b.write('|USETEMPMODS:Y');
@@ -78,15 +86,10 @@ class EquipSets {
     final eq = (data['equippedSlots'] as Map?) ?? const {};
     final carried = [...((data['carriedItems'] as List?) ?? const []).map((e) => '$e')]..sort();
     final cont = (data['containerContents'] as Map?) ?? const {};
-    final gear = [
-      for (final g in (data['gear'] as List?) ?? const [])
-        if (g is Map) '${g['name']}*${g['qty']}'
-    ]..sort();
     return jsonEncode({
       'eq': {for (final k in (eq.keys.map((k) => '$k').toList()..sort())) k: '${eq[k]}'},
       'carried': carried,
       'cont': {for (final k in (cont.keys.map((k) => '$k').toList()..sort())) k: '${cont[k]}'},
-      'gear': gear,
     });
   }
 
@@ -190,22 +193,238 @@ class EquipSets {
     markBaseline(data);
   }
 
+  static const _stateKeys = ['equippedSlots', 'carriedItems', 'containerContents'];
+
+  /// A deep copy of the equipped state, with the baseline it is compared to.
+  static Map<String, dynamic> _copyState(Map data) => {
+        for (final k in _stateKeys) k: jsonDecode(jsonEncode(data[k] ?? (k == 'carriedItems' ? [] : {}))),
+        'equipSetBaseline': data['equipSetBaseline'],
+      };
+
+  static void _putState(Map data, Map state) {
+    data['equippedSlots'] = Map<String, String>.from(state['equippedSlots'] as Map);
+    data['carriedItems'] = List<String>.from(state['carriedItems'] as List);
+    data['containerContents'] = <String, List<String>>{
+      for (final e in (state['containerContents'] as Map).entries) '${e.key}': List<String>.from(e.value as List)
+    };
+    data['equipSetBaseline'] = state['equipSetBaseline'];
+  }
+
+  /// Unsaved edits of sets that are not active: set id -> state.
+  static Map<String, dynamic> _edits(Map data) =>
+      ((data['equipSetEdits'] as Map?) ?? const {}).cast<String, dynamic>();
+
+  /// The lines of set [id] (not its top line) made again from [state].
+  static void _foldSet(Map data, String id, Map state) {
+    final list = entries(data);
+    final kept = [for (final e in list) if (!_inSet(e['id'] as String? ?? '', id) || e['id'] == id) e];
+    final top = kept.indexWhere((e) => e['id'] == id);
+    if (top < 0) return; // no such set (any more)
+    kept.insertAll(top + 1, _syncLines(data, id, state));
+    data['equipSets'] = kept;
+  }
+
+  /// The equipped state as one comparable string (lists sorted).
+  static String _norm(Map state) {
+    final eq = (state['equippedSlots'] as Map?) ?? const {};
+    final cont = (state['containerContents'] as Map?) ?? const {};
+    return jsonEncode({
+      'eq': {for (final k in (eq.keys.map((k) => '$k').toList()..sort())) k: '${eq[k]}'},
+      'carried': ({...((state['carriedItems'] as List?) ?? const []).map((e) => '$e')}.toList()..sort()),
+      'cont': {
+        for (final k in (cont.keys.map((k) => '$k').toList()..sort()))
+          k: ([...((cont[k] as List?) ?? const []).map((e) => '$e')]..sort())
+      },
+    });
+  }
+
+  /// The state set [id]'s [lines] give, as the active set (see [_resolve]).
+  static String _stateOf(Map data, String id, List<Map<String, dynamic>> lines) {
+    final temp = <String, dynamic>{
+      'gear': data['gear'],
+      'equippedSlots': <String, String>{},
+      'carriedItems': <String>[],
+      'containerContents': <String, List<String>>{},
+    };
+    _resolve(temp, _resolvable(lines), id);
+    return _norm(temp);
+  }
+
+  static int _maxChild(List<Map<String, dynamic>> lines, String parent) {
+    var max = 0;
+    for (final e in lines) {
+      final lid = e['id'] as String? ?? '';
+      if (parentOf(lid) != parent) continue;
+      final n = int.tryParse(lid.substring(parent.length + 1)) ?? 0;
+      if (n > max) max = n;
+    }
+    return max;
+  }
+
+  /// Set [id]'s lines (not its top line) brought in line with [state], the
+  /// edited equipped state (review W2). A line that still holds is kept as it
+  /// is: id, note, quantity, field order. A line that no longer holds is
+  /// dropped with what it contains; a line whose location the port does not
+  /// model (e.g. "Not Carried") always stays. What is missing gets a new line
+  /// with the next free id, as Java's getNewChildId. If the result does not
+  /// give [state] back exactly, the set is made again from [state] as before
+  /// FP-45 ([fromState]).
+  static List<Map<String, dynamic>> _syncLines(Map data, String id, Map state) {
+    final lines = [
+      for (final e in entries(data))
+        if (_inSet(e['id'] as String? ?? '', id) && e['id'] != id) e
+    ];
+    final wanted = _norm(state);
+    if (_stateOf(data, id, lines) == wanted) return lines;
+
+    final gear = [for (final g in (data['gear'] as List?) ?? const []) if (g is Map) g];
+    final nameToKey = <String, String>{
+      for (final g in gear)
+        if ((g['name'] as String? ?? '').isNotEmpty && (g['key'] as String? ?? '').isNotEmpty)
+          (g['name'] as String).toLowerCase(): g['key'] as String
+    };
+    final keyToGear = <String, Map>{
+      for (final g in gear)
+        if ((g['key'] as String? ?? '').isNotEmpty) g['key'] as String: g
+    };
+    final eq = ((state['equippedSlots'] as Map?) ?? const {}).map((k, v) => MapEntry('$k', '$v'));
+    final carried = {...((state['carriedItems'] as List?) ?? const []).map((e) => '$e')};
+    final cont = ((state['containerContents'] as Map?) ?? const {})
+        .map((k, v) => MapEntry('$k', [...((v as List?) ?? const []).map((e) => '$e')]));
+
+    // 1. Keep the lines that still hold.
+    final kept = <Map<String, dynamic>>[];
+    final dropped = <String>[];
+    var leftRingUsed = false;
+    for (final e in lines) {
+      final lid = e['id'] as String? ?? '';
+      if (dropped.any((d) => lid.startsWith('$d.'))) continue;
+      final value = e['value'] as String? ?? '';
+      if (value.isEmpty) {
+        kept.add(e);
+        continue;
+      }
+      final key = nameToKey[value.toLowerCase()] ?? value;
+      final depth = '.'.allMatches(lid.substring(id.length + 1)).length;
+      bool holds;
+      if (depth == 0) {
+        final slot = _equipsetSlotToSlot(e['slot'] as String? ?? '', leftRingUsed);
+        if (slot == 'Carried') {
+          holds = carried.contains(key);
+        } else if (slot != null) {
+          if (slot == 'Ring (Left)') leftRingUsed = true;
+          holds = eq[slot] == key;
+        } else {
+          holds = true; // a location the port does not model: kept
+        }
+      } else {
+        holds = (cont[e['slot'] as String? ?? ''] ?? const []).contains(value);
+      }
+      if (holds) {
+        kept.add(e);
+      } else {
+        dropped.add(lid);
+      }
+    }
+
+    // 2. Add what is missing.
+    final temp = <String, dynamic>{
+      'gear': data['gear'],
+      'equippedSlots': <String, String>{},
+      'carriedItems': <String>[],
+      'containerContents': <String, List<String>>{},
+    };
+    _resolve(temp, _resolvable(kept), id);
+    final haveEq = (temp['equippedSlots'] as Map).cast<String, String>();
+    final haveCarried = (temp['carriedItems'] as List).cast<String>().toSet();
+    final haveCont = (temp['containerContents'] as Map).cast<String, List<String>>();
+    Map<String, dynamic> line(String slot, String lid, String key) {
+      final g = keyToGear[key];
+      return {
+        'slot': slot,
+        'id': lid,
+        'value': (g?['name'] as String?) ?? key,
+        'qty': '${(g?['qty'] as num?)?.toInt() ?? 1}.0',
+        'useTempMods': true,
+      };
+    }
+
+    for (final s in eq.entries) {
+      if (haveEq[s.key] == s.value) continue;
+      kept.add(line(_slotToEquipsetName(s.key), '$id.${_maxChild(kept, id) + 1}', s.value));
+    }
+    for (final k in carried) {
+      if (haveCarried.contains(k)) continue;
+      kept.add(line('Carried', '$id.${_maxChild(kept, id) + 1}', k));
+    }
+    for (final c in cont.entries) {
+      final have = [...(haveCont[c.key] ?? const <String>[])];
+      for (final item in c.value) {
+        if (have.remove(item)) continue;
+        final holder = kept.where((e) =>
+            parentOf(e['id'] as String? ?? '') == id &&
+            (e['value'] as String? ?? '').toLowerCase() == c.key.toLowerCase());
+        if (holder.isEmpty) return fromState({...data, ...state}, id);
+        final hid = holder.first['id'] as String;
+        final n = line(c.key, '$hid.${_maxChild(kept, hid) + 1}', nameToKey[item.toLowerCase()] ?? item);
+        n['value'] = item;
+        kept.add(n);
+      }
+    }
+
+    // 3. It must give the edited state back exactly; else as before FP-45.
+    if (_stateOf(data, id, kept) != wanted) return fromState({...data, ...state}, id);
+    return kept;
+  }
+
+  /// The active set's lines as they stand now, unsaved edits included.
+  static List<Map<String, dynamic>> activeLines(Map data) {
+    final copy = Map<String, dynamic>.from(data);
+    foldActive(copy);
+    final id = activeId(copy);
+    return [
+      for (final e in entries(copy))
+        if (_inSet(e['id'] as String? ?? '', id) && e['id'] != id) e
+    ];
+  }
+
+  /// The weight the character carries, as Java's TotalWeightFacet: every
+  /// item line of the active set at its line's quantity, containers with
+  /// what they hold, nothing under a "Not Carried" line (review W1). Null
+  /// when the character has no set lines. (Java's CLOTHINGENCUMBRANCE rule,
+  /// the first worn clothing weighing nothing, is not applied.)
+  static double? carriedWeight(Map data) {
+    if (entries(data).isEmpty) return null;
+    final id = activeId(data);
+    final perUnit = <String, double>{
+      for (final g in (data['gear'] as List?) ?? const [])
+        if (g is Map && (g['name'] as String? ?? '').isNotEmpty)
+          (g['name'] as String).toLowerCase(): (g['weight'] as num?)?.toDouble() ?? 0
+    };
+    final lines = activeLines(data);
+    final notCarried = [
+      for (final e in lines)
+        if (parentOf(e['id'] as String? ?? '') == id &&
+            (e['slot'] as String? ?? '').startsWith('Not Carried'))
+          e['id'] as String
+    ];
+    var total = 0.0;
+    for (final e in lines) {
+      final lid = e['id'] as String? ?? '';
+      if (notCarried.any((n) => lid == n || lid.startsWith('$n.'))) continue;
+      final value = e['value'] as String? ?? '';
+      if (value.isEmpty) continue;
+      final qty = double.tryParse('${e['qty'] ?? '1'}') ?? 1;
+      total += (perUnit[value.toLowerCase()] ?? 0) * qty;
+    }
+    return total;
+  }
+
   /// If the equipped state changed since the active set was built, the
   /// active set's own lines (not its top line) are made again from it.
   static void foldActive(Map data) {
     if (entries(data).isEmpty || !activeChanged(data)) return;
-    final id = activeId(data);
-    final list = entries(data);
-    final at = list.indexWhere((e) => e['id'] == id);
-    final kept = [for (final e in list) if (!_inSet(e['id'] as String? ?? '', id) || e['id'] == id) e];
-    final made = fromState(data, id);
-    if (at < 0) {
-      kept.addAll(made);
-    } else {
-      final top = kept.indexWhere((e) => e['id'] == id);
-      kept.insertAll(top + 1, made);
-    }
-    data['equipSets'] = kept;
+    _foldSet(data, activeId(data), data);
     markBaseline(data);
   }
 
@@ -221,21 +440,58 @@ class EquipSets {
         '0.1'
       );
     }
-    foldActive(copy); // on a copy: saving changes nothing in the character
+    // On a copy: saving changes nothing in the character.
+    foldActive(copy);
+    for (final e in _edits(copy).entries) {
+      _foldSet(copy, e.key, e.value as Map);
+    }
     return ([for (final e in entries(copy)) format(e)], activeId(copy));
   }
 
-  /// Make [setId] the active set (Java setCalcEquipSetId): the current set
-  /// keeps its changes, and the equipped state is built from [setId].
+  /// Make [setId] the active set (Java setCalcEquipSetId). The current set's
+  /// unsaved edits are kept in memory as they are (review F1: not folded
+  /// through the lossy line form), and [setId]'s own unsaved edits, if any,
+  /// come back exactly; else its state is built from its lines.
   static void switchTo(Map<String, dynamic> data, String setId) {
     ensureSets(data);
-    foldActive(data);
+    final edits = Map<String, dynamic>.from(_edits(data));
+    final current = activeId(data);
+    if (activeChanged(data)) {
+      edits[current] = _copyState(data);
+    } else {
+      edits.remove(current);
+    }
     data['calcEquipSet'] = setId;
+    final back = edits.remove(setId);
+    data['equipSetEdits'] = edits;
+    if (back is Map) {
+      _putState(data, back);
+      return;
+    }
     data['equippedSlots'] = <String, String>{};
     data['carriedItems'] = <String>[];
     data['containerContents'] = <String, List<String>>{};
     _resolve(data, _resolvable(entries(data)), setId);
     markBaseline(data);
+  }
+
+  /// Everything a switch can change, to put back after a loop.
+  static Map<String, dynamic> snapshot(Map data) => {
+        ..._copyState(data),
+        'equipSets': jsonDecode(jsonEncode(data['equipSets'] ?? [])),
+        'calcEquipSet': data['calcEquipSet'],
+        'equipSetEdits': jsonDecode(jsonEncode(data['equipSetEdits'] ?? {})),
+      };
+
+  static void restore(Map data, Map snap) {
+    _putState(data, snap);
+    data['equipSets'] = [for (final e in snap['equipSets'] as List) (e as Map).cast<String, dynamic>()];
+    if (snap['calcEquipSet'] == null) {
+      data.remove('calcEquipSet');
+    } else {
+      data['calcEquipSet'] = snap['calcEquipSet'];
+    }
+    data['equipSetEdits'] = (snap['equipSetEdits'] as Map).cast<String, dynamic>();
   }
 
   /// A new, empty top-level set (Java createEquipmentSet: the next child id
@@ -255,6 +511,7 @@ class EquipSets {
   /// Remove a top-level set and everything in it.
   static void remove(Map data, String setId) {
     data['equipSets'] = [for (final e in entries(data)) if (!_inSet(e['id'] as String? ?? '', setId)) e];
+    data['equipSetEdits'] = Map<String, dynamic>.from(_edits(data))..remove(setId);
   }
 
   /// Rename a top-level set: its line is written in Java's form from then on.
@@ -300,7 +557,7 @@ class EquipSets {
     final eq      = (data['equippedSlots'] ??= <String, String>{}) as Map;
     final carried = (data['carriedItems']  ??= <String>[])         as List;
     final cont    = (data['containerContents'] ??= <String, List<String>>{}) as Map<String, List<String>>;
-    bool rightRingUsed = false;
+    bool leftRingUsed = false;
 
     for (final entry in sets) {
       final esId    = entry['id']    ?? '';
@@ -316,12 +573,12 @@ class EquipSets {
 
       if (depth == 0) {
         // Direct child of active set → body slot
-        final slot = _equipsetSlotToSlot(esSlot, rightRingUsed);
+        final slot = _equipsetSlotToSlot(esSlot, leftRingUsed);
         if (slot == 'Carried') {
           // Multiple items can be carried — store in list, not single-value map.
           if (!carried.contains(gearKey)) carried.add(gearKey);
         } else if (slot != null) {
-          if (slot == 'Ring (Right)') rightRingUsed = true;
+          if (slot == 'Ring (Left)') leftRingUsed = true;
           eq[slot] = gearKey;
         }
         // Items with 'Equipped' slot that aren't body slots go to Carried
@@ -336,7 +593,7 @@ class EquipSets {
         final parentId = esId.substring(0, esId.lastIndexOf('.'));
         final parentEntry = idToEntry[parentId];
         if (parentEntry != null) {
-          final parentSlot = _equipsetSlotToSlot(parentEntry['slot'] ?? '', rightRingUsed);
+          final parentSlot = _equipsetSlotToSlot(parentEntry['slot'] ?? '', leftRingUsed);
           if (parentSlot == 'Hands' || parentSlot == 'Primary Hand') {
             // Weapon inside a hand-slot container → treat as Primary Hand weapon
             // only if no explicit Primary Hand item is already set.
@@ -349,7 +606,7 @@ class EquipSets {
     }
   }
 
-  static String? _equipsetSlotToSlot(String slot, bool rightRingUsed) {
+  static String? _equipsetSlotToSlot(String slot, bool leftRingUsed) {
     switch (slot.toLowerCase()) {
       case 'primary hand':   return 'Primary Hand';
       case 'both hands':     return 'Primary Hand';
@@ -367,7 +624,9 @@ class EquipSets {
       case 'clothing':       return 'Torso';
       case 'arms':           return 'Arms';
       case 'hands':          return 'Hands';
-      case 'fingers':        return rightRingUsed ? 'Ring (Right)' : 'Ring (Left)';
+      // The first ring goes left, the next right (before FP-45 review a
+      // second ring took the left hand again and the first was lost).
+      case 'fingers':        return leftRingUsed ? 'Ring (Right)' : 'Ring (Left)';
       case 'ring (left)':    return 'Ring (Left)';
       case 'ring (right)':   return 'Ring (Right)';
       case 'waist':
@@ -402,6 +661,8 @@ class EquipSets {
       case 'Belt':          return 'Waist';
       case 'Feet':          return 'Feet';
       case 'Ammunition':    return 'Ammunition';
+      case 'Natural-Primary':   return 'Natural-Primary';
+      case 'Natural-Secondary': return 'Natural-Secondary';
       default:              return 'Carried';
     }
   }

@@ -1,7 +1,7 @@
 // FP-45 criterion 4: the equip tab lists the character's sets from its file,
 // and choosing one makes it the active set.
-// The character is copied from pcgen-java into a temp folder; the real
-// characters folder is never touched.
+// The character is copied from the test fixtures (pcgen-java's own file) into
+// a temp folder; the real characters folder is never touched.
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -13,9 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
 void main() {
-  final javaDir = Platform.environment['FP_PCGEN_JAVA'] ??
-      'P:/projects/personal/teamPersonal/wt/pcgen-java';
-  final src = File(p.join(javaDir, 'code', 'testsuite', 'PCGfiles', '35e_Quasvin.pcg'));
+  final src = File(p.join('test', 'fixtures', 'pcgen_java', '35e_Quasvin.pcg'));
   late Directory tmp;
   CharacterFacadeImpl? c;
 
@@ -37,7 +35,7 @@ void main() {
 
   testWidgets('the set chooser shows the file\'s sets and switches the active set',
       (tester) async {
-    if (c == null) return markTestSkipped('pcgen-java not found');
+    expect(c, isNotNull, reason: 'fixture missing: ${src.path}');
     tester.view.physicalSize = const Size(1600, 1200);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -58,5 +56,38 @@ void main() {
     expect(c!.getEquippedItems().toString(), 'Unarmored');
     expect((c!.toJson()['equippedSlots'] as Map).containsKey('Armor'), isFalse);
     expect(find.descendant(of: chooser, matching: find.text('Unarmored')), findsOneWidget);
+  });
+
+  testWidgets('the set bar adds, renames and removes a set', (tester) async {
+    expect(c, isNotNull, reason: 'fixture missing: ${src.path}');
+    tester.view.physicalSize = const Size(1600, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    currentCharacter.value = c;
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: EquipInfoTab())));
+    final before = c!.getEquipmentSets().length;
+
+    await tester.tap(find.byKey(const ValueKey('equip_set_add')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('equip_set_name')), 'Swim');
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(c!.getEquipmentSets().length, before + 1);
+    expect(c!.getEquippedItems().toString(), 'Swim', reason: 'the new set is made active');
+
+    await tester.tap(find.byKey(const ValueKey('equip_set_rename')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('equip_set_name')), 'Dive');
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(c!.getEquippedItems().toString(), 'Dive');
+    expect(CharacterFileIO.saveText(c!), contains('EQUIPSET:Dive|ID:0.3|USETEMPMODS:Y'));
+
+    await tester.tap(find.byKey(const ValueKey('equip_set_remove')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    expect(c!.getEquipmentSets().map((s) => s.toString()), isNot(contains('Dive')));
+    expect(c!.getEquipmentSets().length, before);
   });
 }

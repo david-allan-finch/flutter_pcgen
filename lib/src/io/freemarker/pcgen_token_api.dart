@@ -358,13 +358,8 @@ class PcgenTokenContext extends FtlContext {
         final sub = parts.length > 1 ? parts[1].toUpperCase() : '';
         final gear = (_data('gear') as List? ?? []).whereType<Map>();
         if (sub == 'WEIGHT') {
-          double total = 0;
-          for (final g in gear) {
-            final w = (g['weight'] as num?)?.toDouble() ?? 0;
-            final q = (g['qty'] as num?)?.toDouble() ?? 1;
-            total += w * q;
-          }
-          return total.toStringAsFixed(1);
+          // The active equipment set's weight (FP-45 review W1).
+          return _pc.getCarriedWeight().toStringAsFixed(1);
         }
         if (sub == 'VALUE') {
           double total = 0;

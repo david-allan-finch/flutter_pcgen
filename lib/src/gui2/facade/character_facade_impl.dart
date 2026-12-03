@@ -362,16 +362,28 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   @override
   void removeEquipmentSet(EquipmentSetFacade set) {
     if (_equipmentSets.length <= 1 || set is! EquipmentSetFacadeImpl) return;
-    final wasActive = identical(getEquippedItems(), set);
     EquipSets.ensureSets(_data);
+    if (identical(getEquippedItems(), set)) {
+      // Switch away first; the removed set's state goes with it.
+      _switchEquipSet(_equipmentSets.firstWhere((s) => !identical(s, set)).id);
+    }
     EquipSets.remove(_data, set.id);
     _equipmentSets.remove(set);
-    if (wasActive) {
-      _switchEquipSet(_equipmentSets.first.id);
-    } else {
-      _activeEquipSetIndex = _equipmentSets.indexWhere((s) => s.id == EquipSets.activeId(_data));
-    }
+    _activeEquipSetIndex = _equipmentSets.indexWhere((s) => s.id == EquipSets.activeId(_data));
     notifyListeners();
+  }
+
+  /// The weight carried in the active set (Java TotalWeightFacet, FP-45
+  /// review W1); without set lines, every gear item at its quantity.
+  double getCarriedWeight() {
+    final w = EquipSets.carriedWeight(_data);
+    if (w != null) return w;
+    var total = 0.0;
+    for (final g in (_data['gear'] as List?) ?? const []) {
+      if (g is! Map) continue;
+      total += ((g['weight'] as num?)?.toDouble() ?? 0) * ((g['qty'] as num?)?.toDouble() ?? 1);
+    }
+    return total;
   }
 
   /// How many top-level equipment sets the character has.
@@ -383,6 +395,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   void setActiveEquipmentSet(EquipmentSetFacade set) {
     if (set is! EquipmentSetFacadeImpl || !_equipmentSets.contains(set)) return;
     if (set.id == EquipSets.activeId(_data) && EquipSets.entries(_data).isNotEmpty) return;
+    // Unsaved edits of the set left stay in memory until save (review F1).
     _switchEquipSet(set.id);
     notifyListeners();
   }
@@ -393,21 +406,25 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     if (_dataset != null) rebuildBonuses(_dataset);
   }
 
-  /// Runs [body] once per top-level set, with that set active, then makes
-  /// the first active set active again (Java EquipSetLoopDirective).
+  /// Runs [body] once per top-level set, with that set active, then puts
+  /// the character back exactly as it was (Java EquipSetLoopDirective). An
+  /// export never changes the open character (review F1).
   void forEachEquipmentSet(void Function() body) {
     if (EquipSets.entries(_data).isEmpty) {
       body(); // the port's one default set, already active
       return;
     }
-    final current = EquipSets.activeId(_data);
+    final snap = EquipSets.snapshot(_data);
+    final index = _activeEquipSetIndex;
     try {
       for (final s in List.of(_equipmentSets)) {
         _switchEquipSet(s.id);
         body();
       }
     } finally {
-      _switchEquipSet(current);
+      EquipSets.restore(_data, snap);
+      _activeEquipSetIndex = index;
+      if (_dataset != null) rebuildBonuses(_dataset);
     }
   }
 
