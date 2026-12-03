@@ -19,6 +19,7 @@
 
 import 'package:flutter_pcgen/src/core/character/companion_mod.dart';
 import 'package:flutter_pcgen/src/rules/context/load_context.dart';
+import 'package:flutter_pcgen/src/persistence/lst/load_drop_report.dart';
 import 'package:flutter_pcgen/src/persistence/lst/simple_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/source_entry.dart';
 
@@ -40,5 +41,13 @@ class CompanionModLoader extends SimpleLoader<CompanionMod> {
       context.getReferenceContext().register(mod);
     }
     return mod;
+  }
+
+  @override
+  void processNonFirstToken(
+      dynamic context, Uri sourceUri, String token, dynamic loadable) {
+    super.processNonFirstToken(context, sourceUri, token, loadable);
+    // Not yet dispatched (see SimpleLoader): report it, nothing else.
+    if (token.trim().isNotEmpty) LoadDropReport.drop('COMPANIONMOD token', dropTokenName(token));
   }
 }

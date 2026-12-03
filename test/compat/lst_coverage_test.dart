@@ -47,6 +47,7 @@ import 'package:flutter_pcgen/src/persistence/game_mode_file_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/lst/generic_loader.dart';
+import 'package:flutter_pcgen/src/persistence/lst/load_drop_report.dart';
 import 'package:flutter_pcgen/src/persistence/lst/lst_file_loader.dart';
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
 import 'package:flutter_pcgen/src/system/configuration_settings.dart';
@@ -54,9 +55,10 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'compat_support.dart';
 
-/// File types that SourceFileLoader has a loader for (mirrors its `_loaders`
-/// map, source_file_loader.dart). Any other type listed in a .pcc is not
-/// loaded by the port at all.
+/// File types that SourceFileLoader has a loader for. This MIRRORS its
+/// `_loaders` map (source_file_loader.dart): when a loader is added there, add
+/// its type here, or the check keeps calling that type "no loader". Any other
+/// type listed in a .pcc is not loaded by the port at all.
 const Set<String> portLoadedTypes = {
   'FILE_CLASS', 'FILE_ABILITY', 'FILE_FEAT', 'FILE_KIT', 'FILE_COMPANION_MOD',
   'FILE_ABILITYCATEGORY', 'FILE_ABILITY_CATEGORY', 'FILE_STAT', 'FILE_SAVE',
@@ -91,8 +93,19 @@ class SourceRow {
   final List<String> errors = [];
   final List<String> failedFiles = [];
   final Map<String, int> noLoaderTypes = {};
-  int ms = 0;
   bool loadThrew = false;
+
+  /// What the loaders reported dropping during this source's load
+  /// (LoadDropReport), as "kind: detail" -> count.
+  final Map<String, int> drops = {};
+
+  /// `PCGen STUB` messages printed during this source's load -> count.
+  final Map<String, int> stubPrints = {};
+
+  /// Class-file lines whose first field is SUBCLASS:, SUBCLASSLEVEL:,
+  /// SUBSTITUTIONCLASS: or SUBSTITUTIONLEVEL:. The class loader strips only a
+  /// CLASS: prefix, so each of these becomes a class with that literal name.
+  int subclassLines = 0;
 
   /// '' when the source was loaded; else why not: 'no GAMEMODE' (a .pcc with
   /// no GAMEMODE line, loadable only through a parent .pcc, as in Java) or
@@ -101,6 +114,10 @@ class SourceRow {
   SourceRow(this.source);
 
   int get unknownUses => unknownTokens.values.fold(0, (a, b) => a + b);
+  int get dropCount => drops.values.fold(0, (a, b) => a + b);
+  int get stubCount => stubPrints.values.fold(0, (a, b) => a + b);
+  int dropsOfKind(String kind) =>
+      drops.entries.where((e) => e.key.startsWith('$kind: ')).fold(0, (a, e) => a + e.value);
 
   Map<String, dynamic> toJson() => {
         'source': source, 'gameMode': gameMode, 'filesListed': filesListed,
@@ -108,7 +125,8 @@ class SourceRow {
         'lines': lines, 'linesNoLoader': linesNoLoader, 'copyLines': copyLines,
         'modLines': modLines, 'forgetLines': forgetLines, 'unknownTokens': unknownTokens,
         'errors': errors, 'failedFiles': failedFiles, 'noLoaderTypes': noLoaderTypes,
-        'ms': ms, 'loadThrew': loadThrew, 'notLoaded': notLoaded,
+        'loadThrew': loadThrew, 'notLoaded': notLoaded, 'drops': drops,
+        'stubPrints': stubPrints, 'subclassLines': subclassLines,
       };
 }
 
@@ -247,6 +265,10 @@ void main() {
               if (first.contains('.COPY=')) copy++;
               if (first.endsWith('.MOD')) mod++;
               if (first.endsWith('.FORGET')) forget++;
+              if (type == 'FILE_CLASS' &&
+                  RegExp(r'^(SUBCLASS|SUBCLASSLEVEL|SUBSTITUTIONCLASS|SUBSTITUTIONLEVEL):').hasMatch(first)) {
+                row.subclassLines++;
+              }
             }
             row.copyLines += copy;
             row.modLines += mod;
@@ -269,18 +291,23 @@ void main() {
         // The load itself, on its own, as the app does it.
         final before = printed.length;
         final delegate = NullDelegate();
-        final sw = Stopwatch()..start();
+        LoadDropReport.listener = (kind, detail) {
+          final k = '$kind: $detail';
+          row.drops[k] = (row.drops[k] ?? 0) + 1;
+        };
         try {
           final loader = SourceFileLoader(delegate, [c], mode);
           await loader.run();
         } catch (e) {
           row.loadThrew = true;
           row.errors.add('load threw: $e');
+        } finally {
+          LoadDropReport.listener = null;
         }
-        row.ms = sw.elapsedMilliseconds;
         for (final line in printed.sublist(before)) {
           if (line.startsWith('PCGen STUB')) {
             stubs.putIfAbsent(line, () => row.source);
+            row.stubPrints[line] = (row.stubPrints[line] ?? 0) + 1;
           } else if (_isError(line)) {
             row.errors.add(line);
           }
@@ -365,20 +392,59 @@ void main() {
     for (final s in fl.where((s) => s.noLoader)) {
       distinctNoLoaderTypes[s.type] = (distinctNoLoaderTypes[s.type] ?? 0) + 1;
     }
-    final clean = loadedRows
-        .where((r) =>
-            r.filesFailed == 0 &&
-            r.filesNoLoader == 0 &&
-            r.unknownTokens.isEmpty &&
-            r.errors.isEmpty &&
-            r.copyLines == 0 &&
-            r.forgetLines == 0)
-        .length;
+    // "No visible loss": nothing the check can see was dropped. Data that is
+    // stored but read by nothing (FP-3 1.5) cannot be seen this way.
+    bool oldRule(SourceRow r) =>
+        r.filesFailed == 0 &&
+        r.filesNoLoader == 0 &&
+        r.unknownTokens.isEmpty &&
+        r.errors.isEmpty &&
+        r.copyLines == 0 &&
+        r.forgetLines == 0;
+    bool noVisibleLoss(SourceRow r) =>
+        oldRule(r) && r.dropCount == 0 && r.stubCount == 0 && r.subclassLines == 0;
+    final oldClean = loadedRows.where(oldRule).length;
+    final clean = loadedRows.where(noVisibleLoss).length;
+    // Drops by kind and by kind+detail, over loaded sources.
+    final dropKindSources = <String, int>{}, dropKindCount = <String, int>{};
+    final dropDetailSources = <String, int>{}, dropDetailCount = <String, int>{};
+    final stubSources = <String, int>{}, stubCount = <String, int>{};
+    for (final r in loadedRows) {
+      final kinds = <String>{};
+      for (final e in r.drops.entries) {
+        final kind = e.key.substring(0, e.key.indexOf(': '));
+        kinds.add(kind);
+        dropKindCount[kind] = (dropKindCount[kind] ?? 0) + e.value;
+        dropDetailSources[e.key] = (dropDetailSources[e.key] ?? 0) + 1;
+        dropDetailCount[e.key] = (dropDetailCount[e.key] ?? 0) + e.value;
+      }
+      for (final k in kinds) {
+        dropKindSources[k] = (dropKindSources[k] ?? 0) + 1;
+      }
+      for (final e in r.stubPrints.entries) {
+        stubSources[e.key] = (stubSources[e.key] ?? 0) + 1;
+        stubCount[e.key] = (stubCount[e.key] ?? 0) + e.value;
+      }
+    }
+    final withSubclass = loadedRows.where((r) => r.subclassLines > 0).toList();
+    // Why sources that passed the old rule fail the new one (a source may
+    // count under more than one reason).
+    final whyNot = <String, int>{};
+    for (final r in loadedRows.where((r) => oldRule(r) && !noVisibleLoss(r))) {
+      final reasons = <String>{
+        for (final e in r.drops.keys) e.substring(0, e.indexOf(': ')),
+        if (r.stubCount > 0) 'PCGen STUB printed',
+        if (r.subclassLines > 0) 'SUBCLASS/SUBSTITUTION lines',
+      };
+      for (final k in reasons) {
+        whyNot[k] = (whyNot[k] ?? 0) + 1;
+      }
+    }
 
     final md = StringBuffer()
       ..writeln('# FP-6 LST coverage (made by test/compat/lst_coverage_test.dart)')
       ..writeln()
-      ..writeln('Data: `$dataDir`. System: `$systemDir`. ${DateTime.now().toIso8601String()}.')
+      ..writeln('Inputs: ${inputsLine()}.')
       ..writeln()
       ..writeln('## Totals')
       ..writeln()
@@ -391,7 +457,13 @@ void main() {
       ..writeln('| Loaded on their own through SourceFileLoader | ${loadedRows.length} |')
       ..writeln('| Not loadable on their own: no GAMEMODE line (only through a parent .pcc; Java alike) | $noGameMode |')
       ..writeln('| Not loadable: GAMEMODE names a game mode that is not shipped | ${notShipped.length} (${notShipped.map((r) => r.source).join(', ')}) |')
-      ..writeln('| Loaded sources with nothing missed (no failed file, no file without loader, no generic token, no error, no .COPY/.FORGET) | $clean |')
+      ..writeln('| Loaded sources with **no visible loss** (none of: failed file, file without loader, generic token, '
+          'error, .COPY/.FORGET line, loader-reported drop, PCGen STUB print, SUBCLASS/SUBSTITUTION line) | **$clean** |')
+      ..writeln('| ... by the FP-6 first rule (without drops, stubs and SUBCLASS lines) | $oldClean |')
+      ..writeln('| Loaded sources with a loader-reported drop (LoadDropReport) | ${loadedRows.where((r) => r.dropCount > 0).length} |')
+      ..writeln('| Loaded sources with a PCGen STUB print | ${loadedRows.where((r) => r.stubCount > 0).length} |')
+      ..writeln('| Loaded sources with SUBCLASS/SUBSTITUTION lines (each made into a wrongly named class) | '
+          '${withSubclass.length} (${withSubclass.fold<int>(0, (a, r) => a + r.subclassLines)} lines) |')
       ..writeln('| Distinct data files listed | ${files.length} |')
       ..writeln('| Distinct files failed (missing or unreadable) | $distinctFailed |')
       ..writeln('| Distinct files of a type the port has no loader for | $distinctNoLoader ($distinctNoLoaderLines lines) |')
@@ -405,6 +477,35 @@ void main() {
       ..writeln('| Distinct stub messages printed | ${stubs.length} |')
       ..writeln()
       ..writeln('Distinct files with no loader, by type: ${(distinctNoLoaderTypes.entries.toList()..sort((a, b) => b.value - a.value)).map((e) => '${e.key} ${e.value}').join(', ')}.')
+      ..writeln()
+      ..writeln('"No visible loss" means nothing the check can see was dropped. Data the port stores but '
+          'nothing reads (FP-3 section 1.5) is not visible here. A source loaded alone lacks its parent '
+          "source's objects, so some .MOD targets are missing for that reason, not because the app fails.")
+      ..writeln()
+      ..writeln('Sources that passed the first rule but not this one, by reason: '
+          '${(whyNot.entries.toList()..sort((a, b) => b.value - a.value)).map((e) => '${e.key} ${e.value}').join(', ')}.')
+      ..writeln()
+      ..writeln('## What the loaders reported dropping (LoadDropReport), by kind')
+      ..writeln()
+      ..writeln('| Kind | Loaded sources | Count (summed over sources) |')
+      ..writeln('|---|---|---|');
+    for (final k in dropKindSources.keys.toList()..sort((a, b) => dropKindCount[b]! - dropKindCount[a]!)) {
+      md.writeln('| $k | ${dropKindSources[k]} | ${dropKindCount[k]} |');
+    }
+    final topDetails = dropDetailSources.keys.toList()
+      ..sort((a, b) => dropDetailSources[b] != dropDetailSources[a]
+          ? dropDetailSources[b]! - dropDetailSources[a]!
+          : a.compareTo(b));
+    md
+      ..writeln()
+      ..writeln('Top 40 by number of sources:')
+      ..writeln()
+      ..writeln('| Kind: detail | Loaded sources | Count |')
+      ..writeln('|---|---|---|');
+    for (final k in topDetails.take(40)) {
+      md.writeln('| `${k.replaceAll('|', '\\|')}` | ${dropDetailSources[k]} | ${dropDetailCount[k]} |');
+    }
+    md
       ..writeln()
       ..writeln('## Game modes')
       ..writeln()
@@ -431,13 +532,14 @@ void main() {
       ..writeln()
       ..writeln('## Stub messages printed by the loaders')
       ..writeln()
-      ..writeln('The app prints each of these once per run (a static set in the loader), so only the '
-          'first source that hit it is known.')
+      ..writeln('Class level-line stubs are printed once per run (a static set in the class loader); '
+          'their per-source counts are in the drops table above ("ClassLevel token"). The others are '
+          'printed every time and are counted per source here.')
       ..writeln()
-      ..writeln('| Message | First seen in |')
-      ..writeln('|---|---|');
+      ..writeln('| Message | First seen in | Loaded sources printing it | Prints |')
+      ..writeln('|---|---|---|---|');
     for (final s in stubs.keys.toList()..sort()) {
-      md.writeln('| `$s` | ${stubs[s]} |');
+      md.writeln('| `$s` | ${stubs[s]} | ${stubSources[s] ?? 0} | ${stubCount[s] ?? 0} |');
     }
     md
       ..writeln()
@@ -447,13 +549,19 @@ void main() {
       ..writeln()
       ..writeln('## Per source')
       ..writeln()
-      ..writeln('| Source | Game mode | Files | Read | Failed | No loader | Lines | .COPY | .MOD | .FORGET | Generic tokens (uses) | Errors | ms |')
-      ..writeln('|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+      ..writeln('| Source | Game mode | Files | Read | Failed | No loader | Lines | .COPY | .MOD | .MOD no target | .FORGET | '
+          'Generic tokens (uses) | KIT tokens dropped | COMPANIONMOD tokens dropped | ClassLevel tokens dropped/raw | '
+          'STUB prints | SUBCLASS lines | Errors | No visible loss |')
+      ..writeln('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
     for (final r in rows) {
       md.writeln('| ${r.source} | ${r.notLoaded.isEmpty ? r.gameMode : 'not loaded: ${r.notLoaded}'} | '
           '${r.filesListed} | ${r.filesRead} | ${r.filesFailed} | '
-          '${r.filesNoLoader} | ${r.lines} | ${r.copyLines} | ${r.modLines} | ${r.forgetLines} | '
-          '${r.unknownTokens.length} (${r.unknownUses}) | ${r.errors.length} | ${r.ms} |');
+          '${r.filesNoLoader} | ${r.lines} | ${r.copyLines} | ${r.modLines} | ${r.dropsOfKind('.MOD target not found')} | '
+          '${r.forgetLines} | ${r.unknownTokens.length} (${r.unknownUses}) | ${r.dropsOfKind('KIT token')} | '
+          '${r.dropsOfKind('COMPANIONMOD token')} | '
+          '${r.dropsOfKind('ClassLevel token') + r.dropsOfKind('ClassLevel token stored raw, not used')} | '
+          '${r.stubCount} | ${r.subclassLines} | ${r.errors.length} | '
+          '${r.notLoaded.isNotEmpty ? '-' : noVisibleLoss(r) ? 'yes' : 'no'} |');
     }
     md
       ..writeln()
@@ -473,12 +581,15 @@ void main() {
     File('$out${Platform.pathSeparator}FP-6-lst-coverage.md').writeAsStringSync(md.toString());
     File('$out${Platform.pathSeparator}lst_coverage.json').writeAsStringSync(
         const JsonEncoder.withIndent(' ').convert({
+      'inputs': compatInputs(),
       'totals': {
         'pccFiles': rows.length,
         'loaded': loadedRows.length,
         'noGameMode': noGameMode,
         'gameModeNotShipped': notShipped.length,
-        'clean': clean,
+        'noVisibleLoss': clean,
+        'cleanByFirstRule': oldClean,
+        'withSubclassLines': withSubclass.length,
         'distinctFiles': files.length,
         'distinctFailed': distinctFailed,
         'distinctNoLoader': distinctNoLoader,
@@ -494,11 +605,12 @@ void main() {
       'gameModes': gmRows,
       'tokens': {for (final t in toks) t: {'sources': tokenSources[t], 'uses': tokenUses[t]}},
       'stubs': stubs,
+      'dropsByKind': {for (final k in dropKindSources.keys) k: {'sources': dropKindSources[k], 'count': dropKindCount[k]}},
       'sources': [for (final r in rows) r.toJson()],
     }));
 
     // ignore: avoid_print
-    print('LST coverage: ${rows.length} .pcc, ${loadedRows.length} loaded, $clean clean; '
+    print('LST coverage: ${rows.length} .pcc, ${loadedRows.length} loaded, $clean with no visible loss (first rule $oldClean); '
         '${files.length} distinct files, $distinctFailed failed, $distinctNoLoader without loader; '
         '${tokenSources.length} generic tokens; $withErrors loaded sources with errors. Report: $out');
   }, timeout: const Timeout(Duration(minutes: 60)));

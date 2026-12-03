@@ -5,18 +5,23 @@
 //   1. load the sources named on its CAMPAIGN lines, in its GAMEMODE, with the
 //      app's SourceFileLoader (as the app does when sources are picked);
 //   2. read the file with PCGCharacterIO.read(content, dataset:) (what
-//      CharacterFileIO.load calls) and write it with PCGCharacterIO.write;
+//      CharacterFileIO.load calls) and write it with CharacterFileIO.saveText
+//      (what every save writes: campaign names synced, then PCGCharacterIO.write);
 //   3. compare the written file with the original, line by line.
 // The written files go to a temp folder this test makes; nothing else is
 // written except the report (build/compat, or FP_COMPAT_OUT).
 //
-// Ignored in the comparison (Java itself writes these differently on save):
+// Ignored in the comparison:
 //   * blank lines;
-//   * the value of VERSION (Java writes its own version number);
+//   * trailing whitespace, and CR/CRLF/LF line ends (Java writes LF, no
+//     trailing spaces; FP-3);
 //   * FLUTTERPCG_* lines (the port's own extension tags; Java skips them).
+// VERSION is compared as it is: the port writes 8.00.00, a real defect (Java
+// skips its migrations on a file it thinks is newer).
 // Marked, not ignored: a changed line whose only differing |-fields are ones
-// Java 6.09.08 recomputes on save (COST, WT, FEATPOOL, SKILLSREMAINING, DESC;
-// FP-3 report section 6). True golden files need Java to re-save the fixtures.
+// Java 6.09.08 may recompute on save (COST, WT, FEATPOOL, SKILLSREMAINING:
+// only a different number written in the same format; DESC: any text).
+// Unverified until Java re-saves the fixtures (golden files).
 //
 // Run:  flutter test --tags compat test/compat/pcg_roundtrip_test.dart
 
@@ -30,6 +35,7 @@ import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/globals.dart';
 import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
+import 'package:flutter_pcgen/src/io/character_file_io.dart';
 import 'package:flutter_pcgen/src/io/freemarker/character_export_action.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_pcgen/src/persistence/campaign_file_loader.dart';
@@ -39,7 +45,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'compat_support.dart';
 
-/// |-fields Java 6.09.08 recomputes when it saves (FP-3, section 6).
+/// |-fields Java 6.09.08 may recompute when it saves (FP-3, section 6; not
+/// yet verified against golden files).
 const Set<String> javaRecomputes = {'COST', 'WT', 'FEATPOOL', 'SKILLSREMAINING', 'DESC'};
 
 List<String> normalise(String content) {
@@ -48,10 +55,6 @@ List<String> normalise(String content) {
     final line = raw.trimRight();
     if (line.trim().isEmpty) continue;
     if (line.startsWith('FLUTTERPCG_')) continue;
-    if (line.startsWith('VERSION:')) {
-      out.add('VERSION:<any>');
-      continue;
-    }
     out.add(line);
   }
   return out;
@@ -62,14 +65,34 @@ String _fieldName(String f) {
   return i < 0 ? f : f.substring(0, i);
 }
 
-/// True if [a] and [b] differ only in |-fields Java recomputes, or [b]'s tag
-/// is one Java recomputes as a whole.
+final RegExp _number = RegExp(r'^-?[0-9]+(?:[.]([0-9]+))?$');
+
+/// True if [x] and [y] are both numbers written in the same format (same
+/// number of decimals), so 45200 vs 45200.0 is not accepted.
+bool _sameNumberFormat(String x, String y) {
+  final mx = _number.firstMatch(x), my = _number.firstMatch(y);
+  if (mx == null || my == null) return false;
+  return (mx.group(1)?.length ?? -1) == (my.group(1)?.length ?? -1);
+}
+
+/// True if [a] and [b] have the same |-fields in the same order and differ
+/// only in fields Java may recompute: a number in COST, WT, FEATPOOL or
+/// SKILLSREMAINING written in the same format, or any DESC text.
 bool onlyRecomputed(String a, String b) {
-  if (javaRecomputes.contains(pcgTag(a))) return true;
   final fa = a.split('|'), fb = b.split('|');
-  final sa = fa.toSet(), sb = fb.toSet();
-  final diff = sa.difference(sb).union(sb.difference(sa));
-  return diff.isNotEmpty && diff.every((f) => javaRecomputes.contains(_fieldName(f)));
+  if (fa.length != fb.length) return false;
+  var differs = false;
+  for (var i = 0; i < fa.length; i++) {
+    if (fa[i] == fb[i]) continue;
+    final na = _fieldName(fa[i]), nb = _fieldName(fb[i]);
+    if (na != nb || !javaRecomputes.contains(na)) return false;
+    if (na != 'DESC') {
+      final va = fa[i].substring(na.length + 1), vb = fb[i].substring(nb.length + 1);
+      if (!_sameNumberFormat(va, vb)) return false;
+    }
+    differs = true;
+  }
+  return differs;
 }
 
 class PcgRow {
@@ -165,9 +188,9 @@ void main() {
           }
           final character = PCGCharacterIO.read(content, dataset: loadedDataSet.value);
           row.loaded = true;
-          final written = PCGCharacterIO.write(character);
+          final written = CharacterFileIO.saveText(character);
           File('${tmp.path}/${row.file}').writeAsStringSync(written);
-          final again = PCGCharacterIO.write(PCGCharacterIO.read(written, dataset: loadedDataSet.value));
+          final again = CharacterFileIO.saveText(PCGCharacterIO.read(written, dataset: loadedDataSet.value));
           row.stable = normalise(again).join('\n') == normalise(written).join('\n');
 
           final a = normalise(content), b = normalise(written);
@@ -227,11 +250,13 @@ void main() {
     final md = StringBuffer()
       ..writeln('# FP-6 PCG round trip (made by test/compat/pcg_roundtrip_test.dart)')
       ..writeln()
-      ..writeln('Input: `${inDir.path}`. Written files: `${tmp.path}`. ${DateTime.now().toIso8601String()}.')
+      ..writeln('Inputs: ${inputsLine()}. Written with `CharacterFileIO.saveText` (the text every save writes).')
       ..writeln()
-      ..writeln('Compared after dropping blank lines and FLUTTERPCG_* lines, and the VERSION value. '
-          '"Changed" pairs a lost and an added line with the same tag; "recompute only" counts changed lines '
-          'whose differing |-fields are all ones Java recomputes on save (${javaRecomputes.join(', ')}).')
+      ..writeln('Compared after dropping blank lines, trailing whitespace, line-end differences and FLUTTERPCG_* lines. '
+          'VERSION is compared as written. '
+          '"Changed" pairs a lost and an added line with the same tag; "may be recomputed" counts changed lines '
+          'whose only differing |-fields are a number in the same format in COST, WT, FEATPOOL or SKILLSREMAINING, '
+          'or DESC text: fields Java 6.09.08 may recompute on save (unverified until golden files exist).')
       ..writeln();
     final tagLost = <String, int>{}, tagAdded = <String, int>{}, tagChanged = <String, int>{};
     for (final group in [
@@ -247,10 +272,10 @@ void main() {
             '${g.where((r) => r.missingCampaigns.isEmpty).length}; second write equal to first for '
             '${g.where((r) => r.stable).length}. Lines: ${sum((r) => r.origLines)} in the originals, '
             '${sum((r) => r.equal)} equal (${pct(sum((r) => r.equal), sum((r) => r.origLines))}), '
-            '${sum((r) => r.changed)} changed (of which ${sum((r) => r.changedRecomputeOnly)} recompute only), '
+            '${sum((r) => r.changed)} changed (of which ${sum((r) => r.changedRecomputeOnly)} only in fields Java may recompute), '
             '${sum((r) => r.lost)} lost, ${sum((r) => r.added)} added.')
         ..writeln()
-        ..writeln('| File | Version | Game mode | Sources missing | Loaded | Lines | Equal | Changed (recompute only) | Lost | Added | Stable |')
+        ..writeln('| File | Version | Game mode | Sources missing | Loaded | Lines | Equal | Changed (only in fields Java may recompute) | Lost | Added | Stable |')
         ..writeln('|---|---|---|---|---|---|---|---|---|---|---|');
       for (final r in g) {
         md.writeln('| ${r.file} | ${r.version} | ${r.gameMode} | ${r.missingCampaigns.length} | '
@@ -317,7 +342,10 @@ void main() {
     }
     File('$out${Platform.pathSeparator}FP-6-pcg-roundtrip.md').writeAsStringSync(md.toString());
     File('$out${Platform.pathSeparator}pcg_roundtrip.json').writeAsStringSync(
-        const JsonEncoder.withIndent(' ').convert([for (final r in rows) r.toJson()]));
+        const JsonEncoder.withIndent(' ').convert({
+      'inputs': compatInputs(),
+      'files': [for (final r in rows) r.toJson()],
+    }));
     final six = rows.where((r) => r.is6x).toList();
     final eq = six.fold<int>(0, (a, r) => a + r.equal), tot = six.fold<int>(0, (a, r) => a + r.origLines);
     // ignore: avoid_print

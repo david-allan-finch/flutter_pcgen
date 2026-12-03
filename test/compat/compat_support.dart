@@ -34,6 +34,39 @@ String reportDir() {
   return dir;
 }
 
+String _git(String dir, List<String> args) {
+  try {
+    final r = Process.runSync('git', ['-C', dir, ...args]);
+    return r.exitCode == 0 ? (r.stdout as String).trim() : '?';
+  } catch (_) {
+    return '?';
+  }
+}
+
+Map<String, String>? _inputs;
+
+/// What a run read, so runs can be compared: the pcgen-java commit, the port
+/// commit, and git tree ids of the port's data/ and system/ (a hash of their
+/// content), each marked "+changes" if the working tree differs from it. No
+/// dates, timings or absolute paths. Worked out once, before the guard.
+Map<String, String> compatInputs() {
+  return _inputs ??= (() {
+    final java = pcgenJavaDir(), port = Directory.current.path;
+    String dirty(String dir, List<String> paths) =>
+        _git(dir, ['status', '--porcelain', '--', ...paths]).isEmpty ? '' : ' +changes';
+    return {
+      'pcgenJavaCommit': _git(java, ['rev-parse', 'HEAD']) + dirty(java, ['code/testsuite']),
+      'portCommit': _git(port, ['rev-parse', 'HEAD']) + dirty(port, ['lib', 'test', 'pubspec.yaml']),
+      'portDataTree': _git(port, ['rev-parse', 'HEAD:data']) + dirty(port, ['data']),
+      'portSystemTree': _git(port, ['rev-parse', 'HEAD:system']) + dirty(port, ['system']),
+    };
+  })();
+}
+
+/// [compatInputs] as one line for a report.
+String inputsLine() =>
+    compatInputs().entries.map((e) => '${e.key} `${e.value}`').join(', ');
+
 String _norm(String p) => p.replaceAll('\\', '/').toLowerCase();
 
 // Worked out once, outside the guard (making a File or Directory inside the
@@ -65,6 +98,7 @@ bool isForbiddenPath(String path) {
 void initGuard() {
   // Touch the lazy finals.
   _cwd.length + _temp.length + (_profile?.length ?? 0);
+  compatInputs();
 }
 
 class ForbiddenPathError extends Error {

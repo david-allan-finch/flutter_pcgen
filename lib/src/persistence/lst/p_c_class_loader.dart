@@ -24,6 +24,7 @@ import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/core/sub_class.dart';
 import 'package:flutter_pcgen/src/core/substitution_class.dart';
+import 'package:flutter_pcgen/src/persistence/lst/load_drop_report.dart';
 import 'package:flutter_pcgen/src/persistence/lst/lst_utils.dart';
 import 'package:flutter_pcgen/src/persistence/lst/generic_loader.dart';
 import 'package:flutter_pcgen/src/rules/context/load_context.dart';
@@ -297,6 +298,7 @@ class PCClassLoader extends GenericLoader<PCClass> {
           // Spell-like ability granted at this class level.
           // TODO: wire into spell-like ability system
           try { pcClass.addToListFor(ListKey.getConstant<String>('LEVEL_SPELL_LIKE'), '$level:$value'); } catch (_) {}
+          LoadDropReport.drop('ClassLevel token stored raw, not used', 'SPELLS');
           if (kDebugMode && _reportedClassLevelTags.add('SPELLS')) {
             // ignore: avoid_print
             print('PCGen STUB: ClassLevel SPELLS (stored raw, not yet evaluated as spell-like abilities)');
@@ -306,12 +308,14 @@ class PCClassLoader extends GenericLoader<PCClass> {
           // DR=N/Type — damage reduction granted at this class level
           // TODO: apply to character damage reduction pool
           try { pcClass.addToListFor(ListKey.getConstant<String>('LEVEL_DR'), '$level:$value'); } catch (_) {}
+          LoadDropReport.drop('ClassLevel token stored raw, not used', 'DR');
           if (kDebugMode && _reportedClassLevelTags.add('DR')) {
             // ignore: avoid_print
             print('PCGen STUB: ClassLevel DR (stored raw, not yet applied to character DR)');
           }
           break;
         default:
+          LoadDropReport.drop('ClassLevel token', tag);
           if (kDebugMode && _reportedClassLevelTags.add(tag)) {
             // ignore: avoid_print
             print('PCGen STUB: ClassLevel token: $tag (not implemented)');

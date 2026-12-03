@@ -1,5 +1,10 @@
 // FP-6: the compatibility check's safety guard refuses David's real
 // characters folder. Fast, no data needed, so it is not tagged `compat`.
+//
+// Only path checks use the real folder's name; no test here ever tries to
+// write it. The write test uses a made-up path under the system temp folder
+// that the same "Documents/PCGen" rule covers, so a broken guard could only
+// write inside temp.
 
 import 'dart:io';
 
@@ -26,18 +31,22 @@ void main() {
     expect(isForbiddenPath('data${Platform.pathSeparator}x.lst'), isFalse);
   });
 
-  test('inside the guard, making a File under the real folder throws and is recorded', () async {
+  test('inside the guard, making a File under a Documents/PCGen folder throws and is recorded', () async {
+    final sep = Platform.pathSeparator;
+    final fake = '${Directory.systemTemp.path}${sep}fp6_guard_test${sep}Documents${sep}PCGen'
+        '${sep}characters${sep}Made_up.pcg';
+    expect(isForbiddenPath(fake), isTrue, reason: 'the same rule as the real folder must cover it');
     final printed = <String>[], refused = <String>[];
     Object? error;
     await guardedZone(() async {
       try {
-        File(real).writeAsStringSync('must never be written');
+        File(fake).writeAsStringSync('must never be written');
       } catch (e) {
         error = e;
       }
     }, printed: printed, refused: refused);
     expect(error, isA<ForbiddenPathError>());
-    expect(refused, [real]);
-    expect(File(real).existsSync() && File(real).readAsStringSync() == 'must never be written', isFalse);
+    expect(refused, [fake]);
+    expect(File(fake).existsSync(), isFalse);
   });
 }

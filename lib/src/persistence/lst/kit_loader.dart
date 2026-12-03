@@ -19,6 +19,7 @@
 
 import 'package:flutter_pcgen/src/core/kit.dart';
 import 'package:flutter_pcgen/src/rules/context/load_context.dart';
+import 'package:flutter_pcgen/src/persistence/lst/load_drop_report.dart';
 import 'package:flutter_pcgen/src/persistence/lst/lst_object_file_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/source_entry.dart';
 
@@ -46,6 +47,7 @@ class KitLoader extends LstObjectFileLoader<Kit> {
       final token = fields[i].trim();
       if (token.isEmpty) continue;
       // TODO: dispatch token via TokenStore / LstUtils.processToken
+      LoadDropReport.drop('KIT token', dropTokenName(token));
     }
 
     return currentKit;
