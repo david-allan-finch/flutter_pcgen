@@ -200,8 +200,8 @@ void main() {
     });
   });
 
-  test('<@equipsetloop> with a real character: one set runs once, as in Java; '
-      'more sets run once with a STUB (the port reads one set, FP-45)', () async {
+  test('<@equipsetloop> with a real character runs once per top-level set, '
+      'as in Java (FP-45)', () async {
     final javaDir = Platform.environment['FP_PCGEN_JAVA'] ??
         'P:/projects/personal/teamPersonal/wt/pcgen-java';
     final src = File(p.join(javaDir, 'code', 'testsuite', 'PCGfiles', '35e_Bard.pcg'));
@@ -217,11 +217,13 @@ void main() {
 
     c.addEquipmentSet('Second');
     expect(c.equipmentSetCount, 2);
-    expect(engine.render(t, PcgenTokenContext(c, null)), 'x');
-    expect(engine.stubs.single, contains('equipsetloop'));
+    expect(engine.render(t, PcgenTokenContext(c, null)), 'xx');
+    expect(engine.stubs, isEmpty);
+    expect(c.getEquippedItems().toString(), 'Default Set',
+        reason: 'the first active set is active again');
   });
 
-  test('a file with two top-level equipment sets is counted (review F1)', () async {
+  test('a file with two top-level equipment sets loops twice (FP-45)', () async {
     final javaDir = Platform.environment['FP_PCGEN_JAVA'] ??
         'P:/projects/personal/teamPersonal/wt/pcgen-java';
     final src = File(p.join(javaDir, 'code', 'testsuite', 'PCGfiles', '35e_Bard.pcg'));
@@ -236,8 +238,8 @@ void main() {
     final f = File(p.join(tmp.path, 'Two.pcg'))..writeAsStringSync(text);
     final c = (await CharacterFileIO.load(f.path))!;
     expect(c.equipmentSetCount, 2);
-    expect(engine.render('<@equipsetloop>x</@equipsetloop>', PcgenTokenContext(c, null)), 'x');
-    expect(engine.stubs.single, contains('equipsetloop'));
+    expect(engine.render('<@equipsetloop>x</@equipsetloop>', PcgenTokenContext(c, null)), 'xx');
+    expect(engine.stubs, isEmpty);
   });
 
   test('pcboolean follows Java PCBooleanFunction (review P2)', () {

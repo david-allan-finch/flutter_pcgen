@@ -26,7 +26,14 @@ class EquipmentSetFacadeImpl extends ChangeNotifier implements EquipmentSetFacad
   String _name;
   final Map<String, List<Map<String, dynamic>>> _slotItems = {};
 
-  EquipmentSetFacadeImpl(this._name);
+  /// The set's EQUIPSET id path (e.g. "0.1"), FP-45.
+  final String id;
+
+  /// Called with the new name when the set is renamed (FP-45: the character
+  /// keeps the name in its set lines).
+  final void Function(String name)? onRename;
+
+  EquipmentSetFacadeImpl(this._name, {this.id = '0.1', this.onRename});
 
   @override
   String getName() => _name;
@@ -34,6 +41,7 @@ class EquipmentSetFacadeImpl extends ChangeNotifier implements EquipmentSetFacad
   @override
   void setName(String name) {
     _name = name;
+    onRename?.call(name);
     notifyListeners();
   }
 

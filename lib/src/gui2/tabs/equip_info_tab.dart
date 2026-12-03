@@ -6,6 +6,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/gui2/facade/equipment_set_facade_impl.dart';
 
 // Standard 3.5e / Pathfinder body slots in display order.
 const _kSlots = [
@@ -71,6 +73,8 @@ class EquipInfoTabState extends State<EquipInfoTab> {
         final carried  = _getCarried(character);
         return Column(
           children: [
+            _buildSetBar(character),
+            const Divider(height: 1),
             Expanded(
               child: Row(
                 children: [
@@ -90,6 +94,36 @@ class EquipInfoTabState extends State<EquipInfoTab> {
           ],
         );
       },
+    );
+  }
+
+  // ---- Equipment set chooser (FP-45) ----------------------------------------
+
+  /// The character's equipment sets, as in its file; choosing one makes it the
+  /// active set (equipped items, AC, weapons and bonuses come from it).
+  Widget _buildSetBar(dynamic character) {
+    if (character is! CharacterFacadeImpl) return const SizedBox.shrink();
+    final sets = character.getEquipmentSets().cast<EquipmentSetFacadeImpl>();
+    final active = character.getEquippedItems() as EquipmentSetFacadeImpl;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      child: Row(children: [
+        const Text('Equipment set:', style: TextStyle(fontSize: 13)),
+        const SizedBox(width: 8),
+        DropdownButton<EquipmentSetFacadeImpl>(
+          key: const ValueKey('equip_set_chooser'),
+          value: active,
+          isDense: true,
+          items: [
+            for (final s in sets) DropdownMenuItem(value: s, child: Text(s.getName())),
+          ],
+          onChanged: (s) {
+            if (s == null) return;
+            character.setActiveEquipmentSet(s); // notifies the character's listeners
+            setState(() {});
+          },
+        ),
+      ]),
     );
   }
 
