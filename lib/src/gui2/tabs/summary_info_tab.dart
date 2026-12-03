@@ -45,6 +45,11 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
     implements CharacterInfoTab {
   final TabTitle _tabTitle = TabTitle.withTitle('Summary', null);
 
+  /// The character the boxes were last filled from (FP-44). The tab state
+  /// lives on when another character is opened, so everything below that
+  /// belongs to one character is reset when this changes.
+  Object? _shownCharacter;
+
   late TextEditingController _nameController;
   bool _nameEditPending = false;
   late TextEditingController _hpController;
@@ -157,6 +162,21 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
     super.dispose();
   }
 
+  /// FP-44: when another character is shown, drop the edit state of the
+  /// previous one. Without this, a name or HP typed without Enter kept its
+  /// "pending" mark, the box was not refilled, and the next keystroke wrote
+  /// the previous character's name into the new one.
+  void _onCharacterShown(Object character) {
+    if (identical(character, _shownCharacter)) return;
+    _shownCharacter = character;
+    _nameEditPending = false;
+    _hpEditPending = false;
+    _statMode = _StatMode.manual;
+    _poolValues = [];
+    _assignments.clear();
+    _rolledScores = [];
+  }
+
   @override
   TabTitle getTabTitle() => _tabTitle;
   @override
@@ -176,6 +196,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
         if (character == null) {
           return const Center(child: Text('No character selected.'));
         }
+        _onCharacterShown(character);
         return ValueListenableBuilder(
           valueListenable: loadedDataSet,
           builder: (context, dataset, _) {
@@ -827,7 +848,9 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 4),
           child: _StatScoreField(
-            key: ValueKey('stat_$statKey'),
+            // FP-44: one field per character, so text typed (not yet
+            // committed) for one character never shows for another.
+            key: ValueKey('stat_${identityHashCode(character)}_$statKey'),
             initialValue: base,
             onChanged: (newBase) {
               if (statObj != null) {

@@ -385,7 +385,8 @@ class ClassInfoTabState extends State<ClassInfoTab> {
                       SizedBox(
                         width: 48,
                         child: _HPField(
-                          key: ValueKey('hp_$i'),
+                          // FP-44: one field per character, so uncommitted text never carries over.
+                          key: ValueKey('hp_${identityHashCode(character)}_$i'),
                           value: hp,
                           min: 1,
                           max: hd,
