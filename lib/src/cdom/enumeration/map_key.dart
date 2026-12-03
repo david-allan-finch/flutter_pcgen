@@ -24,6 +24,9 @@ class MapKey<K, V> {
 
   MapKey._([this._name]);
 
+  /// A new map of this key's types with the entries of [m].
+  Map<K, V> copyMap(Map<dynamic, dynamic> m) => Map<K, V>.of(m.cast<K, V>());
+
   // Named factory for registration
   static MapKey<K, V> named<K, V>(String name) {
     final existing = _registry[name];

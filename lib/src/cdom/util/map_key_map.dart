@@ -59,4 +59,11 @@ class MapKeyMap {
   Set<MapKey<dynamic, dynamic>> getKeySet() => Set.unmodifiable(_map.keys);
 
   bool get isEmpty => _map.isEmpty;
+
+  /// A copy with its own inner maps, each of the same key and value types.
+  MapKeyMap copy() {
+    final c = MapKeyMap();
+    _map.forEach((k, v) => c._map[k] = k.copyMap(v));
+    return c;
+  }
 }

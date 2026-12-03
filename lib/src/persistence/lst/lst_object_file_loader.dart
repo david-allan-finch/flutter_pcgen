@@ -24,6 +24,7 @@ import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/lst/load_drop_report.dart';
 import 'package:flutter_pcgen/src/persistence/lst/lst_file_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/source_entry.dart';
+import 'package:flutter_pcgen/src/rules/context/runtime_reference_context.dart' show RuntimeReferenceContext;
 
 // Abstract base loader for CDOMObjects from LST files.
 // Handles .MOD / .COPY / .FORGET processing around a parseLine hook.
@@ -122,7 +123,12 @@ abstract class LstObjectFileLoader<T extends CDOMObject> {
     if (includeObject(source, obj)) {
       _storeObject(context, obj);
     } else {
+      // Java: excludedObjects.add(key) and context.getReferenceContext()
+      // .forget(obj). The port's loaders register an object before this
+      // check, so without the forget an excluded object stayed loaded.
       _excludedObjects.add(obj.getKeyName());
+      final ref = context.getReferenceContext();
+      if (ref is RuntimeReferenceContext) ref.forgetLoadable(obj);
     }
   }
 
@@ -156,17 +162,59 @@ abstract class LstObjectFileLoader<T extends CDOMObject> {
     _copyLineList.clear();
   }
 
+  /// Java LstObjectFileLoader.performCopy: `Base.COPY=New<tab>tokens`. The
+  /// copy is made from the base, the rest of the line is parsed onto it, and
+  /// it is completed (so INCLUDE/EXCLUDE apply to it).
   void _performCopy(LoadContext context, _ModEntry<T> me) {
     final lstLine = me.lstLine;
     final sepLoc = lstLine.indexOf(fieldSeparator);
     final name = sepLoc == -1 ? lstLine : lstLine.substring(0, sepLoc);
     final nameEnd = name.indexOf(copySuffix);
     final baseName = name.substring(0, nameEnd);
-    final copyName = name.substring(nameEnd + copySuffix.length);
-    final obj = getObjectKeyed(context, baseName);
-    if (obj == null) return;
-    // In full impl: context.performCopy(obj, copyName)
+    final copyName = name.substring(nameEnd + copySuffix.length + 1); // Java: + 6, past ".COPY="
+    final copy = _getCopy(context, baseName, copyName, me.source);
+    if (copy == null) return;
+    LoadDropReport.made('.COPY made', baseName);
+    context.setSourceURI(me.source.getURI());
+    if (sepLoc != -1) {
+      // Java: the line from the copy's name on ("New<tab>tokens").
+      final restOfLine = lstLine.substring(nameEnd + copySuffix.length + 1);
+      try {
+        parseLine(context, copy, restOfLine, me.source);
+      } catch (e) {
+        stderr.writeln('ERROR in .COPY of $baseName: $e');
+      }
+    }
+    completeObject(context, me.source, copy);
   }
+
+  /// Java getCopy: the base by getObjectKeyed (so an ability needs the
+  /// CATEGORY= form), then the copy. A missing base is logged unless the
+  /// copy is left out by INCLUDE/EXCLUDE.
+  T? _getCopy(LoadContext context, String baseName, String copyName, SourceEntry source) {
+    final base = getObjectKeyed(context, baseName);
+    if (base == null) {
+      LoadDropReport.drop('.COPY base not found', baseName);
+      final includeItems = source.getIncludeItems();
+      if (includeItems.isNotEmpty && !includeItems.contains(copyName)) return null;
+      if (source.getExcludeItems().contains(copyName)) return null;
+      // Errors.LstFileLoader.CopyObjectNotFound
+      PCGenLogging.errorPrint('PObject $baseName not found; .COPY skipped.');
+      return null;
+    }
+    final copy = copyObject(base, copyName);
+    if (copy == null) {
+      // Errors.LstFileLoader.CopyNotSupported
+      PCGenLogging.errorPrint('${base.runtimeType} clone error; .COPY of $baseName to $copyName skipped.');
+      LoadDropReport.drop('.COPY not supported', '${base.runtimeType}');
+    }
+    return copy;
+  }
+
+  /// Java AbstractReferenceContext.performCopy: a clone of [base] named
+  /// [copyName] (display name and KEY). Null for a type the loader cannot
+  /// copy. GenericLoader and AbilityLoader make it.
+  T? copyObject(T base, String copyName) => null;
 
   void _processMods(LoadContext context) {
     for (final entryList in _modEntryList) {

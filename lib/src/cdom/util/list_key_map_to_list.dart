@@ -74,5 +74,13 @@ class ListKeyMapToList {
 
   Set<ListKey<dynamic>> getKeySet() => Set.unmodifiable(_map.keys);
 
+  /// A copy with its own lists (the elements are shared), as Java's
+  /// ListKeyMapToList.addAllLists in CDOMObject.clone.
+  ListKeyMapToList copy() {
+    final c = ListKeyMapToList();
+    _map.forEach((k, v) => c._map[k] = v.toList());
+    return c;
+  }
+
   bool get isEmpty => _map.isEmpty;
 }

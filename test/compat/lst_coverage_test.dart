@@ -102,6 +102,10 @@ class SourceRow {
   /// `PCGen STUB` messages printed during this source's load -> count.
   final Map<String, int> stubPrints = {};
 
+  /// Copies the loaders made from `.COPY` lines during this source's load
+  /// (FP-15; LoadDropReport.made '.COPY made').
+  int copiesMade = 0;
+
   /// Class-file lines whose first field is SUBCLASS:, SUBCLASSLEVEL:,
   /// SUBSTITUTIONCLASS: or SUBSTITUTIONLEVEL:. The class loader strips only a
   /// CLASS: prefix, so each of these becomes a class with that literal name.
@@ -127,6 +131,7 @@ class SourceRow {
         'errors': errors, 'failedFiles': failedFiles, 'noLoaderTypes': noLoaderTypes,
         'loadThrew': loadThrew, 'notLoaded': notLoaded, 'drops': drops,
         'stubPrints': stubPrints, 'subclassLines': subclassLines,
+        'copiesMade': copiesMade,
       };
 }
 
@@ -295,6 +300,9 @@ void main() {
           final k = '$kind: $detail';
           row.drops[k] = (row.drops[k] ?? 0) + 1;
         };
+        LoadDropReport.madeListener = (kind, detail) {
+          if (kind == '.COPY made') row.copiesMade++;
+        };
         try {
           final loader = SourceFileLoader(delegate, [c], mode);
           await loader.run();
@@ -303,6 +311,7 @@ void main() {
           row.errors.add('load threw: $e');
         } finally {
           LoadDropReport.listener = null;
+          LoadDropReport.madeListener = null;
         }
         for (final line in printed.sublist(before)) {
           if (line.startsWith('PCGen STUB')) {
@@ -399,7 +408,6 @@ void main() {
         r.filesNoLoader == 0 &&
         r.unknownTokens.isEmpty &&
         r.errors.isEmpty &&
-        r.copyLines == 0 &&
         r.forgetLines == 0;
     bool noVisibleLoss(SourceRow r) =>
         oldRule(r) && r.dropCount == 0 && r.stubCount == 0 && r.subclassLines == 0;
@@ -468,7 +476,8 @@ void main() {
       ..writeln('| Distinct files failed (missing or unreadable) | $distinctFailed |')
       ..writeln('| Distinct files of a type the port has no loader for | $distinctNoLoader ($distinctNoLoaderLines lines) |')
       ..writeln('| Data lines in distinct files read | ${fsum((s) => s.lines)} |')
-      ..writeln('| .COPY lines (not applied by the port) | ${fsum((s) => s.copyLines)} |')
+      ..writeln('| .COPY lines | ${fsum((s) => s.copyLines)} |')
+      ..writeln('| Copies made (summed over loaded sources) | ${loadedRows.fold<int>(0, (a, r) => a + r.copiesMade)} |')
       ..writeln('| .MOD lines (applied only if the target is found) | ${fsum((s) => s.modLines)} |')
       ..writeln('| .FORGET lines (not applied by the port) | ${fsum((s) => s.forgetLines)} |')
       ..writeln('| Distinct tokens stored generically (EXTRA_TOKENS_MAP) | ${tokenSources.length} |')
@@ -596,6 +605,7 @@ void main() {
         'distinctNoLoaderLines': distinctNoLoaderLines,
         'lines': fsum((s) => s.lines),
         'copyLines': fsum((s) => s.copyLines),
+        'copiesMade': loadedRows.fold<int>(0, (a, r) => a + r.copiesMade),
         'modLines': fsum((s) => s.modLines),
         'forgetLines': fsum((s) => s.forgetLines),
         'distinctGenericTokens': tokenSources.length,

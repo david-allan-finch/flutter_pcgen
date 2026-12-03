@@ -64,5 +64,12 @@ class FactSetKeyMapToList {
 
   Set<FactSetKey<dynamic>> getKeySet() => Set.unmodifiable(_map.keys);
 
+  /// A copy with its own lists (the elements are shared).
+  FactSetKeyMapToList copy() {
+    final c = FactSetKeyMapToList();
+    _map.forEach((k, v) => c._map[k] = v.toList());
+    return c;
+  }
+
   bool get isEmpty => _map.isEmpty;
 }

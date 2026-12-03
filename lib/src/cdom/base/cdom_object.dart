@@ -412,7 +412,10 @@ abstract class CDOMObject extends ConcretePrereqObject
 
   // --- Clone support ---
 
-  /// Copies all key/value stores from this object into [copy].
+  /// Copies every key/value store of this object into [copy], as Java's
+  /// CDOMObject.clone: the copy gets its own maps and lists, so a later change
+  /// to one (a .COPY line's tokens, a .MOD) does not reach the other. The
+  /// elements themselves are shared, as in Java.
   void cloneTo(CDOMObject copy) {
     copy._displayName = _displayName;
     copy._sourceURI = _sourceURI;
@@ -420,8 +423,30 @@ abstract class CDOMObject extends ConcretePrereqObject
     if (_stringChar != null) copy._stringChar = Map.of(_stringChar!);
     if (_formulaChar != null) copy._formulaChar = Map.of(_formulaChar!);
     if (_variableChar != null) copy._variableChar = Map.of(_variableChar!);
-    if (_objectChar != null) copy._objectChar = Map.of(_objectChar!);
+    if (_objectChar != null) {
+      copy._objectChar = _objectChar!.map((k, v) => MapEntry(k, _copyValue(v)));
+    }
     if (_factChar != null) copy._factChar = Map.of(_factChar!);
+    if (_factSetChar != null) copy._factSetChar = _factSetChar!.copy();
+    if (_listChar != null) copy._listChar = _listChar!.copy();
+    if (_mapChar != null) copy._mapChar = _mapChar!.copy();
+    if (_listAssocChar != null) {
+      copy._listAssocChar = _listAssocChar!.map((k, v) =>
+          MapEntry(k, v.map((r, l) => MapEntry(r, l.toList()))));
+    }
+    copy.addAllPrerequisites(getPrerequisiteList());
+  }
+
+  /// A stored object value for a copy: a container the loaders fill later
+  /// (the generic token store, Map<String, List<String>>) gets its own copy;
+  /// a list or set keeps its element type; anything else is shared.
+  static dynamic _copyValue(dynamic v) {
+    if (v is Map<String, List<String>>) {
+      return <String, List<String>>{for (final e in v.entries) e.key: e.value.toList()};
+    }
+    if (v is List) return v.toList();
+    if (v is Set) return v.toSet();
+    return v;
   }
 
   // --- Identified / Loadable implementation ---

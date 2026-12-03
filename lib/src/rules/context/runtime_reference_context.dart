@@ -142,8 +142,15 @@ abstract class AbstractReferenceContext {
       getConstructed<Ability>(Ability, abilityRegistryKey(category, key));
 
   // Remove an object by its abbreviation; returns true if removed.
+  // Java's forget: the object is no longer constructed. It may be listed
+  // under more than one key (its name, then its KEY), so every entry that is
+  // this object goes.
   bool forgetLoadable<T extends Loadable>(T obj) {
-    return false; // stub
+    final byKey = _objectRegistry[obj.runtimeType];
+    if (byKey == null) return false;
+    final before = byKey.length;
+    byKey.removeWhere((_, v) => identical(v, obj));
+    return byKey.length != before;
   }
 
   // Returns the current source URI.

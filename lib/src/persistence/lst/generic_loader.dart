@@ -1371,6 +1371,18 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
     }
   }
 
+  /// Java RuntimeReferenceContext.performCopy: clone, then setName and
+  /// KEY_NAME to the copy's name. The clone is registered when the copy is
+  /// completed.
+  @override
+  T? copyObject(T base, String copyName) {
+    final copy = factory();
+    base.cloneTo(copy);
+    copy.setName(copyName);
+    copy.putString(StringKey.keyName, copyName);
+    return copy;
+  }
+
   @override
   T? getObjectKeyed(LoadContext context, String key) {
     return context.getReferenceContext().getAllConstructed<T>(T).cast<T?>().firstWhere(

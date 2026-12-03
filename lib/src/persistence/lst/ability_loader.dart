@@ -97,6 +97,15 @@ class AbilityLoader extends GenericLoader<Ability> {
     return null;
   }
 
+  /// The copy keeps the base's category (Java's clone copies it).
+  @override
+  Ability? copyObject(Ability base, String copyName) {
+    final copy = super.copyObject(base, copyName);
+    final cat = base.getCDOMCategory();
+    if (copy != null && cat != null) copy.setCDOMCategory(cat);
+    return copy;
+  }
+
   /// Java AbilityLoader.getMatchingObject: the ability with the same key in
   /// the same category.
   @override

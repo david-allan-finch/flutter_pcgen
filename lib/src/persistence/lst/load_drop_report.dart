@@ -13,6 +13,12 @@ class LoadDropReport {
   static LoadDropListener? listener;
 
   static void drop(String kind, String detail) => listener?.call(kind, detail);
+
+  /// Set only by the compatibility check: things the loaders made that Java
+  /// also makes (e.g. '.COPY made'), counted apart from the drops.
+  static LoadDropListener? madeListener;
+
+  static void made(String kind, String detail) => madeListener?.call(kind, detail);
 }
 
 /// The token name of a `NAME:value` field, for a drop report.
