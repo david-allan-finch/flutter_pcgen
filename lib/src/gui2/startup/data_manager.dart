@@ -13,7 +13,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:archive/archive_io.dart';
 import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:flutter_pcgen/src/gui2/startup/archive_paths.dart';
 import 'package:flutter_pcgen/src/gui2/startup/pack_metadata.dart';
 import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 
@@ -187,23 +189,45 @@ class DataManager {
 
   // ── Helpers ───────────────────────────────────────────────────────────────
 
-  Future<void> _extractZip(File zipFile, Directory dest) async {
+  Future<void> _extractZip(File zipFile, Directory dest) =>
+      extractPack(zipFile, dest);
+
+  /// Extracts a data pack into [dest] (FP-7). Every entry is checked first:
+  /// one that would land outside [dest] ("zip slip"), or in its characters
+  /// folder (on Windows the data root Documents\pcgen is the same folder as
+  /// Documents\PCGen, where the user's characters live), refuses the whole
+  /// pack before anything is written.
+  static Future<void> extractPack(File zipFile, Directory dest) async {
     final inputStream = InputFileStream(zipFile.path);
-    final archive = ZipDecoder().decodeStream(inputStream, throwOnError: true);
-    for (final file in archive) {
-      if (file.name == 'pack.json') continue; // metadata handled separately
-      final outPath = '${dest.path}/${file.name}';
-      if (file.isFile) {
-        final outFile = File(outPath);
-        await outFile.create(recursive: true);
-        final outStream = OutputFileStream(outPath);
-        file.writeContent(outStream);
-        await outStream.close();
-      } else {
-        await Directory(outPath).create(recursive: true);
+    try {
+      final archive = ZipDecoder().decodeStream(inputStream, throwOnError: true);
+      final entries = archive.files.where((f) => f.name != 'pack.json');
+      checkArchiveEntries(dest.path, entries.map((f) => f.name));
+      final characters = p.join(p.normalize(p.absolute(dest.path)), 'characters');
+      final intoCharacters = [
+        for (final f in entries)
+          if (p.equals(safeEntryPath(dest.path, f.name)!, characters) ||
+              p.isWithin(characters, safeEntryPath(dest.path, f.name)!))
+            f.name
+      ];
+      if (intoCharacters.isNotEmpty) {
+        throw UnsafeArchiveEntryException(intoCharacters, characters);
       }
+      for (final file in entries) {
+        final outPath = safeEntryPath(dest.path, file.name)!;
+        if (file.isFile) {
+          final outFile = File(outPath);
+          await outFile.create(recursive: true);
+          final outStream = OutputFileStream(outPath);
+          file.writeContent(outStream);
+          await outStream.close();
+        } else {
+          await Directory(outPath).create(recursive: true);
+        }
+      }
+    } finally {
+      await inputStream.close();
     }
-    await inputStream.close();
   }
 
   String _mb(int bytes) => (bytes / 1048576).toStringAsFixed(1);

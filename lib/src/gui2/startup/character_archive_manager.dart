@@ -9,7 +9,9 @@ import 'dart:io';
 import 'package:archive/archive_io.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:flutter_pcgen/src/gui2/startup/archive_paths.dart';
 import 'package:flutter_pcgen/src/gui2/startup/pack_metadata.dart';
+import 'package:flutter_pcgen/src/io/character_saver.dart';
 import 'package:flutter_pcgen/src/version.dart';
 
 class CharacterArchiveManager {
@@ -95,37 +97,49 @@ class CharacterArchiveManager {
 
   // ── Import ────────────────────────────────────────────────────────────────
 
-  /// Extract all .pcg files from [filePath] into the characters directory.
-  /// Returns the list of imported character names.
+  /// Extract all .pcg files from [filePath] into [destination], the folder the
+  /// user chose (FP-7: never a default folder). Entries that would land
+  /// outside it refuse the whole import before anything is written. An
+  /// existing file is not replaced unless [overwrite]; then its old content
+  /// is kept as <name>.bak. Without [overwrite] a free "_imported" name is
+  /// used. Returns the list of imported character names.
   Future<List<String>> import(
     String filePath, {
+    required String destination,
     bool overwrite = false,
     void Function(double? progress, String status)? onProgress,
   }) async {
     onProgress?.call(null, 'Reading archive…');
     final bytes = await File(filePath).readAsBytes();
     final archive = ZipDecoder().decodeBytes(bytes, throwOnError: true);
-    final dest = await charDir;
     final imported = <String>[];
 
     final pcgFiles = archive.files
         .where((f) => f.isFile && f.name.endsWith('.pcg'))
         .toList();
+    checkArchiveEntries(destination, pcgFiles.map((f) => f.name));
 
     for (var i = 0; i < pcgFiles.length; i++) {
       final entry = pcgFiles[i];
       onProgress?.call(i / pcgFiles.length, 'Importing ${entry.name}…');
-      final outFile = File(p.join(dest.path, entry.name));
-      if (outFile.existsSync() && !overwrite) {
-        // Avoid overwriting: add suffix
-        final base = p.basenameWithoutExtension(entry.name);
-        final renamed = File(p.join(dest.path, '${base}_imported.pcg'));
-        await renamed.writeAsBytes(entry.content as List<int>);
-        imported.add(base);
-      } else {
-        await outFile.writeAsBytes(entry.content as List<int>);
-        imported.add(p.basenameWithoutExtension(entry.name));
+      var outFile = File(safeEntryPath(destination, entry.name)!);
+      final base = p.basenameWithoutExtension(outFile.path);
+      if (outFile.existsSync()) {
+        if (overwrite) {
+          CharacterSaver.backupFor(outFile);
+        } else {
+          // Avoid overwriting: a free "_imported" name beside it
+          var n = 1;
+          do {
+            final suffix = n == 1 ? '_imported' : '_imported_$n';
+            outFile = File(p.join(outFile.parent.path, '$base$suffix.pcg'));
+            n++;
+          } while (outFile.existsSync());
+        }
       }
+      await outFile.parent.create(recursive: true);
+      await outFile.writeAsBytes(entry.content as List<int>);
+      imported.add(base);
     }
 
     onProgress?.call(1.0, 'Imported ${imported.length} character(s)');

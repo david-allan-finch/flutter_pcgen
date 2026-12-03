@@ -1,6 +1,7 @@
 // Character Archive screen — export all characters to .pcgch or import one.
 
 import 'dart:io';
+import 'package:file_selector/file_selector.dart' as fs;
 import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/gui2/startup/character_archive_manager.dart';
 import 'package:flutter_pcgen/src/gui2/startup/pack_metadata.dart';
@@ -92,10 +93,18 @@ class _CharacterArchiveScreenState extends State<CharacterArchiveScreen>
 
   Future<void> _doImport() async {
     if (_importPath == null) return;
+    // FP-7: the characters go only into a folder the user chooses.
+    final destination = await fs.getDirectoryPath(
+      initialDirectory: await CharacterArchiveManager.charDir
+          .then((d) => d.path, onError: (_) => null),
+      confirmButtonText: 'Import here',
+    );
+    if (destination == null) return;
     setState(() { _importProgress = null; _importStatus = 'Importing…'; });
     try {
       final names = await _mgr.import(
         _importPath!,
+        destination: destination,
         overwrite: _overwrite,
         onProgress: (p, s) {
           if (mounted) setState(() { _importProgress = p; _importStatus = s; });

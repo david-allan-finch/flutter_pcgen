@@ -55,8 +55,11 @@ void main() {
       ..writeAsBytesSync(bytes.sublist(0, bytes.length ~/ 2));
 
     await expectLater(
-        CharacterArchiveManager().import(cut.path),
+        CharacterArchiveManager()
+            .import(cut.path, destination: p.join(tmp.path, 'chosen')),
         throwsA(isA<ArchiveException>()));
+    expect(Directory(p.join(tmp.path, 'chosen')).existsSync(), isFalse,
+        reason: 'nothing is written from a damaged archive');
   });
 
   test('readPackMetadata reads pack.json from a .pcglst', () async {
