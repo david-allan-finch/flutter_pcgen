@@ -42,6 +42,10 @@ class FakeUi implements SaveUi {
 
   @override
   void showError(String message) => errors.add(message);
+
+  final infos = <String>[];
+  @override
+  void showInfo(String message) => infos.add(message);
 }
 
 class FakeChar implements SaveTarget {
@@ -346,6 +350,25 @@ void main() {
       expect(other.readAsStringSync(), 'other java text');
       expect(ui.asked, isEmpty, reason: 'Other.pcgft did not exist');
       expect(java.readAsStringSync(), 'java text');
+      // R2: the user is told where the save went and that the .pcg is untouched.
+      expect(ui.infos.single,
+          'Saved as Other.pcgft. The PCGen file Other.pcg was not changed.');
+    });
+
+    test('Save As to a new .pcg name says the port saves .pcgft (R2)', () async {
+      final c = FakeChar('Tordek', 'port');
+      ui.choices.add(p.join(tmp.path, 'c', 'New.pcg'));
+      final path = await track(saver.saveAs(c));
+      expect(path, p.join(tmp.path, 'c', 'New.pcgft'));
+      expect(File(p.join(tmp.path, 'c', 'New.pcg')).existsSync(), isFalse);
+      expect(ui.infos.single, contains('Saved as New.pcgft'));
+    });
+
+    test('Save As to a .pcgft name shows no extra message (R2)', () async {
+      final c = FakeChar('Tordek', 'port');
+      ui.choices.add(p.join(tmp.path, 'c', 'Plain.pcgft'));
+      await track(saver.saveAs(c));
+      expect(ui.infos, isEmpty);
     });
 
     test('Save New Version from a .pcg writes a .pcgft beside it', () async {

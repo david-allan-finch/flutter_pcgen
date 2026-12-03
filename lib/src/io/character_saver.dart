@@ -36,6 +36,9 @@ abstract interface class SaveUi {
 
   /// Tells the user something went wrong.
   void showError(String message);
+
+  /// Tells the user something worth knowing that is not an error (FP-30 R2).
+  void showInfo(String message);
 }
 
 /// What the saver needs from a character.
@@ -169,6 +172,14 @@ class CharacterSaver {
         // Only a written file becomes the character's file.
         if (extension == saveExtension) c.filePath = path;
         lastDirectory = p.dirname(path);
+        // FP-30 R2: a PCGen .pcg name was given; say where the save went.
+        if (path != chosen && _ext(chosen) == 'pcg') {
+          ui.showInfo(File(chosen).existsSync()
+              ? 'Saved as ${p.basename(path)}. The PCGen file '
+                  '${p.basename(chosen)} was not changed.'
+              : 'Saved as ${p.basename(path)}: the port saves '
+                  '.$saveExtension files, never .pcg.');
+        }
         return path;
       }
       // The text could not be built (already reported): asking for another
