@@ -17,6 +17,7 @@
 //
 // Translation of pcgen.system.CharacterManager
 
+import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/player_character.dart';
 import 'package:flutter_pcgen/src/facade/core/character_facade.dart';
 import 'package:flutter_pcgen/src/facade/core/data_set_facade.dart';
@@ -101,6 +102,10 @@ final class CharacterManager {
       'equippedSlots': <String, String>{},
       'carriedItems': <String>[],
       'abilityChoices': <String, String>{},
+      // The game mode of the data it is made with, as Java's PC has
+      // (written as GAMEMODE). Without it the writer fell back to 35e.
+      if (dataset is DataSet && dataset.gameModeStr.isNotEmpty)
+        'gameMode': dataset.gameModeStr,
     });
     // Wire the dataset so _rebuild() works immediately (race bonuses, feat
     // bonuses, etc. take effect as soon as the user makes selections).

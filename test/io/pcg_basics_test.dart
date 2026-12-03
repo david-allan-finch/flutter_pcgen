@@ -5,8 +5,10 @@
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/character_file_io.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
+import 'package:flutter_pcgen/src/system/character_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// The lines of [text] that start with `TAG:` for one of [tags], in order.
@@ -316,6 +318,43 @@ void main() {
       final out = PCGCharacterIO.write(c);
       expect(linesFor(out, ['CLASS']).singleWhere((l) => l.startsWith('CLASS:Wizard')), contains('|SKILLPOOL:0|'));
       expect(linesFor(out, ['CLASSABILITIESLEVEL']).singleWhere((l) => l.startsWith('CLASSABILITIESLEVEL:Wizard')), endsWith('SKILLSREMAINING:0'));
+    });
+  });
+
+  group('GAMEMODE comes from the loaded game mode', () {
+    // Java: appendGameModeLine writes getGameMode().getName(), the game mode
+    // of the character's loaded data. The port's DataSet.gameModeStr is
+    // GameMode.getName() (source_file_loader.dart).
+    DataSet pathfinder() => DataSet()..gameModeStr = 'Pathfinder';
+
+    test('a new Pathfinder character is saved as Pathfinder, not 35e', () {
+      final c = CharacterManager.createNewCharacter(null, pathfinder())
+          as CharacterFacadeImpl;
+      final before = loadedDataSet.value;
+      try {
+        loadedDataSet.value = null; // the character alone decides
+        expect(linesFor(CharacterFileIO.saveText(c), ['GAMEMODE']), ['GAMEMODE:Pathfinder']);
+        loadedDataSet.value = pathfinder();
+        expect(linesFor(CharacterFileIO.saveText(c), ['GAMEMODE']), ['GAMEMODE:Pathfinder']);
+      } finally {
+        loadedDataSet.value = before;
+        CharacterManager.closeCharacter(c);
+      }
+    });
+
+    test('a save writes the loaded game mode', () {
+      final before = loadedDataSet.value;
+      loadedDataSet.value = pathfinder();
+      try {
+        final c = PCGCharacterIO.read('PCGVERSION:2.0\n');
+        expect(linesFor(CharacterFileIO.saveText(c), ['GAMEMODE']), ['GAMEMODE:Pathfinder']);
+      } finally {
+        loadedDataSet.value = before;
+      }
+    });
+
+    test('with no data set and no GAMEMODE read, the old default 35e stays', () {
+      expect(linesFor(roundTrip('PCGVERSION:2.0\n'), ['GAMEMODE']), ['GAMEMODE:35e']);
     });
   });
 

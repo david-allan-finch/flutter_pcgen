@@ -50,9 +50,11 @@ class CharacterFileIO {
         return null; // drop non-serialisable items
       }).where((e) => e != null).toList();
 
-  /// Sync the currently loaded dataset's campaign names onto [character] so
-  /// that write() can reproduce the full CAMPAIGN: header section.
-  static void _syncCampaignNames(CharacterFacadeImpl character) {
+  /// Sync the currently loaded dataset's campaign KEYS and game mode onto
+  /// [character], as Java writes them from the character's loaded data
+  /// (PCGVer2Creator appendCampaignLine: campaign.getKeyName();
+  /// appendGameModeLine: getGameMode().getName()).
+  static void _syncFromLoadedDataSet(CharacterFacadeImpl character) {
     final dataset = loadedDataSet.value;
     if (dataset == null) return;
     final names = dataset.campaigns
@@ -60,14 +62,18 @@ class CharacterFileIO {
         .where((n) => n.isNotEmpty)
         .toList();
     if (names.isNotEmpty) character.setActiveCampaignNames(names);
+    if (dataset.gameModeStr.isNotEmpty) {
+      character.toJson()['gameMode'] = dataset.gameModeStr;
+    }
   }
 
   /// The exact text every save writes for [character]: the loaded dataset's
-  /// campaign names are synced onto it, then it is written in PCG v2 format.
+  /// campaign keys and game mode are synced onto it, then it is written in
+  /// PCG v2 format.
   /// Public so the compatibility check (test/compat) goes through the same
   /// step as a real save without touching the disk.
   static String saveText(CharacterFacadeImpl character) {
-    _syncCampaignNames(character);
+    _syncFromLoadedDataSet(character);
     return PCGCharacterIO.write(character);
   }
 
