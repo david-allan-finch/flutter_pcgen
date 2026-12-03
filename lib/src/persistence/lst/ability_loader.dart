@@ -20,7 +20,9 @@ import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/ability_category.dart';
 import 'package:flutter_pcgen/src/rules/context/load_context.dart';
+import 'package:flutter_pcgen/src/rules/context/runtime_reference_context.dart' show abilityRegistryKey;
 import 'package:flutter_pcgen/src/persistence/lst/generic_loader.dart';
+import 'package:flutter_pcgen/src/persistence/lst/load_drop_report.dart';
 import 'package:flutter_pcgen/src/persistence/lst/source_entry.dart';
 
 /// Loads Ability objects from LST files.
@@ -54,37 +56,41 @@ class AbilityLoader extends GenericLoader<Ability> {
         : (AbilityCategory.getCategory(categoryToken) ??
             AbilityCategory(categoryToken));
 
-    // Abilities are kept apart by category + key, as Java's per-category
-    // manufacturers keep them (FP-46): "Fighter" CATEGORY:Class and
-    // "Fighter" CATEGORY:Special Ability are two abilities. A second line with
-    // the same key in the same category still merges into the first (port
-    // behaviour; Java keeps the first and reports the duplicate).
-    Ability anAbility;
-    bool isNew = false;
+    // As Java's AbilityLoader.parseLine: a line makes a new Ability (only a
+    // .MOD passes [ability] in). It is kept by category + key, as Java's
+    // per-category manufacturers keep it (FP-46): "Fighter" CATEGORY:Class
+    // and "Fighter" CATEGORY:Special Ability are two abilities. Before FP-46
+    // a line merged into any ability registered under its display name, so
+    // e.g. every "Poison" special ability became one object.
     if (ability != null) {
-      anAbility = ability;
-    } else {
-      final existing = context.getReferenceContext()
-          .getConstructedAbility(category, name);
-      if (existing != null) {
-        anAbility = existing;
-      } else {
-        anAbility = Ability();
-        isNew = true;
+      ability.setName(name);
+      ability.setSourceURI(source.getURI());
+      for (final token in remaining) {
+        processToken(context, ability, source, token);
       }
+      completeObject(context, source, ability);
+      return null;
     }
 
+    final anAbility = Ability();
     anAbility.setName(name);
     anAbility.setSourceURI(source.getURI());
-
-    if (isNew) {
-      if (category != null) anAbility.setCDOMCategory(category);
-      context.getReferenceContext().register(anAbility);
-    }
-
+    if (category != null) anAbility.setCDOMCategory(category);
     for (final token in remaining) {
       processToken(context, anAbility, source, token);
     }
+
+    // Registered under its final key (Java registers first and the KEY token
+    // re-keys it, reassociateKey). With the same category + key already
+    // there, the first one stays and this one is dropped, as Java's
+    // storeObject does for an object with no later SOURCEDATE (the port does
+    // not read SOURCEDATE).
+    final ref = context.getReferenceContext();
+    if (ref.getConstructedAbility(category, anAbility.getKeyName()) != null) {
+      LoadDropReport.drop('Ability duplicate (first kept)', abilityRegistryKey(category, anAbility.getKeyName()));
+      return null;
+    }
+    ref.register(anAbility);
 
     completeObject(context, source, anAbility);
     return null;

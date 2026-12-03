@@ -16,6 +16,7 @@ import 'package:flutter_pcgen/src/persistence/lst/ability_category_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/ability_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/lst/generic_loader.dart';
+import 'package:flutter_pcgen/src/persistence/lst/load_drop_report.dart';
 import 'package:flutter_pcgen/src/rules/context/runtime_load_context.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -92,12 +93,35 @@ void main() {
       expect(ds.findAbility('No Such Category', 'Fighter'), isNull);
     });
 
-    test('a second line in the same category still merges into the first', () async {
-      final (ctx, ds) = await load(['Fighter\tCATEGORY:Class\tTYPE:A\n', 'Fighter\tCATEGORY:Class\tTYPE:B\n']);
+    test('a second line with the same category + key: the first is kept (Java storeObject)', () async {
+      final drops = <String>[];
+      final before = LoadDropReport.listener;
+      LoadDropReport.listener = (kind, detail) { if (kind == 'Ability duplicate (first kept)') drops.add(detail); };
+      try {
+        final (ctx, ds) = await load(['Fighter\tCATEGORY:Class\tTYPE:A\n', 'fighter\tCATEGORY:Class\tTYPE:B\n']);
+        final all = ctx.getReferenceContext().getAllConstructed<Ability>(Ability);
+        expect(all, hasLength(1));
+        expect(ds.findAbility('Class', 'Fighter')!.isType('A'), isTrue);
+        expect(ds.findAbility('Class', 'Fighter')!.isType('B'), isFalse);
+        expect(drops, hasLength(1));
+      } finally {
+        LoadDropReport.listener = before;
+      }
+    });
+
+    test('lines with one display name and different KEYs stay apart, each listed once', () async {
+      // Before FP-46 every "Poison" line merged into one object, registered
+      // again under each KEY.
+      final (ctx, ds) = await load([
+        'Poison\tKEY:Spider ~ Poison\tCATEGORY:Special Ability\tTYPE:Spider\n'
+            'Poison\tKEY:Snake ~ Poison\tCATEGORY:Special Ability\tTYPE:Snake\n'
+      ]);
       final all = ctx.getReferenceContext().getAllConstructed<Ability>(Ability);
-      expect(all, hasLength(1));
-      expect(ds.findAbility('Class', 'Fighter')!.isType('A'), isTrue);
-      expect(ds.findAbility('Class', 'Fighter')!.isType('B'), isTrue);
+      expect(all, hasLength(2));
+      expect(all.map((a) => a.getKeyName()).toSet(), {'Spider ~ Poison', 'Snake ~ Poison'});
+      expect(ds.findAbility('Special Ability', 'Spider ~ Poison')!.isType('Snake'), isFalse);
+      expect(ds.findAbility('Special Ability', 'Snake ~ Poison')!.isType('Snake'), isTrue);
+      expect(ds.findAbility('Special Ability', 'Poison'), isNull);
     });
   });
 
