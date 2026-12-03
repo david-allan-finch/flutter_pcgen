@@ -4,7 +4,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
+import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
+import 'package:flutter_pcgen/src/facade/core/character_facade.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/character_text_export.dart';
@@ -35,6 +37,9 @@ class CharacterSheetPanel extends StatelessWidget {
 class _CharacterSheetView extends StatelessWidget {
   final dynamic character;
   const _CharacterSheetView({required this.character});
+
+  /// The shown character's own data set (FP-47).
+  DataSet? get _ds => dataSetFor(character is CharacterFacade ? character as CharacterFacade : null);
 
   @override
   Widget build(BuildContext context) {
@@ -112,7 +117,7 @@ class _CharacterSheetView extends StatelessWidget {
 
   Future<void> _exportAndOpen(BuildContext ctx, CharacterFacadeImpl pc) async {
     try {
-      final dataset = loadedDataSet.value;
+      final dataset = dataSetFor(pc);
       final action = CharacterExportAction(pc, dataset: dataset);
       final path = await action.exportToTempFile();
       if (!ctx.mounted) return;
@@ -192,7 +197,7 @@ class _CharacterSheetView extends StatelessWidget {
 
     // Use the facade's getModTotal / getEffectiveScore which reads from the
     // bonus accumulator — correct for all game systems.
-    final dataset = loadedDataSet.value;
+    final dataset = _ds;
     final statObjects = dataset?.stats ?? [];
 
     int _effectiveTotal(String abbr) {
@@ -395,7 +400,7 @@ class _CharacterSheetView extends StatelessWidget {
     int conMod = 0;
     try {
       conMod = _tryGet(() => (character as dynamic).getModTotal(
-        loadedDataSet.value?.stats.firstWhere(
+        _ds?.stats.firstWhere(
           (s) => s.getKeyName().toUpperCase() == 'CON',
           orElse: () => throw Exception(),
         ),
@@ -458,7 +463,7 @@ class _CharacterSheetView extends StatelessWidget {
   }
 
   Widget _skillsCard(BuildContext context, ThemeData theme, Map data) {
-    final dataset = loadedDataSet.value;
+    final dataset = _ds;
     final skills = (dataset?.skills ?? []);
     if (skills.isEmpty) return const SizedBox.shrink();
 
@@ -556,7 +561,7 @@ class _CharacterSheetView extends StatelessWidget {
   static const _naturalAttackSlots = {'Natural-Primary', 'Natural-Secondary'};
 
   Widget _weaponsCard(BuildContext context, ThemeData theme, Map data) {
-    final dataset = loadedDataSet.value;
+    final dataset = _ds;
     final equippedSlots = data['equippedSlots'] as Map? ?? {};
     final weapons = <_WeaponEntry>[];
 
@@ -828,7 +833,7 @@ class _CharacterSheetView extends StatelessWidget {
   }
 
   Widget _armorCard(BuildContext context, ThemeData theme, Map data) {
-    final dataset = loadedDataSet.value;
+    final dataset = _ds;
     if (dataset == null) return const SizedBox.shrink();
 
     final equippedSlots = data['equippedSlots'] as Map? ?? {};
@@ -1007,7 +1012,7 @@ class _CharacterSheetView extends StatelessWidget {
       );
 
   Widget _featsCard(BuildContext context, ThemeData theme, Map data) {
-    final dataset = loadedDataSet.value;
+    final dataset = _ds;
     final selected = data['selectedAbilities'] as Map? ?? {};
     final featKeys = (selected['FEAT'] as List?)?.cast<String>() ?? [];
     final others = <String, List<String>>{};

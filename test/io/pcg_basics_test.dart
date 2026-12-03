@@ -335,16 +335,11 @@ void main() {
       ds.campaigns.add(Campaign()
         ..setKeyName('CMP_SRD35_MONSTERS')
         ..setDisplayName('3.5 RSRD Monsters'));
-      final before = loadedDataSet.value;
-      loadedDataSet.value = ds;
-      try {
-        final out = CharacterFileIO.saveText(
-            PCGCharacterIO.read('${header}CAMPAIGN:3.5 RSRD Basics\n'));
-        expect(linesFor(out, ['CAMPAIGN']),
-            ['CAMPAIGN:CMP_SRD35_BASICS|CAMPAIGN:CMP_SRD35_MONSTERS']);
-      } finally {
-        loadedDataSet.value = before;
-      }
+      // FP-47: the character's own data set, not the shown one.
+      final out = CharacterFileIO.saveText(
+          PCGCharacterIO.read('${header}CAMPAIGN:3.5 RSRD Basics\n', dataset: ds));
+      expect(linesFor(out, ['CAMPAIGN']),
+          ['CAMPAIGN:CMP_SRD35_BASICS|CAMPAIGN:CMP_SRD35_MONSTERS']);
     });
   });
 
@@ -409,20 +404,16 @@ void main() {
       }
     });
 
-    test('a save writes the loaded game mode key', () {
-      final before = loadedDataSet.value;
-      try {
-        loadedDataSet.value = pathfinder();
-        final c = PCGCharacterIO.read('PCGVERSION:2.0\nGAMEMODE:Pathfinder_RPG\n');
-        expect(linesFor(CharacterFileIO.saveText(c), ['GAMEMODE']), ['GAMEMODE:Pathfinder_RPG']);
-        loadedDataSet.value = DataSet()
-          ..gameModeStr = 'Fantasy_Craft'
-          ..gameModeKey = 'FantasyCraft';
-        expect(linesFor(CharacterFileIO.saveText(PCGCharacterIO.read('PCGVERSION:2.0\n')),
-            ['GAMEMODE']), ['GAMEMODE:FantasyCraft']);
-      } finally {
-        loadedDataSet.value = before;
-      }
+    test('a save writes the game mode key of the character\'s own data set '
+        '(FP-47)', () {
+      final c = PCGCharacterIO.read('PCGVERSION:2.0\nGAMEMODE:Pathfinder_RPG\n',
+          dataset: pathfinder());
+      expect(linesFor(CharacterFileIO.saveText(c), ['GAMEMODE']), ['GAMEMODE:Pathfinder_RPG']);
+      final fc = DataSet()
+        ..gameModeStr = 'Fantasy_Craft'
+        ..gameModeKey = 'FantasyCraft';
+      expect(linesFor(CharacterFileIO.saveText(PCGCharacterIO.read('PCGVERSION:2.0\n', dataset: fc)),
+          ['GAMEMODE']), ['GAMEMODE:FantasyCraft']);
     });
 
     test('a game mode with no key writes its name', () {

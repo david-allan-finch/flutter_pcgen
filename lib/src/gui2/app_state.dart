@@ -6,15 +6,53 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/facade/core/character_facade.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 
-/// The dataset for the currently-viewed character.
-/// Switches automatically when you switch between open characters so the
-/// UI tabs always show data relevant to the character being edited.
+/// The dataset of the character being shown (FP-47).
 ///
-/// Previously this was a single global dataset for the whole app. It is now
-/// per-character-view: the registry (datasetRegistry) holds one DataSet per
-/// game mode, and this notifier reflects whichever one the active character uses.
+/// While a character is current this is always that character's own data
+/// set ([dataSetFor]); only selecting a character changes it
+/// (PCGenFrame.setCharacter). Loading sources for another character fills
+/// [datasetRegistry] and leaves this alone, so a shown character is never
+/// redrawn with another game mode's data. With no character current it is
+/// the sources the user loaded last ([lastLoadedDataSet]).
+///
+/// Code that works on a given character (save, export, sheets) asks
+/// [dataSetFor] for that character instead of reading this.
 final ValueNotifier<DataSet?> loadedDataSet = ValueNotifier(null);
+
+/// The sources the user loaded last (source dialog or a character's
+/// sources): what a new character is made with (FP-47).
+DataSet? lastLoadedDataSet;
+
+/// [character]'s own data set (Java: each PC holds its own): the one it
+/// was loaded or made with, else the registry's set for its game mode,
+/// else null. Never another character's data (FP-47).
+DataSet? dataSetFor(CharacterFacade? character) {
+  if (character is! CharacterFacadeImpl) return null;
+  final own = character.dataSet;
+  if (own != null) return own;
+  return datasetRegistry[character.getGameMode().toLowerCase()];
+}
+
+/// Select [character] (null: none): it becomes [currentCharacter], and the
+/// shown data set becomes its own ([dataSetFor]), or with none selected the
+/// sources loaded last. Never another character's data (FP-47).
+void showCharacter(CharacterFacade? character) {
+  currentCharacter.value = character;
+  loadedDataSet.value = character == null ? lastLoadedDataSet : dataSetFor(character);
+}
+
+/// Record sources just loaded for [gameMode] from [campaignNames]: the
+/// registry and [lastLoadedDataSet]. The shown data set changes only when no
+/// character is selected; a selected character keeps its own (FP-47).
+void registerLoadedSources(String gameMode, DataSet dataset, Iterable<String> campaignNames) {
+  final key = gameMode.toLowerCase();
+  datasetRegistry[key] = dataset;
+  datasetRegistryCampaigns[key] = campaignNames.map((c) => c.toLowerCase()).toSet();
+  lastLoadedDataSet = dataset;
+  if (currentCharacter.value == null) loadedDataSet.value = dataset;
+}
 
 /// Registry of loaded DataSets keyed by game mode name (lower-case).
 /// Once a game mode's sources are loaded they stay in memory so switching

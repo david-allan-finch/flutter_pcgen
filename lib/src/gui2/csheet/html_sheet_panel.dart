@@ -98,7 +98,7 @@ class _HtmlSheetPanelState extends State<HtmlSheetPanel> {
   /// Returns the preview directory from the active game mode's PREVIEWDIR,
   /// falling back to ConfigurationSettings if not set.
   String _resolvePreviewDir() {
-    final ds = loadedDataSet.value;
+    final ds = dataSetFor(currentCharacter.value) ?? loadedDataSet.value; // FP-47
     if (ds != null) {
       final gm = SystemCollections.getGameModeNamed(ds.gameModeStr);
       final gmDir = gm?.getPreviewDir() ?? '';
@@ -139,7 +139,7 @@ class _HtmlSheetPanelState extends State<HtmlSheetPanel> {
   /// discovered template if PREVIEWSHEET is not set.
   String? _defaultTemplatePath() {
     if (_templates.isEmpty) return null;
-    final ds = loadedDataSet.value;
+    final ds = dataSetFor(currentCharacter.value) ?? loadedDataSet.value; // FP-47
     if (ds != null) {
       final gm     = SystemCollections.getGameModeNamed(ds.gameModeStr);
       final sheet  = gm?.getPreviewSheet() ?? '';
@@ -170,7 +170,7 @@ class _HtmlSheetPanelState extends State<HtmlSheetPanel> {
       if (_mobileCtrl != null) {
         // Mobile: WebView needs an HTML string
         final html = await Future(() =>
-            CharacterExportAction(pc, dataset: loadedDataSet.value)
+            CharacterExportAction(pc, dataset: dataSetFor(pc))
                 .executeFromTemplate(template));
         if (!mounted || _selectedPath != template) return;
         _lastRenderKey = key;
@@ -179,7 +179,7 @@ class _HtmlSheetPanelState extends State<HtmlSheetPanel> {
       } else {
         // Desktop: FTL engine writes directly into FtlWidgetSink — no HTML string
         final widget = await Future(() {
-          final ctx  = PcgenTokenContext(pc, loadedDataSet.value);
+          final ctx  = PcgenTokenContext(pc, dataSetFor(pc));
           ctx.vars['gamemodename'] = pc.getGameMode();
           final sink = FtlWidgetSink(pc: pc);
           FtlEngine().renderFileToSink(template, ctx, sink);

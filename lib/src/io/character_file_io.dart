@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
+import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/character_saver.dart';
@@ -50,14 +51,15 @@ class CharacterFileIO {
         return null; // drop non-serialisable items
       }).where((e) => e != null).toList();
 
-  /// Sync the currently loaded dataset's campaign KEYS and game mode onto
-  /// [character], as Java writes them from the character's loaded data
+  /// Sync [character]'s own data set's campaign KEYS and game mode onto it
+  /// (FP-47: never another character's), as Java writes them from the
+  /// character's loaded data
   /// (PCGVer2Creator appendCampaignLine: campaign.getKeyName();
   /// appendGameModeLine: getGameMode().getName(), which is the GAMEMODEKEY
   /// when the game mode has one, e.g. Pathfinder_RPG).
-  static void _syncFromLoadedDataSet(CharacterFacadeImpl character) {
-    final dataset = loadedDataSet.value;
-    if (dataset == null) return;
+  static void _syncFromOwnDataSet(CharacterFacadeImpl character) {
+    final dataset = dataSetFor(character);
+    if (dataset == null) return; // nothing loaded for it: keep what it has
     final names = dataset.campaigns
         .map((c) => c.getKeyName() as String? ?? '')
         .where((n) => n.isNotEmpty)
@@ -68,13 +70,13 @@ class CharacterFileIO {
     }
   }
 
-  /// The exact text every save writes for [character]: the loaded dataset's
+  /// The exact text every save writes for [character]: its own data set's
   /// campaign keys and game mode are synced onto it, then it is written in
   /// PCG v2 format.
   /// Public so the compatibility check (test/compat) goes through the same
   /// step as a real save without touching the disk.
   static String saveText(CharacterFacadeImpl character) {
-    _syncFromLoadedDataSet(character);
+    _syncFromOwnDataSet(character);
     return PCGCharacterIO.write(character);
   }
 
@@ -114,13 +116,17 @@ class CharacterFileIO {
 
   /// Load a character from [path].
   /// Supports both PCG v2 format (Java PCGen compatible) and legacy JSON.
-  /// Reconstructs live object references via [loadedDataSet] if available.
-  static Future<CharacterFacadeImpl?> load(String path) async {
+  /// Reconstructs live object references via [dataset], the data set of
+  /// the file's game mode (FP-47). Without one, the shown data set is used
+  /// only when [fallbackToShown] (the app passes false: a character whose
+  /// sources are not loaded is opened with none, not with another's).
+  static Future<CharacterFacadeImpl?> load(String path,
+      {DataSet? dataset, bool fallbackToShown = true}) async {
     try {
       final file = File(path);
       if (!file.existsSync()) return null;
       final content = await file.readAsString();
-      final dataset = loadedDataSet.value;
+      if (fallbackToShown) dataset ??= loadedDataSet.value;
 
       CharacterFacadeImpl character;
       if (PCGCharacterIO.isPCGFormat(content)) {

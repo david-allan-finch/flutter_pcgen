@@ -82,6 +82,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   bool _bonusDirty = true; // rebuild on next access
   dynamic _dataset; // cached dataset reference for incremental rebuilds
 
+  /// The data set this character was loaded or made with (FP-47: each
+  /// character keeps its own, as Java's PlayerCharacter does).
+  DataSet? get dataSet => _dataset is DataSet ? _dataset as DataSet : null;
+
   /// Maps stat abbreviation (e.g. 'STR') → stat key name (e.g. 'Strength').
   /// Built from dataset.stats in rebuildBonuses so _statModByAbb can resolve.
   final Map<String, String> _abbToStatKey = {};

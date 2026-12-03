@@ -150,13 +150,14 @@ class PCGenFrameState extends State<PCGenFrame> {
         (neededCampaigns.isEmpty || neededCampaigns == cachedCampaigns);
 
     if (datasetRegistry.containsKey(gameModeKey) && cacheMatches) {
-      // 1. Correct dataset already loaded — reuse instantly.
-      loadedDataSet.value = datasetRegistry[gameModeKey];
+      // 1. Correct dataset already loaded — reuse instantly. The shown data
+      // set changes only when the character is selected (FP-47).
     } else {
       // 2. Need to load (or reload) sources for this character.
       if (matched.isNotEmpty) {
         await _loadSourcesWithOverlay(matched, gameModeName);
-        // _loadSources stores the result in the registry and updates loadedDataSet.
+        // _loadSources stores the result in the registry (FP-47: it does not
+        // change what the current character shows).
       } else {
         // Named campaigns not found locally — try the best available fallback
         // for this game mode (e.g. proprietary "Dungeons & Dragons - Core Books"
@@ -192,7 +193,10 @@ class PCGenFrameState extends State<PCGenFrame> {
     }
 
     if (!mounted) return;
-    final character = await CharacterFileIO.load(path);
+    // The character is built with its own game mode's data set, never with
+    // whatever another character shows (FP-47).
+    final character = await CharacterFileIO.load(path,
+        dataset: datasetRegistry[gameModeKey], fallbackToShown: false);
     if (character != null) {
       CharacterManager.getCharacters().addElement(character);
       setCharacter(character);
@@ -257,15 +261,10 @@ class PCGenFrameState extends State<PCGenFrame> {
 
   void setCharacter(CharacterFacade? character) {
     _currentCharacterRef.set(character);
-    currentCharacter.value = character;
-    // Switch loadedDataSet to this character's game mode dataset so all UI
-    // tabs show data relevant to the character currently being viewed/edited.
-    if (character is CharacterFacadeImpl) {
-      final key = character.getGameMode().toLowerCase();
-      if (datasetRegistry.containsKey(key)) {
-        loadedDataSet.value = datasetRegistry[key];
-      }
-    }
+    // The shown data set is always this character's own (FP-47): every tab
+    // then shows and computes with the selected character's game mode. With
+    // no character, it is the sources loaded last.
+    showCharacter(character);
     _updateTitle();
   }
 
@@ -282,8 +281,9 @@ class PCGenFrameState extends State<PCGenFrame> {
   }
 
   void createNewCharacter(dynamic dataset) {
-    // Use loadedDataSet if no explicit dataset given.
-    final ds = dataset ?? loadedDataSet.value;
+    // The sources the user loaded last (FP-47), not the data set the shown
+    // character happens to use.
+    final ds = dataset ?? lastLoadedDataSet ?? loadedDataSet.value;
     if (ds == null) {
       _showInfo('Load sources before creating a character.');
       return;
@@ -585,11 +585,8 @@ class PCGenFrameState extends State<PCGenFrame> {
     await loader.run();
     final dataset = loader.getDataSetFacade();
     if (dataset != null) {
-      final key = gameModeName.toLowerCase();
-      datasetRegistry[key] = dataset;
-      datasetRegistryCampaigns[key] =
-          campaigns.map((c) => c.getDisplayName().toLowerCase()).toSet();
-      loadedDataSet.value = dataset;
+      // A shown character keeps its own data set (FP-47).
+      registerLoadedSources(gameModeName, dataset, campaigns.map((c) => c.getDisplayName()));
       GenericLoader.flushUnknownTagReport();
     }
   }
