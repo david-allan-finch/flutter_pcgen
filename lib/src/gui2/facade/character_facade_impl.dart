@@ -1310,8 +1310,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           for (final ref in autoAbilities) {
             // The port saved domain grants under Special Ability before
             // FP-46; one in another category moves there (this runs again on
-            // every load).
-            if (ref.category != 'Special Ability') {
+            // every load). Only when no Special Ability has that key: a real
+            // one (e.g. from a Java file) stays.
+            if (ref.category != 'Special Ability' &&
+                dataset is DataSet &&
+                dataset.findAbility('Special Ability', ref.key) == null) {
               (selectedAbilities['Special Ability'] as List?)?.remove(ref.key);
             }
             // A key still holding %LIST needs the domain's CHOOSE (e.g. War:

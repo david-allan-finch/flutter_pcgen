@@ -202,6 +202,23 @@ void main() {
       // the old copy is gone.
       expect(selected['Special Ability'], ['Fighter']);
     });
+
+    test('a real Special Ability with the key of a domain grant stays', () async {
+      final (_, ds) = await load([
+        'Power Attack\tCATEGORY:FEAT\n',
+        'Power Attack\tCATEGORY:Special Ability\n',
+      ]);
+      final war = Domain()..setName('War');
+      GenericLoader<Domain>(() => Domain())
+          .processToken(RuntimeLoadContext(), war, entry(''), 'ABILITY:FEAT|AUTOMATIC|Power Attack');
+      ds.addDomain(war);
+      final c = PCGCharacterIO.read('PCGVERSION:2.0\nDOMAIN:War\n'
+          'ABILITY:Special Ability|TYPE:NORMAL|CATEGORY:Special Ability|KEY:Power Attack|TYPE:|DESC:\n',
+          dataset: ds);
+      final selected = c.toJson()['selectedAbilities'] as Map;
+      expect(selected['FEAT'], ['Power Attack']);
+      expect(selected['Special Ability'], ['Power Attack']);
+    });
   });
 
   group('a PCG with each Fighter', () {
