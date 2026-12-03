@@ -9,6 +9,7 @@ import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/ability_category.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/domain.dart';
 import 'package:flutter_pcgen/src/core/race.dart';
 import 'package:flutter_pcgen/src/io/character_file_io.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
@@ -176,6 +177,30 @@ void main() {
       expect(ds.findAbility(DataSet.legacyClassAbilityBucket, 'Bravery')!.getKeyName(), 'Bravery');
       expect(ds.findAbility(DataSet.legacyClassAbilityBucket, 'Fighter'), isNull,
           reason: 'two Fighters: no "first one found"');
+    });
+
+    test('a domain grant goes into its own category; the old Special Ability copy moves', () async {
+      final (_, ds) = await load(['Power Attack\tCATEGORY:FEAT\n', twoFighters]);
+      final war = Domain()..setName('War');
+      final gl = GenericLoader<Domain>(() => Domain());
+      for (final t in [
+        'ABILITY:FEAT|AUTOMATIC|Power Attack',
+        'ABILITY:Special Ability|AUTOMATIC|Fighter',
+        'ABILITY:FEAT|AUTOMATIC|Weapon Focus(%LIST)',
+      ]) {
+        gl.processToken(RuntimeLoadContext(), war, entry(''), t);
+      }
+      ds.addDomain(war);
+      // A file the port saved before FP-46: every domain grant under Special Ability.
+      final c = PCGCharacterIO.read('PCGVERSION:2.0\nDOMAIN:War\n'
+          'ABILITY:Special Ability|TYPE:NORMAL|CATEGORY:Special Ability|KEY:Power Attack|TYPE:|DESC:\n'
+          'ABILITY:Special Ability|TYPE:NORMAL|CATEGORY:Special Ability|KEY:Weapon Focus(%LIST)|TYPE:|DESC:\n',
+          dataset: ds);
+      final selected = c.toJson()['selectedAbilities'] as Map;
+      expect(selected['FEAT'], ['Power Attack']);
+      // Unresolved %LIST (the port makes no domain CHOOSE) is not granted, and
+      // the old copy is gone.
+      expect(selected['Special Ability'], ['Fighter']);
     });
   });
 

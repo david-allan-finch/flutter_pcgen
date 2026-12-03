@@ -1308,6 +1308,17 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           final selectedAbilities =
               (_data['selectedAbilities'] ??= <String, dynamic>{}) as Map;
           for (final ref in autoAbilities) {
+            // The port saved domain grants under Special Ability before
+            // FP-46; one in another category moves there (this runs again on
+            // every load).
+            if (ref.category != 'Special Ability') {
+              (selectedAbilities['Special Ability'] as List?)?.remove(ref.key);
+            }
+            // A key still holding %LIST needs the domain's CHOOSE (e.g. War:
+            // "Weapon Focus(%LIST)" for the deity's weapon), which the port
+            // does not make. Java grants the resolved key; granting the raw
+            // one would add an ability that exists nowhere, so it is skipped.
+            if (ref.key.contains('%LIST')) continue;
             final catList = (selectedAbilities[ref.category] ??= <String>[]) as List;
             if (!catList.contains(ref.key)) catList.add(ref.key);
           }
