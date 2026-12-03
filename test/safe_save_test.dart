@@ -362,6 +362,43 @@ void main() {
       expect(path, p.join(tmp.path, 'j', 'T.json'));
     });
 
+    test('the last guard refuses a .pcg path the chooser returns (review N2)',
+        () async {
+      // extension: 'pcg' keeps the chosen .pcg as it is, so the path reaches
+      // _write unchanged; every real caller would already have made it .pcgft.
+      final java = file('a/Tordek.pcg', 'java text');
+      final time = java.lastModifiedSync();
+      final fresh = p.join(tmp.path, 'b', 'New.pcg');
+      ui.choices.addAll([java.path, fresh]);
+      ui.confirms.add(true); // "replace Tordek.pcg?" -> yes; the guard still refuses
+      final c = FakeChar('Tordek', 'port text');
+      expect(await saver.saveAs(c, extension: 'pcg'), isNull);
+      expect(ui.errors.single, contains('never writes .pcg'));
+      expect(ui.chooserDirs, hasLength(1), reason: 'a refusal does not ask again');
+      expect(c.filePath, isNull);
+      expect(java.readAsStringSync(), 'java text');
+      expect(java.lastModifiedSync(), time);
+      expect(File('${java.path}.bak').existsSync(), isFalse);
+
+      ui.errors.clear();
+      ui.choices.add(fresh);
+      expect(await saver.saveAs(c, extension: 'pcg'), isNull);
+      expect(ui.errors.single, contains('never writes .pcg'));
+      expect(File(fresh).existsSync(), isFalse);
+      expect(Directory(p.dirname(fresh)).existsSync(), isFalse);
+    });
+
+    test('backupFor never renames a .pcg (review N1)', () {
+      final java = file('a/Tordek.pcg', 'java text');
+      final time = java.lastModifiedSync();
+      expect(() => CharacterSaver.backupFor(java), throwsStateError);
+      expect(java.readAsStringSync(), 'java text');
+      expect(java.lastModifiedSync(), time);
+      expect(File('${java.path}.bak').existsSync(), isFalse);
+      final ft = file('a/Tordek.pcgft', 'port text');
+      expect(CharacterSaver.backupFor(ft), '${ft.path}.bak');
+    });
+
     test('a real character: open .pcg, save, reopen the .pcgft', () async {
       final javaDir = Platform.environment['FP_PCGEN_JAVA'] ??
           'P:/projects/personal/teamPersonal/wt/pcgen-java';

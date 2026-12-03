@@ -231,7 +231,14 @@ class CharacterSaver {
   /// Java IOHandler.createBackupForFile: when [file] exists and is not
   /// empty, it becomes <name>.bak in the same folder, replacing an older one.
   /// Returns the .bak path, or null when no copy was needed.
+  ///
+  /// FP-30: a Java .pcg is never renamed to .bak while the port saves
+  /// [saveExtension] files; that throws a [StateError] and touches nothing.
   static String? backupFor(File file) {
+    if (saveExtension != 'pcg' && _ext(file.path) == 'pcg') {
+      throw StateError('${file.path} is a PCGen (Java) file; the port never '
+          'backs up over or writes a .pcg (FP-30).');
+    }
     if (!file.existsSync() || file.lengthSync() == 0) return null;
     final bak = File('${file.path}.bak');
     if (bak.existsSync()) bak.deleteSync();
