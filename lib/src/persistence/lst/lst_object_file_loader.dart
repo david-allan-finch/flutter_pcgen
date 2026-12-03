@@ -37,6 +37,11 @@ abstract class LstObjectFileLoader<T extends CDOMObject> {
   final List<String> _forgetLineList = [];
   final List<List<_ModEntry<T>>> _modEntryList = [];
   bool _processComplete = true;
+
+  /// True while a `.MOD` line is parsed onto its target (FP-14: a DESC with
+  /// PREs on a .MOD does not replace the target's description).
+  bool get applyingMod => _applyingMod;
+  bool _applyingMod = false;
   final List<String> _excludedObjects = [];
 
   /// Parse a single LST line into [target], returning the (possibly new) object.
@@ -196,10 +201,13 @@ abstract class LstObjectFileLoader<T extends CDOMObject> {
 
     for (final modEntry in entryList) {
       context.setSourceURI(modEntry.source.getURI());
+      _applyingMod = true;
       try {
         parseLine(context, object, modEntry.lstLine, modEntry.source);
       } catch (e) {
         stderr.writeln('ERROR in .MOD of $key: $e');
+      } finally {
+        _applyingMod = false;
       }
     }
     completeObject(context, entry.source, object!);

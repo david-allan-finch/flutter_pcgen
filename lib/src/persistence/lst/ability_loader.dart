@@ -124,14 +124,11 @@ class AbilityLoader extends GenericLoader<Ability> {
           '${parts[0].substring(9)}... but it does not exist');
       return null;
     }
-    // Java: getManufacturerId(category).getActiveObject(key). A child
-    // category's manufacturer holds its parent's abilities that it takes by
-    // TYPE or ABILITYLIST (AbilityCategory.populate); keys ignore case.
-    final parent = category.getParentCategory();
-    final found = context.getReferenceContext()
-        .getConstructedAbility(parent, parts[1]);
-    if (found == null) return null;
-    if (parent != category && !category.includesAbility(found)) return null;
-    return found;
+    // Java: getManufacturerId(category).getActiveObject(key); keys ignore
+    // case. A child category's manufacturer is filled (populate) only in
+    // finishLoad, after every .MOD, .COPY and .FORGET, so at this point Java
+    // finds nothing in it (review N1; the data has no such lines).
+    if (category.getParentCategory() != category) return null;
+    return context.getReferenceContext().getConstructedAbility(category, parts[1]);
   }
 }

@@ -9,6 +9,9 @@ import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
+import 'package:flutter_pcgen/src/core/race.dart';
+import 'package:flutter_pcgen/src/persistence/lst/ability_category_loader.dart';
+import 'package:flutter_pcgen/src/persistence/lst/generic_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/ability_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/lst/load_drop_report.dart';
@@ -23,12 +26,13 @@ var fileNo = 0;
 /// returns the abilities, the log records at WARNING or above, and the
 /// .MOD drops reported.
 Future<({List<Ability> abilities, List<LogRecord> logs, List<String> drops})> load(
-    List<String> lst, {List<String> include = const []}) async {
+    List<String> lst, {List<String> include = const [], List<String> exclude = const []}) async {
   final entries = <CampaignSourceEntry>[];
   for (final text in lst) {
     final f = File('${tmp.path}/f${fileNo++}.lst')..writeAsStringSync(text);
     final e = CampaignSourceEntry(Campaign(), Uri.file(f.path).toString());
     if (include.isNotEmpty) e.getIncludeItems().addAll(include);
+    if (exclude.isNotEmpty) e.getExcludeItems().addAll(exclude);
     entries.add(e);
   }
   final logs = <LogRecord>[];
@@ -58,7 +62,12 @@ const twoFighters = 'Fighter\tCATEGORY:Special Ability\tTYPE:FavoredClass\n'
     'Fighter\tCATEGORY:Class\tTYPE:BaseClass\n';
 
 void main() {
-  setUpAll(() => tmp = Directory.systemTemp.createTempSync('fp14_test_'));
+  setUpAll(() {
+    tmp = Directory.systemTemp.createTempSync('fp14_test_');
+    // A child category, as Pathfinder's abilitycategories.lst defines one.
+    AbilityCategoryLoader().parseLine(
+        null, 'ABILITYCATEGORY:Fp14 Combat Feat\tCATEGORY:FEAT\tTYPE:Combat', Uri());
+  });
   tearDownAll(() => tmp.deleteSync(recursive: true));
 
   test('a .MOD on the Class Fighter changes only that one', () async {
@@ -80,6 +89,56 @@ void main() {
     expect(mc.getSafeListFor(ListKey.getConstant<String>('DESC_WITH_PRE')),
         ['Half time with Computers|PREABILITY:1,CATEGORY=Internal,Master Crafter ~ Computers']);
     expect(mc.isType('Modded'), isTrue);
+  });
+
+  test('a base line whose only DESC has a PRE shows its text without the PRE (review F1)', () async {
+    final r = await load([
+      'Blood Sweat\tCATEGORY:Special Ability\tDESC:You sweat blood.|PREVARGTEQ:BloodSweatProgression,2\n',
+    ]);
+    final a = one(r.abilities, 'Blood Sweat', 'Special Ability');
+    expect(a.getString(StringKey.description), 'You sweat blood.');
+    expect(a.getSafeListFor(ListKey.getConstant<String>('DESC_WITH_PRE')),
+        ['You sweat blood.|PREVARGTEQ:BloodSweatProgression,2']);
+  });
+
+  test('a .MOD DESC with a PRE sets the text when there is no description yet', () async {
+    final r = await load([
+      'Master Crafter\tCATEGORY:FEAT\n',
+      'CATEGORY=FEAT|Master Crafter.MOD\tDESC:Half time with %1|SkillRank|PREABILITY:1,CATEGORY=Internal,X\n',
+    ]);
+    final a = one(r.abilities, 'Master Crafter', 'FEAT');
+    expect(a.getString(StringKey.description), 'Half time with %1|SkillRank');
+  });
+
+  test('an unknown category logs Java\'s message and finds nothing', () async {
+    final r = await load([twoFighters, 'CATEGORY=Nonesuch|Fighter.MOD\tTYPE:Modded\n']);
+    expect(r.abilities.where((a) => a.isType('Modded')), isEmpty);
+    expect(r.logs.where((l) =>
+        l.message == 'Attempt to fetch AbilityCategory: Nonesuch... but it does not exist'), hasLength(1));
+  });
+
+  test('a child category finds nothing at .MOD time, as Java (review N1)', () async {
+    final r = await load([
+      'Power Attack\tCATEGORY:FEAT\tTYPE:Combat\n',
+      'CATEGORY=Fp14 Combat Feat|Power Attack.MOD\tTYPE:Modded\n',
+    ]);
+    expect(one(r.abilities, 'Power Attack', 'FEAT').isType('Modded'), isFalse);
+    expect(r.drops, ['CATEGORY=Fp14 Combat Feat|Power Attack']);
+    expect(r.logs.where((l) => l.message.contains('.MOD skipped.')), hasLength(1));
+  });
+
+  test('an excluded object\'s .MOD is silent (Java performMod, plain key)', () async {
+    final f = File('${tmp.path}/race${fileNo++}.lst')
+      ..writeAsStringSync('Elf\tTYPE:Humanoid\nDwarf\tTYPE:Humanoid\nElf.MOD\tTYPE:Modded\n');
+    final e = CampaignSourceEntry(Campaign(), Uri.file(f.path).toString());
+    e.getExcludeItems().add('Elf');
+    final logs = <LogRecord>[];
+    final sub = Logger.root.onRecord.where((r) => r.level >= Level.WARNING).listen(logs.add);
+    final ctx = RuntimeLoadContext();
+    await GenericLoader<Race>(() => Race()).loadLstFiles(ctx, [e]);
+    await Future<void>.delayed(Duration.zero);
+    await sub.cancel();
+    expect(logs.where((l) => l.message.contains('.MOD skipped')), isEmpty);
   });
 
   test('a .MOD on the Special Ability Fighter changes only that one', () async {

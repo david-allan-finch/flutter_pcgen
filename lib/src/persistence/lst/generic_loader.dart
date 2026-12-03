@@ -109,12 +109,21 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
         case 'DESC':
           // Java's DescLst adds each DESC to ListKey.DESCRIPTION with its
           // PRExxx, checked per character when shown. The port keeps one
-          // description and cannot check a PRE at load, so a DESC with PREs
-          // (e.g. the 1,124 ability .MOD lines that FP-14 applies, such as
-          // "DESC:...|PREABILITY:1,...") is kept aside and does not replace
-          // the description with its raw PRE text.
-          if (value.split('|').skip(1).any((p) => RegExp(r'^!?PRE[A-Z]+:').hasMatch(p))) {
+          // description and cannot check a PRE at load (stopgap until the
+          // DESC-list ticket, FP-48). A DESC with PREs is kept whole in
+          // DESC_WITH_PRE, and the description becomes its text with the PRE
+          // parts removed. Only a .MOD that would replace an existing
+          // description leaves it alone (e.g. the 1,124 ability .MOD lines
+          // FP-14 applies, such as Master Crafter's
+          // "DESC:...|PREABILITY:1,...").
+          final descParts = value.split('|');
+          bool isPre(String p) => RegExp(r'^!?PRE[A-Z]+:').hasMatch(p);
+          if (descParts.skip(1).any(isPre)) {
             try { obj.addToListFor(ListKey.getConstant<String>('DESC_WITH_PRE'), value); } catch (_) {}
+            final hasDesc = (obj.getString(StringKey.description) ?? '').isNotEmpty;
+            if (applyingMod && hasDesc) return;
+            final text = [descParts.first, ...descParts.skip(1).where((p) => !isPre(p))].join('|');
+            try { obj.putString(StringKey.description, text); } catch (_) {}
             return;
           }
           try { obj.putString(StringKey.description, value); } catch (_) {}
