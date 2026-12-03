@@ -263,13 +263,25 @@ abstract class LstObjectFileLoader<T extends CDOMObject> {
     completeObject(context, entry.source, object!);
   }
 
+  /// Java processForgets: `Key.FORGET` (an ability as
+  /// `CATEGORY=<cat>|<key>.FORGET`) removes the object from the reference
+  /// context after all copies and .MODs. An excluded key is skipped; a key
+  /// that finds nothing is skipped without a message, as in Java.
   void _processForgets(LoadContext context) {
     for (String key in _forgetLineList) {
       key = key.substring(0, key.indexOf(forgetSuffix));
       if (_excludedObjects.contains(key)) continue;
-      // In full impl: context.getReferenceContext().forget(obj)
+      final obj = getObjectKeyed(context, key);
+      if (obj != null) performForget(context, obj);
     }
     _forgetLineList.clear();
+  }
+
+  /// Java performForget: context.getReferenceContext().forget(obj).
+  void performForget(LoadContext context, T obj) {
+    LoadDropReport.made('.FORGET made', obj.getKeyName());
+    final ref = context.getReferenceContext();
+    if (ref is RuntimeReferenceContext) ref.forgetLoadable(obj);
   }
 }
 

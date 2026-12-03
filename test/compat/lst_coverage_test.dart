@@ -106,6 +106,10 @@ class SourceRow {
   /// (FP-15; LoadDropReport.made '.COPY made').
   int copiesMade = 0;
 
+  /// Objects removed by `.FORGET` lines during this source's load (FP-16;
+  /// LoadDropReport.made '.FORGET made').
+  int forgetsMade = 0;
+
   /// Class-file lines whose first field is SUBCLASS:, SUBCLASSLEVEL:,
   /// SUBSTITUTIONCLASS: or SUBSTITUTIONLEVEL:. The class loader strips only a
   /// CLASS: prefix, so each of these becomes a class with that literal name.
@@ -131,7 +135,7 @@ class SourceRow {
         'errors': errors, 'failedFiles': failedFiles, 'noLoaderTypes': noLoaderTypes,
         'loadThrew': loadThrew, 'notLoaded': notLoaded, 'drops': drops,
         'stubPrints': stubPrints, 'subclassLines': subclassLines,
-        'copiesMade': copiesMade,
+        'copiesMade': copiesMade, 'forgetsMade': forgetsMade,
       };
 }
 
@@ -302,6 +306,7 @@ void main() {
         };
         LoadDropReport.madeListener = (kind, detail) {
           if (kind == '.COPY made') row.copiesMade++;
+          if (kind == '.FORGET made') row.forgetsMade++;
         };
         try {
           final loader = SourceFileLoader(delegate, [c], mode);
@@ -407,8 +412,7 @@ void main() {
         r.filesFailed == 0 &&
         r.filesNoLoader == 0 &&
         r.unknownTokens.isEmpty &&
-        r.errors.isEmpty &&
-        r.forgetLines == 0;
+        r.errors.isEmpty;
     bool noVisibleLoss(SourceRow r) =>
         oldRule(r) && r.dropCount == 0 && r.stubCount == 0 && r.subclassLines == 0;
     final oldClean = loadedRows.where(oldRule).length;
@@ -466,7 +470,7 @@ void main() {
       ..writeln('| Not loadable on their own: no GAMEMODE line (only through a parent .pcc; Java alike) | $noGameMode |')
       ..writeln('| Not loadable: GAMEMODE names a game mode that is not shipped | ${notShipped.length} (${notShipped.map((r) => r.source).join(', ')}) |')
       ..writeln('| Loaded sources with **no visible loss** (none of: failed file, file without loader, generic token, '
-          'error, .COPY/.FORGET line, loader-reported drop, PCGen STUB print, SUBCLASS/SUBSTITUTION line) | **$clean** |')
+          'error, loader-reported drop (e.g. a .COPY with no base), PCGen STUB print, SUBCLASS/SUBSTITUTION line) | **$clean** |')
       ..writeln('| ... by the FP-6 first rule (without drops, stubs and SUBCLASS lines) | $oldClean |')
       ..writeln('| Loaded sources with a loader-reported drop (LoadDropReport) | ${loadedRows.where((r) => r.dropCount > 0).length} |')
       ..writeln('| Loaded sources with a PCGen STUB print | ${loadedRows.where((r) => r.stubCount > 0).length} |')
@@ -479,7 +483,8 @@ void main() {
       ..writeln('| .COPY lines | ${fsum((s) => s.copyLines)} |')
       ..writeln('| Copies made (summed over loaded sources) | ${loadedRows.fold<int>(0, (a, r) => a + r.copiesMade)} |')
       ..writeln('| .MOD lines (applied only if the target is found) | ${fsum((s) => s.modLines)} |')
-      ..writeln('| .FORGET lines (not applied by the port) | ${fsum((s) => s.forgetLines)} |')
+      ..writeln('| .FORGET lines | ${fsum((s) => s.forgetLines)} |')
+      ..writeln('| Objects forgotten (summed over loaded sources) | ${loadedRows.fold<int>(0, (a, r) => a + r.forgetsMade)} |')
       ..writeln('| Distinct tokens stored generically (EXTRA_TOKENS_MAP) | ${tokenSources.length} |')
       ..writeln('| Uses of those tokens (summed over sources) | ${tokenUses.values.fold(0, (a, b) => a + b)} |')
       ..writeln('| Loaded sources with errors printed | $withErrors |')
@@ -608,6 +613,7 @@ void main() {
         'copiesMade': loadedRows.fold<int>(0, (a, r) => a + r.copiesMade),
         'modLines': fsum((s) => s.modLines),
         'forgetLines': fsum((s) => s.forgetLines),
+        'forgetsMade': loadedRows.fold<int>(0, (a, r) => a + r.forgetsMade),
         'distinctGenericTokens': tokenSources.length,
         'loadedWithErrors': withErrors,
         'stubMessages': stubs.length,
