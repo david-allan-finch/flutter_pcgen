@@ -175,7 +175,7 @@ class DataManager {
   Future<PackMetadata?> readPackMetadata(String filePath) async {
     try {
       final bytes = await File(filePath).readAsBytes();
-      final archive = ZipDecoder().decodeBytes(bytes);
+      final archive = ZipDecoder().decodeBytes(bytes, throwOnError: true);
       final entry = archive.findFile('pack.json');
       if (entry == null) return null;
       final json = jsonDecode(utf8.decode(entry.content as List<int>));
@@ -189,7 +189,7 @@ class DataManager {
 
   Future<void> _extractZip(File zipFile, Directory dest) async {
     final inputStream = InputFileStream(zipFile.path);
-    final archive = ZipDecoder().decodeBuffer(inputStream);
+    final archive = ZipDecoder().decodeStream(inputStream, throwOnError: true);
     for (final file in archive) {
       if (file.name == 'pack.json') continue; // metadata handled separately
       final outPath = '${dest.path}/${file.name}';

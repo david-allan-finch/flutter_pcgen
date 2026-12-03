@@ -89,7 +89,7 @@ class CDOMObjectKey<T> {
 
   T? cast(dynamic value) {
     if (value == null) return null;
-    if (_caster != null) return _caster!(value);
+    if (_caster != null) return _caster(value);
     return value as T?;
   }
 

@@ -14,7 +14,7 @@ class _OptionalContainer<T> implements ObjectContainer<T?> {
 
   @override
   String getLSTformat([bool useAny = false]) =>
-      _value == null ? '' : _componentFormat.unconvert(_value!);
+      _value == null ? '' : _componentFormat.unconvert(_value);
 }
 
 class OptionalFormatManager<T> extends FormatManager<T?> {

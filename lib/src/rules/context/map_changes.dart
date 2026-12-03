@@ -35,9 +35,9 @@ class MapChanges<K, V> {
 
   Map<K, V>? getAdded() => _positive;
 
-  bool hasAddedItems() => _positive != null && _positive!.isNotEmpty;
+  bool hasAddedItems() => _positive != null && _positive.isNotEmpty;
 
   Map<K, V>? getRemoved() => _negative;
 
-  bool hasRemovedItems() => _negative != null && _negative!.isNotEmpty;
+  bool hasRemovedItems() => _negative != null && _negative.isNotEmpty;
 }
