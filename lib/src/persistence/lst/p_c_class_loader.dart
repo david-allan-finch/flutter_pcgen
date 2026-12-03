@@ -200,6 +200,9 @@ class PCClassLoader extends GenericLoader<PCClass> {
           final parsed = ParsedBonus.parse(value);
           if (parsed != null) {
             try { pcClass.addToListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'), parsed); } catch (_) {}
+            // Interim until FP-40: marks the bonus as a level line's, so the
+            // facade can keep the old per-class max for its .REPLACE bonuses.
+            try { pcClass.addToListFor(ListKey.getConstant<ParsedBonus>('LEVEL_LINE_BONUS'), parsed); } catch (_) {}
           }
           break;
         case 'DEFINE':

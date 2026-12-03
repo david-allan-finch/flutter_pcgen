@@ -1951,6 +1951,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // Collect class-specific bonuses separately — to be applied below with
     // per-class level context.
     final classBonuses = <String, List<ParsedBonus>>{}; // classKey → bonuses
+    // Interim until FP-40: the level-line bonuses of each class (identity).
+    final levelLineBonuses = <String, Set<ParsedBonus>>{};
     try {
       final classes = (dataset as dynamic).classes as List? ?? [];
       for (final cls in classes) {
@@ -1966,6 +1968,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           }
         } catch (_) {}
         if (bonuses.isNotEmpty) classBonuses[key] = bonuses;
+        try {
+          final lines = (cls as dynamic)
+              .getSafeListFor(ListKey.getConstant<ParsedBonus>('LEVEL_LINE_BONUS')) as List?;
+          if (lines != null && lines.isNotEmpty) {
+            levelLineBonuses[key] = Set<ParsedBonus>.identity()..addAll(lines.whereType<ParsedBonus>());
+          }
+        } catch (_) {}
       }
     } catch (_) {}
 
@@ -2367,13 +2376,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         spellDescriptors:spellDescriptorMap,
       );
 
-      for (final bonus in entry.value) {
-        if (!bonus.checkPrereqs(prereqCtx)) continue;
-        final value = bonus.evaluate(clsFormulaCtx);
-        if (bonus.category == 'COMBAT' && bonus.targets.any((t) => t.toUpperCase() == 'BASEAB')) {
-        }
-        _bonusAcc.add(bonus, value);
-      }
+      final levelLines = levelLineBonuses[clsKey] ?? const <ParsedBonus>{};
+      _bonusAcc.addClassBonuses([
+        for (final bonus in entry.value)
+          if (bonus.checkPrereqs(prereqCtx))
+            (bonus: bonus, value: bonus.evaluate(clsFormulaCtx), levelLine: levelLines.contains(bonus)),
+      ]);
     }
 
     // Apply active temporary bonuses (spell effects, rage, etc.)

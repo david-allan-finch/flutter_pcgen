@@ -90,4 +90,42 @@ void main() {
     plain.add(ParsedBonus.parse('COMBAT|AC|x|TYPE=Dodge')!, 1);
     expect(plain.total('COMBAT', 'AC'), 1);
   });
+
+  group('interim until FP-40: level-line .REPLACE bonuses of one class', () {
+    ({ParsedBonus bonus, double value, bool levelLine}) item(String b, double v, bool line) =>
+        (bonus: ParsedBonus.parse(b)!, value: v, levelLine: line);
+
+    test('take the highest of the class, as the old per-class bucket did '
+        '(Bull Lord: five +1 lines give +1, not +5)', () {
+      acc.addClassBonuses([
+        for (var i = 0; i < 5; i++) item('COMBAT|BASEAB|1|TYPE=Base.REPLACE', 1, true),
+      ]);
+      expect(acc.totalInt('COMBAT', 'BASEAB'), 1);
+      // A second class's own BAB still adds (FP-20's rule across classes).
+      acc.addClassBonuses([item('COMBAT|BASEAB|classlevel()|TYPE=Base.REPLACE', 5, false)]);
+      expect(acc.totalInt('COMBAT', 'BASEAB'), 6);
+    });
+
+    test('class-line .REPLACE bonuses and other types keep the FP-20 rule', () {
+      acc.addClassBonuses([
+        item('COMBAT|BASEAB|x|TYPE=Base.REPLACE', 2, false),
+        item('COMBAT|BASEAB|x|TYPE=Base.REPLACE', 3, false),
+        item('COMBAT|AC|1|TYPE=Dodge', 1, true),
+        item('COMBAT|AC|1|TYPE=Dodge', 1, true),
+      ]);
+      expect(acc.totalInt('COMBAT', 'BASEAB'), 5);
+      expect(acc.totalInt('COMBAT', 'AC'), 2);
+    });
+
+    test('class-line .REPLACE bonuses add even beside level-line ones; only '
+        'the level lines take their highest (Ruffian/Vigilante class line)', () {
+      acc.addClassBonuses([
+        item('COMBAT|BASEAB|x|TYPE=Base.REPLACE', 2, false),
+        item('COMBAT|BASEAB|y|TYPE=Base.REPLACE', 1, false),
+        item('COMBAT|BASEAB|1|TYPE=Base.REPLACE', 1, true),
+        item('COMBAT|BASEAB|1|TYPE=Base.REPLACE', 1, true),
+      ]);
+      expect(acc.totalInt('COMBAT', 'BASEAB'), 4, reason: '2 + 1 + max(1, 1)');
+    });
+  });
 }

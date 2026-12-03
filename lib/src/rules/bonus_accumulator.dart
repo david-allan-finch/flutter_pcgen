@@ -78,6 +78,34 @@ class BonusAccumulator {
     'ITEMWEIGHT', 'ITEMCOST', 'ITEMCAPACITY', 'LOADMULT', 'FEAT',
   ];
 
+  /// Add one class's evaluated bonuses.
+  ///
+  /// Interim until FP-40: the class loader does not yet give a level line's
+  /// BONUS its level, so every level line applies from class level 1. The
+  /// class's level-line `.REPLACE` bonuses of one group (category, targets,
+  /// type) count only their highest value, as the old per-class bucket did
+  /// before FP-20; summing them would give e.g. Bull Lord BAB +5 at level 1.
+  /// Every other bonus, including `.REPLACE` bonuses on the class's own line
+  /// (Ruffian, Vigilante: two Base.REPLACE that add, as in Java), is added
+  /// by [add].
+  void addClassBonuses(
+      Iterable<({ParsedBonus bonus, double value, bool levelLine})> items) {
+    String key(ParsedBonus b) => '${b.category}|${b.targets.join(',')}|${b.bonusType}'.toUpperCase();
+    final best = <String, ({ParsedBonus bonus, double value})>{};
+    for (final it in items) {
+      if (it.levelLine && it.bonus.stack == BonusStack.replace) {
+        final k = key(it.bonus);
+        final b = best[k];
+        if (b == null || it.value > b.value) best[k] = (bonus: it.bonus, value: it.value);
+      } else {
+        add(it.bonus, it.value);
+      }
+    }
+    for (final b in best.values) {
+      add(b.bonus, b.value);
+    }
+  }
+
   /// Add a single evaluated bonus. (FP-20: there is no per-source bucket any
   /// more; REPLACE bonuses from several classes add up by Java's own rule.)
   void add(ParsedBonus bonus, double value, {PrereqContext? prereqCtx}) {
