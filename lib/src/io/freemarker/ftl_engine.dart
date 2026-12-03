@@ -3,7 +3,7 @@
 //
 // Directives: #if/#elseif/#else, #list (with #else), #assign/#local/#global,
 //   #include, #macro (parameters with defaults) and #nested, #noparse,
-//   #-- comment --, #ftl and #compress (accepted, no effect), and FreeMarker's
+//   #compress, #-- comment --, #ftl (accepted, no effect), and FreeMarker's
 //   white-space rules with #t, #lt, #rt, #nt (see ftl_whitespace.dart).
 // PCGen's directives and functions, as Java's FreeMarkerExportHandler
 //   registers them (pcgen.io.freemarker): <@pcstring tag=.../> and
@@ -138,6 +138,20 @@ class _CallNode extends _Node {
 
 class _NestedNode extends _Node {}
 
+/// <#compress>: FreeMarker's white-space compression of its output.
+class _CompressNode extends _Node {
+  final List<_Node> body;
+  _CompressNode(this.body);
+}
+
+/// FreeMarker's compress: no leading or trailing white-space; a white-space
+/// run that holds a line break becomes one line break, any other run one
+/// space.
+String ftlCompress(String s) => s
+    .trim()
+    .replaceAllMapped(RegExp(r'[ \t\r\n\f]+'),
+        (m) => m[0]!.contains('\n') || m[0]!.contains('\r') ? '\n' : ' ');
+
 /// Something the engine cannot do; reported when evaluated.
 class _StubNode extends _Node {
   final String message;
@@ -155,7 +169,7 @@ class _Parser {
   _Parser(this._src);
 
   static final _name = RegExp(r'[A-Za-z_][\w.]*');
-  static const _ignoredDirectives = {'ftl', 'compress', 'flush'};
+  static const _ignoredDirectives = {'ftl', 'flush'};
 
   List<_Node> parse() => _parseUntil(const {}).nodes;
 
@@ -222,6 +236,8 @@ class _Parser {
             nodes.add(_parseMacro(rest.trim()));
           case 'nested':
             nodes.add(_NestedNode());
+          case 'compress':
+            nodes.add(_CompressNode(_parseUntil(const {'/#compress'}).nodes));
           case 'noparse':
             final e = _src.indexOf('</#noparse>', _pos);
             nodes.add(_TextNode(_src.substring(_pos, e < 0 ? _src.length : e)));
@@ -543,6 +559,10 @@ class _Evaluator {
         }
       case _CallNode():
         _evalCall(node, out);
+      case _CompressNode():
+        final buf = _StringSink();
+        evalList(node.body, buf);
+        out.write(ftlCompress(buf.build()));
     }
   }
 
@@ -789,8 +809,13 @@ class _Evaluator {
     for (final op in ['==', '!=', '>=', '<=', '>', '<', '=']) {
       final idx = _findTopLevel(src, op);
       if (idx >= 0) {
-        final left  = _evalExpr(src.substring(0, idx), vars);
-        final right = _evalExpr(src.substring(idx + op.length), vars);
+        final ls = src.substring(0, idx), rs = src.substring(idx + op.length);
+        final left  = _evalExpr(ls, vars);
+        final right = _evalExpr(rs, vars);
+        // FreeMarker stops with an error when a side is undefined; here it
+        // is a STUB (the caller reports the _FtlError), never silent (A1).
+        if (left == null) throw _FtlError('"${ls.trim()}" is undefined in a comparison');
+        if (right == null) throw _FtlError('"${rs.trim()}" is undefined in a comparison');
         return _compare(left, right, op);
       }
     }

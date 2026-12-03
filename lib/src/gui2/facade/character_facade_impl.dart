@@ -347,19 +347,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     notifyListeners();
   }
 
-  /// Runs [body] once per equipment set with that set active, then puts the
-  /// active set back (Java EquipSetLoopDirective, FP-9). No listeners are
-  /// told: this is for an export, which may run while the UI builds.
-  void forEachEquipmentSet(void Function() body) {
-    final saved = _activeEquipSetIndex;
-    try {
-      for (var i = 0; i < _equipmentSets.length; i++) {
-        _activeEquipSetIndex = i;
-        body();
-      }
-    } finally {
-      _activeEquipSetIndex = saved;
-    }
+  /// How many top-level equipment sets the character has: the larger of the
+  /// count in its file (EQUIPSET ID 0.n) and the sets listed in the UI.
+  /// The port computes from one set only (the file's CALCEQUIPSET, held in
+  /// equippedSlots); switching sets is FP-45.
+  int get equipmentSetCount {
+    final inFile = (_data['fileEquipSetCount'] as num?)?.toInt() ?? 0;
+    return inFile > _equipmentSets.length ? inFile : _equipmentSets.length;
   }
 
   @override
@@ -1609,6 +1603,14 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         }
       }
     } catch (_) {}
+  }
+
+  /// Whether the named variable is defined (DEFINE or BONUS:VAR), whatever
+  /// its value; Java PlayerCharacter.hasVariable (FP-9 review).
+  bool hasVariable(String name) {
+    final vars = _data['charVariables'];
+    return vars is Map &&
+        (vars.containsKey(name) || vars.containsKey(name.toUpperCase()));
   }
 
   /// Named variable resolved from DEFINE/BONUS:VAR processing.

@@ -1,6 +1,7 @@
 // FP-9: FreeMarker directives and white-space rules used by PCGen's sheets.
 import 'dart:io';
 
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/character_file_io.dart';
 import 'package:flutter_pcgen/src/io/freemarker/ftl_context.dart';
 import 'package:flutter_pcgen/src/io/freemarker/ftl_engine.dart';
@@ -198,8 +199,8 @@ void main() {
     });
   });
 
-  test('<@equipsetloop> with a real character: each set active in turn, '
-      'then the active set is put back', () async {
+  test('<@equipsetloop> with a real character: one set runs once, as in Java; '
+      'more sets run once with a STUB (the port reads one set, FP-45)', () async {
     final javaDir = Platform.environment['FP_PCGEN_JAVA'] ??
         'P:/projects/personal/teamPersonal/wt/pcgen-java';
     final src = File(p.join(javaDir, 'code', 'testsuite', 'PCGfiles', '35e_Bard.pcg'));
@@ -208,41 +209,93 @@ void main() {
     addTearDown(() => tmp.deleteSync(recursive: true));
     final f = File(p.join(tmp.path, 'Bard.pcg'))..writeAsBytesSync(src.readAsBytesSync());
     final c = (await CharacterFileIO.load(f.path))!;
-    c.addEquipmentSet('Second');
-    final sets = c.getEquipmentSets();
-    expect(sets.length, greaterThanOrEqualTo(2));
-    final before = c.getEquippedItems();
-    var notified = 0;
-    c.addListener(() => notified++);
-    final seen = <Object>[];
-    final ctx = _SpyContext(PcgenTokenContext(c, null), () => seen.add(c.getEquippedItems()));
-    expect(engine.render('<@equipsetloop>x<@pcstring tag="SPY"/></@equipsetloop>', ctx),
-        'x' * sets.length);
+    expect(c.equipmentSetCount, 1);
+    const t = '<@equipsetloop>x</@equipsetloop>';
+    expect(engine.render(t, PcgenTokenContext(c, null)), 'x');
     expect(engine.stubs, isEmpty);
-    expect(seen, sets);
-    expect(identical(c.getEquippedItems(), before), isTrue);
-    expect(notified, 0, reason: 'an export must not notify the UI');
+
+    c.addEquipmentSet('Second');
+    expect(c.equipmentSetCount, 2);
+    expect(engine.render(t, PcgenTokenContext(c, null)), 'x');
+    expect(engine.stubs.single, contains('equipsetloop'));
   });
-}
 
-/// Passes everything to [inner]; the token "SPY" calls [onSpy] instead.
-class _SpyContext extends FtlContext {
-  _SpyContext(this.inner, this.onSpy);
-  final PcgenTokenContext inner;
-  final void Function() onSpy;
-  @override
-  String pcstring(String token) {
-    if (token == 'SPY') {
-      onSpy();
-      return '';
-    }
-    return inner.pcstring(token);
-  }
+  test('a file with two top-level equipment sets is counted (review F1)', () async {
+    final javaDir = Platform.environment['FP_PCGEN_JAVA'] ??
+        'P:/projects/personal/teamPersonal/wt/pcgen-java';
+    final src = File(p.join(javaDir, 'code', 'testsuite', 'PCGfiles', '35e_Bard.pcg'));
+    if (!src.existsSync()) return markTestSkipped('pcgen-java not found');
+    final tmp = Directory.systemTemp.createTempSync('fp9_eqset2_');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    // The Bard has one set (ID 0.01); add a second top-level set.
+    final text = src.readAsStringSync().replaceFirst(
+        'EQUIPSET:Default Set|ID:0.01|USETEMPMODS:Y',
+        'EQUIPSET:Default Set|ID:0.01|USETEMPMODS:Y\nEQUIPSET:Travel|ID:0.02|USETEMPMODS:Y');
+    expect(text, contains('ID:0.02'));
+    final f = File(p.join(tmp.path, 'Two.pcg'))..writeAsStringSync(text);
+    final c = (await CharacterFileIO.load(f.path))!;
+    expect(c.equipmentSetCount, 2);
+    expect(engine.render('<@equipsetloop>x</@equipsetloop>', PcgenTokenContext(c, null)), 'x');
+    expect(engine.stubs.single, contains('equipsetloop'));
+  });
 
-  @override
-  double pcvar(String token) => inner.pcvar(token);
-  @override
-  bool pcboolean(String token) => inner.pcboolean(token);
-  @override
-  bool forEachEquipSet(void Function() body) => inner.forEachEquipSet(body);
+  test('pcboolean follows Java PCBooleanFunction (review P2)', () {
+    final stubs = <String>[];
+    bool b(String v) => PcgenTokenContext.javaPcBoolean('TAG', v, stubs.add);
+    expect([b('1'), b('1.0'), b('Y'), b('true'), b('TRUE')], everyElement(isTrue));
+    expect([b('2'), b('yes'), b('y'), b('0'), b(''), b('false')], everyElement(isFalse));
+    expect(stubs, isEmpty);
+    expect(b('TAG'), isFalse);
+    expect(stubs.single, contains("invalid export tag 'TAG'"));
+  });
+
+  test('an undefined name in a comparison is a STUB, not a silent false (A1)', () {
+    expect(render('<#if (gamemode = "Pathfinder" || gamemode = "35e")>pf<#else>other</#if>'),
+        'other');
+    expect(engine.stubs.single, contains('"gamemode" is undefined in a comparison'));
+    // Guarded with ?? it stays quiet, as in FreeMarker.
+    expect(render('<#if gamemode?? && gamemode = "x">a<#else>b</#if>'), 'b');
+    expect(engine.stubs, isEmpty);
+  });
+
+  test('the real token context sets gamemodename and pchasvar asks "is it '
+      'defined" (A2, Java PCHasVarFunction)', () async {
+    final javaDir = Platform.environment['FP_PCGEN_JAVA'] ??
+        'P:/projects/personal/teamPersonal/wt/pcgen-java';
+    final src = File(p.join(javaDir, 'code', 'testsuite', 'PCGfiles', 'pf_Cleric.pcg'));
+    if (!src.existsSync()) return markTestSkipped('pcgen-java not found');
+    final tmp = Directory.systemTemp.createTempSync('fp9_gm_');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    final f = File(p.join(tmp.path, 'C.pcg'))..writeAsBytesSync(src.readAsBytesSync());
+    final c = (await CharacterFileIO.load(f.path))!;
+    // Game modes are not loaded here, so the stored GAMEMODE value is used;
+    // with them loaded it is the folder name ("Pathfinder"), as in Java.
+    final ctx = PcgenTokenContext(c, null);
+    expect(c.getGameMode(), 'Pathfinder_RPG');
+    expect(ctx.vars['gamemodename'], 'Pathfinder_RPG');
+    // Standard.htm.ftl:452 accepts both names.
+    expect(engine.render('<#if (gamemodename = "Pathfinder" || gamemodename = '
+        '"Pathfinder_RPG")>pf<#else>other</#if>', ctx), 'pf');
+    expect(engine.stubs, isEmpty);
+  });
+
+  test('pchasvar asks "is the variable defined", even when its value is 0 '
+      '(Java PCHasVarFunction: pc.hasVariable)', () {
+    final c = CharacterFacadeImpl({
+      'name': 'V',
+      'charVariables': {'ZeroVar': 0.0, 'OneVar': 1.0},
+    });
+    expect(c.hasVariable('ZeroVar'), isTrue);
+    expect(c.hasVariable('NoSuchVar'), isFalse);
+    final ctx = PcgenTokenContext(c, null);
+    String t(String v) => engine.render('<#if pchasvar("$v")>has<#else>no</#if>', ctx);
+    expect([t('ZeroVar'), t('OneVar'), t('NoSuchVar')], ['has', 'has', 'no']);
+  });
+
+  test('<#compress> as FreeMarker does it (review N1)', () {
+    // The FreeMarker manual's example.
+    expect(render('(<#compress>\n  1 2  3   4    5\n  moo\n  test only\n\n'
+            '  I said, test only\n\n</#compress>)'),
+        '(1 2 3 4 5\nmoo\ntest only\nI said, test only)');
+  });
 }
