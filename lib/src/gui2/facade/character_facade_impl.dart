@@ -22,6 +22,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
+import 'package:flutter_pcgen/src/core/ability.dart';
+import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/domain.dart';
 import 'package:flutter_pcgen/src/core/language.dart';
 import 'package:flutter_pcgen/src/core/pc_stat.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
@@ -894,34 +897,33 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     try {
       final choices = _data['abilityChoices'] as Map? ?? {};
       final selectedAbilities = _data['selectedAbilities'] as Map? ?? {};
-      final allSelected = <String>[];
-      for (final cat in selectedAbilities.values) {
-        if (cat is List) allSelected.addAll(cat.cast<String>());
+      final allSelected = <(String, String)>[];
+      for (final e in selectedAbilities.entries) {
+        if (e.value is List) {
+          for (final k in (e.value as List).cast<String>()) {
+            allSelected.add((e.key as String, k));
+          }
+        }
       }
-      for (final storedKey in allSelected) {
+      for (final (abilityCategory, storedKey) in allSelected) {
         final choice = choices[storedKey] as String?;
         if (choice == null) continue;
         if (choice.toLowerCase() != displayName.toLowerCase() &&
             choice.toLowerCase() != keyName.toLowerCase()) continue;
-        total += _listBonusForAbility(storedKey, 'SKILL');
+        total += _listBonusForAbility(abilityCategory, storedKey, 'SKILL');
       }
     } catch (_) {}
 
     return total;
   }
 
-  int _listBonusForAbility(String storedKey, String category) {
-    // storedKey may be "AbilityName|Choice" — base key is before '|'
-    final baseKey = storedKey.contains('|')
-        ? storedKey.substring(0, storedKey.indexOf('|'))
-        : storedKey;
-
+  int _listBonusForAbility(String abilityCategory, String storedKey, String category) {
     try {
       final dataset = _dataset;
-      if (dataset == null) return 0;
-      final abilities = (dataset as dynamic).getAllAbilities() as List? ?? [];
-      for (final ab in abilities) {
-        if ((ab as dynamic).getKeyName() != baseKey) continue;
+      if (dataset is! DataSet) return 0;
+      // storedKey may be "AbilityName|Choice"; looked up in its category.
+      final found = dataset.findSelectedAbility(abilityCategory, storedKey);
+      for (final ab in [?found]) {
         // Sum BONUS:SKILL|LIST|N entries on this ability
         final bonuses = (ab as dynamic)
             .getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS')) as List?;
@@ -1102,17 +1104,20 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       });
 
       // Auto-grant class abilities defined for this level
-      final abilities = cls.getAbilitiesAtLevel(newClsLevel);
+      final abilities = cls.getAbilityRefsAtLevel(newClsLevel);
       if (abilities.isNotEmpty) {
         final selectedAbilities =
             (_data['selectedAbilities'] ??= <String, dynamic>{}) as Map;
-        for (final abilName in abilities) {
-          // Abilities from class levels go into their category
-          // (we store under 'Class Ability' to keep them separate from FEAT)
-          final cat = 'Class Ability';
+        for (final ref in abilities) {
+          // Each ability goes into the category its ABILITY token names
+          // (FP-46). Before, all went into an invented 'Class Ability'
+          // bucket; a token with no category still does.
+          final cat = ref.category.isNotEmpty
+              ? ref.category
+              : DataSet.legacyClassAbilityBucket;
           final list =
               (selectedAbilities[cat] ??= <String>[]) as List;
-          if (!list.contains(abilName)) list.add(abilName);
+          if (!list.contains(ref.key)) list.add(ref.key);
         }
       }
     }
@@ -1296,16 +1301,15 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       for (final d in domains) {
         if ((d as dynamic).getKeyName() != domainKey) continue;
 
-        // Grant ABILITY:...|AUTOMATIC| entries from domain
-        final autoAbilities = (d as dynamic).getAutoGrantedAbilities()
-            as List<String>? ?? [];
+        // Grant ABILITY:<category>|AUTOMATIC|<key> entries from the domain,
+        // each into its own category (FP-46; before, all into Special Ability).
+        final autoAbilities = (d as Domain).getAutoGrantedAbilityRefs();
         if (autoAbilities.isNotEmpty) {
           final selectedAbilities =
               (_data['selectedAbilities'] ??= <String, dynamic>{}) as Map;
-          for (final abilName in autoAbilities) {
-            final cat = 'Special Ability';
-            final catList = (selectedAbilities[cat] ??= <String>[]) as List;
-            if (!catList.contains(abilName)) catList.add(abilName);
+          for (final ref in autoAbilities) {
+            final catList = (selectedAbilities[ref.category] ??= <String>[]) as List;
+            if (!catList.contains(ref.key)) catList.add(ref.key);
           }
         }
 
@@ -1333,13 +1337,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       for (final d in domains) {
         if ((d as dynamic).getKeyName() != domainKey) continue;
 
-        final autoAbilities = (d as dynamic).getAutoGrantedAbilities()
-            as List<String>? ?? [];
+        final autoAbilities = (d as Domain).getAutoGrantedAbilityRefs();
         if (autoAbilities.isNotEmpty) {
           final selectedAbilities = _data['selectedAbilities'] as Map? ?? {};
-          for (final abilName in autoAbilities) {
-            final catList = selectedAbilities['Special Ability'] as List?;
-            catList?.remove(abilName);
+          for (final ref in autoAbilities) {
+            // Files saved before FP-46 hold domain grants under Special Ability.
+            (selectedAbilities[ref.category] as List?)?.remove(ref.key);
+            (selectedAbilities['Special Ability'] as List?)?.remove(ref.key);
           }
         }
 
@@ -1591,16 +1595,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
     // Recurse into AUTO_ABILITIES.
     try {
-      final autoAbilities = (obj as dynamic)
-          .getSafeListFor(ListKey.getConstant<String>('AUTO_ABILITIES')) as List?;
-      if (autoAbilities != null) {
-        for (final name in autoAbilities) {
-          if (name is String && seen.add(name)) {
-            try {
-              final ability = (dataset as dynamic).findAbilityByName(name);
-              if (ability != null) _cacheRacialBonuses(ability, dataset, seen);
-            } catch (_) {}
-          }
+      if (dataset is DataSet) {
+        for (final ability in dataset.autoGrantedAbilities(obj, seen)) {
+          try {
+            _cacheRacialBonuses(ability, dataset, seen);
+          } catch (_) {}
         }
       }
     } catch (_) {}
@@ -1681,16 +1680,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         }
         // Selected abilities (Weapon Proficiency feats)
         final selectedAbilities = _data['selectedAbilities'] as Map? ?? {};
-        final allAbilities = (dataset as dynamic).getAllAbilities() as List? ?? [];
-        for (final cat in selectedAbilities.values) {
-          if (cat is! List) continue;
-          for (final stored in cat) {
-            final baseKey = stored.toString().split('|').first;
-            for (final ab in allAbilities) {
-              if ((ab as dynamic).getKeyName() != baseKey) continue;
-              _collectChainWeaponProfs(ab, dataset, profs, {});
-              break;
-            }
+        for (final e in selectedAbilities.entries) {
+          if (e.value is! List || dataset is! DataSet) continue;
+          for (final stored in e.value as List) {
+            final ab = dataset.findSelectedAbility(e.key as String, stored.toString());
+            if (ab != null) _collectChainWeaponProfs(ab, dataset, profs, {});
           }
         }
       }
@@ -1713,14 +1707,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       if (wp != null) for (final p in wp) { if (p is String) out.add(p); }
     } catch (_) {}
     try {
-      final auto = (obj as dynamic)
-          .getSafeListFor(ListKey.getConstant<String>('AUTO_ABILITIES')) as List?;
-      if (auto != null && dataset != null) {
-        for (final name in auto) {
-          if (name is String && seen.add(name)) {
-            final ability = (dataset as dynamic).findAbilityByName(name);
-            if (ability != null) _collectChainWeaponProfs(ability, dataset, out, seen);
-          }
+      if (dataset is DataSet) {
+        for (final ability in dataset.autoGrantedAbilities(obj, seen)) {
+          _collectChainWeaponProfs(ability, dataset, out, seen);
         }
       }
     } catch (_) {}
@@ -1840,14 +1829,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       if (list != null) for (final s in list) { if (s is String) out.add(s); }
     } catch (_) {}
     try {
-      final auto = (obj as dynamic)
-          .getSafeListFor(ListKey.getConstant<String>('AUTO_ABILITIES')) as List?;
-      if (auto != null) {
-        for (final name in auto) {
-          if (name is String && seen.add(name) && dataset != null) {
-            final ability = (dataset as dynamic).findAbilityByName(name);
-            if (ability != null) _collectChainInnateSpells(ability, dataset, out, seen);
-          }
+      if (dataset is DataSet) {
+        for (final ability in dataset.autoGrantedAbilities(obj, seen)) {
+          _collectChainInnateSpells(ability, dataset, out, seen);
         }
       }
     } catch (_) {}
@@ -1878,14 +1862,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       if (list != null) for (final a in list) { if (a is String) out.add(a); }
     } catch (_) {}
     try {
-      final auto = (obj as dynamic).getSafeListFor(
-          ListKey.getConstant<String>('AUTO_ABILITIES')) as List?;
-      if (auto != null) {
-        for (final name in auto) {
-          if (name is String && seen.add(name) && dataset != null) {
-            final ability = (dataset as dynamic).findAbilityByName(name);
-            if (ability != null) _collectChainNaturalAttacks(ability, dataset, out, seen);
-          }
+      if (dataset is DataSet) {
+        for (final ability in dataset.autoGrantedAbilities(obj, seen)) {
+          _collectChainNaturalAttacks(ability, dataset, out, seen);
         }
       }
     } catch (_) {}
@@ -1998,13 +1977,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // Selected feats / abilities
     final selectedAbilities = _data['selectedAbilities'] as Map? ?? {};
     try {
-      final allAbilities = (dataset as dynamic).getAllAbilities() as List? ?? [];
       for (final cat in selectedAbilities.keys) {
         final keys = (selectedAbilities[cat] as List?)?.cast<String>() ?? [];
         for (final key in keys) {
-          for (final ab in allAbilities) {
-            if ((ab as dynamic).getKeyName() == key) { collect(ab); break; }
-          }
+          // Exact stored key, as before ("Key|Choice" entries do not match).
+          final ab = dataset is DataSet ? dataset.findAbility(cat as String, key) : null;
+          if (ab != null) collect(ab);
         }
       }
     } catch (_) {}
@@ -2144,13 +2122,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
     } catch (_) {}
     try {
-      final allAbilities = (dataset as dynamic).getAllAbilities() as List? ?? [];
-      for (final cat in selectedAbilities.values) {
-        if (cat is! List) continue;
-        for (final key in cat.cast<String>()) {
-          for (final ab in allAbilities) {
-            if ((ab as dynamic).getKeyName() == key) { collectDefines(ab); break; }
-          }
+      for (final e in selectedAbilities.entries) {
+        if (e.value is! List || dataset is! DataSet) continue;
+        for (final key in (e.value as List).cast<String>()) {
+          final ab = dataset.findAbility(e.key as String, key);
+          if (ab != null) collectDefines(ab);
         }
       }
     } catch (_) {}
@@ -2301,18 +2277,15 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     } catch (_) {}
     // Also add ADD:CLASSSKILLS from selected abilities
     try {
-      final allAbilities = (dataset as dynamic).getAllAbilities() as List? ?? [];
-      final selectedAbilityKeys = <String>{};
-      for (final cat in selectedAbilities.values) {
-        if (cat is List) {
-          for (final k in cat) {
-            final base = k.toString().contains('|') ? k.toString().split('|').first : k.toString();
-            selectedAbilityKeys.add(base);
-          }
+      final selectedAbilityObjects = <Ability>{};
+      for (final e in selectedAbilities.entries) {
+        if (e.value is! List || dataset is! DataSet) continue;
+        for (final k in e.value as List) {
+          final ab = dataset.findSelectedAbility(e.key as String, k.toString());
+          if (ab != null) selectedAbilityObjects.add(ab);
         }
       }
-      for (final ab in allAbilities) {
-        if (!selectedAbilityKeys.contains((ab as dynamic).getKeyName())) continue;
+      for (final ab in selectedAbilityObjects) {
         final addSkills = (ab as dynamic)
             .getSafeListFor(ListKey.getConstant<String>('ADD_CLASS_SKILLS')) as List?;
         if (addSkills != null) {
@@ -2618,13 +2591,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   ) {
     if (obj == null) return;
     try {
-      final autoAbilities = (obj as dynamic)
-          .getSafeListFor(ListKey.getConstant<String>('AUTO_ABILITIES')) as List?;
-      if (autoAbilities != null) {
-        for (final name in autoAbilities) {
-          if (name is String && seen.add(name)) {
-            final ability = (dataset as dynamic).findAbilityByName(name);
-            if (ability != null) {
+      final autoAbilities = dataset is DataSet
+          ? dataset.autoGrantedAbilities(obj, seen)
+          : const <Ability>[];
+      {
+        for (final ability in autoAbilities) {
+          {
+            {
               try {
                 final list = (ability as dynamic)
                     .getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS')) as List?;
@@ -2659,13 +2632,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       if (bonus != null) for (final l in bonus) { if (l is String && l.isNotEmpty) bonusOut.add(l); }
     } catch (_) {}
     try {
-      final abilities = (obj as dynamic).getSafeListFor(ListKey.getConstant<String>('AUTO_ABILITIES')) as List?;
-      if (abilities != null) {
-        for (final name in abilities) {
-          if (name is String && seen.add(name) && dataset != null) {
-            final ability = (dataset as dynamic).findAbilityByName(name);
-            if (ability != null) _collectChainLanguages(ability, dataset, autoOut, bonusOut, seen);
-          }
+      if (dataset is DataSet) {
+        for (final ability in dataset.autoGrantedAbilities(obj, seen)) {
+          _collectChainLanguages(ability, dataset, autoOut, bonusOut, seen);
         }
       }
     } catch (_) {}

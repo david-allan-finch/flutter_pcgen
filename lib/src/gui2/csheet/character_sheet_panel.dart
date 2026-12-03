@@ -1020,20 +1020,18 @@ class _CharacterSheetView extends StatelessWidget {
     if (featKeys.isEmpty && others.isEmpty) return const SizedBox.shrink();
 
     // Look up ability object by key for description/benefit
-    dynamic lookupAbility(String storedKey) {
+    dynamic lookupAbility(String category, String storedKey) {
       if (dataset == null) return null;
-      final base = storedKey.contains('|') ? storedKey.split('|').first : storedKey;
       try {
-        return dataset.getAllAbilities().cast<dynamic>().firstWhere(
-            (a) => (a as dynamic).getKeyName() == base, orElse: () => null);
+        return dataset.findSelectedAbility(category, storedKey);
       } catch (_) { return null; }
     }
 
-    Widget featRow(String storedKey) {
+    Widget featRow(String category, String storedKey) {
       final pipe = storedKey.indexOf('|');
       final base = pipe > 0 ? storedKey.substring(0, pipe) : storedKey;
       final choice = pipe > 0 ? storedKey.substring(pipe + 1) : '';
-      final ab = lookupAbility(base);
+      final ab = lookupAbility(category, base);
       String displayName = base;
       String? desc, benefit;
       try {
@@ -1074,7 +1072,7 @@ class _CharacterSheetView extends StatelessWidget {
             if (featKeys.isNotEmpty) ...[
               Text('FEATS (${featKeys.length})', style: theme.textTheme.titleSmall),
               const SizedBox(height: 8),
-              ...featKeys.map(featRow),
+              ...featKeys.map((k) => featRow('FEAT', k)),
             ],
             for (final entry in others.entries) ...[
               if (featKeys.isNotEmpty || entry.key != others.keys.first)
@@ -1082,7 +1080,7 @@ class _CharacterSheetView extends StatelessWidget {
               Text('${entry.key.toUpperCase()} (${entry.value.length})',
                   style: theme.textTheme.titleSmall),
               const SizedBox(height: 6),
-              ...entry.value.map(featRow),
+              ...entry.value.map((k) => featRow(entry.key, k)),
             ],
           ],
         ),

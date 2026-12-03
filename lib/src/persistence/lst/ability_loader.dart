@@ -16,6 +16,7 @@
 // Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 //
 // Translation of pcgen.persistence.lst.AbilityLoader
+import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/ability_category.dart';
 import 'package:flutter_pcgen/src/rules/context/load_context.dart';
@@ -37,16 +38,34 @@ class AbilityLoader extends GenericLoader<Ability> {
 
     final name = fields[0];
 
-    // LST files often define the same ability across multiple lines (additive
-    // tokens). Look up any already-registered ability with this name so that
-    // the second line merges into the first rather than overwriting it.
+    // CATEGORY: first: it decides which category the ability is made in.
+    String? categoryToken;
+    final remaining = <String>[];
+    for (int i = 1; i < fields.length; i++) {
+      final token = fields[i].trim();
+      if (token.startsWith('CATEGORY:')) {
+        categoryToken = token.substring(9).trim();
+      } else if (token.isNotEmpty) {
+        remaining.add(token);
+      }
+    }
+    final AbilityCategory? category = categoryToken == null
+        ? null
+        : (AbilityCategory.getCategory(categoryToken) ??
+            AbilityCategory(categoryToken));
+
+    // Abilities are kept apart by category + key, as Java's per-category
+    // manufacturers keep them (FP-46): "Fighter" CATEGORY:Class and
+    // "Fighter" CATEGORY:Special Ability are two abilities. A second line with
+    // the same key in the same category still merges into the first (port
+    // behaviour; Java keeps the first and reports the duplicate).
     Ability anAbility;
     bool isNew = false;
     if (ability != null) {
       anAbility = ability;
     } else {
       final existing = context.getReferenceContext()
-          .getConstructed<Ability>(Ability, name);
+          .getConstructedAbility(category, name);
       if (existing != null) {
         anAbility = existing;
       } else {
@@ -58,24 +77,8 @@ class AbilityLoader extends GenericLoader<Ability> {
     anAbility.setName(name);
     anAbility.setSourceURI(source.getURI());
 
-    // Extract CATEGORY: first — it determines which registry bucket to use.
-    String? categoryToken;
-    final remaining = <String>[];
-    for (int i = 1; i < fields.length; i++) {
-      final token = fields[i].trim();
-      if (token.startsWith('CATEGORY:')) {
-        categoryToken = token.substring(9).trim();
-      } else if (token.isNotEmpty) {
-        remaining.add(token);
-      }
-    }
-
     if (isNew) {
-      if (categoryToken != null) {
-        final cat = AbilityCategory.getCategory(categoryToken)
-            ?? AbilityCategory(categoryToken);
-        anAbility.setCDOMCategory(cat);
-      }
+      if (category != null) anAbility.setCDOMCategory(category);
       context.getReferenceContext().register(anAbility);
     }
 
@@ -86,6 +89,13 @@ class AbilityLoader extends GenericLoader<Ability> {
     completeObject(context, source, anAbility);
     return null;
   }
+
+  /// Java AbilityLoader.getMatchingObject: the ability with the same key in
+  /// the same category.
+  @override
+  Ability? getMatchingObject(LoadContext context, CDOMObject key) =>
+      context.getReferenceContext().getConstructedAbility(
+          (key as Ability).getCDOMCategory(), key.getKeyName());
 
   @override
   Ability? getObjectKeyed(LoadContext context, String key) {

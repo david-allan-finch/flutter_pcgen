@@ -16,6 +16,7 @@
 // Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 //
 // Translation of pcgen.core.DataSet
+import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/ability_category.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
@@ -104,16 +105,93 @@ class DataSet {
   List<Ability> getAllAbilities() =>
       abilities.values.expand((l) => l).toList();
 
-  // Returns abilities whose category key name matches [catName] (case-insensitive).
+  /// The abilities in [category]'s list, as Java's manufacturer for that
+  /// category holds them: for a parent category the abilities made in it; for
+  /// a child category (CATEGORY: on its ABILITYCATEGORY line) the parent's
+  /// abilities it takes by TYPE or ABILITYLIST (AbilityCategory.includesAbility).
+  List<Ability> abilitiesInCategory(AbilityCategory category) {
+    final parent = category.getParentCategory();
+    final made = abilities[parent] ?? const <Ability>[];
+    if (parent == category) return List.unmodifiable(made);
+    return made.where(category.includesAbility).toList();
+  }
+
+  // Returns the abilities of the category named [catName] (case-insensitive),
+  // a child category's included (abilitiesInCategory).
   List<Ability> getAbilitiesByCategoryName(String catName) {
-    final lower = catName.toLowerCase();
-    final result = <Ability>[];
-    for (final entry in abilities.entries) {
-      if (entry.key.getKeyName().toLowerCase() == lower) {
-        result.addAll(entry.value);
-      }
+    final category = _categoryNamed(catName);
+    return category == null ? <Ability>[] : abilitiesInCategory(category);
+  }
+
+  /// The category whose key is [name], case ignored: the game mode's, else
+  /// one the loaded abilities were made in.
+  AbilityCategory? _categoryNamed(String name) {
+    final registered = AbilityCategory.get(name);
+    if (registered != null) return registered;
+    final lower = name.toLowerCase();
+    for (final c in abilities.keys) {
+      if (c.getKeyName().toLowerCase() == lower) return c;
     }
-    return result;
+    return null;
+  }
+
+  /// The port's own name for class-granted abilities before FP-46; not a
+  /// category in any game mode. Files the port saved may still hold it.
+  static const legacyClassAbilityBucket = 'Class Ability';
+
+  /// The ability with [key] in the category named [category], as Java looks
+  /// an ability up: by category and key, case ignored, in that category's
+  /// list (abilitiesInCategory). An unknown category finds nothing (Java:
+  /// "Ability Category not found"). The one exception is the port's own
+  /// legacy bucket [legacyClassAbilityBucket]: there the key is found only if
+  /// exactly one loaded ability has it. Never "the first one found".
+  Ability? findAbility(String category, String key) {
+    final upper = key.toUpperCase();
+    final cat = _categoryNamed(category);
+    if (cat != null) {
+      for (final a in abilitiesInCategory(cat)) {
+        if (a.getKeyName().toUpperCase() == upper) return a;
+      }
+      return null;
+    }
+    if (category.toLowerCase() == legacyClassAbilityBucket.toLowerCase()) {
+      final found = getAllAbilities()
+          .where((a) => a.getKeyName().toUpperCase() == upper)
+          .toList();
+      return found.length == 1 ? found.single : null;
+    }
+    return null;
+  }
+
+  /// [findAbility] for a key as the character stores it, "Key" or
+  /// "Key|Choice" (the choice is dropped).
+  Ability? findSelectedAbility(String category, String storedKey) {
+    final sep = storedKey.indexOf('|');
+    return findAbility(category, sep >= 0 ? storedKey.substring(0, sep) : storedKey);
+  }
+
+  /// The abilities [obj] grants with `ABILITY:<category>|AUTOMATIC|<key>`,
+  /// each looked up in its own category (`<category>|<key>` entries of
+  /// AUTO_ABILITY_REFS, generic_loader). Missing ones are skipped.
+  /// [seen] (of those entries) stops a chain that loops.
+  List<Ability> autoGrantedAbilities(dynamic obj, [Set<String>? seen]) {
+    final out = <Ability>[];
+    List? refs;
+    try {
+      refs = (obj as dynamic).getSafeListFor(
+          ListKey.getConstant<String>('AUTO_ABILITY_REFS')) as List?;
+    } catch (_) {
+      return out;
+    }
+    for (final ref in refs ?? const []) {
+      if (ref is! String) continue;
+      if (seen != null && !seen.add(ref)) continue;
+      final sep = ref.indexOf('|');
+      if (sep < 0) continue;
+      final a = findAbility(ref.substring(0, sep), ref.substring(sep + 1));
+      if (a != null) out.add(a);
+    }
+    return out;
   }
 
   // Lookup helpers
@@ -123,17 +201,6 @@ class DataSet {
   Deity? findDeity(String key) => _find(deities, key);
   PCStat? findStat(String key) => _find(stats, key);
   PCAlignment? findAlignment(String key) => _find(alignments, key);
-
-  /// Find an ability by key name across all categories (case-insensitive).
-  Ability? findAbilityByName(String name) {
-    final lower = name.toLowerCase();
-    for (final list in abilities.values) {
-      for (final ab in list) {
-        if (ab.getKeyName().toLowerCase() == lower) return ab;
-      }
-    }
-    return null;
-  }
 
   T? _find<T extends dynamic>(List<T> list, String key) {
     for (final item in list) {

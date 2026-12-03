@@ -105,6 +105,35 @@ class AbilityCategory implements Category<Ability> {
   void addToAbilityList(String key) { _abilityList.add(key); }
   List<String> getAbilityList() => List.unmodifiable(_abilityList);
 
+  // CATEGORY: on an ABILITYCATEGORY line names the parent category, whose
+  // abilities this category draws from (Java AbilityCategory.parentCategory).
+  // Without one, a category is its own parent.
+  AbilityCategory? _parent;
+  void setParentCategory(AbilityCategory parent) { _parent = parent; }
+
+  // TYPE:* (Java setAllAbilityTypes): every ability of the parent category.
+  bool _allAbilityTypes = false;
+  bool isAllAbilityTypes() => _allAbilityTypes;
+  void setAllAbilityTypes(bool all) { _allAbilityTypes = all; }
+
+  /// Whether [ability] is in this category's list, as Java's per-category
+  /// reference manufacturer holds it: a parent category holds the abilities
+  /// made with it (CATEGORY: on the ability line); a child category holds
+  /// the parent's abilities that have one of its TYPEs (all of them for
+  /// TYPE:*), plus those its ABILITYLIST names (AbilityCategory.populate).
+  bool includesAbility(Ability ability) {
+    final own = ability.getCDOMCategory();
+    final parent = getParentCategory();
+    if (identical(parent, this) || parent == this) return own == this;
+    if (own != parent) return false;
+    if (_allAbilityTypes) return true;
+    for (final t in _types) {
+      if (ability.isType(t)) return true;
+    }
+    final key = ability.getKeyName().toUpperCase();
+    return _abilityList.any((k) => k.toUpperCase() == key);
+  }
+
   List<Ability> getAbilities() => List.unmodifiable(_abilities);
   void addAbility(Ability ability) { _abilities.add(ability); }
   void removeAbility(Ability ability) { _abilities.remove(ability); }
@@ -136,10 +165,16 @@ class AbilityCategory implements Category<Ability> {
   String getPersistentFormat() => _keyName;
 
   @override
-  bool isMember(Ability item) => item.getCDOMCategory() == this;
+  bool isMember(Ability item) {
+    // Java AbilityCategory.isMember
+    final cat = item.getCDOMCategory();
+    return cat == this || cat == getParentCategory();
+  }
 
+  /// The parent category (Java getParentCategory); a category with no
+  /// CATEGORY: of its own is its own parent.
   @override
-  Category<Ability>? getParentCategory() => null;
+  AbilityCategory getParentCategory() => _parent ?? this;
 
   @override
   String toString() => _displayName;

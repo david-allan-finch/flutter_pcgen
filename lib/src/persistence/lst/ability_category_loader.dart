@@ -58,11 +58,20 @@ class AbilityCategoryLoader extends LstLineFileLoader {
         cat.setVisible(value != 'NO');
         break;
       case 'TYPE':
+        // Java abilitycategory TypeToken: TYPE:* is every type.
+        if (value == '*') {
+          cat.setAllAbilityTypes(true);
+          break;
+        }
         for (final t in value.split('.')) {
           if (t.isNotEmpty) cat.addAbilityType(t);
         }
         break;
       case 'CATEGORY':
+        // The parent category (Java abilitycategory CategoryToken), not a
+        // display name: "Combat Feat ... CATEGORY:FEAT" draws from FEAT.
+        cat.setParentCategory(AbilityCategory(value));
+        break;
       case 'DISPLAYNAME':
         cat.setDisplayName(value);
         break;

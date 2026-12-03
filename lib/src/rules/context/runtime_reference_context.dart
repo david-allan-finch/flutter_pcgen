@@ -17,6 +17,7 @@
 //
 // Translation of pcgen.rules.context.RuntimeReferenceContext
 import 'package:flutter_pcgen/src/base/util/case_insensitive_map.dart';
+import 'package:flutter_pcgen/src/cdom/base/category.dart' show Category;
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/cdom/base/class_identity.dart';
 import 'package:flutter_pcgen/src/cdom/base/loadable.dart';
@@ -24,6 +25,7 @@ import 'package:flutter_pcgen/src/cdom/reference/cdom_factory.dart';
 import 'package:flutter_pcgen/src/cdom/reference/manufacturable_factory.dart';
 import 'package:flutter_pcgen/src/cdom/reference/reference_manufacturer.dart';
 import 'package:flutter_pcgen/src/cdom/reference/unconstructed_validator.dart';
+import 'package:flutter_pcgen/src/core/ability.dart';
 
 // stub: BasicClassIdentity not yet translated
 class BasicClassIdentity {
@@ -48,6 +50,19 @@ class SimpleReferenceManufacturer<T extends Loadable>
 ///
 /// The pre-existing abstract_reference_context.dart is a simpler stub;
 /// this class extends the new full API.
+/// The registry key of an ability: its category and key, case ignored.
+/// Java keeps one reference manufacturer per ability category, keyed by a
+/// CaseInsensitiveString, so "Fighter" in CATEGORY:Class and "Fighter" in
+/// CATEGORY:Special Ability are two abilities (FP-46).
+String abilityRegistryKey(Category<dynamic>? category, String key) =>
+    '${category?.getKeyName().toUpperCase() ?? ''}\u0000${key.toUpperCase()}';
+
+/// The key [obj] is registered under: [abilityRegistryKey] for an Ability,
+/// else its key name.
+String registryKeyOf(Loadable obj) => obj is Ability
+    ? abilityRegistryKey(obj.getCDOMCategory(), obj.getKeyName())
+    : obj.getKeyName();
+
 abstract class AbstractReferenceContext {
   // Called once after construction to register base class types.
   void initialize() {
@@ -104,7 +119,8 @@ abstract class AbstractReferenceContext {
 
   // Register a Loadable into the keyed object registry.
   void register<T extends Loadable>(T obj) {
-    final key = obj.getKeyName();
+    // Abilities by category + key (abilityRegistryKey), as Java does.
+    final key = registryKeyOf(obj);
     _objectRegistry.putIfAbsent(obj.runtimeType, () => {})[key] = obj;
   }
 
@@ -119,6 +135,11 @@ abstract class AbstractReferenceContext {
   T? getConstructed<T extends Loadable>(Type type, String key) {
     return _objectRegistry[type]?[key] as T?;
   }
+
+  /// The ability with [key] made in [category] (Java
+  /// getManufacturerId(category).getActiveObject(key) for a parent category).
+  Ability? getConstructedAbility(Category<dynamic>? category, String key) =>
+      getConstructed<Ability>(Ability, abilityRegistryKey(category, key));
 
   // Remove an object by its abbreviation; returns true if removed.
   bool forgetLoadable<T extends Loadable>(T obj) {

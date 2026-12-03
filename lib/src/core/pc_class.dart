@@ -123,9 +123,25 @@ class PCClass extends PObject {
 
   bool get hasSpellcasterAdvancements => _spellcasterAdvancements.isNotEmpty;
 
-  /// Add an ability name granted at [level].
-  void addLevelAbility(int level, String abilityName) =>
-      _levelAbilities.putIfAbsent(level, () => []).add(abilityName);
+  /// Add an ability name granted at [level], in [category] (the category of
+  /// its `ABILITY:<category>|AUTOMATIC|<key>` token).
+  void addLevelAbility(int level, String abilityName, [String category = '']) {
+    _levelAbilities.putIfAbsent(level, () => []).add(abilityName);
+    _levelAbilityCategories.putIfAbsent(level, () => []).add(category);
+  }
+
+  final Map<int, List<String>> _levelAbilityCategories = {};
+
+  /// The abilities granted at exactly [level], each with its category
+  /// ('' when the token gave none).
+  List<({String category, String key})> getAbilityRefsAtLevel(int level) {
+    final keys = _levelAbilities[level] ?? const <String>[];
+    final cats = _levelAbilityCategories[level] ?? const <String>[];
+    return [
+      for (var i = 0; i < keys.length; i++)
+        (category: i < cats.length ? cats[i] : '', key: keys[i]),
+    ];
+  }
 
   /// Ability names granted at exactly [level].
   List<String> getAbilitiesAtLevel(int level) =>

@@ -76,6 +76,22 @@ final class Domain extends PObject {
     return result;
   }
 
+  /// Abilities automatically granted by this domain, each with its category
+  /// (`ABILITY:<category>|AUTOMATIC|<key>` tokens).
+  List<({String category, String key})> getAutoGrantedAbilityRefs() {
+    try {
+      final list = getSafeListFor(
+          ListKey.getConstant<String>('AUTO_ABILITY_REFS')) as List?;
+      return [
+        for (final r in list?.cast<String>() ?? const <String>[])
+          if (r.contains('|'))
+            (category: r.substring(0, r.indexOf('|')), key: r.substring(r.indexOf('|') + 1)),
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
   /// Ability names automatically granted by this domain (ABILITY:|AUTOMATIC| tokens).
   List<String> getAutoGrantedAbilities() {
     try {

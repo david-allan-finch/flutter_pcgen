@@ -218,11 +218,9 @@ class RaceInfoTabState extends State<RaceInfoTab> {
     } catch (_) {}
     // Recurse into AUTO_ABILITIES
     try {
-      final auto = (obj as dynamic).getSafeListFor(ListKey.getConstant<String>('AUTO_ABILITIES')) as List;
-      for (final name in auto) {
-        if (name is String && seen.add(name) && dataset != null) {
-          final ability = dataset.findAbilityByName(name);
-          if (ability != null) _collectRaceInfo(info, ability, dataset, seen);
+      if (dataset != null) {
+        for (final ability in dataset.autoGrantedAbilities(obj, seen)) {
+          _collectRaceInfo(info, ability, dataset, seen);
         }
       }
     } catch (_) {}

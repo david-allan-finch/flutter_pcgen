@@ -164,7 +164,7 @@ class PCClassLoader extends GenericLoader<PCClass> {
           if (parts.length >= 3 && parts[1].trim().toUpperCase() == 'AUTOMATIC') {
             final name = parts[2].trim();
             if (name.isNotEmpty && !name.startsWith('!') && !name.startsWith('PRE')) {
-              pcClass.addLevelAbility(level, name);
+              pcClass.addLevelAbility(level, name, parts[0].trim());
             }
           }
           break;
@@ -183,7 +183,7 @@ class PCClassLoader extends GenericLoader<PCClass> {
               if (abilityType == 'FEAT') {
                 // Virtual/automatic feat grants — store like ABILITY:FEAT|AUTOMATIC|Name
                 final nameIdx = parts.indexWhere((p) => !p.toUpperCase().startsWith('TYPE=') && p.toUpperCase() != 'FEAT' && p.toUpperCase() != 'VIRTUAL' && p.toUpperCase() != 'AUTOMATIC');
-                if (nameIdx >= 0) pcClass.addLevelAbility(level, parts[nameIdx].trim());
+                if (nameIdx >= 0) pcClass.addLevelAbility(level, parts[nameIdx].trim(), 'FEAT');
               } else {
                 try { pcClass.addToListFor(ListKey.getConstant<String>('ADD_ABILITIES'), value); } catch (_) {}
               }

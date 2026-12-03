@@ -493,10 +493,7 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
     final dataset = loadedDataSet.value;
     Ability? ability;
     try {
-      final abilities = dataset?.getAllAbilities() ?? [];
-      ability = abilities.cast<Ability?>().firstWhere(
-            (a) => a?.getKeyName() == key,
-            orElse: () => null);
+      ability = dataset?.findAbility(category, key);
     } catch (_) {}
 
     ParsedChoose? choose;
@@ -596,14 +593,16 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
       if (dataset == null) return false;
       final data = (character as dynamic).toJson() as Map;
       final selectedAbilities = data['selectedAbilities'] as Map? ?? {};
-      final allSelected = <String>[];
-      for (final cat in selectedAbilities.values) {
-        if (cat is List) allSelected.addAll(cat.cast<String>());
+      final allSelected = <(String, String)>[];
+      for (final e in selectedAbilities.entries) {
+        if (e.value is List) {
+          for (final k in (e.value as List).cast<String>()) {
+            allSelected.add((e.key as String, k));
+          }
+        }
       }
-      final allAbilities = dataset.getAllAbilities();
-      for (final storedKey in allSelected) {
-        final baseKey = storedKey.contains('|') ? storedKey.split('|').first : storedKey;
-        final ab = allAbilities.where((a) => a.getKeyName() == baseKey).firstOrNull;
+      for (final (category, storedKey) in allSelected) {
+        final ab = dataset.findSelectedAbility(category, storedKey);
         if (ab == null) continue;
         final qualifies = ab.getSafeListFor(ListKey.getConstant<String>('QUALIFY_LIST')) as List?;
         if (qualifies == null) continue;

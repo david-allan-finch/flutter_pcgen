@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
+import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 
@@ -317,13 +318,15 @@ class TempBonusInfoTabState extends State<TempBonusInfoTab> {
     try {
       final data = (character as dynamic).toJson() as Map;
       final selected = data['selectedAbilities'] as Map? ?? {};
-      final allKeys = <String>[];
-      for (final cat in selected.values) {
-        if (cat is List) allKeys.addAll(cat.map((e) => e.toString().split('|').first));
+      final selectedObjects = <Ability>{};
+      for (final e in selected.entries) {
+        if (e.value is! List) continue;
+        for (final k in e.value as List) {
+          final ab = dataset.findSelectedAbility(e.key as String, k.toString());
+          if (ab != null) selectedObjects.add(ab);
+        }
       }
-      final allAbilities = dataset.getAllAbilities();
-      for (final ab in allAbilities) {
-        if (!allKeys.contains((ab as dynamic).getKeyName())) continue;
+      for (final ab in selectedObjects) {
         final tbList = (ab as dynamic)
             .getSafeListFor(ListKey.getConstant<String>('TEMP_BONUS')) as List?;
         if (tbList == null || tbList.isEmpty) continue;

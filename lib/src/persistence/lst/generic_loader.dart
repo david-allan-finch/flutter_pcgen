@@ -476,6 +476,11 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
               try {
                 obj.addToListFor(
                   ListKey.getConstant<String>('AUTO_ABILITIES'), rawName);
+                // The same grant with its category ("<category>|<key>"), so
+                // it is looked up in that category (DataSet.autoGrantedAbilities).
+                obj.addToListFor(
+                  ListKey.getConstant<String>('AUTO_ABILITY_REFS'),
+                  '${abParts[0].trim()}|$rawName');
               } catch (_) {}
             }
           }
