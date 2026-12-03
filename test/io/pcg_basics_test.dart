@@ -284,6 +284,41 @@ void main() {
     });
   });
 
+  group('SKILLPOOL and SKILLSREMAINING', () {
+    // Java: CLASS:<key>|LEVEL:n|SKILLPOOL:<thePC.getSkillPool(class)>;
+    // CLASSABILITIESLEVEL:...|SKILLSGAINED:n|SKILLSREMAINING:<pcl.getSkillPointsRemaining()>.
+    // The parser reads both with Integer.parseInt.
+    const pcg = '${header}CLASS:Fighter|LEVEL:2|SKILLPOOL:3\n'
+        'CLASS:Rogue|LEVEL:1|SKILLPOOL:0\n'
+        'CLASSABILITIESLEVEL:Fighter=1|HITPOINTS:10|SKILLSGAINED:8|SKILLSREMAINING:1\n'
+        'CLASSABILITIESLEVEL:Fighter=2|HITPOINTS:6|SKILLSGAINED:2|SKILLSREMAINING:2\n'
+        'CLASSABILITIESLEVEL:Rogue=1|HITPOINTS:4|SKILLSGAINED:8|SKILLSREMAINING:0\n';
+
+    test('read', () {
+      final d = PCGCharacterIO.read(pcg).toJson();
+      expect(d['classSkillPool'], {'Fighter': 3, 'Rogue': 0});
+      expect([for (final l in d['classLevels'] as List) l['skillsRemaining']], [1, 2, 0]);
+    });
+
+    test('written back as read, not 0', () {
+      final out = roundTrip(pcg);
+      expect(linesFor(out, ['CLASS']).map((l) => RegExp(r'SKILLPOOL:\d+').stringMatch(l)),
+          ['SKILLPOOL:3', 'SKILLPOOL:0']);
+      expect(linesFor(out, ['CLASSABILITIESLEVEL'])
+          .map((l) => RegExp(r'SKILLSGAINED:\d+\|SKILLSREMAINING:\d+').stringMatch(l)),
+          ['SKILLSGAINED:8|SKILLSREMAINING:1', 'SKILLSGAINED:2|SKILLSREMAINING:2',
+           'SKILLSGAINED:8|SKILLSREMAINING:0']);
+    });
+
+    test('a level or class with no value read gets 0', () {
+      final c = PCGCharacterIO.read(pcg);
+      (c.toJson()['classLevels'] as List).add({'classKey': 'Wizard', 'className': 'Wizard', 'hp': 4, 'skillsGained': 4});
+      final out = PCGCharacterIO.write(c);
+      expect(linesFor(out, ['CLASS']).singleWhere((l) => l.startsWith('CLASS:Wizard')), contains('|SKILLPOOL:0|'));
+      expect(linesFor(out, ['CLASSABILITIESLEVEL']).singleWhere((l) => l.startsWith('CLASSABILITIESLEVEL:Wizard')), endsWith('SKILLSREMAINING:0'));
+    });
+  });
+
   group('tags Java 6.09 does not have', () {
     test('TABLABEL, AUTOSORTGEAR and SUPPRESSBIOFIELDS are read and not written', () {
       final out = roundTrip('${header}TABLABEL:0\nAUTOSORTGEAR:Y\nSUPPRESSBIOFIELDS:\n');

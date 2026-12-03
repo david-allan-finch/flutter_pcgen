@@ -161,10 +161,14 @@ class PCGCharacterIO {
         }
       }
       final classSpellBase = data['classSpellBase'] as Map? ?? {};
+      final classSkillPool = data['classSkillPool'] as Map? ?? {};
       for (final entry in counts.entries) {
         final spellBase = classSpellBase[entry.key] as String? ?? 'None';
+        // SKILLPOOL: the class's unspent skill points as read (Java
+        // thePC.getSkillPool(pcClass)); 0 for a class the port added.
+        final pool = classSkillPool[entry.key] ?? 0;
         buf.writeln('CLASS:${entry.key}|LEVEL:${entry.value}'
-            '|SKILLPOOL:0|SPELLBASE:$spellBase|CANCASTPERDAY:');
+            '|SKILLPOOL:$pool|SPELLBASE:$spellBase|CANCASTPERDAY:');
       }
       final levelNums = <String, int>{};
       for (final l in classLevels) {
@@ -177,7 +181,10 @@ class PCGCharacterIO {
           final statGains = l['statGains'] as Map? ?? {};
           final b2 = StringBuffer('CLASSABILITIESLEVEL:$k=$n|HITPOINTS:$hp');
           for (final sg in statGains.entries) b2.write('|PRESTAT:${sg.key}=${sg.value}');
-          b2.write('|SKILLSGAINED:$skillsGained|SKILLSREMAINING:0');
+          // SKILLSREMAINING: the level's unspent points as read (Java
+          // pcl.getSkillPointsRemaining()); 0 for a level the port added.
+          final skillsRemaining = (l['skillsRemaining'] as num?)?.toInt() ?? 0;
+          b2.write('|SKILLSGAINED:$skillsGained|SKILLSREMAINING:$skillsRemaining');
           buf.writeln(b2);
         }
       }
@@ -914,6 +921,11 @@ class PCGCharacterIO {
       final up = p.toUpperCase();
       if (up.startsWith('LEVEL:')) {
         level = int.tryParse(p.substring(6).trim()) ?? 0;
+      } else if (up.startsWith('SKILLPOOL:')) {
+        final pool = int.tryParse(p.substring(10).trim());
+        if (pool != null) {
+          ((data['classSkillPool'] ??= <String, int>{}) as Map)[className] = pool;
+        }
       } else if (up.startsWith('SPELLBASE:')) {
         final sb = p.substring(10).trim();
         if (sb.isNotEmpty && sb != 'None') {
@@ -947,6 +959,7 @@ class PCGCharacterIO {
 
     int hp = 0;
     int skillsGained = 0;
+    int? skillsRemaining;
     final statGains = <String, int>{};
 
     for (final p in parts.skip(1)) {
@@ -957,7 +970,8 @@ class PCGCharacterIO {
         final idx = p.indexOf(':');
         skillsGained = int.tryParse(p.substring(idx + 1).trim()) ?? 0;
       } else if (up.startsWith('SKILLSREMAINING:') || up.startsWith('SKILLPOINTSREMAINING:')) {
-        // stored but not currently used in UI
+        final idx = p.indexOf(':');
+        skillsRemaining = int.tryParse(p.substring(idx + 1).trim());
       } else if (up.startsWith('PRESTAT:')) {
         // PRESTAT:STR=1
         final rest = p.substring(8).trim();
@@ -974,6 +988,7 @@ class PCGCharacterIO {
       'className': className,
       'hp': hp,
       'skillsGained': skillsGained,
+      if (skillsRemaining != null) 'skillsRemaining': skillsRemaining,
       if (statGains.isNotEmpty) 'statGains': statGains,
     });
   }
