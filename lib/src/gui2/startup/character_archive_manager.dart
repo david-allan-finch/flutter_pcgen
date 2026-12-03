@@ -97,8 +97,10 @@ class CharacterArchiveManager {
 
   // ── Import ────────────────────────────────────────────────────────────────
 
-  /// Extract all .pcg files from [filePath] into [destination], the folder the
-  /// user chose (FP-7: never a default folder). Entries that would land
+  /// Extract all character files (.pcg, .pcgft) from [filePath] into
+  /// [destination], the folder the user chose (FP-7: never a default folder).
+  /// Each is written as `<name>.pcgft` (FP-30: the port never writes a .pcg);
+  /// the bytes are unchanged. Entries that would land
   /// outside it refuse the whole import before anything is written. An
   /// existing file is not replaced unless [overwrite]; then its old content
   /// is kept as <name>.bak. Without [overwrite] a free "_imported" name is
@@ -115,14 +117,15 @@ class CharacterArchiveManager {
     final imported = <String>[];
 
     final pcgFiles = archive.files
-        .where((f) => f.isFile && f.name.endsWith('.pcg'))
+        .where((f) => f.isFile && CharacterSaver.isCharacterFile(f.name))
         .toList();
     checkArchiveEntries(destination, pcgFiles.map((f) => f.name));
 
     for (var i = 0; i < pcgFiles.length; i++) {
       final entry = pcgFiles[i];
       onProgress?.call(i / pcgFiles.length, 'Importing ${entry.name}…');
-      var outFile = File(safeEntryPath(destination, entry.name)!);
+      var outFile = File(CharacterSaver.savePathFor(
+          safeEntryPath(destination, entry.name)!));
       final base = p.basenameWithoutExtension(outFile.path);
       if (outFile.existsSync()) {
         if (overwrite) {
@@ -132,7 +135,8 @@ class CharacterArchiveManager {
           var n = 1;
           do {
             final suffix = n == 1 ? '_imported' : '_imported_$n';
-            outFile = File(p.join(outFile.parent.path, '$base$suffix.pcg'));
+            outFile = File(p.join(outFile.parent.path,
+                '$base$suffix.${CharacterSaver.saveExtension}'));
             n++;
           } while (outFile.existsSync());
         }
@@ -153,7 +157,7 @@ class CharacterArchiveManager {
     return dir
         .listSync()
         .whereType<File>()
-        .where((f) => f.path.endsWith('.pcg'))
+        .where((f) => CharacterSaver.isCharacterFile(f.path))
         .toList();
   }
 

@@ -137,16 +137,16 @@ void main() {
 
   group('Save', () {
     test('writes back to the file the character was opened from', () async {
-      final own = file('elsewhere/Tordek.pcg', 'old');
+      final own = file('elsewhere/Tordek.pcgft', 'old');
       final c = FakeChar('Tordek', 'new', filePath: own.path);
       expect(await track(saver.save(c)), own.path);
       expect(own.readAsStringSync(), 'new');
       expect(ui.chooserDirs, isEmpty, reason: 'no chooser for a known file');
-      expect(File(p.join(charDir, 'Tordek.pcg')).existsSync(), isFalse);
+      expect(File(p.join(charDir, 'Tordek.pcgft')).existsSync(), isFalse);
     });
 
     test('keeps the old file as <file>.bak beside it, as Java does', () async {
-      final own = file('a/Tordek.pcg', 'v1');
+      final own = file('a/Tordek.pcgft', 'v1');
       final c = FakeChar('Tordek', 'v2', filePath: own.path);
       await track(saver.save(c));
       expect(File('${own.path}.bak').readAsStringSync(), 'v1');
@@ -158,24 +158,24 @@ void main() {
     });
 
     test('no .bak for an empty or new file, or with backups off', () async {
-      final empty = file('a/Empty.pcg', '');
+      final empty = file('a/Empty.pcgft', '');
       await track(saver.save(FakeChar('E', 'x', filePath: empty.path)));
       expect(File('${empty.path}.bak').existsSync(), isFalse);
       final off = CharacterSaver(
           ui: ui, defaultDirectory: () async => charDir, createBackup: false);
-      final f = file('a/Off.pcg', 'old');
+      final f = file('a/Off.pcgft', 'old');
       await track(off.save(FakeChar('O', 'new', filePath: f.path)));
       expect(File('${f.path}.bak').existsSync(), isFalse);
     });
 
     test('a new character goes through the chooser, at the default folder',
         () async {
-      final target = p.join(tmp.path, 'picked', 'Mialee.pcg');
+      final target = p.join(tmp.path, 'picked', 'Mialee.pcgft');
       ui.choices.add(target);
       final c = FakeChar('Mialee', 'pcg');
       expect(await track(saver.save(c)), target);
       expect(ui.chooserDirs.single, charDir);
-      expect(ui.suggested.single, 'Mialee.pcg');
+      expect(ui.suggested.single, 'Mialee.pcgft');
       expect(c.filePath, target);
       expect(File(target).readAsStringSync(), 'pcg');
     });
@@ -188,7 +188,7 @@ void main() {
     });
 
     test('a failing writer leaves the file and makes no .bak', () async {
-      final own = file('a/T.pcg', 'safe');
+      final own = file('a/T.pcgft', 'safe');
       final c = FakeChar('T', 'x', filePath: own.path)..fail = true;
       expect(await saver.save(c), isNull);
       expect(own.readAsStringSync(), 'safe');
@@ -201,7 +201,7 @@ void main() {
     test('a failing writer in Save As asks once, not again and again (N2)',
         () async {
       final c = FakeChar('T', 'x')..fail = true;
-      ui.choices.addAll([p.join(tmp.path, 'a', 'T.pcg'), p.join(tmp.path, 'b', 'T.pcg')]);
+      ui.choices.addAll([p.join(tmp.path, 'a', 'T.pcgft'), p.join(tmp.path, 'b', 'T.pcgft')]);
       expect(await saver.saveAs(c), isNull);
       expect(ui.chooserDirs, hasLength(1));
       expect(ui.errors, hasLength(1));
@@ -210,10 +210,10 @@ void main() {
 
     test('a failed Save As keeps the character on its old file (N1)',
         () async {
-      final own = file('a/Tordek.pcg', 'v1');
+      final own = file('a/Tordek.pcgft', 'v1');
       file('blocker', 'a file, so no folder can be made under it');
       final c = FakeChar('Tordek', 'v2', filePath: own.path);
-      ui.choices.addAll([p.join(tmp.path, 'blocker', 'Tordek.pcg'), null]);
+      ui.choices.addAll([p.join(tmp.path, 'blocker', 'Tordek.pcgft'), null]);
       expect(await saver.saveAs(c), isNull);
       expect(ui.errors.single, startsWith('Could not save to'));
       expect(c.filePath, own.path);
@@ -223,18 +223,18 @@ void main() {
 
   group('Save As', () {
     test('always asks for a file, even with a known one', () async {
-      final own = file('a/Tordek.pcg', 'old');
+      final own = file('a/Tordek.pcgft', 'old');
       ui.choices.add(p.join(tmp.path, 'b', 'Copy'));
       final c = FakeChar('Tordek', 'new', filePath: own.path);
       final path = await track(saver.saveAs(c));
-      expect(path, p.join(tmp.path, 'b', 'Copy.pcg'), reason: '.pcg added');
+      expect(path, p.join(tmp.path, 'b', 'Copy.pcgft'), reason: '.pcgft added');
       expect(ui.chooserDirs.single, p.dirname(own.path));
       expect(own.readAsStringSync(), 'old');
       expect(c.filePath, path);
     });
 
     test('overwriting another existing file needs a yes', () async {
-      final other = file('b/Other.pcg', 'theirs');
+      final other = file('b/Other.pcgft', 'theirs');
       final c = FakeChar('Tordek', 'mine');
       ui.choices.addAll([other.path, null]); // "no", then cancel
       ui.confirms.add(false);
@@ -251,8 +251,8 @@ void main() {
 
     test('a same-named file in another folder still asks (Java would not)',
         () async {
-      final own = file('a/Tordek.pcg', 'own');
-      final twin = file('b/Tordek.pcg', 'twin');
+      final own = file('a/Tordek.pcgft', 'own');
+      final twin = file('b/Tordek.pcgft', 'twin');
       ui.choices.add(twin.path);
       ui.confirms.add(false);
       await saver.saveAs(FakeChar('Tordek', 'x', filePath: own.path));
@@ -261,7 +261,7 @@ void main() {
     });
 
     test('choosing a folder is refused and asks again', () async {
-      final dir = Directory(p.join(tmp.path, 'folder.pcg'))..createSync();
+      final dir = Directory(p.join(tmp.path, 'folder.pcgft'))..createSync();
       ui.choices.addAll([dir.path, null]);
       expect(await saver.saveAs(FakeChar('T', 'x')), isNull);
       expect(ui.errors.single, contains('is a folder'));
@@ -271,21 +271,135 @@ void main() {
 
   group('Save New Version', () {
     test('a new file beside the own file, never over one', () async {
-      final own = file('a/Tordek.pcg', 'v1');
-      file('a/Tordek_L2.pcg', 'existing');
+      final own = file('a/Tordek.pcgft', 'v1');
+      file('a/Tordek_L2.pcgft', 'existing');
       final c = FakeChar('Tordek', 'v2', filePath: own.path);
       final path = await track(saver.saveNewVersion(c, 'Tordek_L2'));
-      expect(path, p.join(tmp.path, 'a', 'Tordek_L2_2.pcg'));
-      expect(File(p.join(tmp.path, 'a', 'Tordek_L2.pcg')).readAsStringSync(),
+      expect(path, p.join(tmp.path, 'a', 'Tordek_L2_2.pcgft'));
+      expect(File(p.join(tmp.path, 'a', 'Tordek_L2.pcgft')).readAsStringSync(),
           'existing');
       expect(own.readAsStringSync(), 'v1');
       expect(c.filePath, path);
     });
 
     test('a character with no file goes through the chooser', () async {
-      ui.choices.add(p.join(tmp.path, 'x', 'New.pcg'));
+      ui.choices.add(p.join(tmp.path, 'x', 'New.pcgft'));
       await track(saver.saveNewVersion(FakeChar('New', 'v'), 'New_L1'));
       expect(ui.chooserDirs.single, charDir);
+    });
+  });
+
+  group('FP-30: the port saves .pcgft and never writes a Java .pcg', () {
+    test('one constant sets the save extension; both kinds open', () {
+      expect(CharacterSaver.saveExtension, 'pcgft');
+      expect(CharacterSaver.isCharacterFile('a/Tordek.pcg'), isTrue);
+      expect(CharacterSaver.isCharacterFile('a/Tordek.PCGFT'), isTrue);
+      expect(CharacterSaver.isCharacterFile('a/Tordek.pcg.bak'), isFalse);
+      expect(CharacterSaver.savePathFor(p.join('a', 'Tordek.pcg')),
+          p.join('a', 'Tordek.pcgft'));
+    });
+
+    test('Save of a character opened from foo.pcg writes foo.pcgft beside it',
+        () async {
+      final java = file('a/Tordek.pcg', 'java text');
+      final time = java.lastModifiedSync();
+      final c = FakeChar('Tordek', 'port text', filePath: java.path);
+      final ft = p.setExtension(java.path, '.pcgft');
+      expect(await track(saver.save(c)), ft);
+      expect(File(ft).readAsStringSync(), 'port text');
+      expect(c.filePath, ft, reason: 'later saves go to the .pcgft');
+      expect(ui.chooserDirs, isEmpty);
+      c.text = 'port text 2';
+      await track(saver.save(c));
+      expect(File('$ft.bak').readAsStringSync(), 'port text',
+          reason: 'FP-7 .bak rules apply to .pcgft');
+      // The Java file: same bytes, same time, no .bak made from it.
+      expect(java.readAsStringSync(), 'java text');
+      expect(java.lastModifiedSync(), time);
+      expect(File('${java.path}.bak').existsSync(), isFalse);
+    });
+
+    test('an existing foo.pcgft is not replaced without a yes', () async {
+      final java = file('a/Tordek.pcg', 'java text');
+      final ft = file('a/Tordek.pcgft', 'older port save');
+      final c = FakeChar('Tordek', 'new', filePath: java.path);
+      ui.confirms.add(false); // "no" -> Save As, then cancel
+      expect(await saver.save(c), isNull);
+      expect(ui.asked, [ft.path]);
+      expect(ui.chooserDirs, hasLength(1));
+      expect(ft.readAsStringSync(), 'older port save');
+      expect(c.filePath, java.path);
+      ui.confirms.add(true);
+      expect(await track(saver.save(c)), ft.path);
+      expect(ft.readAsStringSync(), 'new');
+      expect(java.readAsStringSync(), 'java text');
+    });
+
+    test('Save As offers .pcgft and turns a chosen .pcg into .pcgft', () async {
+      final java = file('a/Tordek.pcg', 'java text');
+      final other = file('b/Other.pcg', 'other java text');
+      final c = FakeChar('Tordek', 'port', filePath: java.path);
+      ui.choices.add(other.path);
+      final path = await track(saver.saveAs(c));
+      expect(ui.suggested.single, 'Tordek.pcgft');
+      expect(path, p.setExtension(other.path, '.pcgft'));
+      expect(other.readAsStringSync(), 'other java text');
+      expect(ui.asked, isEmpty, reason: 'Other.pcgft did not exist');
+      expect(java.readAsStringSync(), 'java text');
+    });
+
+    test('Save New Version from a .pcg writes a .pcgft beside it', () async {
+      final java = file('a/Tordek.pcg', 'java text');
+      final c = FakeChar('Tordek', 'v2', filePath: java.path);
+      expect(await track(saver.saveNewVersion(c, 'Tordek_L2')),
+          p.join(tmp.path, 'a', 'Tordek_L2.pcgft'));
+      expect(java.readAsStringSync(), 'java text');
+    });
+
+    test('JSON export is unchanged and never a .pcg', () async {
+      ui.choices.add(p.join(tmp.path, 'j', 'T.pcg'));
+      final path = await track(saver.saveAs(FakeChar('T', '{}'), extension: 'json'));
+      expect(path, p.join(tmp.path, 'j', 'T.json'));
+    });
+
+    test('a real character: open .pcg, save, reopen the .pcgft', () async {
+      final javaDir = Platform.environment['FP_PCGEN_JAVA'] ??
+          'P:/projects/personal/teamPersonal/wt/pcgen-java';
+      final src = File(p.join(javaDir, 'code', 'testsuite', 'PCGfiles', '35e_Bard.pcg'));
+      if (!src.existsSync()) {
+        markTestSkipped('pcgen-java test characters not found at $javaDir');
+        return;
+      }
+      final java = File(p.join(tmp.path, 'chars', '35e_Bard.pcg'))
+        ..parent.createSync(recursive: true)
+        ..writeAsBytesSync(src.readAsBytesSync());
+      final bytes = java.readAsBytesSync();
+      final time = java.lastModifiedSync();
+
+      final opened = await CharacterFileIO.load(java.path);
+      expect(opened, isNotNull);
+      final saved = await track(CharacterFileIO.save(saver, opened!));
+      expect(saved, p.join(tmp.path, 'chars', '35e_Bard.pcgft'));
+      expect(java.readAsBytesSync(), bytes);
+      expect(java.lastModifiedSync(), time);
+
+      final reopened = await CharacterFileIO.load(saved!);
+      expect(reopened, isNotNull);
+      expect(reopened!.getName(), opened.getName());
+      // The writer's save counter and save time change on every save, by
+      // design; every other line must come back the same.
+      List<String> stable(String t) => t
+          .split(RegExp(r'\r?\n'))
+          .where((l) => !l.startsWith('FLUTTERPCG_SAVEVERSION:') &&
+              !l.startsWith('FLUTTERPCG_SAVED:'))
+          .toList();
+      int counter(String t) => int.parse(RegExp(r'FLUTTERPCG_SAVEVERSION:(\d+)')
+          .firstMatch(t)!.group(1)!);
+      final onDisk = File(saved).readAsStringSync();
+      final again = CharacterFileIO.saveText(reopened);
+      expect(stable(again), stable(onDisk),
+          reason: 'reopening the .pcgft gives the same character');
+      expect(counter(again), counter(onDisk) + 1);
     });
   });
 
@@ -323,8 +437,10 @@ void main() {
       final names = await CharacterArchiveManager()
           .import(pcgch.path, destination: dest);
       expect(names, ['A']);
-      expect(File(p.join(dest, 'A.pcg')).readAsStringSync(), 'a');
-      written.add(p.join(dest, 'A.pcg'));
+      expect(File(p.join(dest, 'A.pcgft')).readAsStringSync(), 'a',
+          reason: 'FP-30: imported as .pcgft, bytes unchanged');
+      expect(File(p.join(dest, 'A.pcg')).existsSync(), isFalse);
+      written.add(p.join(dest, 'A.pcgft'));
     });
 
     test('character import with a zip-slip entry writes nothing', () async {
@@ -341,19 +457,25 @@ void main() {
 
     test('import never replaces a file without being asked to', () async {
       final dest = p.join(tmp.path, 'chosen');
-      file('chosen/A.pcg', 'mine');
-      file('chosen/A_imported.pcg', 'earlier import');
+      final java = file('chosen/A.pcg', 'java file');
+      final javaTime = java.lastModifiedSync();
+      file('chosen/A.pcgft', 'mine');
+      file('chosen/A_imported.pcgft', 'earlier import');
       final pcgch = file('in.pcgch')..writeAsBytesSync(zip({'A.pcg': 'new'}));
       await CharacterArchiveManager().import(pcgch.path, destination: dest);
-      expect(File(p.join(dest, 'A.pcg')).readAsStringSync(), 'mine');
-      expect(File(p.join(dest, 'A_imported.pcg')).readAsStringSync(),
+      expect(File(p.join(dest, 'A.pcgft')).readAsStringSync(), 'mine');
+      expect(File(p.join(dest, 'A_imported.pcgft')).readAsStringSync(),
           'earlier import');
-      expect(File(p.join(dest, 'A_imported_2.pcg')).readAsStringSync(), 'new');
+      expect(File(p.join(dest, 'A_imported_2.pcgft')).readAsStringSync(), 'new');
 
       await CharacterArchiveManager()
           .import(pcgch.path, destination: dest, overwrite: true);
-      expect(File(p.join(dest, 'A.pcg')).readAsStringSync(), 'new');
-      expect(File(p.join(dest, 'A.pcg.bak')).readAsStringSync(), 'mine');
+      expect(File(p.join(dest, 'A.pcgft')).readAsStringSync(), 'new');
+      expect(File(p.join(dest, 'A.pcgft.bak')).readAsStringSync(), 'mine');
+      // FP-30: the Java file beside them is never written, even with overwrite.
+      expect(java.readAsStringSync(), 'java file');
+      expect(java.lastModifiedSync(), javaTime);
+      expect(File(p.join(dest, 'A.pcg.bak')).existsSync(), isFalse);
     });
 
     test('a data pack extracts inside its folder', () async {

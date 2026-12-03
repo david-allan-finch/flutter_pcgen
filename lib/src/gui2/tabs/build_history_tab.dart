@@ -18,6 +18,7 @@ import 'package:flutter_pcgen/src/facade/core/character_facade.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/character_file_io.dart';
+import 'package:flutter_pcgen/src/io/character_saver.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:path/path.dart' as p;
 
@@ -82,7 +83,7 @@ class _BuildHistoryTabState extends State<BuildHistoryTab> {
         final candidates = dir
             .listSync()
             .whereType<File>()
-            .where((f) => f.path.endsWith('.pcg'))
+            .where((f) => CharacterSaver.isCharacterFile(f.path))
             .toList();
 
         _setStatus('Scanning ${candidates.length} file${candidates.length == 1 ? "" : "s"}…');

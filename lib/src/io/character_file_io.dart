@@ -139,7 +139,8 @@ class CharacterFileIO {
     }
   }
 
-  /// List all saved character files (.pcg and .json) ordered newest-first.
+  /// List all saved character files (.pcg, .pcgft and .json) ordered
+  /// newest-first.
   static Future<List<File>> listSaved() async {
     try {
       final dir = await _getCharDir();
@@ -147,7 +148,8 @@ class CharacterFileIO {
           .listSync()
           .whereType<File>()
           .where((f) =>
-              f.path.endsWith('.pcg') || f.path.endsWith('.json'))
+              CharacterSaver.isCharacterFile(f.path) ||
+              f.path.endsWith('.json'))
           .toList()
         ..sort(
             (a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()));

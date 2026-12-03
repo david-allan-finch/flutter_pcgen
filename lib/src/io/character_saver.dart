@@ -11,6 +11,10 @@
 // - Before a file is overwritten its old content is kept as <name>.bak beside
 //   it (Java: renamed to <file name>.bak; an older .bak is replaced).
 //
+// FP-30: every save writes [CharacterSaver.saveExtension] (.pcgft), never a
+// Java .pcg: Save of a character opened from foo.pcg writes foo.pcgft beside
+// it (asking first if that file exists), and the .pcg is left as it was.
+//
 // The chooser and the questions are behind [SaveUi], so the logic is tested
 // with temp folders and never touches a real characters folder.
 
@@ -67,7 +71,30 @@ class CharacterSaver {
   /// The folder the chooser last saved into (Java: lastCharacterPath).
   String? lastDirectory;
 
-  static const String pcgExtension = 'pcg';
+  /// The extension every character save writes (FP-30, David 2026-12-03:
+  /// "save only as say pcgft for now", until the port reads, writes and edits
+  /// Java's files completely). The content is the same PCG text. A Java .pcg
+  /// is read but never written, renamed or backed up over. Going back to .pcg
+  /// is this one line.
+  static const String saveExtension = 'pcgft';
+
+  /// Extensions the port opens as characters (Java's .pcg and its own).
+  static const Set<String> characterExtensions = {'pcg', 'pcgft'};
+
+  /// Whether [path] is a character file the port can open (.pcg, .pcgft).
+  static bool isCharacterFile(String path) =>
+      characterExtensions.contains(_ext(path));
+
+  /// Where a character from [path] is saved: [path] itself when it already
+  /// has the save extension, else the same name with it, beside it
+  /// (foo.pcg -> foo.pcgft).
+  static String savePathFor(String path) =>
+      _ext(path) == saveExtension ? path : p.setExtension(path, '.$saveExtension');
+
+  static String _ext(String path) {
+    final e = p.extension(path).toLowerCase();
+    return e.isEmpty ? '' : e.substring(1);
+  }
 
   /// Java CharacterManager.characterFilenameValid.
   static bool filenameValid(String? path) {
@@ -90,17 +117,29 @@ class CharacterSaver {
   /// Save: back to the character's own file, else Save As.
   /// Returns the path written, or null when nothing was saved.
   Future<String?> save(SaveTarget c) async {
-    final path = c.filePath;
-    if (!filenameValid(path)) return saveAs(c);
-    final r = await _write(c, path!);
-    if (r == _WriteResult.written) return path;
-    // The text could not be built: a chooser would fail the same way.
-    if (r == _WriteResult.contentFailed) return null;
+    final own = c.filePath;
+    if (!filenameValid(own)) return saveAs(c);
+    // FP-30: a character opened from foo.pcg is saved as foo.pcgft beside it.
+    final path = savePathFor(own!);
+    if (path != own) {
+      if (!filenameValid(path)) return saveAs(c);
+      if (File(path).existsSync() && !await ui.confirmOverwrite(path)) {
+        return saveAs(c);
+      }
+    }
+    final r = await _write(c, path);
+    if (r == _WriteResult.written) {
+      c.filePath = path;
+      return path;
+    }
+    // The text could not be built (or the write was refused): a chooser would
+    // fail the same way.
+    if (r != _WriteResult.writeFailed) return null;
     return saveAs(c);
   }
 
   /// Save As: always through the chooser.
-  Future<String?> saveAs(SaveTarget c, {String extension = pcgExtension}) async {
+  Future<String?> saveAs(SaveTarget c, {String extension = saveExtension}) async {
     final own = c.filePath;
     while (true) {
       final hasOwn = own != null && p.basename(own).isNotEmpty;
@@ -108,8 +147,8 @@ class CharacterSaver {
         initialDirectory: hasOwn
             ? p.dirname(own)
             : (lastDirectory ?? await defaultDirectory()),
-        suggestedName: hasOwn && p.extension(own) == '.$extension'
-            ? p.basename(own)
+        suggestedName: hasOwn
+            ? '${p.basenameWithoutExtension(own)}.$extension'
             : '${safeFileName(c.name)}.$extension',
         extension: extension,
       );
@@ -128,13 +167,13 @@ class CharacterSaver {
       final r = await _write(c, path);
       if (r == _WriteResult.written) {
         // Only a written file becomes the character's file.
-        if (extension == pcgExtension) c.filePath = path;
+        if (extension == saveExtension) c.filePath = path;
         lastDirectory = p.dirname(path);
         return path;
       }
       // The text could not be built (already reported): asking for another
       // file would fail the same way.
-      if (r == _WriteResult.contentFailed) return null;
+      if (r != _WriteResult.writeFailed) return null;
       ui.showError('Could not save to $path.');
     }
   }
@@ -148,9 +187,9 @@ class CharacterSaver {
     if (own == null || p.basename(own).isEmpty) return saveAs(c);
     final dir = p.dirname(own);
     final base = safeFileName(versionName);
-    var path = p.join(dir, '$base.$pcgExtension');
+    var path = p.join(dir, '$base.$saveExtension');
     for (var n = 2; File(path).existsSync(); n++) {
-      path = p.join(dir, '${base}_$n.$pcgExtension');
+      path = p.join(dir, '${base}_$n.$saveExtension');
     }
     final r = await _write(c, path);
     if (r == _WriteResult.written) {
@@ -163,6 +202,14 @@ class CharacterSaver {
 
   /// Writes [c] to [path]: content first, then the .bak, then the file.
   Future<_WriteResult> _write(SaveTarget c, String path) async {
+    // FP-30: never write (or back up over) a Java .pcg while the port saves
+    // .pcgft. Every path here already has another extension; this is the
+    // last guard.
+    if (saveExtension != 'pcg' && _ext(path) == 'pcg') {
+      ui.showError('$path is a PCGen (Java) file; the port saves .$saveExtension '
+          'files and never writes .pcg.');
+      return _WriteResult.refused;
+    }
     final String text;
     try {
       text = c.content();
@@ -198,11 +245,18 @@ class CharacterSaver {
     return n.replaceAll(RegExp(r'[^\w\s\-]'), '_');
   }
 
-  static String _withExtension(String path, String ext) =>
-      p.extension(path).toLowerCase() == '.$ext' ? path : '$path.$ext';
+  /// [path] with the extension [ext]: kept when it has it, replaced when it
+  /// has another character extension (a typed "foo.pcg" becomes "foo.pcgft"),
+  /// else added.
+  static String _withExtension(String path, String ext) {
+    final e = _ext(path);
+    if (e == ext) return path;
+    if (characterExtensions.contains(e)) return p.setExtension(path, '.$ext');
+    return '$path.$ext';
+  }
 
   static bool _samePath(String a, String? b) =>
       b != null && p.equals(p.normalize(p.absolute(a)), p.normalize(p.absolute(b)));
 }
 
-enum _WriteResult { written, contentFailed, writeFailed }
+enum _WriteResult { written, contentFailed, writeFailed, refused }

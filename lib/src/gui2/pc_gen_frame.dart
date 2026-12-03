@@ -381,7 +381,7 @@ class PCGenFrameState extends State<PCGenFrame> {
                 controller: controller,
                 autofocus: true,
                 decoration: const InputDecoration(
-                  labelText: 'Filename (without .pcg)',
+                  labelText: 'Filename (without .${CharacterSaver.saveExtension})',
                   border: OutlineInputBorder(),
                   isDense: true,
                 ),
@@ -1075,7 +1075,7 @@ class _ExportDialogState extends State<_ExportDialog> {
 }
 
 // ---------------------------------------------------------------------------
-// Load Character dialog — lists saved .pcg files
+// Load Character dialog — lists saved .pcg, .pcgft and .json files
 // ---------------------------------------------------------------------------
 
 class _LoadCharacterDialog extends StatefulWidget {
@@ -1120,7 +1120,7 @@ class _LoadCharacterDialogState extends State<_LoadCharacterDialog> {
         final files = dir
             .listSync()
             .whereType<File>()
-            .where((f) => f.path.endsWith('.pcg') || f.path.endsWith('.json'))
+            .where((f) => CharacterSaver.isCharacterFile(f.path) || f.path.endsWith('.json'))
             .toList()
           ..sort((a, b) {
             final an = p.basenameWithoutExtension(a.path).toLowerCase();
@@ -1639,7 +1639,7 @@ class _CharacterLauncherDialogState extends State<_CharacterLauncherDialog> {
       final dir = Directory(await CharacterFileIO.getCharDir());
       if (await dir.exists()) {
         final files = dir.listSync().whereType<File>()
-            .where((f) => f.path.endsWith('.pcg') || f.path.endsWith('.json'))
+            .where((f) => CharacterSaver.isCharacterFile(f.path) || f.path.endsWith('.json'))
             .toList()
           ..sort((a, b) => p.basenameWithoutExtension(a.path)
               .toLowerCase()
