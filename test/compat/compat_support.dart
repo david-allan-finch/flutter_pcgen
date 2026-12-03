@@ -1,0 +1,225 @@
+// FP-6: shared support for the compatibility check (test/compat).
+//
+// Safety: the app saves characters to David's real folder
+// (%USERPROFILE%\...\Documents\PCGen\characters). Everything here runs inside
+// [guardedZone], which refuses to create any File, Directory or Link object
+// whose path is under a "Documents\PCGen" folder or under the user profile
+// (except the system temp folder). The check writes only to a temp folder it
+// makes itself, and never calls CharacterFileIO.save or the migrate action.
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter_pcgen/src/facade/core/chooser_facade.dart';
+import 'package:flutter_pcgen/src/facade/core/equipment_builder_facade.dart';
+import 'package:flutter_pcgen/src/facade/core/spell_builder_facade.dart';
+import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
+
+/// Where upstream Java PCGen is checked out (read only). Set FP_PCGEN_JAVA to
+/// change it; the default is the team's clone next to this worktree.
+String pcgenJavaDir() {
+  final env = Platform.environment['FP_PCGEN_JAVA'];
+  if (env != null && env.isNotEmpty) return env;
+  return '${Directory.current.parent.path}${Platform.pathSeparator}pcgen-java';
+}
+
+/// Where the reports are written. Set FP_COMPAT_OUT to change it; the default
+/// is build/compat inside the worktree (ignored by git).
+String reportDir() {
+  final env = Platform.environment['FP_COMPAT_OUT'];
+  final dir = (env != null && env.isNotEmpty)
+      ? env
+      : '${Directory.current.path}${Platform.pathSeparator}build${Platform.pathSeparator}compat';
+  Directory(dir).createSync(recursive: true);
+  return dir;
+}
+
+String _norm(String p) => p.replaceAll('\\', '/').toLowerCase();
+
+// Worked out once, outside the guard (making a File or Directory inside the
+// guard would call the guard again).
+final String _cwd = _norm(Directory.current.absolute.path);
+final String _temp = _norm(Directory.systemTemp.absolute.path);
+final String? _profile = (() {
+  final p = Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'];
+  return (p == null || p.isEmpty) ? null : _norm(p);
+})();
+
+bool _isAbsolute(String p) =>
+    p.startsWith('/') || RegExp(r'^[a-z]:/').hasMatch(p) || p.startsWith('//');
+
+/// True if [path] must never be touched by the check.
+bool isForbiddenPath(String path) {
+  var abs = _norm(path);
+  if (abs.startsWith('file:')) abs = _norm(Uri.parse(path).toFilePath());
+  if (!_isAbsolute(abs)) abs = '$_cwd/$abs';
+  if (abs.contains('/documents/pcgen')) return true;
+  final p = _profile;
+  if (p != null && (abs == p || abs.startsWith('$p/')) && !abs.startsWith(_temp)) {
+    return true;
+  }
+  return false;
+}
+
+/// Call once before [guardedZone] so the cached paths are made outside it.
+void initGuard() {
+  // Touch the lazy finals.
+  _cwd.length + _temp.length + (_profile?.length ?? 0);
+}
+
+class ForbiddenPathError extends Error {
+  final String path;
+  ForbiddenPathError(this.path);
+  @override
+  String toString() => 'FP-6 safety: refused to touch $path (real user folder)';
+}
+
+final class _Guard extends IOOverrides {
+  final List<String> refused;
+  _Guard(this.refused);
+
+  void _check(String path) {
+    if (isForbiddenPath(path)) {
+      refused.add(path);
+      throw ForbiddenPathError(path);
+    }
+  }
+
+  @override
+  File createFile(String path) {
+    _check(path);
+    return super.createFile(path);
+  }
+
+  @override
+  Directory createDirectory(String path) {
+    _check(path);
+    return super.createDirectory(path);
+  }
+
+  @override
+  Link createLink(String path) {
+    _check(path);
+    return super.createLink(path);
+  }
+}
+
+/// Runs [body] with the path guard on and every print() captured into
+/// [printed]. Paths the guard refused are added to [refused].
+Future<T> guardedZone<T>(Future<T> Function() body,
+    {required List<String> printed, required List<String> refused}) {
+  initGuard();
+  return IOOverrides.runWithIOOverrides(
+    () => runZoned(body,
+        zoneSpecification: ZoneSpecification(
+            print: (self, parent, zone, line) => printed.add(line))),
+    _Guard(refused),
+  );
+}
+
+/// A UI delegate that answers every question with "no" and records messages.
+class NullDelegate implements UIDelegate {
+  final List<String> messages = [];
+  @override
+  bool showWarningConfirm(String title, String message) {
+    messages.add('confirm: $message');
+    return false;
+  }
+
+  @override
+  void showWarningMessage(String title, String message) => messages.add('warning: $message');
+  @override
+  void showErrorMessage(String title, String message) => messages.add('error: $message');
+  @override
+  void showInfoMessage(String title, String message) => messages.add('info: $message');
+  @override
+  void showLevelUpInfo(dynamic character, int oldLevel) {}
+  @override
+  bool showGeneralChooser(ChooserFacade chooserFacade) => false;
+  @override
+  CustomEquipResult showCustomEquipDialog(dynamic character, EquipmentBuilderFacade equipBuilder) =>
+      CustomEquipResult.cancelled;
+  @override
+  bool showCustomSpellDialog(SpellBuilderFacade spellBuilderFacade) => false;
+}
+
+/// The result of comparing two files line by line.
+class LineDiff {
+  int equal = 0;
+  int changed = 0;
+  int lost = 0;
+  int added = 0;
+  final Map<String, int> lostByTag = {};
+  final Map<String, int> addedByTag = {};
+  final Map<String, int> changedByTag = {};
+  final List<String> samples = [];
+}
+
+/// The tag of a PCG line: the text before the first ':' (or the whole line).
+String pcgTag(String line) {
+  final i = line.indexOf(':');
+  return i < 0 ? line : line.substring(0, i);
+}
+
+/// Compares [before] with [after] by longest common subsequence. Lines in
+/// [before] that are not matched are "lost"; lines in [after] not matched are
+/// "added". A lost and an added line with the same tag are paired as one
+/// "changed" line.
+LineDiff diffLines(List<String> before, List<String> after, {int maxSamples = 12}) {
+  final n = before.length, m = after.length;
+  // LCS table, rows of Uint16 would overflow for big files; use int lists.
+  final dp = List.generate(n + 1, (_) => List<int>.filled(m + 1, 0));
+  for (var i = n - 1; i >= 0; i--) {
+    for (var j = m - 1; j >= 0; j--) {
+      dp[i][j] = before[i] == after[j]
+          ? dp[i + 1][j + 1] + 1
+          : (dp[i + 1][j] >= dp[i][j + 1] ? dp[i + 1][j] : dp[i][j + 1]);
+    }
+  }
+  final lostLines = <String>[], addedLines = <String>[];
+  final d = LineDiff();
+  var i = 0, j = 0;
+  while (i < n && j < m) {
+    if (before[i] == after[j]) {
+      d.equal++;
+      i++;
+      j++;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      lostLines.add(before[i++]);
+    } else {
+      addedLines.add(after[j++]);
+    }
+  }
+  while (i < n) {
+    lostLines.add(before[i++]);
+  }
+  while (j < m) {
+    addedLines.add(after[j++]);
+  }
+  final addedByTag = <String, List<String>>{};
+  for (final a in addedLines) {
+    (addedByTag[pcgTag(a)] ??= []).add(a);
+  }
+  for (final l in lostLines) {
+    final t = pcgTag(l);
+    final pool = addedByTag[t];
+    if (pool != null && pool.isNotEmpty) {
+      final a = pool.removeAt(0);
+      d.changed++;
+      d.changedByTag[t] = (d.changedByTag[t] ?? 0) + 1;
+      if (d.samples.length < maxSamples) d.samples.add('~ $l\n  => $a');
+    } else {
+      d.lost++;
+      d.lostByTag[t] = (d.lostByTag[t] ?? 0) + 1;
+      if (d.samples.length < maxSamples) d.samples.add('- $l');
+    }
+  }
+  for (final e in addedByTag.entries) {
+    for (final a in e.value) {
+      d.added++;
+      d.addedByTag[e.key] = (d.addedByTag[e.key] ?? 0) + 1;
+      if (d.samples.length < maxSamples) d.samples.add('+ $a');
+    }
+  }
+  return d;
+}

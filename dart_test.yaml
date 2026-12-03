@@ -1,0 +1,5 @@
+# FP-6: the compatibility check (test/compat) is slow and reads upstream
+# pcgen-java; run it on its own with:  flutter test --tags compat
+tags:
+  compat:
+    timeout: 60m
