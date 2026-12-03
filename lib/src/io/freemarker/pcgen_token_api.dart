@@ -29,6 +29,14 @@ class PcgenTokenContext extends FtlContext {
 
   PcgenTokenContext(this._pc, this._dataset);
 
+  /// Java EquipSetLoopDirective: the body once per equipment set, with that
+  /// set active (FP-9).
+  @override
+  bool forEachEquipSet(void Function() body) {
+    _pc.forEachEquipmentSet(body);
+    return true;
+  }
+
   @override
   String pcstring(String token) {
     try { return _resolve(token.trim()); } catch (_) { return ''; }

@@ -347,6 +347,21 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     notifyListeners();
   }
 
+  /// Runs [body] once per equipment set with that set active, then puts the
+  /// active set back (Java EquipSetLoopDirective, FP-9). No listeners are
+  /// told: this is for an export, which may run while the UI builds.
+  void forEachEquipmentSet(void Function() body) {
+    final saved = _activeEquipSetIndex;
+    try {
+      for (var i = 0; i < _equipmentSets.length; i++) {
+        _activeEquipSetIndex = i;
+        body();
+      }
+    } finally {
+      _activeEquipSetIndex = saved;
+    }
+  }
+
   @override
   void setActiveEquipmentSet(EquipmentSetFacade set) {
     final idx = _equipmentSets.indexOf(set as EquipmentSetFacadeImpl);
