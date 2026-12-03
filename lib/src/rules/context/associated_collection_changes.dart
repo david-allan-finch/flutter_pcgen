@@ -41,15 +41,15 @@ class AssociatedCollectionChanges<T> implements AssociatedChanges<T> {
   @override
   List<T>? getAdded() => _positive?.getKeySet().toList();
 
-  bool hasAddedItems() => _positive != null && !_positive!.isEmpty();
+  bool hasAddedItems() => _positive != null && !_positive.isEmpty();
 
   @override
   List<T>? getRemoved() {
     if (_negative == null) return null;
-    return _negative!.getKeySet().toList();
+    return _negative.getKeySet().toList();
   }
 
-  bool hasRemovedItems() => _negative != null && !_negative!.isEmpty();
+  bool hasRemovedItems() => _negative != null && !_negative.isEmpty();
 
   @override
   MapToList<T, AssociatedPrereqObject>? getAddedAssociations() => _positive;

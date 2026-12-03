@@ -4,7 +4,6 @@ class StringUtil {
   StringUtil._();
 
   static String joinCollection(Iterable<Object?> collection, String separator) {
-    if (collection == null) return '';
     return collection.map((o) => o.toString()).join(separator);
   }
 

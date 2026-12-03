@@ -38,11 +38,11 @@ class CollectionChanges<T> implements Changes<T> {
   List<T>? getAdded() => _positive;
 
   @override
-  bool hasAddedItems() => _positive != null && _positive!.isNotEmpty;
+  bool hasAddedItems() => _positive != null && _positive.isNotEmpty;
 
   @override
   List<T>? getRemoved() => _negative;
 
   @override
-  bool hasRemovedItems() => _negative != null && _negative!.isNotEmpty;
+  bool hasRemovedItems() => _negative != null && _negative.isNotEmpty;
 }

@@ -35,9 +35,9 @@ class PatternChanges<T> {
 
   List<T>? getAdded() => _positive;
 
-  bool hasAddedItems() => _positive != null && _positive!.isNotEmpty;
+  bool hasAddedItems() => _positive != null && _positive.isNotEmpty;
 
   List<String>? getRemoved() => _negative;
 
-  bool hasRemovedItems() => _negative != null && _negative!.isNotEmpty;
+  bool hasRemovedItems() => _negative != null && _negative.isNotEmpty;
 }

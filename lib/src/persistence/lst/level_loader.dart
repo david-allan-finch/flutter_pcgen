@@ -35,8 +35,6 @@ final class LevelLoader {
   static String parseLine(
       GameMode gameMode, String inputLine, int lineNum, Uri source,
       [String xpTable = '']) {
-    if (gameMode == null) return xpTable; // ignore
-
     // A tab-separated line starting with XPTABLE: begins a new XP table
     if (inputLine.startsWith('XPTABLE:')) {
       var value = inputLine.substring(8);

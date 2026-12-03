@@ -27,15 +27,9 @@ import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 class CDOMObjectUtilities {
   CDOMObjectUtilities._();
 
-  /// Compares the key names of two Loadable objects; null sorts last.
-  static int compareKeys(Loadable cdo1, Loadable cdo2) {
-    final base = cdo1.getKeyName();
-    if (base == null) {
-      return (cdo2.getKeyName() == null) ? 0 : -1;
-    } else {
-      return (cdo2.getKeyName() == null) ? 1 : base.compareTo(cdo2.getKeyName()!);
-    }
-  }
+  /// Compares the key names of two Loadable objects (key names are never null).
+  static int compareKeys(Loadable cdo1, Loadable cdo2) =>
+      cdo1.getKeyName().compareTo(cdo2.getKeyName());
 
   static void addAdds(CDOMObject cdo, dynamic pc) {
     if (!pc.isAllowInteraction()) return;

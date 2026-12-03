@@ -1598,7 +1598,7 @@ class PcgenTokenContext extends FtlContext {
       level     = int.tryParse(parts[2]);
     }
     if (classIdx == null || spellbook == null || level == null) return 0;
-    return _countSpellsInBook(classIdx, spellbook, level ?? 0);
+    return _countSpellsInBook(classIdx, spellbook, level);
   }
 
   // ─── Equipment tokens ─────────────────────────────────────────────────────
