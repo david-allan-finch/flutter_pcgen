@@ -14,7 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// The lines of [text] that start with `TAG:` for one of [tags], in order.
 List<String> linesFor(String text, Iterable<String> tags) => text
     .split('\n')
-    .map((l) => l.trimRight())
+    .map((l) => l.endsWith('\r') ? l.substring(0, l.length - 1) : l)
     .where((l) => tags.any((t) => l.startsWith('$t:')))
     .toList();
 
@@ -190,10 +190,45 @@ void main() {
           ['CHARACTERBIO:line1&nl;line2 &amp; &lbracket;more&rbracket;']);
     });
 
-    test('files the port wrote before FP-10 (newline as \\n) still read', () {
-      final d = PCGCharacterIO.read('${header}CHARACTERNAME:A\\nB\nCHARACTERBIO:x\\ny\n').toJson();
+    test('files the port wrote before FP-10 (VERSION 8.00.00, newline as \\n) still read', () {
+      final d = PCGCharacterIO.read('${header}VERSION:8.00.00\n'
+              'CHARACTERNAME:A\\nB\nCHARACTERBIO:x\\ny\n'
+              'NOTE:Character Sheet Notes|ID:1|PARENTID:-1|VALUE:n1\\nn2\n')
+          .toJson();
       expect(d['name'], 'A\nB');
       expect(d['biography'], 'x\ny');
+      expect(d['notes'], 'n1\nn2');
+    });
+
+    test('a Java text holding a backslash and n is kept (review F1)', () {
+      // Java's encoder leaves a backslash alone, so Java writes C:\new raw.
+      const pcg = '${header}VERSION:6.09.08.RC1\n'
+          r'CHARACTERNAME:Bob\nemo' '\n'
+          r'CHARACTERBIO:See C&colon;\notes\new.txt' '\n'
+          r'CHARACTERDESC:a\nb' '\n'
+          r'NOTE:Character Sheet Notes|ID:1|PARENTID:-1|VALUE:See C&colon;\notes\new.txt' '\n';
+      final c = PCGCharacterIO.read(pcg);
+      final d = c.toJson();
+      expect(d['name'], r'Bob\nemo');
+      expect(d['biography'], r'See C:\notes\new.txt');
+      expect(d['appearance'], r'a\nb');
+      expect(d['notes'], r'See C:\notes\new.txt');
+      final out = PCGCharacterIO.write(c);
+      for (final tag in ['CHARACTERNAME', 'CHARACTERBIO', 'CHARACTERDESC']) {
+        expect(linesFor(out, [tag]), linesFor(pcg, [tag]), reason: tag);
+      }
+      expect(linesFor(out, ['NOTE']).single, endsWith(r'VALUE:See C&colon;\notes\new.txt'));
+      expect(PCGCharacterIO.peekHeader(pcg)['name'], r'Bob\nemo');
+    });
+
+    test('trailing spaces are kept, only the CR of a CRLF line is removed (review N1)', () {
+      const pcg = '${header}CHARACTERBIO:ends in two spaces  \r\n'
+          'CITY:Waterdeep \r\nKIT:Rich Parents \r\n';
+      final out = roundTrip(pcg);
+      expect(linesFor(out, ['CHARACTERBIO']), ['CHARACTERBIO:ends in two spaces  ']);
+      expect(linesFor(out, ['CITY']), ['CITY:Waterdeep ']);
+      expect(linesFor(out, ['KIT']), ['KIT:Rich Parents ']);
+      expect(PCGCharacterIO.read(pcg).toJson()['biography'], 'ends in two spaces  ');
     });
 
     test('an empty TABNAME is written back empty, not as the name', () {
@@ -235,8 +270,29 @@ void main() {
     });
 
     test('a new character gets Java 6.09.08.RC1, not the port version 8.00.00', () {
-      expect(linesFor(roundTrip(header), ['VERSION']), ['VERSION:6.09.08.RC1']);
+      final c = CharacterManager.createNewCharacter(null, null) as CharacterFacadeImpl;
+      try {
+        expect(linesFor(PCGCharacterIO.write(c), ['VERSION']), ['VERSION:6.09.08.RC1']);
+      } finally {
+        CharacterManager.closeCharacter(c);
+      }
       expect(PCGCharacterIO.javaVersion, '6.09.08.RC1');
+    });
+
+    test('a file with no VERSION line keeps none (review N2)', () {
+      // Java reads a missing VERSION as 0.0.0 (PCGVer2Parser pcgenVersion
+      // default) and runs every migration; the port runs none, so it keeps
+      // the file as it was and Java still migrates it later.
+      final out = roundTrip(header);
+      expect(linesFor(out, ['VERSION']), isEmpty);
+      expect(withoutPortLines(roundTrip(out)), withoutPortLines(out));
+    });
+
+    test("the port's own old VERSION 8.00.00 becomes 6.09.08.RC1", () {
+      expect(linesFor(roundTrip('${header}VERSION:8.00.00\n'), ['VERSION']),
+          ['VERSION:6.09.08.RC1']);
+      expect(PCGCharacterIO.isLegacyPortFile('${header}VERSION:8.00.00\r\n'), isTrue);
+      expect(PCGCharacterIO.isLegacyPortFile('${header}VERSION:6.09.08.RC1\n'), isFalse);
     });
 
     test('PCGVERSION is always 2.0', () {

@@ -63,7 +63,7 @@ class CharacterFileIO {
         .toList();
     if (names.isNotEmpty) character.setActiveCampaignNames(names);
     if (dataset.gameModeStr.isNotEmpty) {
-      character.toJson()['gameMode'] = dataset.gameModeStr;
+      character.setGameMode(dataset.gameModeStr);
     }
   }
 

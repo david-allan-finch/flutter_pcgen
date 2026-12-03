@@ -76,8 +76,20 @@ class PCGCharacterIO {
     }
     // VERSION as read: the port runs none of Java's migrations, so the keys
     // in the file are still those of that version, and Java must see that
-    // version to migrate them. A new character gets Java's own version.
-    buf.writeln('VERSION:${(data['pcgSettings'] as Map?)?['VERSION'] ?? javaVersion}');
+    // version to migrate them (PCGVer2Parser parseVersionLine). Likewise
+    // CAMPAIGN keys are kept without Java's SourceMigration.getNewSourceKey.
+    // - a new character (not read from a file): Java's own version;
+    // - a file with no VERSION line: none, so Java still reads it as version
+    //   0.0.0 (its default) and runs every migration, as on the original;
+    // - the port's own old files (8.00.00): Java's version, since their keys
+    //   came from the port's current data.
+    final readSettings = data['pcgSettings'] as Map?;
+    final readVersion = readSettings?['VERSION'] as String?;
+    if (readSettings == null || readVersion?.trim() == legacyPortVersion) {
+      buf.writeln('VERSION:$javaVersion');
+    } else if (readVersion != null) {
+      buf.writeln('VERSION:$readVersion');
+    }
     // Java's order (PCGVer2Creator.createPCGString). Each setting is written
     // back as it was read; a character that never had one gets the default.
     String setting(String tag) => _setting(data, tag);
@@ -627,8 +639,13 @@ class PCGCharacterIO {
     final rawEquipSets = <Map<String, String>>[];  // {slot, id, value, qty}
     String calcEquipSet = '0.1';
 
+    final legacyPort = isLegacyPortFile(content);
     for (final rawLine in content.split('\n')) {
-      final line = rawLine.trimRight();
+      // Only the \r of a CRLF file is stripped: Java's readLine keeps trailing
+      // spaces, and a bio or raw line must be written back as read.
+      final line = rawLine.endsWith('\r')
+          ? rawLine.substring(0, rawLine.length - 1)
+          : rawLine;
       if (line.isEmpty || line.startsWith('#')) continue;
 
       final colonIdx = line.indexOf(':');
@@ -733,13 +750,13 @@ class PCGCharacterIO {
 
         case 'CHARACTERNAME':
         case 'NAME':
-          data['name'] = _text(value);
+          data['name'] = _text(value, legacyPort);
           break;
         case 'TABNAME':
           data['tabName'] = EntityEncoder.decode(value);
           break;
         case 'PLAYERNAME':
-          data['playerName'] = _text(value);
+          data['playerName'] = _text(value, legacyPort);
           break;
         case 'AGE':
           data['age'] = int.tryParse(value.trim()) ?? 0;
@@ -854,18 +871,18 @@ class PCGCharacterIO {
           break;
         case 'CHARACTERBIO':
         case 'BIOGRAPHY':
-          data['biography'] = _text(value);
+          data['biography'] = _text(value, legacyPort);
           break;
         case 'CHARACTERDESC':
         case 'APPEARANCE':
-          data['appearance'] = _text(value);
+          data['appearance'] = _text(value, legacyPort);
           break;
         case 'CHARACTERCOMP':   data['characterComp']    = EntityEncoder.decode(value); break;
         case 'CHARACTERASSET':  data['characterAsset']   = EntityEncoder.decode(value); break;
         case 'CHARACTERMAGIC':  data['characterMagic']   = EntityEncoder.decode(value); break;
         case 'CHARACTERDMNOTES': data['characterDmNotes'] = EntityEncoder.decode(value); break;
         case 'NOTE':
-          _readNote(data, value);
+          _readNote(data, value, legacyPort);
           break;
         case 'FLUTTERPCG_HP': // legacy tag — superseded by PREVIEWVAR:PC.HP|N
           data['hp'] = int.tryParse(value.trim()) ?? 0;
@@ -1509,11 +1526,11 @@ class PCGCharacterIO {
     });
   }
 
-  static void _readNote(Map<String, dynamic> data, String value) {
+  static void _readNote(Map<String, dynamic> data, String value, bool legacyPort) {
     // NOTE:name|ID:n|PARENTID:n|VALUE:text
     final valueMatch = RegExp(r'VALUE:(.*)$').firstMatch(value);
     if (valueMatch != null) {
-      final text = _text(valueMatch.group(1) ?? '');
+      final text = _text(valueMatch.group(1) ?? '', legacyPort);
       if (text.isNotEmpty) {
         final existing = data['notes'] as String? ?? '';
         data['notes'] = existing.isEmpty ? text : '$existing\n$text';
@@ -1535,11 +1552,22 @@ class PCGCharacterIO {
             part.substring(9).trim(),
       ];
 
-  /// Decodes a text the port wrote before FP-10 with [_esc] (newline as a
-  /// literal `\n`) or Java writes with EntityEncoder. Used only for the five
-  /// texts the old writer escaped: name, player name, bio, description and
-  /// note value.
-  static String _text(String s) => _unesc(EntityEncoder.decode(s));
+  /// The VERSION every save by the port wrote before FP-10. Java never
+  /// writes it, so it marks the port's own old files.
+  static const String legacyPortVersion = '8.00.00';
+
+  /// True for a file the port wrote before FP-10 (VERSION:8.00.00). Those
+  /// files escaped a newline as a literal `\n` in five texts.
+  static bool isLegacyPortFile(String content) =>
+      RegExp(r'^VERSION:8\.00\.00\r?$', multiLine: true).hasMatch(content);
+
+  /// Decodes one of the five texts the old writer escaped (name, player name,
+  /// bio, description, note value). Java's files decode exactly as Java
+  /// decodes them; only the port's old files also turn a literal `\n` into a
+  /// newline, so a Java text such as `C:\new` is kept.
+  static String _text(String s, bool legacyPort) => legacyPort
+      ? _unesc(EntityEncoder.decode(s))
+      : EntityEncoder.decode(s);
 
   /// Returns true if content is a PCGen PCG file.
   /// Lightweight parse of a PCG file for history reconstruction.
@@ -1785,7 +1813,7 @@ class PCGCharacterIO {
           result['savedAt'] = val;
         case 'CHARACTERNAME':
         case 'NAME':
-          result['name'] = _text(val);
+          result['name'] = _text(val, isLegacyPortFile(content));
         case 'GAMEMODE':
           result['gameMode'] = val;
         case 'RACE':
