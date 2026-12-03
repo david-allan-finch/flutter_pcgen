@@ -162,12 +162,12 @@ class PcgenTokenContext extends FtlContext {
           tl.contains('category=')) {
         // Extract CATEGORY= filter
         final catMatch = RegExp(r'category=([^,"]+)').firstMatch(tl);
-        List<String> abilities;
+        List<({String category, String key})> abilities;
         if (catMatch != null) {
-          abilities = _abilitiesForCat(catMatch.group(1)!.trim());
+          abilities = _abilityRefsForCat(catMatch.group(1)!.trim());
         } else {
           // No category — count all
-          abilities = _abilitiesForCat(null);
+          abilities = _abilityRefsForCat(null);
         }
         // Optional TYPE= filter
         if (tl.contains('type=')) {
@@ -1186,9 +1186,10 @@ class PcgenTokenContext extends FtlContext {
     sub++;
 
     final catKey = (cat == 'ANY') ? null : cat;
-    final abilities = _abilitiesForCat(catKey);
-    if (idx >= abilities.length) return '';
-    final ab = abilities[idx];
+    final refs = _abilityRefsForCat(catKey);
+    if (idx >= refs.length) return '';
+    final ref = refs[idx];
+    final ab = ref.key;
 
     if (sub >= parts.length) return _displayName(ab);
     final field = parts[sub];
@@ -1199,12 +1200,12 @@ class PcgenTokenContext extends FtlContext {
       if (sub < parts.length && parts[sub].toUpperCase() == 'ASPECT') {
         // ASPECT=X.ASPECT.Y — return aspect Y's value from this ability object
         final returnAspect = sub + 1 < parts.length ? parts[sub + 1] : aspectKey;
-        final obj = _findAbilityInDataset(ab);
+        final obj = _findAbilityInDataset(ref);
         if (obj != null) return _getAspectValue(obj, returnAspect);
         return '';
       }
       // ASPECT=X as filter — return the aspect X value
-      final obj = _findAbilityInDataset(ab);
+      final obj = _findAbilityInDataset(ref);
       if (obj != null) return _getAspectValue(obj, aspectKey);
       return _displayName(ab);
     }
@@ -1213,7 +1214,7 @@ class PcgenTokenContext extends FtlContext {
       if (sub < parts.length && parts[sub].toUpperCase() == 'HASASPECT') {
         // TYPE=X.HASASPECT.Y — return 'Y' if ability has aspect Y
         final aspectName = sub + 1 < parts.length ? parts[sub + 1] : '';
-        final obj = _findAbilityInDataset(ab);
+        final obj = _findAbilityInDataset(ref);
         if (obj != null && _getAspectValue(obj, aspectName).isNotEmpty) return 'Y';
         return '';
       }
@@ -1225,7 +1226,7 @@ class PcgenTokenContext extends FtlContext {
       case 'SOURCE':  return '';
       case 'TYPE':    return cat;
       case 'DESC': {
-        final obj = _findAbilityInDataset(ab);
+        final obj = _findAbilityInDataset(ref);
         if (obj != null) {
           try {
             final d = (obj as dynamic).getString(StringKey.description) as String?;
@@ -1236,7 +1237,7 @@ class PcgenTokenContext extends FtlContext {
         return (_data('abilityDescs') as Map?)?[_displayName(ab)] as String? ?? '';
       }
       case 'BENEFIT': {
-        final obj = _findAbilityInDataset(ab);
+        final obj = _findAbilityInDataset(ref);
         if (obj != null) {
           try {
             final b = (obj as dynamic).getString(StringKey.benefit) as String?;
@@ -1255,25 +1256,40 @@ class PcgenTokenContext extends FtlContext {
     return '';
   }
 
-  List<String> _abilitiesForCat(String? cat) {
+  List<String> _abilitiesForCat(String? cat) =>
+      [for (final r in _abilityRefsForCat(cat)) r.key];
+
+  /// The selected abilities of [cat] (all of them for null), each with the
+  /// category it is held in, so it can be looked up there (FP-46).
+  List<({String category, String key})> _abilityRefsForCat(String? cat) {
     final selected = _data('selectedAbilities') as Map? ?? {};
-    if (cat == null) {
-      return selected.values
-          .expand((v) => (v as List?)?.cast<String>() ?? <String>[])
-          .toList();
-    }
+    final out = <({String category, String key})>[];
     // Case-insensitive key search — PCG files may use 'Feat', 'FEAT', etc.
-    final catUpper = cat.toUpperCase();
-    for (final key in selected.keys) {
-      if ((key as String).toUpperCase() == catUpper) {
-        return (selected[key] as List?)?.cast<String>() ?? [];
+    final catUpper = cat?.toUpperCase();
+    for (final e in selected.entries) {
+      final key = e.key as String;
+      if (catUpper != null && key.toUpperCase() != catUpper) continue;
+      for (final k in (e.value as List?)?.cast<String>() ?? const <String>[]) {
+        out.add((category: key, key: k));
       }
+      if (catUpper != null) break;
     }
-    return [];
+    return out;
   }
 
   /// Find the dataset ability/feat object matching [nameKey] (display name or key).
-  dynamic _findAbilityInDataset(String nameKey) {
+  /// The ability a selected entry names: in its own category (FP-46; Java
+  /// keeps abilities per category, so "Eschew Materials" the feat and the
+  /// sorcerer's special ability of that key are two abilities).
+  dynamic _findAbilityInDataset(({String category, String key}) ref) {
+    final dataset = _dataset;
+    if (dataset is DataSet) return dataset.findSelectedAbility(ref.category, ref.key);
+    return _findAbilityByAnyName(ref.key);
+  }
+
+  /// Before FP-46: key or name in any category. Only for a dataset that is
+  /// not a DataSet.
+  dynamic _findAbilityByAnyName(String nameKey) {
     final displayName = _displayName(nameKey);
     try {
       final dataset = _dataset;
@@ -1313,13 +1329,14 @@ class PcgenTokenContext extends FtlContext {
     if (parts.length < 3) return '';
     final idx = int.tryParse(parts[1]);
     if (idx == null) return '';
-    final feats = _abilitiesForCat('FEAT');
-    if (idx >= feats.length) return '';
-    final ab = feats[idx];
+    final featRefs = _abilityRefsForCat('FEAT');
+    if (idx >= featRefs.length) return '';
+    final ref = featRefs[idx];
+    final ab = ref.key;
     switch (parts[2]) {
       case 'NAME': return _displayName(ab);
       case 'DESC': {
-        final obj = _findAbilityInDataset(ab);
+        final obj = _findAbilityInDataset(ref);
         if (obj != null) {
           try {
             final d = (obj as dynamic).getString(StringKey.description) as String?;
@@ -1329,7 +1346,7 @@ class PcgenTokenContext extends FtlContext {
         return (_data('abilityDescs') as Map?)?[_displayName(ab)] as String? ?? '';
       }
       case 'BENEFIT': {
-        final obj = _findAbilityInDataset(ab);
+        final obj = _findAbilityInDataset(ref);
         if (obj != null) {
           try {
             final b = (obj as dynamic).getString(StringKey.benefit) as String?;

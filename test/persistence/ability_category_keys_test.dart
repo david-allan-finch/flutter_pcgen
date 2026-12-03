@@ -12,6 +12,7 @@ import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/domain.dart';
 import 'package:flutter_pcgen/src/core/race.dart';
 import 'package:flutter_pcgen/src/io/character_file_io.dart';
+import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_pcgen/src/persistence/lst/ability_category_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/ability_loader.dart';
@@ -218,6 +219,21 @@ void main() {
       final selected = c.toJson()['selectedAbilities'] as Map;
       expect(selected['FEAT'], ['Power Attack']);
       expect(selected['Special Ability'], ['Power Attack']);
+    });
+
+    test('the output sheet finds a selected ability in its own category', () async {
+      // The Special Ability is loaded first, so "any category" would find it.
+      final (_, ds) = await load([
+        'Eschew Materials\tCATEGORY:Special Ability\tDESC:A sorcerer gains it.\n'
+            'Eschew Materials\tCATEGORY:FEAT\tDESC:No material components.\n',
+      ]);
+      final c = PCGCharacterIO.read('PCGVERSION:2.0\n'
+          'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:Eschew Materials|TYPE:General|DESC:\n'
+          'ABILITY:Special Ability|TYPE:NORMAL|CATEGORY:Special Ability|KEY:Eschew Materials|TYPE:|DESC:\n',
+          dataset: ds);
+      final ctx = PcgenTokenContext(c, ds);
+      expect(ctx.pcstring('FEAT.0.DESC'), 'No material components.');
+      expect(ctx.pcstring('ABILITYALL.Special Ability.0.DESC'), 'A sorcerer gains it.');
     });
   });
 
