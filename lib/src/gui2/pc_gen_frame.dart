@@ -19,6 +19,7 @@
 
 import 'dart:convert' show JsonEncoder;
 import 'dart:io';
+import 'package:file_selector/file_selector.dart' as fs;
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
@@ -43,6 +44,7 @@ import 'package:flutter_pcgen/src/gui2/sources/source_selection_dialog.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/persistence/lst/generic_loader.dart';
 import 'package:flutter_pcgen/src/io/character_file_io.dart';
+import 'package:flutter_pcgen/src/io/character_saver.dart';
 import 'package:flutter_pcgen/src/io/character_text_export.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 
@@ -74,6 +76,13 @@ class PCGenFrameState extends State<PCGenFrame> {
       DefaultReferenceFacade();
 
   String? _title;
+
+  /// Saves characters as Java PCGen does (FP-7): back to their own file,
+  /// through a chooser otherwise, asking before overwriting, keeping a .bak.
+  late final CharacterSaver _saver = CharacterSaver(
+    ui: _FrameSaveUi(this),
+    defaultDirectory: CharacterFileIO.getCharDir,
+  );
 
   @override
   void initState() {
@@ -311,21 +320,29 @@ class PCGenFrameState extends State<PCGenFrame> {
     return true;
   }
 
-  void saveCharacter(CharacterFacade character) {
-    if (character is CharacterFacadeImpl) {
-      CharacterFileIO.save(character).then((path) {
-        if (path != null && mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Saved to $path'),
-                duration: const Duration(seconds: 3)),
-          );
-        }
-      });
-    }
+  /// Save: back to the character's own file, else through the chooser.
+  Future<bool> saveCharacter(CharacterFacade character) async {
+    if (character is! CharacterFacadeImpl) return false;
+    final path = await CharacterFileIO.save(_saver, character);
+    _showSaved(path);
+    return path != null;
   }
 
-  void showSaveCharacterChooser(CharacterFacade? character) {
-    if (character != null) saveCharacter(character);
+  /// Save As: always through the chooser.
+  Future<bool> showSaveCharacterChooser(CharacterFacade? character) async {
+    if (character is! CharacterFacadeImpl) return false;
+    final path = await CharacterFileIO.saveAs(_saver, character);
+    _showSaved(path);
+    return path != null;
+  }
+
+  void _showSaved(String? path) {
+    if (path != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Saved to $path'),
+            duration: const Duration(seconds: 3)),
+      );
+    }
   }
 
   /// Show a dialog to save the character as a new file (checkpoint save).
@@ -355,7 +372,7 @@ class PCGenFrameState extends State<PCGenFrame> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Creates a new save file for this character.\n'
+                'Creates a new save file beside this character\'s file.\n'
                 'The original file is kept unchanged.',
                 style: TextStyle(fontSize: 13),
               ),
@@ -388,7 +405,7 @@ class PCGenFrameState extends State<PCGenFrame> {
       controller.dispose();
       if (confirmed != true || name.isEmpty) return;
       if (!mounted) return;
-      final path = await CharacterFileIO.saveNewVersion(impl, name);
+      final path = await CharacterFileIO.saveNewVersion(_saver, impl, name);
       if (!mounted) return;
       if (path != null) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -399,18 +416,29 @@ class PCGenFrameState extends State<PCGenFrame> {
     });
   }
 
-  bool saveAllCharacters() {
+  /// Save All: each character as Save does, one after the other.
+  Future<bool> saveAllCharacters() async {
     final chars = CharacterManager.getCharacters();
+    var ok = true;
     for (int i = 0; i < chars.getSize(); i++) {
-      saveCharacter(chars.getElementAt(i));
+      ok &= await saveCharacter(chars.getElementAt(i));
     }
-    return true;
+    return ok;
   }
 
   /// Re-save all character files on disk to update their CAMPAIGN: headers.
   /// Use this once after loading the correct sources to fix pre-build-103 saves.
   void migrateCharacterFiles() {
     if (!mounted) return;
+    if (!CharacterFileIO.migrationEnabled) {
+      _FrameUIDelegate(context).showErrorMessage(
+          'Update Character Files',
+          'This action is switched off. It re-saved every character file in '
+          'the characters folder, and the character writer does not yet keep '
+          'everything a file holds. Open and save characters one at a time '
+          'instead.');
+      return;
+    }
     final dataset = loadedDataSet.value;
     if (dataset == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -457,7 +485,7 @@ class PCGenFrameState extends State<PCGenFrame> {
 
   void saveCharacterAsJson(CharacterFacade character) {
     if (character is CharacterFacadeImpl) {
-      CharacterFileIO.saveJson(character).then((path) {
+      CharacterFileIO.saveJson(_saver, character).then((path) {
         if (path != null && mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -795,6 +823,58 @@ class PCGenFrameState extends State<PCGenFrame> {
 // ---------------------------------------------------------------------------
 // UIDelegate implementation backed by the current BuildContext
 // ---------------------------------------------------------------------------
+
+/// The save chooser and questions of the running app (FP-7).
+class _FrameSaveUi implements SaveUi {
+  _FrameSaveUi(this._frame);
+  final PCGenFrameState _frame;
+
+  @override
+  Future<String?> chooseSaveFile({
+    required String initialDirectory,
+    required String suggestedName,
+    required String extension,
+  }) async {
+    final loc = await fs.getSaveLocation(
+      initialDirectory: initialDirectory,
+      suggestedName: suggestedName,
+      acceptedTypeGroups: [
+        fs.XTypeGroup(label: '.$extension files', extensions: [extension]),
+      ],
+    );
+    return loc?.path;
+  }
+
+  @override
+  Future<bool> confirmOverwrite(String path) async {
+    if (!_frame.mounted) return false;
+    final yes = await showDialog<bool>(
+      context: _frame.context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Replace file?'),
+        content: Text('${p.basename(path)} already exists in\n'
+            '${p.dirname(path)}.\n\nReplace it? The old file is kept as '
+            '${p.basename(path)}.bak.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('No')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Replace')),
+        ],
+      ),
+    );
+    return yes == true;
+  }
+
+  @override
+  void showError(String message) {
+    if (_frame.mounted) {
+      _FrameUIDelegate(_frame.context).showErrorMessage('Save', message);
+    }
+  }
+}
 
 class _FrameUIDelegate implements UIDelegate {
   final BuildContext _context;

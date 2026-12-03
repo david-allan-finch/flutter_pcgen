@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/io/character_saver.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 
 class CharacterFileIO {
@@ -61,85 +62,41 @@ class CharacterFileIO {
     if (names.isNotEmpty) character.setActiveCampaignNames(names);
   }
 
-  /// Save [character] to disk in PCG v2 format.
-  /// Filename derives from the character name. Returns the path, or null on error.
-  static Future<String?> save(CharacterFacadeImpl character) async {
-    try {
-      _syncCampaignNames(character);
-      final dir = await _getCharDir();
-      final name =
-          character.getName().trim().isEmpty ? 'unnamed' : character.getName().trim();
-      final safeName = name.replaceAll(RegExp(r'[^\w\s\-]'), '_');
-      final file = File(p.join(dir.path, '$safeName.pcg'));
-      await file.writeAsString(PCGCharacterIO.write(character), flush: true);
-      character.setFilePath(file.path);
-      return file.path;
-    } catch (e) {
-      print('CharacterFileIO.save error: $e');
-      return null;
-    }
-  }
+  /// A [SaveTarget] for [character] in PCG v2 format.
+  static SaveTarget pcgTarget(CharacterFacadeImpl character) =>
+      _CharacterTarget(character, () {
+        _syncCampaignNames(character);
+        return PCGCharacterIO.write(character);
+      });
 
-  /// Save [character] to a new file with [suggestedName] (without extension).
-  /// The UUID is preserved — this is a checkpoint of the same character, not a copy.
-  /// Returns the path written, or null on failure.
-  static Future<String?> saveNewVersion(
-      CharacterFacadeImpl character, String suggestedName) async {
-    try {
-      _syncCampaignNames(character);
-      final dir      = await _getCharDir();
-      final safeName = suggestedName.trim().isEmpty
-          ? character.getName().replaceAll(RegExp(r'[^\w\s\-]'), '_')
-          : suggestedName.replaceAll(RegExp(r'[^\w\s\-.]'), '_');
-      // Find a non-colliding filename
-      var path = p.join(dir.path, '$safeName.pcg');
-      var counter = 2;
-      while (File(path).existsSync()) {
-        path = p.join(dir.path, '${safeName}_$counter.pcg');
-        counter++;
-      }
-      await File(path).writeAsString(PCGCharacterIO.write(character), flush: true);
-      // Update the character's file path to point to the new file
-      character.setFilePath(path);
-      return path;
-    } catch (e) {
-      print('CharacterFileIO.saveNewVersion error: $e');
-      return null;
-    }
-  }
+  /// A [SaveTarget] for [character] as JSON (debugging or backup).
+  static SaveTarget jsonTarget(CharacterFacadeImpl character) =>
+      _CharacterTarget(
+          character,
+          () => const JsonEncoder.withIndent('  ')
+              .convert(_sanitise(character.toJson())));
 
-  /// Save [character] to an explicit [path] in PCG v2 format.
-  static Future<bool> saveAs(CharacterFacadeImpl character, String path) async {
-    try {
-      _syncCampaignNames(character);
-      final file = File(path);
-      await file.parent.create(recursive: true);
-      await file.writeAsString(PCGCharacterIO.write(character), flush: true);
-      character.setFilePath(path);
-      return true;
-    } catch (e) {
-      print('CharacterFileIO.saveAs error: $e');
-      return false;
-    }
-  }
+  /// Save [character] back to its own file, or through the chooser when it
+  /// has none (FP-7). Returns the path written, or null.
+  static Future<String?> save(
+          CharacterSaver saver, CharacterFacadeImpl character) =>
+      saver.save(pcgTarget(character));
 
-  /// Save [character] as JSON (.json) — useful for debugging or backup.
-  /// Returns the path written, or null on error.
-  static Future<String?> saveJson(CharacterFacadeImpl character) async {
-    try {
-      final dir = await _getCharDir();
-      final name =
-          character.getName().trim().isEmpty ? 'unnamed' : character.getName().trim();
-      final safeName = name.replaceAll(RegExp(r'[^\w\s\-]'), '_');
-      final file = File(p.join(dir.path, '$safeName.json'));
-      final json = const JsonEncoder.withIndent('  ').convert(_sanitise(character.toJson()));
-      await file.writeAsString(json, flush: true);
-      return file.path;
-    } catch (e) {
-      print('CharacterFileIO.saveJson error: $e');
-      return null;
-    }
-  }
+  /// Save As: always through the chooser. Returns the path written, or null.
+  static Future<String?> saveAs(
+          CharacterSaver saver, CharacterFacadeImpl character) =>
+      saver.saveAs(pcgTarget(character));
+
+  /// Save [character] to a new file named [suggestedName] beside its own
+  /// file. The UUID is preserved: a checkpoint of the same character.
+  static Future<String?> saveNewVersion(CharacterSaver saver,
+          CharacterFacadeImpl character, String suggestedName) =>
+      saver.saveNewVersion(pcgTarget(character), suggestedName);
+
+  /// Save [character] as JSON, through the chooser.
+  static Future<String?> saveJson(
+          CharacterSaver saver, CharacterFacadeImpl character) =>
+      saver.saveAs(jsonTarget(character), extension: 'json');
 
   /// Load a character from [path].
   /// Supports both PCG v2 format (Java PCGen compatible) and legacy JSON.
@@ -195,13 +152,25 @@ class CharacterFileIO {
   static Future<String> getCharDir() async =>
       (await _getCharDir()).path;
 
+  /// "Update Character Files" re-saved every .pcg in the characters folder
+  /// in place. It is switched off (FP-7) until the PCG writer round-trips
+  /// every tag (FP-3 found 15 of 90): each pass would lose data, and a second
+  /// pass would also replace the .bak of the first. Java PCGen has no such
+  /// action.
+  static const bool migrationEnabled = false;
+
   /// Re-save all .pcg character files whose game mode matches the current
   /// loaded dataset, updating their CAMPAIGN: headers to include all active
   /// source books. Returns counts of (migrated, skipped, failed).
   ///
   /// Call this once after loading the correct sources to fix character files
   /// that were saved before build-103 (which only wrote one CAMPAIGN: line).
+  ///
+  /// Switched off: throws a [StateError] while [migrationEnabled] is false.
   static Future<({int migrated, int skipped, int failed})> migrateAllCharacters() async {
+    if (!migrationEnabled) {
+      throw StateError('Updating character files is switched off (FP-7).');
+    }
     final dataset = loadedDataSet.value;
     if (dataset == null) return (migrated: 0, skipped: 0, failed: 0);
     final currentMode = dataset.gameModeStr.toLowerCase();
@@ -221,12 +190,28 @@ class CharacterFileIO {
         final character = await load(file.path);
         if (character == null) { failed++; continue; }
         _syncCampaignNames(character);
-        final ok = await saveAs(character, file.path);
-        if (ok) migrated++; else failed++;
+        CharacterSaver.backupFor(file);
+        await file.writeAsString(PCGCharacterIO.write(character), flush: true);
+        migrated++;
       } catch (_) {
         failed++;
       }
     }
     return (migrated: migrated, skipped: skipped, failed: failed);
   }
+}
+
+class _CharacterTarget implements SaveTarget {
+  _CharacterTarget(this._character, this._content);
+  final CharacterFacadeImpl _character;
+  final String Function() _content;
+
+  @override
+  String? get filePath => _character.getFilePath();
+  @override
+  set filePath(String? path) => _character.setFilePath(path);
+  @override
+  String get name => _character.getName();
+  @override
+  String content() => _content();
 }

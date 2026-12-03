@@ -145,8 +145,8 @@ class PCGenActionMap {
     _put(closePartyCommand, 'Close Party', iconKey: 'Close16',
         handler: () => frame.closeAllCharacters());
     _put(savePartyCommand, 'Save Party', iconKey: 'Save16',
-        handler: () {
-          if (frame.saveAllCharacters()) frame.showSavePartyChooser();
+        handler: () async {
+          if (await frame.saveAllCharacters()) frame.showSavePartyChooser();
         });
     _put(saveAsPartyCommand, 'Save Party As', iconKey: 'SaveAs16',
         handler: () => frame.showSavePartyChooser());
@@ -182,7 +182,7 @@ class PCGenActionMap {
         handler: () => frame.reloadSources());
     _put(sourcesUnloadCommand, 'Unload Sources', accelerator: 'Ctrl+U',
         handler: () => frame.unloadSources());
-    _put('migrateCharactersCommand', 'Update Character Files',
+    _put('migrateCharactersCommand', 'Update Character Files (switched off)',
         handler: () => frame.migrateCharacterFiles());
     _put(helpCommand, 'Help');
     _put(helpDocsCommand, 'Documentation', accelerator: 'F1', iconKey: 'Help16',
