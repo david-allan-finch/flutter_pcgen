@@ -1,0 +1,214 @@
+// FP-53: a character keeps its own campaign list when its sources are
+// missing or only partly loaded, and the user is told. Campaigns are matched
+// as Java matches them: by KEY.
+//
+// Tiny campaigns are built from LST text in a temp folder; the real
+// characters folder is never touched.
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/core/campaign.dart';
+import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/globals.dart';
+import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
+import 'package:flutter_pcgen/src/gui2/app_state.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/gui2/pc_gen_frame.dart';
+import 'package:flutter_pcgen/src/gui2/ui_context.dart';
+import 'package:flutter_pcgen/src/io/character_file_io.dart';
+import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
+import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
+import 'package:flutter_pcgen/src/system/campaign_match.dart';
+import 'package:flutter_pcgen/src/system/character_manager.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+
+class _QuietDelegate implements UIDelegate {
+  @override
+  dynamic noSuchMethod(Invocation i) => null;
+}
+
+const _mode = 'FP53';
+
+void main() {
+  late Directory tmp;
+  setUp(() {
+    tmp = Directory.systemTemp.createTempSync('fp53_');
+    datasetRegistry.clear();
+    datasetRegistryCampaigns.clear();
+    lastLoadedDataSet = null;
+    currentCharacter.value = null;
+    loadedDataSet.value = null;
+  });
+  tearDown(() {
+    currentCharacter.value = null;
+    loadedDataSet.value = null;
+    lastLoadedDataSet = null;
+    datasetRegistry.clear();
+    datasetRegistryCampaigns.clear();
+    tmp.deleteSync(recursive: true);
+  });
+
+  /// A campaign keyed [key] (display name [name]) of [modes], whose one class
+  /// file gives class [cls].
+  Campaign campaign(String key, {String? name, List<String> modes = const [_mode], String cls = 'Warrior'}) {
+    final f = File(p.join(tmp.path, '${key.replaceAll(RegExp(r'\W'), '_')}.lst'))
+      ..writeAsStringSync('CLASS:$cls\tHD:8\tTYPE:Base.PC\tBONUS:COMBAT|BASEAB|3|TYPE=Base');
+    final c = Campaign()
+      ..setName(name ?? key)
+      ..setKeyName(key);
+    for (final m in modes) {
+      c.addToListFor(ListKey.getConstant<String>('GAMEMODES'), m);
+    }
+    c.addToListFor(ListKey.getConstant<CampaignSourceEntry>('FILE_CLASS'),
+        CampaignSourceEntry(c, f.uri.toString()));
+    return c;
+  }
+
+  Future<DataSet> load(List<Campaign> cs) async {
+    final loader = SourceFileLoader(_QuietDelegate(), cs, _mode);
+    await loader.run();
+    return loader.getDataSetFacade()!;
+  }
+
+  CharacterFacadeImpl character(List<String> campaigns, DataSet? ds) {
+    final c = CharacterFacadeImpl({
+      'name': 'Mona',
+      'gameMode': _mode,
+      'classLevels': [{'classKey': 'Warrior'}],
+      'campaignNames': campaigns,
+    });
+    if (ds != null) c.restoreFromDataset(ds);
+    return c;
+  }
+
+  List<String> campaignLines(String pcg) => RegExp(r'^CAMPAIGN:(.*)$', multiLine: true)
+      .allMatches(pcg)
+      .expand((m) => m.group(1)!.split('|CAMPAIGN:'))
+      .toList();
+
+  group('matching a file\'s CAMPAIGN lines, as Java (by KEY)', () {
+    test('two campaigns with the display name "Core Rulebook": the key decides', () {
+      final pf1 = campaign('Core Rulebook', modes: ['Pathfinder']);
+      final pf2 = campaign('PF2 - Core Rulebook', name: 'Core Rulebook', modes: ['Pathfinder_2']);
+      // PF2 first in the list: the old match (display name or key, first)
+      // took it.
+      final m = matchFileCampaigns(['Core Rulebook'], 'Pathfinder', [pf2, pf1]);
+      expect(m.found, [pf1]);
+      expect(m.missing, isEmpty);
+      expect(matchFileCampaigns(['PF2 - Core Rulebook'], 'Pathfinder_2', [pf2, pf1]).found, [pf2]);
+      expect(matchFileCampaigns(['core rulebook'], 'Pathfinder', [pf2, pf1]).found, [pf1],
+          reason: 'keys are matched ignoring case, as Java');
+    });
+
+    test("the port's older saves (display names): only one in the file's game mode", () {
+      final rsrd = campaign('3.5 RSRD', name: 'Dungeons & Dragons Revised (v.3.5) System Reference Document', modes: ['35e']);
+      expect(matchFileCampaigns([rsrd.getDisplayName()], '35e', [rsrd]).found, [rsrd]);
+      expect(matchFileCampaigns([rsrd.getDisplayName()], 'Pathfinder', [rsrd]).missing,
+          [rsrd.getDisplayName()], reason: 'another game mode: not by display name');
+      final twin = campaign('Other', name: rsrd.getDisplayName(), modes: ['35e']);
+      expect(matchFileCampaigns([rsrd.getDisplayName()], '35e', [rsrd, twin]).missing,
+          [rsrd.getDisplayName()], reason: 'two with that name: neither');
+    });
+
+    test('names not installed are reported as missing, as the file has them', () {
+      final a = campaign('Campaign A');
+      final m = matchFileCampaigns(['Campaign A', 'Auditor Imaginary Sourcebook'], _mode, [a]);
+      expect(m.found, [a]);
+      expect(m.missing, ['Auditor Imaginary Sourcebook']);
+    });
+  });
+
+  group('saving keeps the character\'s own campaigns', () {
+    test('a file naming a missing source saves the same CAMPAIGN lines (partial load)', () async {
+      final a = campaign('Campaign A');
+      final ds = await load([a]);
+      final mona = character(['Campaign A', 'Missing Book'], ds);
+      expect(campaignLines(CharacterFileIO.saveText(mona)), ['Campaign A', 'Missing Book']);
+    });
+
+    test('a fallback loaded in place of the file\'s source is not saved as its own', () async {
+      final fallback = campaign('Fallback RSRD');
+      final ds = await load([fallback]);
+      final mona = character(['Auditor Imaginary Sourcebook'], ds);
+      final saved = CharacterFileIO.saveText(mona);
+      expect(campaignLines(saved), ['Auditor Imaginary Sourcebook']);
+      expect(saved, isNot(contains('Fallback RSRD')));
+    });
+
+    test('a loaded campaign named by its display name is written by its key', () async {
+      final rsrd = campaign('3.5 RSRD', name: 'D&D Revised SRD');
+      final ds = await load([rsrd]);
+      final t = character(['D&D Revised SRD'], ds);
+      expect(campaignLines(CharacterFileIO.saveText(t)), ['3.5 RSRD']);
+    });
+
+    test('a new character (no campaigns) takes its data set\'s', () async {
+      final ds = await load([campaign('Campaign A'), campaign('Campaign B', cls: 'Mage')]);
+      expect(campaignLines(CharacterFileIO.saveText(character([], ds))), ['Campaign A', 'Campaign B']);
+    });
+
+    test('only an explicit change of sources changes them: adding a source', () async {
+      final a = campaign('Campaign A');
+      final b = campaign('Campaign B', cls: 'Mage');
+      final mona = character(['Campaign A'], await load([a]));
+      expect(campaignLines(CharacterFileIO.saveText(mona)), ['Campaign A']);
+      mona.useSources(await load([a, b]));
+      expect(campaignLines(CharacterFileIO.saveText(mona)), ['Campaign A', 'Campaign B']);
+      expect(mona.getBABInt(), 3, reason: 'rebuilt with the new data set');
+    });
+  });
+
+  testWidgets('opening a file whose source is missing: the user is told, and '
+      'it saves its own CAMPAIGN line, not the fallback (auditor FP-47)', (tester) async {
+    final fallback = campaign('Fallback RSRD');
+    final a = campaign('Campaign A');
+    Globals.addCampaign(fallback);
+    Globals.addCampaign(a);
+    late File imaginary, partial;
+    await tester.runAsync(() async {
+      final base = CharacterFileIO.saveText(character(['X'], await load([a])));
+      imaginary = File(p.join(tmp.path, 'Imaginary.pcgft'))
+        ..writeAsStringSync(base.replaceFirst(RegExp(r'^CAMPAIGN:.*$', multiLine: true),
+            'CAMPAIGN:Auditor Imaginary Sourcebook'));
+      partial = File(p.join(tmp.path, 'Partial.pcgft'))
+        ..writeAsStringSync(base.replaceFirst(RegExp(r'^CAMPAIGN:.*$', multiLine: true),
+            'CAMPAIGN:Campaign A|CAMPAIGN:Missing Book'));
+    });
+    CharacterManager.getCharacters().clearContents();
+    addTearDown(() => CharacterManager.getCharacters().clearContents());
+    tester.view.physicalSize = const Size(1600, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final key = GlobalKey<PCGenFrameState>();
+    await tester.pumpWidget(MaterialApp(home: PCGenFrame(UIContext(), key: key)));
+    final frame = key.currentState!;
+
+    // None of its sources installed: a fallback is loaded.
+    await tester.runAsync(() => frame.openCharacterForTest(imaginary.path,
+        {'gameMode': _mode, 'campaigns': 'Auditor Imaginary Sourcebook'}));
+    await tester.pump();
+    final c1 = currentCharacter.value as CharacterFacadeImpl;
+    expect(find.byKey(const Key('missing_sources_dialog')), findsOneWidget);
+    expect(find.textContaining('Auditor Imaginary Sourcebook'), findsOneWidget);
+    expect(find.textContaining('"Fallback RSRD" instead'), findsOneWidget);
+    expect(campaignLines(CharacterFileIO.saveText(c1)), ['Auditor Imaginary Sourcebook']);
+    await tester.tap(find.text('OK'));
+    await tester.pump();
+    expect(find.byKey(const Key('missing_sources_dialog')), findsNothing);
+
+    // One of two installed: the user is told, and both are kept.
+    await tester.runAsync(() => frame.openCharacterForTest(partial.path,
+        {'gameMode': _mode, 'campaigns': 'Campaign A|Missing Book'}));
+    await tester.pump();
+    final c2 = currentCharacter.value as CharacterFacadeImpl;
+    expect(find.byKey(const Key('missing_sources_dialog')), findsOneWidget);
+    expect(find.textContaining('Missing Book'), findsOneWidget);
+    expect(find.textContaining('installed: Campaign A'), findsOneWidget);
+    expect(campaignLines(CharacterFileIO.saveText(c2)), ['Campaign A', 'Missing Book']);
+    await tester.tap(find.text('OK'));
+    await tester.pump(const Duration(seconds: 1)); // the frame's start-up timer
+    await tester.pumpWidget(const SizedBox());
+  });
+}

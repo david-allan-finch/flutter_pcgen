@@ -1368,6 +1368,20 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   void setActiveCampaignNames(List<String> names) =>
       _data['campaignNames'] = List<String>.from(names);
 
+  /// An explicit change of sources by the user (FP-53): the character is
+  /// rebuilt with [dataset], and its saved campaigns and game mode become
+  /// that data set's. Missing or fallback sources found on open never do
+  /// this; the character keeps the list its file has.
+  void useSources(DataSet dataset) {
+    restoreFromDataset(dataset);
+    setActiveCampaignNames([
+      for (final c in dataset.campaigns)
+        if (c.getKeyName().isNotEmpty) c.getKeyName(),
+    ]);
+    if (dataset.pcgGameMode.isNotEmpty) setGameMode(dataset.pcgGameMode);
+    notifyListeners();
+  }
+
   // ---- Alignment string ---------------------------------------------------
 
   String getAlignmentKey() => _str('alignmentKey');
