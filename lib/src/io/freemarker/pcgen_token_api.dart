@@ -10,6 +10,7 @@
 //   SKILL.0.TOTAL       → first skill total
 //   ABILITY.FEAT.0.NAME → first feat name
 
+import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
@@ -27,11 +28,51 @@ class PcgenTokenContext extends FtlContext {
   // Save names indexed
   static const _saveNames = ['Fortitude', 'Reflex', 'Will'];
 
-  PcgenTokenContext(this._pc, this._dataset);
+  PcgenTokenContext(this._pc, this._dataset) {
+    // Java's data model has gamemodename = GameMode.getName(), which the
+    // GAMEMODEKEY token sets (e.g. "Pathfinder_RPG"; FreeMarkerExportHandler
+    // :86). Templates test it (Standard.htm.ftl:452). Set here so every
+    // export path has it (FP-9 A2).
+    vars['gamemodename'] = gameModeName(_pc.getGameMode(), _dataset);
+  }
+
+  /// The loaded dataset's game mode key (DataSet.pcgGameMode: key, else
+  /// name); without a dataset, the character's stored GAMEMODE, which a PCG
+  /// file holds as the key already.
+  static String gameModeName(String stored, dynamic dataset) {
+    if (dataset is DataSet && dataset.pcgGameMode.isNotEmpty) {
+      return dataset.pcgGameMode;
+    }
+    return stored;
+  }
+
+  /// Java EquipSetLoopDirective runs the body once per top-level equipment
+  /// set with that set active. The port's tokens read one set only (FP-45),
+  /// so with one set the body runs once, as in Java; with more, this returns
+  /// false and the engine writes the body once, with a STUB (FP-9 review F1).
+  @override
+  bool forEachEquipSet(void Function() body) {
+    if (_pc.equipmentSetCount > 1) return false;
+    body();
+    return true;
+  }
+
+  final Set<String> _stubbed = {};
+
+  /// A "PCGen STUB:" line, once per token context (FP-9 review P1).
+  void _stubOnce(String message) {
+    // ignore: avoid_print
+    if (_stubbed.add(message)) print('PCGen STUB: $message');
+  }
 
   @override
   String pcstring(String token) {
-    try { return _resolve(token.trim()); } catch (_) { return ''; }
+    try {
+      return _resolve(token.trim());
+    } catch (e) {
+      _stubOnce('pcstring($token) failed: $e');
+      return '';
+    }
   }
 
   @override
@@ -39,15 +80,29 @@ class PcgenTokenContext extends FtlContext {
     try {
       final v = _resolve(token.trim());
       return double.tryParse(v) ?? 0.0;
-    } catch (_) { return 0.0; }
+    } catch (e) {
+      _stubOnce('pcvar($token) failed: $e');
+      return 0.0;
+    }
   }
 
+  /// Java PCBooleanFunction: "1.0", "1" and "Y" are true; a value equal to
+  /// the tag is an invalid tag (an error in Java, a STUB here); anything else
+  /// is Boolean.valueOf, true only for "true" in any case (FP-9 review P2).
   @override
   bool pcboolean(String token) {
-    final v = pcvar(token);
-    if (v != 0) return true;
-    final s = pcstring(token).toLowerCase();
-    return s == 'true' || s == '1' || s == 'yes';
+    final value = pcstring(token);
+    return javaPcBoolean(token, value, _stubOnce);
+  }
+
+  /// The rule of [pcboolean], for a resolved [value] of [tag].
+  static bool javaPcBoolean(String tag, String value, void Function(String) stub) {
+    if (value == '1.0' || value == '1' || value == 'Y') return true;
+    if (tag == value) {
+      stub("pcboolean: invalid export tag '$tag'");
+      return false;
+    }
+    return value.toLowerCase() == 'true';
   }
 
   // ─── Main token dispatcher ─────────────────────────────────────────────────
@@ -176,10 +231,11 @@ class PcgenTokenContext extends FtlContext {
       return _applyVarSuffixes(parts, 2, val);
     }
 
-    // HASVAR.name — true if the named variable is defined (non-zero)
+    // HASVAR.name — true if the named variable is defined, whatever its
+    // value (Java PCHasVarFunction: pc.hasVariable).
     if (token.startsWith('HASVAR.')) {
       final varName = token.substring(7);
-      return _pc.getVariable(varName) != 0 ? '1' : '0';
+      return _pc.hasVariable(varName) ? '1' : '0';
     }
 
     final parts = token.split('.');

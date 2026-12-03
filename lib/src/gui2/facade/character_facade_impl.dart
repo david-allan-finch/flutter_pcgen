@@ -348,6 +348,15 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     notifyListeners();
   }
 
+  /// How many top-level equipment sets the character has: the larger of the
+  /// count in its file (EQUIPSET ID 0.n) and the sets listed in the UI.
+  /// The port computes from one set only (the file's CALCEQUIPSET, held in
+  /// equippedSlots); switching sets is FP-45.
+  int get equipmentSetCount {
+    final inFile = (_data['fileEquipSetCount'] as num?)?.toInt() ?? 0;
+    return inFile > _equipmentSets.length ? inFile : _equipmentSets.length;
+  }
+
   @override
   void setActiveEquipmentSet(EquipmentSetFacade set) {
     final idx = _equipmentSets.indexOf(set as EquipmentSetFacadeImpl);
@@ -1595,6 +1604,14 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         }
       }
     } catch (_) {}
+  }
+
+  /// Whether the named variable is defined (DEFINE or BONUS:VAR), whatever
+  /// its value; Java PlayerCharacter.hasVariable (FP-9 review).
+  bool hasVariable(String name) {
+    final vars = _data['charVariables'];
+    return vars is Map &&
+        (vars.containsKey(name) || vars.containsKey(name.toUpperCase()));
   }
 
   /// Named variable resolved from DEFINE/BONUS:VAR processing.

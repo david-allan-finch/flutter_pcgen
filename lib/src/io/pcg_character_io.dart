@@ -717,6 +717,13 @@ class PCGCharacterIO {
               if (esValue.isNotEmpty) {
                 rawEquipSets.add({'slot': esSlot, 'id': esId, 'value': esValue});
               }
+              // FP-9 review F1: count the top-level sets (ID 0.n). The port
+              // keeps only the CALCEQUIPSET set's items; the export uses the
+              // count to say what it skips.
+              if (RegExp(r'^0\.[^.]+$').hasMatch(esId)) {
+                data['fileEquipSetCount'] =
+                    ((data['fileEquipSetCount'] as int?) ?? 0) + 1;
+              }
             }
           }
           break;
