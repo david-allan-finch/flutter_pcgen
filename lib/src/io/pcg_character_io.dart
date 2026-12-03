@@ -72,25 +72,26 @@ class PCGCharacterIO {
       if (single.isNotEmpty) buf.writeln('CAMPAIGN:$single');
     }
     buf.writeln('VERSION:$_appVersion');
-    buf.writeln('ROLLMETHOD:3|EXPRESSION:roll(4,6,top(3))');
-    buf.writeln('PURCHASEPOINTS:N');
-    buf.writeln('CHARACTERTYPE:PC');
-    buf.writeln('PREVIEWSHEET:Standard.htm.ftl');
-    buf.writeln('POOLPOINTS:0');
-    buf.writeln('POOLPOINTSAVAIL:-1');
+    // Java's order (PCGVer2Creator.createPCGString). Each setting is written
+    // back as it was read; a character that never had one gets the default.
+    String setting(String tag) => _setting(data, tag);
+    buf.writeln('ROLLMETHOD:${setting('ROLLMETHOD')}');
+    buf.writeln('PURCHASEPOINTS:${setting('PURCHASEPOINTS')}');
+    buf.writeln('CHARACTERTYPE:${setting('CHARACTERTYPE')}');
+    buf.writeln('PREVIEWSHEET:${setting('PREVIEWSHEET')}');
+    buf.writeln('POOLPOINTS:${setting('POOLPOINTS')}');
+    buf.writeln('POOLPOINTSAVAIL:${setting('POOLPOINTSAVAIL')}');
     buf.writeln('GAMEMODE:${data['gameMode'] ?? '35e'}');
-    buf.writeln('TABLABEL:0');
-    buf.writeln('AUTOSPELLS:Y');
-    buf.writeln('USEHIGHERKNOWN:N');
-    buf.writeln('USEHIGHERPREPPED:N');
-    buf.writeln('LOADCOMPANIONS:N');
-    buf.writeln('USETEMPMODS:Y');
-    buf.writeln('AUTOSORTGEAR:Y');
-    buf.writeln('SKILLSOUTPUTORDER:0');
-    buf.writeln('SKILLFILTER:2');
-    buf.writeln('IGNORECOST:N');
-    buf.writeln('ALLOWDEBT:N');
-    buf.writeln('AUTORESIZEGEAR:Y');
+    buf.writeln('AUTOSPELLS:${setting('AUTOSPELLS')}');
+    buf.writeln('USEHIGHERKNOWN:${setting('USEHIGHERKNOWN')}');
+    buf.writeln('USEHIGHERPREPPED:${setting('USEHIGHERPREPPED')}');
+    buf.writeln('LOADCOMPANIONS:${setting('LOADCOMPANIONS')}');
+    buf.writeln('USETEMPMODS:${setting('USETEMPMODS')}');
+    buf.writeln('SKILLSOUTPUTORDER:${setting('SKILLSOUTPUTORDER')}');
+    buf.writeln('SKILLFILTER:${setting('SKILLFILTER')}');
+    buf.writeln('IGNORECOST:${setting('IGNORECOST')}');
+    buf.writeln('ALLOWDEBT:${setting('ALLOWDEBT')}');
+    buf.writeln('AUTORESIZEGEAR:${setting('AUTORESIZEGEAR')}');
     buf.writeln();
 
     // Character bio
@@ -181,7 +182,7 @@ class PCGCharacterIO {
 
     // Region
     buf.writeln('# Character Region');
-    buf.writeln('REGION:None');
+    buf.writeln('REGION:${setting('REGION')}');
     buf.writeln();
 
     // Skills — write all skills in saved order; zero-rank ones get trailing |
@@ -238,7 +239,7 @@ class PCGCharacterIO {
     final abilityTypes = data['abilityTypes'] as Map? ?? {};
     final abilityDescs = data['abilityDescs'] as Map? ?? {};
     buf.writeln('# Character Feats');
-    buf.writeln('FEATPOOL:0.0');
+    buf.writeln('FEATPOOL:${setting('FEATPOOL')}');
     buf.writeln();
     buf.writeln('# Character Abilities');
     for (final catEntry in selectedAbilities.entries) {
@@ -488,19 +489,47 @@ class PCGCharacterIO {
 
     // Age Set
     buf.writeln('# Age Set Selections');
-    buf.writeln('AGESET:1:0:0:0:0:0:0:0:0:0');
+    buf.writeln('AGESET:${setting('AGESET')}');
     buf.writeln();
 
     // Campaign History
     buf.writeln('# Campaign History');
     buf.writeln();
 
-    // Suppressed Biography Fields
-    buf.writeln('# Suppressed Biography Fields');
-    buf.writeln('SUPPRESSBIOFIELDS:');
-    buf.writeln();
+    // SUPPRESSBIOFIELDS is not written: Java 6.09 neither reads nor writes it.
 
     return buf.toString();
+  }
+
+  /// What the writer puts for each settings tag when the character has no
+  /// value read from a file (a new character): the values the port wrote
+  /// before FP-10.
+  static const Map<String, String> settingDefaults = {
+    'ROLLMETHOD': '3|EXPRESSION:roll(4,6,top(3))',
+    'PURCHASEPOINTS': 'N',
+    'CHARACTERTYPE': 'PC',
+    'PREVIEWSHEET': 'Standard.htm.ftl',
+    'POOLPOINTS': '0',
+    'POOLPOINTSAVAIL': '-1',
+    'AUTOSPELLS': 'Y',
+    'USEHIGHERKNOWN': 'N',
+    'USEHIGHERPREPPED': 'N',
+    'LOADCOMPANIONS': 'N',
+    'USETEMPMODS': 'Y',
+    'SKILLSOUTPUTORDER': '0',
+    'SKILLFILTER': '2',
+    'IGNORECOST': 'N',
+    'ALLOWDEBT': 'N',
+    'AUTORESIZEGEAR': 'Y',
+    'FEATPOOL': '0.0',
+    'AGESET': '1:0:0:0:0:0:0:0:0:0',
+    'REGION': 'None',
+  };
+
+  /// The value of a settings tag as read, else its default.
+  static String _setting(Map<String, dynamic> data, String tag) {
+    final read = (data['pcgSettings'] as Map?)?[tag];
+    return read?.toString() ?? settingDefaults[tag] ?? '';
   }
 
   // ---------------------------------------------------------------------------
@@ -540,6 +569,7 @@ class PCGCharacterIO {
       'tempBonuses': <dynamic>[],
       'knownSpells': <dynamic>[],
       'preparedSpells': <dynamic>[],
+      'pcgSettings': <String, String>{}, // settings tag -> value, as read
     };
 
     // Temp: class summary from CLASS: lines (fallback if no CLASSABILITIESLEVEL)
@@ -571,28 +601,37 @@ class PCGCharacterIO {
           data['savedAt'] = value.trim();
           break;
         case 'PCGVERSION':
-        case 'VERSION':
-        case 'ROLLMETHOD':
-        case 'PURCHASEPOINTS':
-        case 'POOLPOINTS':
-        case 'POOLPOINTSAVAIL':
+          break; // always written as 2.0, as Java does
         case 'GAMEMODE':
           data['gameMode'] = value.trim();
           break;
-        case 'TABLABEL':
+        // Settings the port does not model: kept as read and written back
+        // (Java reads each one into the character and writes it back).
+        case 'ROLLMETHOD':
+        case 'PURCHASEPOINTS':
+        case 'CHARACTERTYPE':
+        case 'PREVIEWSHEET':
+        case 'POOLPOINTS':
+        case 'POOLPOINTSAVAIL':
         case 'AUTOSPELLS':
         case 'USEHIGHERKNOWN':
         case 'USEHIGHERPREPPED':
         case 'LOADCOMPANIONS':
         case 'USETEMPMODS':
-        case 'AUTOSORTGEAR':
         case 'SKILLSOUTPUTORDER':
+        case 'SKILLFILTER':
         case 'IGNORECOST':
         case 'ALLOWDEBT':
         case 'AUTORESIZEGEAR':
-        case 'CHARACTERTYPE':
-        case 'PREVIEWSHEET':
-        case 'SKILLFILTER':
+        case 'FEATPOOL':
+        case 'AGESET':
+        case 'REGION':
+          (data['pcgSettings'] as Map<String, String>)[key] = value;
+          break;
+        case 'TABLABEL':
+        case 'AUTOSORTGEAR':
+        case 'SUPPRESSBIOFIELDS':
+          break; // not Java 6.09 tags: Java ignores them and does not write them
         case 'CALCEQUIPSET':
           calcEquipSet = value.trim();
           break;
@@ -623,8 +662,6 @@ class PCGCharacterIO {
           }
           break;
         case 'USERPOOL':
-        case 'FEATPOOL':
-        case 'AGESET':
         case 'LOCATION':
         case 'CITY':
         case 'BIRTHDAY':
@@ -727,8 +764,6 @@ class PCGCharacterIO {
           _readFollower(data, value);
           break;
         case 'MASTER':
-        case 'REGION':
-        case 'SUPPRESSBIOFIELDS':
         case 'KIT':
           break; // recognised but not yet used
         case 'TEMPBONUS':
