@@ -910,9 +910,8 @@ class PCGCharacterIO {
       }
     }
 
-    if ((data['tabName'] as String).isEmpty) {
-      data['tabName'] = data['name'];
-    }
+    // An empty TABNAME stays empty, as Java writes it back; the UI already
+    // shows the name when the tab name is empty (getTabName, character_tabs).
 
     // Build equippedSlots from EQUIPSET lines (Java PCGen stores slots this way).
     // Only process entries whose ID is a direct child of the active CALCEQUIPSET.

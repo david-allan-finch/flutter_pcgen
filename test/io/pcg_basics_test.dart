@@ -196,6 +196,12 @@ void main() {
       expect(d['biography'], 'x\ny');
     });
 
+    test('an empty TABNAME is written back empty, not as the name', () {
+      final c = PCGCharacterIO.read('${header}CHARACTERNAME:Alice\nTABNAME:\n');
+      expect(linesFor(PCGCharacterIO.write(c), ['TABNAME']), ['TABNAME:']);
+      expect(c.getTabName(), 'Alice'); // the UI still shows the name
+    });
+
     test('a new character: HANDED Right, no thumbnail, no favoured class', () {
       final out = roundTrip(header);
       expect(linesFor(out, ['HANDED']), ['HANDED:Right']);
