@@ -17,6 +17,7 @@
 //
 // Translation of pcgen.persistence.SourceFileLoader
 
+import 'package:logging/logging.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/ability_category.dart';
 import 'package:flutter_pcgen/src/core/armor_prof.dart';
@@ -121,13 +122,44 @@ class SourceFileLoader extends PCGenTask {
   @override
   String getMessage() => LanguageBundle.getString('in_taskLoadSources');
 
+  // Load problems logged while the sources load (FP-5).
+  final List<String> _loadErrors = [];
+
+  /// The warnings and errors logged during the last [run].
+  List<String> getLoadErrors() => List.unmodifiable(_loadErrors);
+
   @override
   Future<void> run() async {
+    // As Java's LoadHandler: every PCGen log record of warning level or
+    // above during the load is a load error, and the user is told.
+    final sub = Logger.root.onRecord
+        .where((r) => r.loggerName == 'PCGen' && r.level >= Level.WARNING)
+        .listen((r) => _loadErrors.add(r.message));
     try {
       await _loadCampaigns();
     } on PersistenceLayerException catch (e) {
       _uiDelegate.showErrorMessage('PCGen', 'Failed to load sources: $e');
+    } finally {
+      await sub.cancel();
     }
+    if (_loadErrors.isNotEmpty) {
+      _uiDelegate.showErrorMessage('PCGen', loadErrorSummary(_loadErrors));
+    }
+  }
+
+  /// The message shown after a load that logged [errors]: the first
+  /// [shown] of them, and how many more there are in the log.
+  static String loadErrorSummary(List<String> errors, {int shown = 15}) {
+    final b = StringBuffer(errors.length == 1
+        ? '1 problem while loading sources:'
+        : '${errors.length} problems while loading sources:');
+    for (final e in errors.take(shown)) {
+      b.write('\n\n$e');
+    }
+    if (errors.length > shown) {
+      b.write('\n\n...and ${errors.length - shown} more, see the log.');
+    }
+    return b.toString();
   }
 
   Future<void> _loadCampaigns() async {

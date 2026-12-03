@@ -16,8 +16,27 @@
 // Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 //
 // Translation of pcgen.persistence.lst.LstFileLoader
+import 'dart:convert';
 import 'dart:io';
+import 'package:flutter_pcgen/src/base/logging/pcgen_logging.dart';
+import 'package:flutter_pcgen/src/persistence/lst/lst_text_decoder.dart';
 import 'package:flutter_pcgen/src/persistence/persistence_layer_exception.dart';
+
+/// What the loader does with a file that is not valid UTF-8 (FP-5). Every
+/// mode logs the file as a load problem, so it is never dropped in silence.
+enum NonUtf8Mode {
+  /// Read valid UTF-8 as UTF-8 and every other byte as Windows-1252.
+  /// Goes beyond Java PCGen, which refuses such files.
+  windows1252Fallback,
+
+  /// Do not load the file, as Java PCGen 6.09.08 does
+  /// (`Files.readString`, MalformedInputException).
+  skip,
+
+  /// Load it with U+FFFD for each bad byte, as Java PCGen 6.09.07 did
+  /// (`new String(bytes, UTF_8)`).
+  replaceInvalid,
+}
 
 // Utility class for reading LST file content from disk.
 class LstFileLoader {
@@ -25,10 +44,13 @@ class LstFileLoader {
 
   static const int lineCommentChar = 0x23; // '#'
   static const String lineSeparatorRegexp = r'(\r\n?|\n)';
-  static const String _bom = '\uFEFF';
+  /// The handling of files that are not valid UTF-8 (FP-5).
+  /// Default pending David's choice; B or C is this one line
+  /// (NonUtf8Mode.skip or NonUtf8Mode.replaceInvalid).
+  static NonUtf8Mode nonUtf8Mode = NonUtf8Mode.windows1252Fallback;
 
   /// Read the content of a file at [uri] (file path string) and return it.
-  /// Returns null on error.
+  /// Returns null on error; the error is logged as a load problem.
   static Future<String?> readFromURI(String? uri) async {
     if (uri == null) {
       throw PersistenceLayerException('readFromURI() received a null URI parameter!');
@@ -37,18 +59,13 @@ class LstFileLoader {
       final parsed = Uri.parse(uri);
       if (parsed.scheme == 'file' || parsed.scheme == '') {
         String path = parsed.scheme == 'file' ? parsed.toFilePath() : uri;
-        String content = await File(path).readAsString();
-        if (content.startsWith(_bom)) {
-          // Warn about BOM
-          content = content.substring(1);
-        }
-        return content;
+        return decode(await File(path).readAsBytes(), uri);
       }
       // Remote URIs not supported by default
       return null;
     } on IOException catch (e) {
       // Log but don't throw — a missing file shouldn't halt all loading
-      stderr.writeln('ERROR reading $uri: $e');
+      _logReadError(uri, e);
       return null;
     }
   }
@@ -59,12 +76,54 @@ class LstFileLoader {
     try {
       final parsed = Uri.parse(uri);
       final path = parsed.scheme == 'file' ? parsed.toFilePath() : uri;
-      String content = File(path).readAsStringSync();
-      if (content.startsWith(_bom)) content = content.substring(1);
-      return content;
+      return decode(File(path).readAsBytesSync(), uri);
     } catch (e) {
-      stderr.writeln('ERROR reading $uri: $e');
+      _logReadError(uri, e);
       return null;
     }
+  }
+
+  /// Turns the bytes of the file at [uri] into its text, as Java's
+  /// `readFromURI` does: UTF-8, a leading BOM removed with a warning. A file
+  /// that is not valid UTF-8 is handled as [nonUtf8Mode] says, and logged.
+  /// Returns null when the file is not loaded.
+  static String? decode(List<int> bytes, String uri) {
+    // Checked on the bytes: utf8.decode drops a leading BOM by itself.
+    if (bytes.length >= 3 &&
+        bytes[0] == 0xEF &&
+        bytes[1] == 0xBB &&
+        bytes[2] == 0xBF) {
+      PCGenLogging.warningPrint(
+          'The file $uri uses UTF-8-BOM encoding. LST files must be UTF-8');
+      bytes = bytes.sublist(3);
+    }
+    String result;
+    try {
+      result = utf8.decode(bytes);
+    } on FormatException {
+      switch (nonUtf8Mode) {
+        case NonUtf8Mode.skip:
+          PCGenLogging.errorPrint('ERROR: file $uri\n'
+              'The file does not use UTF-8 encoding. LST files must be UTF-8');
+          return null;
+        case NonUtf8Mode.windows1252Fallback:
+          result = decodeUtf8WithWindows1252Fallback(bytes);
+          PCGenLogging.warningPrint('WARNING: file $uri\n'
+              'The file does not use UTF-8 encoding. LST files must be UTF-8. '
+              'It was loaded with its non-UTF-8 bytes read as Windows-1252.');
+        case NonUtf8Mode.replaceInvalid:
+          result = utf8.decode(bytes, allowMalformed: true);
+          PCGenLogging.warningPrint('WARNING: file $uri\n'
+              'The file does not use UTF-8 encoding. LST files must be UTF-8. '
+              'It was loaded with its invalid bytes replaced by U+FFFD.');
+      }
+    }
+    return result;
+  }
+
+  static void _logReadError(String uri, Object e) {
+    PCGenLogging.errorPrint('ERROR: $uri\n'
+        'Exception type: ${e.runtimeType}\n'
+        'Message: $e');
   }
 }
