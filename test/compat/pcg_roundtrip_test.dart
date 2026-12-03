@@ -16,8 +16,9 @@
 //   * trailing whitespace, and CR/CRLF/LF line ends (Java writes LF, no
 //     trailing spaces; FP-3);
 //   * FLUTTERPCG_* lines (the port's own extension tags; Java skips them).
-// VERSION is compared as it is: the port writes 8.00.00, a real defect (Java
-// skips its migrations on a file it thinks is newer).
+// VERSION is compared as it is. Before FP-10 the port wrote 8.00.00, which
+// made Java skip its migrations; since FP-10 it writes the VERSION it read
+// (none if the file had none; 6.09.08.RC1 for a new character).
 // Marked, not ignored: a changed line whose only differing |-fields are ones
 // Java 6.09.08 may recompute on save (COST, WT, FEATPOOL, SKILLSREMAINING:
 // only a different number written in the same format; DESC: any text).
