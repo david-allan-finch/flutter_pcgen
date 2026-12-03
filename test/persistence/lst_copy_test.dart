@@ -167,4 +167,26 @@ void main() {
         .map((e) => e.getKeyName()).toSet();
     expect(keys, {'Mudball', 'Stone Shield', 'Web Bolt'});
   });
+
+  test('INCLUDE:CATEGORY=cat,key1,key2 is read as Java reads it', () {
+    expect(CampaignSourceEntry.splitInExString('CATEGORY=Special Ability,Domain Power ~ Feed on Fear,Other|CATEGORY=FEAT,Dodge'),
+        ['Special Ability,Domain Power ~ Feed on Fear', 'Special Ability,Other', 'FEAT,Dodge']);
+    expect(CampaignSourceEntry.splitInExString('Cannon|Katana'), ['Cannon', 'Katana']);
+    expect(CampaignSourceEntry.splitInExString('CATEGORY=FEAT,Dodge|Katana'), isNull,
+        reason: 'mixed forms are an LST error in Java');
+  });
+
+  test('an ability INCLUDE in the CATEGORY= form keeps only those abilities', () async {
+    final f = File('${tmp.path}/isg${fileNo++}.lst')..writeAsStringSync(
+        'Feed on Fear\tKEY:Domain Power ~ Feed on Fear\tCATEGORY:Special Ability\n'
+        'Other Power\tKEY:Domain Power ~ Other\tCATEGORY:Special Ability\n'
+        'Feed on Fear\tKEY:Domain Power ~ Feed on Fear\tCATEGORY:FEAT\n');
+    final e = CampaignSourceEntry.getNewCSE(Campaign(), Uri.file(f.path).toString(),
+        '${Uri.file(f.path)}|(INCLUDE:CATEGORY=Special Ability,Domain Power ~ Feed on Fear)')!;
+    final ctx = RuntimeLoadContext();
+    await AbilityLoader().loadLstFiles(ctx, [e]);
+    final kept = ctx.getReferenceContext().getAllConstructed<Ability>(Ability)
+        .map((a) => '${a.getCDOMCategory()},${a.getKeyName()}').toSet();
+    expect(kept, {'Special Ability,Domain Power ~ Feed on Fear'});
+  });
 }

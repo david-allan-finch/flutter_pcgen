@@ -97,6 +97,22 @@ class AbilityLoader extends GenericLoader<Ability> {
     return null;
   }
 
+  /// Java AbilityLoader.includeObject: INCLUDE/EXCLUDE items for abilities
+  /// are `<category>,<key>` (from `CATEGORY=cat,key`); a bare key still
+  /// matches (Java prints a deprecation note for it).
+  @override
+  bool includeObject(SourceEntry source, CDOMObject cdo) {
+    final display = cdo.getDisplayName();
+    final key = cdo.getKeyName();
+    if (display.trim().isEmpty || key.trim().isEmpty) return false;
+    final catKey = '${(cdo as Ability).getCDOMCategory()?.getKeyName()},$key';
+    final inc = source.getIncludeItems();
+    if (inc.isNotEmpty) return inc.contains(catKey) || inc.contains(key);
+    final exc = source.getExcludeItems();
+    if (exc.isNotEmpty) return !(exc.contains(catKey) || exc.contains(key));
+    return true;
+  }
+
   /// The copy keeps the base's category (Java's clone copies it).
   @override
   Ability? copyObject(Ability base, String copyName) {

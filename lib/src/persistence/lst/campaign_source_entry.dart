@@ -16,6 +16,7 @@
 // Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 //
 // Translation of pcgen.persistence.lst.CampaignSourceEntry
+import 'package:flutter_pcgen/src/base/logging/pcgen_logging.dart';
 import 'package:flutter_pcgen/src/cdom/prereq/prerequisite.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/persistence/lst/source_entry.dart';
@@ -73,16 +74,47 @@ class CampaignSourceEntry implements SourceEntry {
       final tags = _parseSuffix(suffix);
       if (tags == null) return null;
       for (final tag in tags) {
-        if (tag.startsWith('(INCLUDE:')) {
-          final items = tag.substring(9, tag.length - 1).split('|');
-          cse._includeItems = items;
-        } else if (tag.startsWith('(EXCLUDE:')) {
-          final items = tag.substring(9, tag.length - 1).split('|');
-          cse._excludeItems = items;
+        if (tag.startsWith('(INCLUDE:') || tag.startsWith('(EXCLUDE:')) {
+          final items = splitInExString(tag.substring(9, tag.length - 1));
+          if (items == null) {
+            PCGenLogging.lstError('Invalid ${tag.substring(1, 8)} value on $fileUri. '
+                'Abilities must always have categories (e.g. ${tag.substring(1, 9)}'
+                'CATEGORY=cat1,key1,key2|CATEGORY=cat2,key1 ) and other file types '
+                'should never have categories (e.g. ${tag.substring(1, 9)}key1|key2 ).');
+            return null;
+          }
+          if (tag.startsWith('(INCLUDE:')) {
+            cse._includeItems = items;
+          } else {
+            cse._excludeItems = items;
+          }
         }
       }
     }
     return cse;
+  }
+
+  /// Java CampaignSourceEntry.splitInExString: the items of an INCLUDE or
+  /// EXCLUDE. `CATEGORY=cat,key1,key2` becomes `cat,key1` and `cat,key2`,
+  /// the form AbilityLoader.includeObject matches. Null (an LST error in
+  /// Java) when category items and plain keys are mixed.
+  static List<String>? splitInExString(String target) {
+    var hasCategory = false, hasKeyOnly = false;
+    final out = <String>[];
+    for (final key in target.split('|')) {
+      if (key.startsWith('CATEGORY=')) {
+        hasCategory = true;
+        final parts = key.substring(9).split(',');
+        for (final k in parts.skip(1)) {
+          out.add('${parts.first},$k');
+        }
+      } else {
+        hasKeyOnly = true;
+        out.add(key);
+      }
+    }
+    if (hasKeyOnly && hasCategory) return null;
+    return out;
   }
 
   static String _resolveUri(String baseUri, String relative) {
