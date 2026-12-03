@@ -2,6 +2,10 @@
 // and the written line is compared with the form Java's PCGVer2Creator uses.
 // Everything here is in memory: no file is read or written.
 
+import 'package:flutter_pcgen/src/core/campaign.dart';
+import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/gui2/app_state.dart';
+import 'package:flutter_pcgen/src/io/character_file_io.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -208,6 +212,75 @@ void main() {
       ];
       final got = linesFor(out, order).map((l) => l.substring(0, l.indexOf(':'))).toList();
       expect(got, order);
+    });
+  });
+
+  group('VERSION', () {
+    // Java: appendVersionLine writes PCGenPropBundle.getVersionNumber();
+    // parseVersionLine sets pcgenVersion, which gates SourceMigration,
+    // AbilityMigration, RaceMigration, SpellMigration, EquipmentMigration
+    // and EquipSetMigration on load.
+    test('written back as read', () {
+      for (final v in ['5.16.4', '6.06.00', '6.08.00RC3', '6.09.08.RC1']) {
+        expect(linesFor(roundTrip('${header}VERSION:$v\n'), ['VERSION']), ['VERSION:$v']);
+      }
+    });
+
+    test('a new character gets Java 6.09.08.RC1, not the port version 8.00.00', () {
+      expect(linesFor(roundTrip(header), ['VERSION']), ['VERSION:6.09.08.RC1']);
+      expect(PCGCharacterIO.javaVersion, '6.09.08.RC1');
+    });
+
+    test('PCGVERSION is always 2.0', () {
+      expect(linesFor(roundTrip('PCGVERSION:2.0\nGAMEMODE:35e\n'), ['PCGVERSION']), ['PCGVERSION:2.0']);
+    });
+  });
+
+  group('CAMPAIGN', () {
+    // Java: appendCampaignLine writes CAMPAIGN:<key>|CAMPAIGN:<key>... on one
+    // line; getCampaignList reads each element's text as a KEY
+    // (Globals.getCampaignKeyed).
+    test('one Java line gives every key', () {
+      final d = PCGCharacterIO.read('${header}CAMPAIGN:CMP_A|CAMPAIGN:CMP_B|CAMPAIGN:CMP_C\n').toJson();
+      expect(d['campaignNames'], ['CMP_A', 'CMP_B', 'CMP_C']);
+      expect(d['campaignName'], 'CMP_A');
+    });
+
+    test('older files with one line per book give every key', () {
+      final d = PCGCharacterIO.read('${header}CAMPAIGN:CMP_A\nCAMPAIGN:CMP_B\n').toJson();
+      expect(d['campaignNames'], ['CMP_A', 'CMP_B']);
+    });
+
+    test('written back on one line, in Java form', () {
+      final out = roundTrip('${header}CAMPAIGN:CMP_A|CAMPAIGN:CMP_B\n');
+      expect(linesFor(out, ['CAMPAIGN']), ['CAMPAIGN:CMP_A|CAMPAIGN:CMP_B']);
+      expect(PCGCharacterIO.peekHeader(out)['campaigns'], 'CMP_A|CMP_B');
+    });
+
+    test('campaignKeys', () {
+      expect(PCGCharacterIO.campaignKeys('a|CAMPAIGN:b'), ['a', 'b']);
+      expect(PCGCharacterIO.campaignKeys(''), isEmpty);
+      expect(PCGCharacterIO.campaignKeys('Book: One|CAMPAIGN:x'), ['Book: One', 'x']);
+    });
+
+    test('a save writes the loaded data set by KEY, not display name', () {
+      final ds = DataSet();
+      ds.campaigns.add(Campaign()
+        ..setKeyName('CMP_SRD35_BASICS')
+        ..setDisplayName('3.5 RSRD Basics'));
+      ds.campaigns.add(Campaign()
+        ..setKeyName('CMP_SRD35_MONSTERS')
+        ..setDisplayName('3.5 RSRD Monsters'));
+      final before = loadedDataSet.value;
+      loadedDataSet.value = ds;
+      try {
+        final out = CharacterFileIO.saveText(
+            PCGCharacterIO.read('${header}CAMPAIGN:3.5 RSRD Basics\n'));
+        expect(linesFor(out, ['CAMPAIGN']),
+            ['CAMPAIGN:CMP_SRD35_BASICS|CAMPAIGN:CMP_SRD35_MONSTERS']);
+      } finally {
+        loadedDataSet.value = before;
+      }
     });
   });
 

@@ -56,7 +56,7 @@ class CharacterFileIO {
     final dataset = loadedDataSet.value;
     if (dataset == null) return;
     final names = dataset.campaigns
-        .map((c) => c.getDisplayName() as String? ?? c.getKeyName() as String? ?? '')
+        .map((c) => c.getKeyName() as String? ?? '')
         .where((n) => n.isNotEmpty)
         .toList();
     if (names.isNotEmpty) character.setActiveCampaignNames(names);

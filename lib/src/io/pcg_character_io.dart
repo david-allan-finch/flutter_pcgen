@@ -25,7 +25,9 @@ import 'package:flutter_pcgen/src/io/entity_encoder.dart';
 
 class PCGCharacterIO {
   static const String _pcgVersion = '2.0';
-  static const String _appVersion = '8.00.00'; // reported app version
+  /// The VERSION a new character is written with: the Java PCGen release
+  /// the port matches (PCGenProp.properties VersionNumber at 798dca368e).
+  static const String javaVersion = '6.09.08.RC1';
 
   // Flutter-PCGen extension tags — ignored by Java PCGen (unknown tags are silently skipped).
   // FLUTTERPCG_ prefix avoids collisions with any future official PCGen tags.
@@ -72,7 +74,10 @@ class PCGCharacterIO {
       final single = data['campaignName'] as String? ?? '';
       if (single.isNotEmpty) buf.writeln('CAMPAIGN:$single');
     }
-    buf.writeln('VERSION:$_appVersion');
+    // VERSION as read: the port runs none of Java's migrations, so the keys
+    // in the file are still those of that version, and Java must see that
+    // version to migrate them. A new character gets Java's own version.
+    buf.writeln('VERSION:${(data['pcgSettings'] as Map?)?['VERSION'] ?? javaVersion}');
     // Java's order (PCGVer2Creator.createPCGString). Each setting is written
     // back as it was read; a character that never had one gets the default.
     String setting(String tag) => _setting(data, tag);
@@ -613,6 +618,9 @@ class PCGCharacterIO {
           break;
         case 'PCGVERSION':
           break; // always written as 2.0, as Java does
+        case 'VERSION':
+          (data['pcgSettings'] as Map<String, String>)['VERSION'] = value;
+          break;
         case 'GAMEMODE':
           data['gameMode'] = value.trim();
           break;
@@ -760,9 +768,10 @@ class PCGCharacterIO {
           _readSkill(data, value);
           break;
         case 'CAMPAIGN':
-          // Collect all CAMPAIGN: lines — Java PCGen writes one per source book.
-          final cName = value.trim();
-          if (cName.isNotEmpty) {
+          // Java writes one line, CAMPAIGN:<key>|CAMPAIGN:<key>..., and reads
+          // each element's text as a campaign KEY (PCGVer2Parser
+          // getCampaignList). Older files have one CAMPAIGN line per book.
+          for (final cName in campaignKeys(value)) {
             (data['campaignNames'] as List<String>).add(cName);
             if ((data['campaignName'] as String).isEmpty) data['campaignName'] = cName;
           }
@@ -1472,6 +1481,14 @@ class PCGCharacterIO {
 
   static String _unesc(String s) => s.replaceAll('\\n', '\n');
 
+  /// The campaign keys on one CAMPAIGN line, given the text after the first
+  /// `CAMPAIGN:`: `a|CAMPAIGN:b|CAMPAIGN:c` gives [a, b, c].
+  static List<String> campaignKeys(String value) => [
+        for (final part in 'CAMPAIGN:$value'.split('|'))
+          if (part.startsWith('CAMPAIGN:') && part.substring(9).trim().isNotEmpty)
+            part.substring(9).trim(),
+      ];
+
   /// Decodes a text the port wrote before FP-10 with [_esc] (newline as a
   /// literal `\n`) or Java writes with EntityEncoder. Used only for the five
   /// texts the old writer escaped: name, player name, bio, description and
@@ -1728,17 +1745,8 @@ class PCGCharacterIO {
         case 'RACE':
           result['race'] = val;
         case 'CAMPAIGN':
-          // CAMPAIGN:3.5 RSRD Basics|CAMPAIGN:3.5 RSRD Monsters|...
-          for (final part in val.split('|')) {
-            final p = part.trim();
-            if (p.toUpperCase().startsWith('CAMPAIGN:')) {
-              final name = p.substring(9).trim();
-              if (name.isNotEmpty) campaigns.add(name);
-            } else if (p.isNotEmpty && !p.contains(':')) {
-              // bare name on first segment
-              campaigns.add(p);
-            }
-          }
+          // CAMPAIGN:<key>|CAMPAIGN:<key>|... (read as read() does)
+          campaigns.addAll(campaignKeys(val));
         case 'CLASS':
           // CLASS:Paladin|SUBCLASS:None|LEVEL:5|...
           final parts = val.split('|');
