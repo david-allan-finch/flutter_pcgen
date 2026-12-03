@@ -107,6 +107,16 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           }
           return;
         case 'DESC':
+          // Java's DescLst adds each DESC to ListKey.DESCRIPTION with its
+          // PRExxx, checked per character when shown. The port keeps one
+          // description and cannot check a PRE at load, so a DESC with PREs
+          // (e.g. the 1,124 ability .MOD lines that FP-14 applies, such as
+          // "DESC:...|PREABILITY:1,...") is kept aside and does not replace
+          // the description with its raw PRE text.
+          if (value.split('|').skip(1).any((p) => RegExp(r'^!?PRE[A-Z]+:').hasMatch(p))) {
+            try { obj.addToListFor(ListKey.getConstant<String>('DESC_WITH_PRE'), value); } catch (_) {}
+            return;
+          }
           try { obj.putString(StringKey.description, value); } catch (_) {}
           return;
         case 'OUTPUTNAME':

@@ -16,6 +16,7 @@
 // Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 //
 // Translation of pcgen.persistence.lst.LstObjectFileLoader
+import 'package:flutter_pcgen/src/base/logging/pcgen_logging.dart';
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/rules/context/load_context.dart' hide Campaign, CampaignSourceEntry;
 import 'package:flutter_pcgen/src/persistence/persistence_layer_exception.dart';
@@ -182,6 +183,14 @@ abstract class LstObjectFileLoader<T extends CDOMObject> {
       for (final _ in entryList) {
         LoadDropReport.drop('.MOD target not found', key);
       }
+      // Java's LstObjectFileLoader.performMod: no message when the source
+      // includes other items only, or the target was excluded.
+      final includeItems = entry.source.getIncludeItems();
+      if (includeItems.isNotEmpty && !includeItems.contains(key)) return;
+      if (_excludedObjects.contains(key)) return;
+      // Errors.LstFileLoader.ModObjectNotFound
+      PCGenLogging.lstError('${entry.source.getURI()} (${entry.lineNumber}): '
+          'PObject $key not found; .MOD skipped.');
       return;
     }
 

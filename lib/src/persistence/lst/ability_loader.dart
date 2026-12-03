@@ -17,6 +17,7 @@
 //
 // Translation of pcgen.persistence.lst.AbilityLoader
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
+import 'package:flutter_pcgen/src/base/logging/pcgen_logging.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/ability_category.dart';
 import 'package:flutter_pcgen/src/rules/context/load_context.dart';
@@ -103,11 +104,34 @@ class AbilityLoader extends GenericLoader<Ability> {
       context.getReferenceContext().getConstructedAbility(
           (key as Ability).getCDOMCategory(), key.getKeyName());
 
+  /// The ability a `.MOD`, `.COPY` or `.FORGET` line names, as Java's
+  /// AbilityLoader.getObjectKeyed: the key must be `CATEGORY=<cat>|<key>`,
+  /// and the ability is looked up in that category only. A key without a
+  /// category is an LST error and finds nothing.
   @override
   Ability? getObjectKeyed(LoadContext context, String key) {
-    return context.getReferenceContext()
-        .getAllConstructed<Ability>(Ability)
-        .cast<Ability?>()
-        .firstWhere((a) => a?.getKeyName() == key, orElse: () => null);
+    if (key.isEmpty) return null;
+    final parts = key.split('|');
+    if (parts.length != 2 || !parts[0].startsWith('CATEGORY=')) {
+      PCGenLogging.lstError('Attempt to Modify/Copy/Forget an Ability ($key) '
+          'without a CATEGORY=\n  Proper format is CATEGORY=cat|abilityKey');
+      return null;
+    }
+    final category = AbilityCategory.get(parts[0].substring(9));
+    if (category == null) {
+      // Java: GameMode.getAbilityCategory logs and returns null.
+      PCGenLogging.errorPrint('Attempt to fetch AbilityCategory: '
+          '${parts[0].substring(9)}... but it does not exist');
+      return null;
+    }
+    // Java: getManufacturerId(category).getActiveObject(key). A child
+    // category's manufacturer holds its parent's abilities that it takes by
+    // TYPE or ABILITYLIST (AbilityCategory.populate); keys ignore case.
+    final parent = category.getParentCategory();
+    final found = context.getReferenceContext()
+        .getConstructedAbility(parent, parts[1]);
+    if (found == null) return null;
+    if (parent != category && !category.includesAbility(found)) return null;
+    return found;
   }
 }
