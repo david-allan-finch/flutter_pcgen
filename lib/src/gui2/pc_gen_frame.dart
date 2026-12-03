@@ -237,12 +237,21 @@ class PCGenFrameState extends State<PCGenFrame> {
   Future<DataSet?> _loadSourcesWithOverlay(
       List<Campaign> campaigns, String gameModeName) async {
     if (!mounted) return null;
-    showDialog<void>(
+    // FP-57: the load's messages (SourceFileLoader's load-error report) used
+    // to open a dialog on top of this box, and the box's "pop the top route"
+    // then closed that dialog instead, leaving this box, which cannot be
+    // dismissed, open for ever. Now the messages wait until the box is
+    // closed (as in Java: progress first, then the errors), and the box
+    // closes its own route only.
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final delegate = _DeferredUIDelegate(context);
+    final route = DialogRoute<void>(
       context: context,
       barrierDismissible: false,
       builder: (_) => PopScope(
         canPop: false,
         child: AlertDialog(
+          key: const Key('loading_sources_box'),
           content: Row(children: [
             const CircularProgressIndicator(),
             const SizedBox(width: 16),
@@ -251,9 +260,17 @@ class PCGenFrameState extends State<PCGenFrame> {
         ),
       ),
     );
-    final dataset = await _loadSources(campaigns, gameModeName);
-    if (mounted) Navigator.of(context, rootNavigator: true).pop();
-    return dataset;
+    navigator.push(route);
+    try {
+      return await _loadSources(campaigns, gameModeName, delegate: delegate);
+    } finally {
+      if (route.isCurrent) {
+        navigator.pop();
+      } else if (route.isActive) {
+        navigator.removeRoute(route); // not expected: nothing opens above it now
+      }
+      if (mounted) delegate.showPending();
+    }
   }
 
 
@@ -586,9 +603,8 @@ class PCGenFrameState extends State<PCGenFrame> {
 
   /// Loads [campaigns] for [gameModeName]; returns the data set, or null.
   Future<DataSet?> _loadSources(
-      List<Campaign> campaigns, String gameModeName) async {
-    final delegate = _FrameUIDelegate(context);
-    final loader = SourceFileLoader(delegate, campaigns, gameModeName);
+      List<Campaign> campaigns, String gameModeName, {UIDelegate? delegate}) async {
+    final loader = SourceFileLoader(delegate ?? _FrameUIDelegate(context), campaigns, gameModeName);
     await loader.run();
     final dataset = loader.getDataSetFacade();
     if (dataset != null) {
@@ -910,12 +926,13 @@ class _FrameUIDelegate implements UIDelegate {
     if (!_context.mounted) return;
     showDialog(
       context: _context,
-      builder: (_) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: Text(title),
         content: Text(message),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(_context),
+            // FP-57: close this dialog, not whatever is on top of the frame.
+            onPressed: () => Navigator.pop(dialogContext),
             child: const Text('OK'),
           ),
         ],
@@ -938,6 +955,29 @@ class _FrameUIDelegate implements UIDelegate {
 
   @override
   bool showCustomSpellDialog(dynamic spellBuilderFacade) => false;
+}
+
+/// FP-57: holds the messages shown while the loading box is up, and shows
+/// them once it has closed ([showPending]), so no dialog opens on top of it.
+class _DeferredUIDelegate extends _FrameUIDelegate {
+  _DeferredUIDelegate(super.context);
+  final _pending = <void Function()>[];
+
+  @override
+  void showErrorMessage(String title, String message) =>
+      _pending.add(() => super.showErrorMessage(title, message));
+
+  @override
+  void showWarningMessage(String title, String message) =>
+      _pending.add(() => super.showWarningMessage(title, message));
+
+  void showPending() {
+    final shown = List.of(_pending);
+    _pending.clear();
+    for (final show in shown) {
+      show();
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
