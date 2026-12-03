@@ -130,10 +130,11 @@ class Equipment extends PObject {
     return getKeyName();
   }
 
+  /// Java Equipment.setName: super.setName (PObject: display and KEY name,
+  /// but not for a `.MOD` line's `X.MOD`, which would rename the item).
   @override
   void setName(String name) {
-    setDisplayName(name); // keep _displayName in sync
-    setKeyName(name);
+    super.setName(name);
   }
 
   void setModifiedName(String name) { _modifiedName = name; }
