@@ -46,14 +46,12 @@ class PcgenTokenContext extends FtlContext {
     return stored;
   }
 
-  /// Java EquipSetLoopDirective runs the body once per top-level equipment
-  /// set with that set active. The port's tokens read one set only (FP-45),
-  /// so with one set the body runs once, as in Java; with more, this returns
-  /// false and the engine writes the body once, with a STUB (FP-9 review F1).
+  /// Java EquipSetLoopDirective: the body runs once per top-level equipment
+  /// set, with that set active, and the first active set is active again
+  /// afterwards (FP-45).
   @override
   bool forEachEquipSet(void Function() body) {
-    if (_pc.equipmentSetCount > 1) return false;
-    body();
+    _pc.forEachEquipmentSet(body);
     return true;
   }
 
@@ -297,6 +295,9 @@ class PcgenTokenContext extends FtlContext {
       case 'SKILLSIT':    return _skillSit(parts);
 
       case 'AC':          return _ac(parts);
+      // Java EqSetToken: the active set's name (FP-45).
+      case 'EQSET' when parts.length == 2 && parts[1] == 'NAME':
+        return _pc.getEquippedItems().toString();
       case 'INITIATIVEMOD':
       case 'INITIATIVE':  return _signed(_pc.getInitiative());
       case 'INITIATIVEBONUS': return _signed(_pc.getInitiative() - _pc.getStatModByAbb('DEX'));
@@ -357,13 +358,8 @@ class PcgenTokenContext extends FtlContext {
         final sub = parts.length > 1 ? parts[1].toUpperCase() : '';
         final gear = (_data('gear') as List? ?? []).whereType<Map>();
         if (sub == 'WEIGHT') {
-          double total = 0;
-          for (final g in gear) {
-            final w = (g['weight'] as num?)?.toDouble() ?? 0;
-            final q = (g['qty'] as num?)?.toDouble() ?? 1;
-            total += w * q;
-          }
-          return total.toStringAsFixed(1);
+          // The active equipment set's weight (FP-45 review W1).
+          return _pc.getCarriedWeight().toStringAsFixed(1);
         }
         if (sub == 'VALUE') {
           double total = 0;

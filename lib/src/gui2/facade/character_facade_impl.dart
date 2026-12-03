@@ -19,6 +19,7 @@
 
 import 'dart:math';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_pcgen/src/io/equip_sets.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
@@ -105,10 +106,26 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     _nameRef = DefaultReferenceFacade(_data['name'] as String? ?? '');
     _tabNameRef = DefaultReferenceFacade(_data['tabName'] as String? ?? '');
     _fileRef = DefaultReferenceFacade(_data['fileName'] as String?);
-    if (_equipmentSets.isEmpty) {
-      _equipmentSets.add(EquipmentSetFacadeImpl('Default'));
-    }
+    _loadEquipmentSets();
   }
+
+  /// The set list from the character's EQUIPSET lines (FP-45); a character
+  /// without any has the port's one default set.
+  void _loadEquipmentSets() {
+    _equipmentSets.clear();
+    for (final e in EquipSets.topLevel(_data)) {
+      _equipmentSets.add(_setFacade(e['slot'] as String? ?? '', e['id'] as String));
+    }
+    if (_equipmentSets.isEmpty) _equipmentSets.add(_setFacade('Default Set', '0.1'));
+    final active = _equipmentSets.indexWhere((s) => s.id == EquipSets.activeId(_data));
+    _activeEquipSetIndex = active < 0 ? 0 : active;
+  }
+
+  EquipmentSetFacadeImpl _setFacade(String name, String id) => EquipmentSetFacadeImpl(name,
+      id: id, onRename: (n) {
+    EquipSets.ensureSets(_data);
+    EquipSets.rename(_data, id, n);
+  });
 
   // ---- Identity -----------------------------------------------------------
 
@@ -336,36 +353,81 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   EquipmentSetFacade getEquippedItems() =>
       _equipmentSets[_activeEquipSetIndex.clamp(0, _equipmentSets.length - 1)];
 
+  /// A new, empty set, saved with the character (Java createEquipmentSet).
   @override
   void addEquipmentSet(String name) {
-    _equipmentSets.add(EquipmentSetFacadeImpl(name));
+    final id = EquipSets.add(_data, name);
+    _equipmentSets.add(_setFacade(name, id));
     notifyListeners();
   }
 
+  /// Removes a set and its items from the character. The last set stays.
   @override
   void removeEquipmentSet(EquipmentSetFacade set) {
-    _equipmentSets.remove(set);
-    if (_activeEquipSetIndex >= _equipmentSets.length) {
-      _activeEquipSetIndex = _equipmentSets.length - 1;
+    if (_equipmentSets.length <= 1 || set is! EquipmentSetFacadeImpl) return;
+    EquipSets.ensureSets(_data);
+    if (identical(getEquippedItems(), set)) {
+      // Switch away first; the removed set's state goes with it.
+      _switchEquipSet(_equipmentSets.firstWhere((s) => !identical(s, set)).id);
     }
+    EquipSets.remove(_data, set.id);
+    _equipmentSets.remove(set);
+    _activeEquipSetIndex = _equipmentSets.indexWhere((s) => s.id == EquipSets.activeId(_data));
     notifyListeners();
   }
 
-  /// How many top-level equipment sets the character has: the larger of the
-  /// count in its file (EQUIPSET ID 0.n) and the sets listed in the UI.
-  /// The port computes from one set only (the file's CALCEQUIPSET, held in
-  /// equippedSlots); switching sets is FP-45.
-  int get equipmentSetCount {
-    final inFile = (_data['fileEquipSetCount'] as num?)?.toInt() ?? 0;
-    return inFile > _equipmentSets.length ? inFile : _equipmentSets.length;
+  /// The weight carried in the active set (Java TotalWeightFacet, FP-45
+  /// review W1); without set lines, every gear item at its quantity.
+  double getCarriedWeight() {
+    final w = EquipSets.carriedWeight(_data);
+    if (w != null) return w;
+    var total = 0.0;
+    for (final g in (_data['gear'] as List?) ?? const []) {
+      if (g is! Map) continue;
+      total += ((g['weight'] as num?)?.toDouble() ?? 0) * ((g['qty'] as num?)?.toDouble() ?? 1);
+    }
+    return total;
   }
 
+  /// How many top-level equipment sets the character has.
+  int get equipmentSetCount => _equipmentSets.length;
+
+  /// Makes [set] the active set: the equipped items, AC, weapons, weight and
+  /// bonuses come from it from now on (Java setCalcEquipSetId, FP-45).
   @override
   void setActiveEquipmentSet(EquipmentSetFacade set) {
-    final idx = _equipmentSets.indexOf(set as EquipmentSetFacadeImpl);
-    if (idx >= 0) {
-      _activeEquipSetIndex = idx;
-      notifyListeners();
+    if (set is! EquipmentSetFacadeImpl || !_equipmentSets.contains(set)) return;
+    if (set.id == EquipSets.activeId(_data) && EquipSets.entries(_data).isNotEmpty) return;
+    // Unsaved edits of the set left stay in memory until save (review F1).
+    _switchEquipSet(set.id);
+    notifyListeners();
+  }
+
+  void _switchEquipSet(String id) {
+    EquipSets.switchTo(_data, id);
+    _activeEquipSetIndex = _equipmentSets.indexWhere((s) => s.id == id);
+    if (_dataset != null) rebuildBonuses(_dataset);
+  }
+
+  /// Runs [body] once per top-level set, with that set active, then puts
+  /// the character back exactly as it was (Java EquipSetLoopDirective). An
+  /// export never changes the open character (review F1).
+  void forEachEquipmentSet(void Function() body) {
+    if (EquipSets.entries(_data).isEmpty) {
+      body(); // the port's one default set, already active
+      return;
+    }
+    final snap = EquipSets.snapshot(_data);
+    final index = _activeEquipSetIndex;
+    try {
+      for (final s in List.of(_equipmentSets)) {
+        _switchEquipSet(s.id);
+        body();
+      }
+    } finally {
+      EquipSets.restore(_data, snap);
+      _activeEquipSetIndex = index;
+      if (_dataset != null) rebuildBonuses(_dataset);
     }
   }
 

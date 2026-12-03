@@ -6,6 +6,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/gui2/facade/equipment_set_facade_impl.dart';
 
 // Standard 3.5e / Pathfinder body slots in display order.
 const _kSlots = [
@@ -71,6 +73,8 @@ class EquipInfoTabState extends State<EquipInfoTab> {
         final carried  = _getCarried(character);
         return Column(
           children: [
+            _buildSetBar(character),
+            const Divider(height: 1),
             Expanded(
               child: Row(
                 children: [
@@ -91,6 +95,111 @@ class EquipInfoTabState extends State<EquipInfoTab> {
         );
       },
     );
+  }
+
+  // ---- Equipment set chooser (FP-45) ----------------------------------------
+
+  /// The character's equipment sets, as in its file; choosing one makes it the
+  /// active set (equipped items, AC, weapons and bonuses come from it).
+  Widget _buildSetBar(dynamic character) {
+    if (character is! CharacterFacadeImpl) return const SizedBox.shrink();
+    final sets = character.getEquipmentSets().cast<EquipmentSetFacadeImpl>();
+    final active = character.getEquippedItems() as EquipmentSetFacadeImpl;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      child: Row(children: [
+        const Text('Equipment set:', style: TextStyle(fontSize: 13)),
+        const SizedBox(width: 8),
+        DropdownButton<EquipmentSetFacadeImpl>(
+          key: const ValueKey('equip_set_chooser'),
+          value: active,
+          isDense: true,
+          items: [
+            for (final s in sets) DropdownMenuItem(value: s, child: Text(s.getName())),
+          ],
+          onChanged: (s) {
+            if (s == null) return;
+            character.setActiveEquipmentSet(s); // notifies the character's listeners
+            setState(() {});
+          },
+        ),
+        // Add, rename and remove a set, as Java's equipment set tab (FP-45).
+        IconButton(
+          key: const ValueKey('equip_set_add'),
+          tooltip: 'Add a set',
+          icon: const Icon(Icons.add, size: 18),
+          onPressed: () async {
+            final name = await _askSetName('New equipment set', '');
+            if (name == null) return;
+            character.addEquipmentSet(name);
+            final added = character.getEquipmentSets().cast<EquipmentSetFacadeImpl>().last;
+            character.setActiveEquipmentSet(added);
+            setState(() {});
+          },
+        ),
+        IconButton(
+          key: const ValueKey('equip_set_rename'),
+          tooltip: 'Rename this set',
+          icon: const Icon(Icons.edit, size: 18),
+          onPressed: () async {
+            final name = await _askSetName('Rename equipment set', active.getName());
+            if (name == null || name == active.getName()) return;
+            active.setName(name);
+            setState(() {});
+          },
+        ),
+        IconButton(
+          key: const ValueKey('equip_set_remove'),
+          tooltip: 'Remove this set',
+          icon: const Icon(Icons.delete_outline, size: 18),
+          // The last set cannot be removed.
+          onPressed: sets.length <= 1
+              ? null
+              : () async {
+                  final ok = await showDialog<bool>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      title: const Text('Remove equipment set'),
+                      content: Text('Remove "${active.getName()}" and what it holds? '
+                          'The items stay in your gear.'),
+                      actions: [
+                        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                        TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Remove')),
+                      ],
+                    ),
+                  );
+                  if (ok != true) return;
+                  character.removeEquipmentSet(active);
+                  setState(() {});
+                },
+        ),
+      ]),
+    );
+  }
+
+  /// Asks for a set name; null when cancelled or empty.
+  Future<String?> _askSetName(String title, String initial) async {
+    final ctl = TextEditingController(text: initial);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: TextField(
+          key: const ValueKey('equip_set_name'),
+          controller: ctl,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: 'Name'),
+          onSubmitted: (v) => Navigator.pop(ctx, v),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, ctl.text), child: const Text('OK')),
+        ],
+      ),
+    );
+    // ctl is not disposed here: the dialog still uses it while it closes.
+    final t = name?.trim() ?? '';
+    return t.isEmpty ? null : t;
   }
 
   // ---- Left panel: carried gear --------------------------------------------
@@ -529,13 +638,17 @@ class EquipInfoTabState extends State<EquipInfoTab> {
   // ---- Footer: weight + load -----------------------------------------------
 
   Widget _buildFooter(dynamic character, List<Map<String, dynamic>> gear) {
-    // Compute total weight from gear list (each item should have a 'weight' key
-    // in lbs; fall back to 0 if missing).
+    // The weight carried in the active equipment set (FP-45 review W1); for
+    // another facade, every gear item at its quantity.
     double totalWeight = 0;
-    for (final item in gear) {
-      final wt = (item['weight'] as num?)?.toDouble() ?? 0.0;
-      final qty = (item['qty'] as num?)?.toInt() ?? 1;
-      totalWeight += wt * qty;
+    if (character is CharacterFacadeImpl) {
+      totalWeight = character.getCarriedWeight();
+    } else {
+      for (final item in gear) {
+        final wt = (item['weight'] as num?)?.toDouble() ?? 0.0;
+        final qty = (item['qty'] as num?)?.toInt() ?? 1;
+        totalWeight += wt * qty;
+      }
     }
 
     // Light/Medium/Heavy load thresholds for STR score (3.5e table, STR 10).

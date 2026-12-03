@@ -22,6 +22,7 @@
 
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/entity_encoder.dart';
+import 'package:flutter_pcgen/src/io/equip_sets.dart';
 
 class PCGCharacterIO {
   static const String _pcgVersion = '2.0';
@@ -322,33 +323,6 @@ class PCGCharacterIO {
     final funds = (data['funds'] as num?)?.toDouble() ?? 0.0;
     buf.writeln('# Character Equipment');
     buf.writeln('MONEY:${funds.toStringAsFixed(2)}');
-    final equippedSlots   = data['equippedSlots']   as Map?    ?? {};
-    final carriedItemKeys = (data['carriedItems']   as List?   ?? []).cast<String>();
-    final containerConts  = (data['containerContents'] as Map? ?? {});
-    // key → slot (body slots only)
-    final keyToSlot = <String, String>{};
-    equippedSlots.forEach((slot, key) {
-      if (key is String && key.isNotEmpty) keyToSlot[key] = slot as String;
-    });
-    // name → gear entry for quick lookup
-    final nameToGear = <String, Map>{};
-    final keyToGear  = <String, Map>{};
-    for (final item in gear) {
-      if (item is! Map) continue;
-      final n = item['name'] as String? ?? '';
-      final k = item['key']  as String? ?? '';
-      if (n.isNotEmpty) nameToGear[n] = item;
-      if (k.isNotEmpty) keyToGear[k]  = item;
-    }
-    // Build set of items that live INSIDE a container (skip at top level).
-    final insideContainer = <String>{};
-    for (final e in containerConts.entries) {
-      final contents = e.value;
-      if (contents is List) {
-        for (final n in contents) { if (n is String) insideContainer.add(n); }
-      }
-    }
-
     // EQUIPNAME — inventory definition
     if (gear.isNotEmpty) {
       int eqOrder = 1;
@@ -362,54 +336,13 @@ class PCGCharacterIO {
             '|COST:$cost|WT:$wt|QUANTITY:$qty.0|NOTE:');
       }
     }
-    // EQUIPSET tree
-    buf.writeln('EQUIPSET:Default Set|ID:0.1|USETEMPMODS:Y');
-    int esIdx = 1;
-    // Track container top-level indices so we can write nested contents
-    final containerTopIdx = <String, int>{}; // containerName → esIdx
-
-    for (final item in gear) {
-      if (item is! Map) continue;
-      final name = item['name'] as String? ?? '';
-      final key  = item['key']  as String? ?? '';
-      final qty  = (item['qty'] as num?)?.toInt() ?? 1;
-      if (name.isEmpty) continue;
-      // Items inside containers are written nested — skip here.
-      if (insideContainer.contains(name)) continue;
-
-      final ourSlot = keyToSlot[key];
-      String esSlot;
-      if (ourSlot != null && ourSlot != 'Carried') {
-        esSlot = _slotToEquipsetName(ourSlot);
-      } else {
-        esSlot = 'Equipped'; // Java PCGen uses 'Equipped' for all carried items
-      }
-      final id = '0.1.${esIdx.toString().padLeft(2, '0')}';
-      buf.writeln('EQUIPSET:$esSlot|ID:$id|VALUE:$name|QUANTITY:$qty.0|USETEMPMODS:Y');
-      // If this item is a container, record its index for nested writes
-      if (containerConts.containsKey(name)) {
-        containerTopIdx[name] = esIdx;
-      }
-      esIdx++;
+    // EQUIPSET lines: every set as read, the active one made again from the
+    // equipped state if that changed (FP-45, Java appendEquipmentSetLines).
+    final (setLines, calcSet) = EquipSets.linesForSave(data);
+    for (final l in setLines) {
+      buf.writeln('EQUIPSET:$l');
     }
-    // Write container contents as nested EQUIPSET lines
-    for (final e in containerConts.entries) {
-      final containerName = e.key as String;
-      final contents      = e.value;
-      if (contents is! List) continue;
-      final parentIdx = containerTopIdx[containerName];
-      if (parentIdx == null) continue; // container not in gear
-      int subIdx = 1;
-      for (final itemName in contents) {
-        if (itemName is! String) continue;
-        final subItem = nameToGear[itemName];
-        final qty = (subItem?['qty'] as num?)?.toInt() ?? 1;
-        final subId = '0.1.${parentIdx.toString().padLeft(2,'0')}.${subIdx.toString().padLeft(2,'0')}';
-        buf.writeln('EQUIPSET:$containerName|ID:$subId|VALUE:$itemName|QUANTITY:$qty.0|USETEMPMODS:Y');
-        subIdx++;
-      }
-    }
-    buf.writeln('CALCEQUIPSET:0.1');
+    buf.writeln('CALCEQUIPSET:$calcSet');
     buf.writeln();
 
     // Temporary Bonuses (section header only — our manual bonuses don't map to PCGen format)
@@ -636,7 +569,7 @@ class PCGCharacterIO {
     bool hasClassAbilityLines = false;
 
     // Equipment set tracking — resolved after full parse
-    final rawEquipSets = <Map<String, String>>[];  // {slot, id, value, qty}
+    final readEquipSets = <Map<String, dynamic>>[]; // every EQUIPSET line
     String calcEquipSet = '0.1';
 
     final legacyPort = isLegacyPortFile(content);
@@ -704,28 +637,8 @@ class PCGCharacterIO {
           break;
         case 'EQUIPSET':
           // Format: SlotName|ID:x.y.z|VALUE:ItemName|QUANTITY:n.0|...
-          {
-            final esParts = value.split('|');
-            if (esParts.isNotEmpty) {
-              final esSlot = esParts[0].trim();
-              String esId = '', esValue = '';
-              for (final ep in esParts.skip(1)) {
-                final up = ep.toUpperCase();
-                if (up.startsWith('ID:'))    esId    = ep.substring(3).trim();
-                if (up.startsWith('VALUE:')) esValue = ep.substring(6).trim();
-              }
-              if (esValue.isNotEmpty) {
-                rawEquipSets.add({'slot': esSlot, 'id': esId, 'value': esValue});
-              }
-              // FP-9 review F1: count the top-level sets (ID 0.n). The port
-              // keeps only the CALCEQUIPSET set's items; the export uses the
-              // count to say what it skips.
-              if (RegExp(r'^0\.[^.]+$').hasMatch(esId)) {
-                data['fileEquipSetCount'] =
-                    ((data['fileEquipSetCount'] as int?) ?? 0) + 1;
-              }
-            }
-          }
+          // Every line is kept as read (FP-45).
+          readEquipSets.add(EquipSets.parseLine(value));
           break;
         case 'WEAPONPROF':
           // WEAPONPROF:[WEAPON:Longsword|WEAPON:Dagger|...]
@@ -939,10 +852,13 @@ class PCGCharacterIO {
 
     // Build equippedSlots from EQUIPSET lines (Java PCGen stores slots this way).
     // Only process entries whose ID is a direct child of the active CALCEQUIPSET.
-    _resolveEquipSets(data, rawEquipSets, calcEquipSet);
+    EquipSets.afterRead(data, readEquipSets, calcEquipSet);
 
     final character = CharacterFacadeImpl(data);
     if (dataset != null) character.restoreFromDataset(dataset);
+    // The equipped state as built from the active set; a save writes the
+    // set's lines as read until it changes (FP-45).
+    EquipSets.markBaseline(character.toJson());
     return character;
   }
 
@@ -1275,145 +1191,6 @@ class PCGCharacterIO {
         final eq = (data['equippedSlots'] ??= <String, String>{}) as Map;
         eq[slot] = key;
       }
-    }
-  }
-
-  /// Convert collected EQUIPSET entries into equippedSlots and containerContents.
-  ///
-  /// Java PCGen uses a tree-structured equipment set where:
-  ///   Direct children of the root set → body-slot items
-  ///   Children of a body-slot item   → contents of that container
-  ///
-  /// Example:
-  ///   EQUIPSET:Hands|ID:0.1.58|VALUE:Glove of Storing      → equippedSlots['Hands']
-  ///   EQUIPSET:Glove of Storing|ID:0.1.58.01|VALUE:Diamond Lance → containerContents['Glove of Storing'] += [Diamond Lance]
-  static void _resolveEquipSets(Map<String, dynamic> data,
-      List<Map<String, String>> sets, String activeId) {
-    if (sets.isEmpty) return;
-    final gear = data['gear'] as List? ?? [];
-    // name (lower) → item key
-    final nameToGearKey = <String, String>{};
-    for (final item in gear) {
-      if (item is Map) {
-        final n = (item['name'] as String? ?? '').toLowerCase();
-        final k = item['key'] as String? ?? '';
-        if (n.isNotEmpty && k.isNotEmpty) nameToGearKey[n] = k;
-      }
-    }
-
-    // Build ID → entry map for parent-chain lookups
-    final idToEntry = <String, Map<String, String>>{};
-    for (final entry in sets) {
-      final id = entry['id'] ?? '';
-      if (id.isNotEmpty) idToEntry[id] = entry;
-    }
-
-    final eq      = (data['equippedSlots'] ??= <String, String>{}) as Map;
-    final carried = (data['carriedItems']  ??= <String>[])         as List;
-    final cont    = (data['containerContents'] ??= <String, List<String>>{}) as Map<String, List<String>>;
-    bool rightRingUsed = false;
-
-    for (final entry in sets) {
-      final esId    = entry['id']    ?? '';
-      final esSlot  = entry['slot']  ?? '';
-      final value   = entry['value'] ?? '';
-      if (value.isEmpty || !esId.startsWith('$activeId.')) continue;
-
-      final gearKey = nameToGearKey[value.toLowerCase()] ?? value;
-
-      // Determine depth: count dots beyond the active ID prefix
-      final suffix    = esId.substring(activeId.length + 1); // e.g. "58.01"
-      final depth     = '.'.allMatches(suffix).length;       // 0 = direct child, 1 = container content
-
-      if (depth == 0) {
-        // Direct child of active set → body slot
-        final slot = _equipsetSlotToSlot(esSlot, rightRingUsed);
-        if (slot == 'Carried') {
-          // Multiple items can be carried — store in list, not single-value map.
-          if (!carried.contains(gearKey)) carried.add(gearKey);
-        } else if (slot != null) {
-          if (slot == 'Ring (Right)') rightRingUsed = true;
-          eq[slot] = gearKey;
-        }
-        // Items with 'Equipped' slot that aren't body slots go to Carried
-        // (slot == 'Carried' handled above)
-      } else {
-        // Nested item → inside a container.  Record in containerContents.
-        // The slot name IS the container's item name (e.g. "Glove of Storing").
-        (cont[esSlot] ??= []).add(value);
-
-        // If the container is in a hand-type slot, a weapon inside it is the
-        // effective equipped weapon for that slot.
-        final parentId = esId.substring(0, esId.lastIndexOf('.'));
-        final parentEntry = idToEntry[parentId];
-        if (parentEntry != null) {
-          final parentSlot = _equipsetSlotToSlot(parentEntry['slot'] ?? '', rightRingUsed);
-          if (parentSlot == 'Hands' || parentSlot == 'Primary Hand') {
-            // Weapon inside a hand-slot container → treat as Primary Hand weapon
-            // only if no explicit Primary Hand item is already set.
-            if (!eq.containsKey('Primary Hand')) {
-              eq['Primary Hand'] = gearKey;
-            }
-          }
-        }
-      }
-    }
-  }
-
-  static String? _equipsetSlotToSlot(String slot, bool rightRingUsed) {
-    switch (slot.toLowerCase()) {
-      case 'primary hand':   return 'Primary Hand';
-      case 'both hands':     return 'Primary Hand';
-      case 'secondary hand':
-      case 'off hand':       return 'Off Hand';
-      case 'shield':         return 'Off Hand';
-      case 'head':           return 'Head';
-      case 'eyes':           return 'Eyes';
-      case 'neck':           return 'Neck';
-      case 'shoulders':      return 'Shoulders';
-      case 'back':           return 'Back';
-      case 'body':
-      case 'armor':          return 'Armor';
-      case 'torso':
-      case 'clothing':       return 'Torso';
-      case 'arms':           return 'Arms';
-      case 'hands':          return 'Hands';
-      case 'fingers':        return rightRingUsed ? 'Ring (Right)' : 'Ring (Left)';
-      case 'ring (left)':    return 'Ring (Left)';
-      case 'ring (right)':   return 'Ring (Right)';
-      case 'waist':
-      case 'belt':           return 'Belt';
-      case 'foot':
-      case 'feet':           return 'Feet';
-      case 'ammunition':     return 'Ammunition';
-      case 'natural-primary':   return 'Natural-Primary';
-      case 'natural-secondary': return 'Natural-Secondary';
-      case 'equipped':
-      case 'carried':        return 'Carried';
-      default:               return null; // container or unknown
-    }
-  }
-
-  /// Convert our slot name to the Java PCGen EQUIPSET slot name.
-  static String _slotToEquipsetName(String slot) {
-    switch (slot) {
-      case 'Primary Hand':  return 'Primary Hand';
-      case 'Off Hand':      return 'Secondary Hand';
-      case 'Head':          return 'Head';
-      case 'Eyes':          return 'Eyes';
-      case 'Neck':          return 'Neck';
-      case 'Shoulders':     return 'Shoulders';
-      case 'Back':          return 'Back';
-      case 'Armor':         return 'Body';
-      case 'Torso':         return 'Clothing';
-      case 'Arms':          return 'Arms';
-      case 'Hands':         return 'Hands';
-      case 'Ring (Left)':   return 'Fingers';
-      case 'Ring (Right)':  return 'Fingers';
-      case 'Belt':          return 'Waist';
-      case 'Feet':          return 'Feet';
-      case 'Ammunition':    return 'Ammunition';
-      default:              return 'Carried';
     }
   }
 
