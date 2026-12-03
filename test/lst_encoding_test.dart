@@ -70,6 +70,12 @@ void main() {
     return Uri.file(f.path).toString();
   }
 
+  test('the default is the Windows-1252 fallback (A), as David chose (Q12)', () {
+    // setUp saved the value the loader starts with; nothing has changed it.
+    expect(savedMode, NonUtf8Mode.windows1252Fallback);
+    expect(LstFileLoader.nonUtf8Mode, NonUtf8Mode.windows1252Fallback);
+  });
+
   group('a UTF-8 file', () {
     test('reads exactly as Java does, with nothing logged', () async {
       const text = 'Elvish\tTYPE:Spoken.Written\tDESC:Café — naïve ½ ’ “x”\n';
@@ -99,7 +105,20 @@ void main() {
       expect(logged.single.level, Level.WARNING);
       expect(logged.single.message, 'WARNING: file $uri\n'
           'The file does not use UTF-8 encoding. LST files must be UTF-8. '
-          'It was loaded with its non-UTF-8 bytes read as Windows-1252.');
+          'It was loaded with its non-UTF-8 bytes read as Windows-1252 '
+          '(Latin-1 where Windows-1252 has no character).');
+    });
+
+    test('fallback: the five bytes Windows-1252 leaves undefined load as '
+        'Latin-1, with the warning', () async {
+      LstFileLoader.nonUtf8Mode = NonUtf8Mode.windows1252Fallback;
+      final uri = fileWith('u5.lst', [0x41, 0x81, 0x8D, 0x8F, 0x90, 0x9D, 0x42, 0x0A]);
+      final want = 'A${String.fromCharCodes([0x81, 0x8D, 0x8F, 0x90, 0x9D])}B\n';
+      expect(await LstFileLoader.readFromURI(uri), want);
+      expect(LstFileLoader.readFromURISync(uri), want);
+      expect(logged, hasLength(2));
+      expect(logged.every((r) => r.level == Level.WARNING), isTrue);
+      expect(logged.first.message, contains('does not use UTF-8 encoding'));
     });
 
     test('skip (Java 6.09.08): not loaded, Java\'s error logged', () async {
@@ -139,12 +158,15 @@ void main() {
     test('overlong, surrogate and too-high forms are not UTF-8', () {
       expect(dec([0xC0, 0xAF]), 'À¯');
       expect(dec([0xED, 0xA0, 0x80]), String.fromCharCodes([0xED, 0xA0, 0x20AC]));
-      // 0x90 is one of the five bytes Windows-1252 leaves undefined
-      expect(dec([0xF4, 0x90, 0x80, 0x80]), 'ô$fffd€€');
+      // 0x90 is one of the five bytes Windows-1252 leaves undefined: Latin-1
+      expect(dec([0xF4, 0x90, 0x80, 0x80]),
+          'ô${String.fromCharCode(0x90)}€€');
     });
 
-    test('the five bytes Windows-1252 leaves undefined give U+FFFD', () {
-      expect(dec([0x81, 0x8D, 0x8F, 0x90, 0x9D]), fffd * 5);
+    test('the five bytes Windows-1252 leaves undefined read as Latin-1', () {
+      expect(dec([0x81, 0x8D, 0x8F, 0x90, 0x9D]),
+          String.fromCharCodes([0x81, 0x8D, 0x8F, 0x90, 0x9D]));
+      expect(dec([0x81]), isNot(contains(fffd)));
     });
 
     test('any UTF-8 text decodes as utf8.decode does', () {

@@ -25,8 +25,11 @@ import 'package:flutter_pcgen/src/persistence/persistence_layer_exception.dart';
 /// What the loader does with a file that is not valid UTF-8 (FP-5). Every
 /// mode logs the file as a load problem, so it is never dropped in silence.
 enum NonUtf8Mode {
-  /// Read valid UTF-8 as UTF-8 and every other byte as Windows-1252.
-  /// Goes beyond Java PCGen, which refuses such files.
+  /// Read valid UTF-8 as UTF-8 and every other byte as Windows-1252 (Latin-1
+  /// for the five bytes Windows-1252 leaves undefined), with a warning.
+  /// Goes beyond Java PCGen, which refuses such files. The default: David,
+  /// 2026-12-03 (Q12), "load it as a latin or windows file, if it can, with a
+  /// warning".
   windows1252Fallback,
 
   /// Do not load the file, as Java PCGen 6.09.08 does
@@ -44,9 +47,8 @@ class LstFileLoader {
 
   static const int lineCommentChar = 0x23; // '#'
   static const String lineSeparatorRegexp = r'(\r\n?|\n)';
-  /// The handling of files that are not valid UTF-8 (FP-5).
-  /// Default pending David's choice; B or C is this one line
-  /// (NonUtf8Mode.skip or NonUtf8Mode.replaceInvalid).
+  /// The handling of files that are not valid UTF-8 (FP-5). Windows-1252
+  /// fallback, as David chose (Q12, 2026-12-03).
   static NonUtf8Mode nonUtf8Mode = NonUtf8Mode.windows1252Fallback;
 
   /// Read the content of a file at [uri] (file path string) and return it.
@@ -110,7 +112,8 @@ class LstFileLoader {
           result = decodeUtf8WithWindows1252Fallback(bytes);
           PCGenLogging.warningPrint('WARNING: file $uri\n'
               'The file does not use UTF-8 encoding. LST files must be UTF-8. '
-              'It was loaded with its non-UTF-8 bytes read as Windows-1252.');
+              'It was loaded with its non-UTF-8 bytes read as Windows-1252 '
+              '(Latin-1 where Windows-1252 has no character).');
         case NonUtf8Mode.replaceInvalid:
           result = utf8.decode(bytes, allowMalformed: true);
           PCGenLogging.warningPrint('WARNING: file $uri\n'

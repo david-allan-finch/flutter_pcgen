@@ -5,18 +5,22 @@
 // with U+FFFD for each bad byte (6.09.07 and before: new String(bytes, UTF_8)).
 // The fallback below reads every valid UTF-8 sequence exactly as UTF-8 and
 // each byte that is not part of one as Windows-1252, the usual encoding of
-// such files. A valid UTF-8 file decodes exactly as with utf8.decode.
+// such files; the five bytes Windows-1252 leaves undefined are read as
+// Latin-1 (David, Q12: "load it as a latin or windows file"). A valid UTF-8
+// file decodes exactly as with utf8.decode.
 
 /// Windows-1252 for 0x80-0x9F. The five bytes it leaves undefined (0x81, 0x8D,
-/// 0x8F, 0x90, 0x9D) become U+FFFD, as with Java's windows-1252 decoder.
+/// 0x8F, 0x90, 0x9D) are read as Latin-1, that is the same code point (a C1
+/// control character), not U+FFFD: David chose "latin or windows" (Q12).
 const List<int> _cp1252High = [
-  0x20AC, 0xFFFD, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, // 80-87
-  0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0xFFFD, 0x017D, 0xFFFD, // 88-8F
-  0xFFFD, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, // 90-97
-  0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0xFFFD, 0x017E, 0x0178, // 98-9F
+  0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, // 80-87
+  0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008D, 0x017D, 0x008F, // 88-8F
+  0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, // 90-97
+  0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178, // 98-9F
 ];
 
-/// The character Windows-1252 gives for [byte].
+/// The character Windows-1252 gives for [byte] (Latin-1 for the five bytes
+/// Windows-1252 leaves undefined).
 int windows1252CodePoint(int byte) =>
     (byte >= 0x80 && byte <= 0x9F) ? _cp1252High[byte - 0x80] : byte;
 
