@@ -203,4 +203,14 @@ void main() {
         {'Breastplate (Base)', 'Breastplate', 'Breastplate of Command'});
     expect(r.objects, hasLength(3));
   });
+
+  test('the base of a .COPY is found whatever its letter case, as Java', () async {
+    // pathfinder_rpg_core: Touch Of Fatigue.COPY=... against Touch of Fatigue.
+    final r = await load<Equipment>(equipLoader(), Equipment, [
+      'Touch of Fatigue\tCOST:5\n',
+      'Touch Of Fatigue.COPY=Wand of Fatigue\tCOST:750\n',
+    ]);
+    expect(r.drops, isEmpty);
+    expect(r.objects.map((e) => e.getKeyName()).toSet(), {'Touch of Fatigue', 'Wand of Fatigue'});
+  });
 }

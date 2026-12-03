@@ -1383,11 +1383,19 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
     return copy;
   }
 
+  /// Java: the manufacturer's active objects are keyed without regard to
+  /// case (e.g. `Touch Of Fatigue.COPY=...` finds `Touch of Fatigue`). An
+  /// exact match wins if there is one.
   @override
   T? getObjectKeyed(LoadContext context, String key) {
-    return context.getReferenceContext().getAllConstructed<T>(T).cast<T?>().firstWhere(
-      (o) => o?.getKeyName() == key,
-      orElse: () => null,
-    );
+    final all = context.getReferenceContext().getAllConstructed<T>(T);
+    final upper = key.toUpperCase();
+    T? caseless;
+    for (final o in all) {
+      final k = o.getKeyName();
+      if (k == key) return o;
+      if (caseless == null && k.toUpperCase() == upper) caseless = o;
+    }
+    return caseless;
   }
 }
