@@ -18,6 +18,9 @@
 // Translation of pcgen.persistence.lst.PCClassLoader
 
 import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter_pcgen/src/base/logging/pcgen_logging.dart';
+import 'package:flutter_pcgen/src/cdom/base/constants.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
@@ -29,6 +32,7 @@ import 'package:flutter_pcgen/src/persistence/lst/lst_utils.dart';
 import 'package:flutter_pcgen/src/persistence/lst/generic_loader.dart';
 import 'package:flutter_pcgen/src/rules/context/load_context.dart';
 import 'package:flutter_pcgen/src/persistence/lst/source_entry.dart';
+import 'package:flutter_pcgen/src/persistence/lst/utils/deferred_line.dart';
 import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 
 /// Loads PCClass (and SubClass / SubstitutionClass) objects from LST files.
@@ -59,43 +63,84 @@ class PCClassLoader extends GenericLoader<PCClass> {
 
     final restOfLine = fields.sublist(1).join('\t');
 
-    // Sub-class definition
-    if (firstToken.endsWith('.SUBCLASS')) {
-      if (target == null) return null;
-      final scName = firstToken.substring(0, firstToken.length - 9);
-      SubClass? sc = target.getSubClassKeyed(scName);
-      if (sc == null) {
-        sc = SubClass();
-        sc.setName(scName);
-        sc.setSourceURI(source.getURI().toString());
-        target.addSubClass(sc);
+    // Java PCClassLoader.parseLine: SUBCLASS:<name> makes a SubClass of the
+    // current class; SUBCLASSLEVEL:<level line> is kept for the last one and
+    // read in loadSubLines, after all classes are loaded.
+    if (lstLine.startsWith('SUBCLASS:') || lstLine.startsWith('SUBCLASSLEVEL:')) {
+      final cls = target ?? _currentClass;
+      if (cls == null) {
+        PCGenLogging.errorPrint('Ignoring line: $lstLine as SUBCLASS* type line appeared before CLASS: line');
+        return null;
       }
-      _parseLineIntoClass(context, sc, source, restOfLine);
-      return null;
+      if (lstLine.startsWith('SUBCLASS:')) {
+        final tabLoc = lstLine.indexOf('\t');
+        if (tabLoc == -1) {
+          PCGenLogging.errorPrint('Expected SUBCLASS to have additional Tags in ${source.getURI()} '
+              '(e.g. COST is a required Tag in a SUBCLASS)');
+        }
+        final n = tabLoc == -1 ? lstLine.substring(9) : lstLine.substring(9, tabLoc);
+        var subClass = cls.getSubClassKeyed(n);
+        if (subClass == null) {
+          subClass = SubClass()
+            ..setName(n)
+            ..putObject(CDOMObjectKey.sourceCampaign, source.getCampaign())
+            ..setSourceURI(source.getURI().toString());
+          cls.addSubClass(subClass);
+        }
+        if (tabLoc != -1) _parseLineIntoClass(context, subClass, source, lstLine.substring(tabLoc + 1));
+      } else {
+        final list = cls.getListFor<SubClass>(ListKey.getConstant<SubClass>('SUB_CLASS'));
+        if (list != null && list.isNotEmpty) {
+          list.last.addToListFor(ListKey.getConstant<DeferredLine>('SUB_CLASS_LEVEL'),
+              DeferredLine(source, lstLine.substring(14)));
+        }
+      }
+      return cls;
     }
 
-    // SubstitutionClass definition
-    if (firstToken.endsWith('.SUBSTITUTIONCLASS')) {
-      if (target == null) return null;
-      final scName = firstToken.substring(0, firstToken.length - 18);
-      SubstitutionClass? sc = target.getSubstitutionClassKeyed(scName);
-      if (sc == null) {
-        sc = SubstitutionClass();
-        sc.setName(scName);
-        sc.setSourceURI(source.getURI().toString());
-        target.addSubstitutionClass(sc);
+    // SUBSTITUTIONCLASS:<name> and SUBSTITUTIONLEVEL:<level line> likewise.
+    if (lstLine.startsWith('SUBSTITUTIONCLASS:') || lstLine.startsWith('SUBSTITUTIONLEVEL:')) {
+      final cls = target ?? _currentClass;
+      if (cls == null) {
+        PCGenLogging.errorPrint(
+            'Ignoring line: $lstLine as SUBSTITUTIONCLASS* type line appeared before CLASS: line');
+        return null;
       }
-      _parseLineIntoClass(context, sc, source, restOfLine);
-      return null;
+      if (lstLine.startsWith('SUBSTITUTIONCLASS:')) {
+        final tabLoc = lstLine.indexOf('\t');
+        final name = tabLoc > 0 ? lstLine.substring(18, tabLoc) : lstLine.substring(18);
+        var sc = cls.getSubstitutionClassKeyed(name);
+        if (sc == null) {
+          sc = SubstitutionClass()
+            ..setName(name)
+            ..putObject(CDOMObjectKey.sourceCampaign, source.getCampaign())
+            ..setSourceURI(source.getURI().toString());
+          cls.addSubstitutionClass(sc);
+        }
+        if (tabLoc > 0) _parseLineIntoClass(context, sc, source, lstLine.substring(tabLoc + 1));
+      } else {
+        if (!lstLine.contains('\t')) {
+          PCGenLogging.errorPrint('Ignoring line: $lstLine as SUBSTITUTIONLEVEL line was empty');
+          return null;
+        }
+        final list = cls.getListFor<SubstitutionClass>(
+            ListKey.getConstant<SubstitutionClass>('SUBSTITUTION_CLASS'));
+        if (list != null && list.isNotEmpty && lstLine.length > 18) {
+          list.last.addToListFor(ListKey.getConstant<DeferredLine>('SUB_CLASS_LEVEL'),
+              DeferredLine(source, lstLine.substring(18)));
+        }
+      }
+      return cls;
     }
 
-    // Class level definition line: first field is a level number.
-    // e.g.: "1\tCAST:0,1\tKNOWN:4,2\tABILITY:Class|AUTOMATIC|Barbarian"
-    final levelNum = int.tryParse(firstToken);
+    // Class level line: the first field is a level number, or
+    // N:REPEATLEVEL:M (Java parseFullClassLevelLine).
+    final rlLoc = firstToken.indexOf(':REPEATLEVEL:');
+    final levelNum = int.tryParse(rlLoc == -1 ? firstToken : firstToken.substring(0, rlLoc));
     if (levelNum != null) {
       final cls = target ?? _currentClass;
       if (cls != null) {
-        _parseLevelLine(cls, levelNum, fields.sublist(1));
+        _parseFullClassLevelLine(context, source, cls, firstToken, fields.sublist(1));
       }
       return _currentClass; // keep current class as target for subsequent level lines
     }
@@ -139,6 +184,138 @@ class PCClassLoader extends GenericLoader<PCClass> {
     _currentClass = pcClass;
     _parseLineIntoClass(context, pcClass, source, restOfLine);
     return pcClass;
+  }
+
+  /// Java parseFullClassLevelLine: [lineIdentifier] is `N` or
+  /// `N:REPEATLEVEL:<repeat>`. Level 0 lines are class lines (PCGen 5.14).
+  void _parseFullClassLevelLine(LoadContext context, SourceEntry source, PCClass pcClass,
+      String lineIdentifier, List<String> fields) {
+    final rlLoc = lineIdentifier.indexOf(':REPEATLEVEL:');
+    final thisLevel = rlLoc == -1 ? lineIdentifier : lineIdentifier.substring(0, rlLoc);
+    final repeatTag = rlLoc == -1 ? null : lineIdentifier.substring(rlLoc + 13);
+    final iLevel = int.tryParse(thisLevel);
+    if (iLevel == null) {
+      PCGenLogging.errorPrint("Expected a level value, but got '$lineIdentifier' instead (as a level line in "
+          '${pcClass.getKeyName()}) in source ${source.getURI()}');
+      return;
+    }
+    if (iLevel == 0) {
+      _parseLineIntoClass(context, pcClass, source, fields.join('\t'));
+    } else if (iLevel > 0) {
+      _parseLevelLine(pcClass, iLevel, fields);
+      if (repeatTag != null) _parseRepeatClassLevel(source, pcClass, iLevel, repeatTag, fields);
+    } else {
+      PCGenLogging.errorPrint('Invalid Level Identifier: $thisLevel for ${pcClass.getDisplayName()}. '
+          'Value must be greater than zero');
+    }
+  }
+
+  /// Java parseRepeatClassLevel: REPEATLEVEL:<increment>[|[SKIP=]<consecutive>][|[MAX=]<max>].
+  /// The line applies again every <increment> levels up to the max level
+  /// (MAXLEVEL, else 100); with <consecutive> = n, every (n+1)th time is
+  /// skipped.
+  void _parseRepeatClassLevel(
+      SourceEntry source, PCClass pcClass, int iLevel, String colString, List<String> fields) {
+    final parts = colString.split('|').where((p) => p.isNotEmpty).toList();
+    final tokenCount = parts.length;
+    var lvlIncrement = 1000;
+    var consecutive = 0;
+    var maxLevel = 100;
+    final limit = pcClass.getInt(IntegerKey.levelLimit);
+    if (limit != null && limit != Constants.noLevelLimit) maxLevel = limit;
+    var i = 0;
+    if (tokenCount > 0) {
+      final v = int.tryParse(parts[i++]);
+      if (v == null) {
+        PCGenLogging.errorPrint("Non-Numeric Level Increment info '$colString' in ${source.getURI()}");
+      } else {
+        lvlIncrement = v;
+      }
+    }
+    var oldSyntax = false;
+    if (tokenCount > 1) {
+      var consumed = false;
+      var tokenTwo = parts[i++];
+      if (tokenTwo.startsWith('SKIP=')) {
+        tokenTwo = tokenTwo.substring(5);
+      } else if (tokenTwo.startsWith('MAX=')) {
+        if (tokenCount > 2) {
+          PCGenLogging.errorPrint(
+              'MAX= cannot be followed by another item in REPEATLEVEL.  SKIP= must appear before MAX=');
+        }
+        final v = int.tryParse(tokenTwo.substring(4));
+        if (v == null) {
+          PCGenLogging.errorPrint("Non-Numeric Max Level info MAX='$maxLevel' in ${source.getURI()}");
+        } else {
+          maxLevel = v;
+        }
+        consumed = true;
+      } else {
+        oldSyntax = true;
+      }
+      if (!consumed) {
+        final v = int.tryParse(tokenTwo);
+        if (v == null) {
+          PCGenLogging.errorPrint("Non-Numeric Consecutive Level info '$colString' in ${source.getURI()}");
+        } else {
+          consecutive = v;
+        }
+      }
+    }
+    if (tokenCount > 2) {
+      final tokenThree = parts[i];
+      final maxString = !oldSyntax && tokenThree.startsWith('MAX=') ? tokenThree.substring(4) : tokenThree;
+      final v = int.tryParse(maxString);
+      if (v == null) {
+        PCGenLogging.errorPrint("Non-Numeric Max Level info '$colString' in ${source.getURI()}");
+      } else {
+        maxLevel = v;
+      }
+    }
+    if (lvlIncrement <= 0) return; // Java would loop for ever
+    var count = consecutive - 1; // the first one is already applied
+    for (var lvl = iLevel + lvlIncrement; lvl <= maxLevel; lvl += lvlIncrement) {
+      if (consecutive == 0 || count != 0) _parseLevelLine(pcClass, lvl, fields);
+      if (consecutive != 0) {
+        if (count == 0) {
+          count = consecutive;
+        } else {
+          --count;
+        }
+      }
+    }
+  }
+
+  /// Java loadSubLines, called once all classes (and everything after them)
+  /// are loaded: each SubClass takes a copy of its class's levels, then its
+  /// own SUBCLASSLEVEL lines; each SubstitutionClass reads its
+  /// SUBSTITUTIONLEVEL lines.
+  void loadSubLines(LoadContext context) {
+    final all = context.getReferenceContext().getAllConstructed<PCClass>(PCClass);
+    for (final cl in all) {
+      final subClasses = cl.getListFor<SubClass>(ListKey.getConstant<SubClass>('SUB_CLASS'));
+      if (subClasses != null) {
+        for (final sc in subClasses) {
+          sc.copyLevelsFrom(cl);
+          _processSubLevelLines(context, sc);
+        }
+      }
+      final substClasses =
+          cl.getListFor<SubstitutionClass>(ListKey.getConstant<SubstitutionClass>('SUBSTITUTION_CLASS'));
+      if (substClasses != null) {
+        for (final sc in substClasses) {
+          _processSubLevelLines(context, sc);
+        }
+      }
+    }
+  }
+
+  void _processSubLevelLines(LoadContext context, PCClass sc) {
+    for (final dl in sc.getSafeListFor<DeferredLine>(ListKey.getConstant<DeferredLine>('SUB_CLASS_LEVEL'))) {
+      context.setSourceURI(dl.source.getURI());
+      final fields = dl.lstLine.split('\t');
+      _parseFullClassLevelLine(context, dl.source, sc, fields.first.trim(), fields.sublist(1));
+    }
   }
 
   /// Parse a numbered class-level line (e.g. "1\tCAST:0,1\tKNOWN:4,2\tABILITY:...").
@@ -492,7 +669,11 @@ class PCClassLoader extends GenericLoader<PCClass> {
         try { pcClass.putObject(CDOMObjectKey.getConstant<String>('VISIBLE'), value.trim().toUpperCase()); } catch (_) {}
         return true;
       case 'MAXLEVEL':
-        try { pcClass.putObject(CDOMObjectKey.getConstant<int>('MAX_LEVEL'), int.tryParse(value) ?? 20); } catch (_) {}
+        // Java MaxlevelToken: LEVEL_LIMIT, NOLIMIT as NO_LEVEL_LIMIT.
+        final lim = value.toUpperCase() == 'NOLIMIT' ? Constants.noLevelLimit : int.tryParse(value);
+        if (lim != null && (lim > 0 || lim == Constants.noLevelLimit)) {
+          pcClass.putInt(IntegerKey.levelLimit, lim);
+        }
         return true;
       case 'ATTACKCYCLE':
         // ATTACKCYCLE:5|5|2 — non-standard attack progression (Monk).

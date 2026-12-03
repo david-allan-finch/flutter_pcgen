@@ -57,10 +57,22 @@ class PCClass extends PObject {
   Iterable<PCClassLevel> getOriginalClassLevelCollection() =>
       UnmodifiableListView(_levelMap.values.toList());
 
+  /// Java copyLevelsFrom: a clone of each of [cl]'s levels, owned by this
+  /// class. The port keeps the CAST/KNOWN tables, level abilities and
+  /// spellcaster advancements beside the levels, so they are copied too.
   void copyLevelsFrom(PCClass cl) {
     for (final entry in cl._levelMap.entries) {
-      _levelMap[entry.key] = entry.value;
+      final lvl = entry.value.clone()
+        ..putString(StringKey.qualifiedKey, getKeyName())
+        ..putObject(CDOMObjectKey.tokenParent, this)
+        ..setName('${getDisplayName()}(${entry.key})');
+      _levelMap[entry.key] = lvl;
     }
+    cl._castSlots.forEach((k, v) => _castSlots[k] = v.toList());
+    cl._knownSlots.forEach((k, v) => _knownSlots[k] = v.toList());
+    cl._levelAbilities.forEach((k, v) => _levelAbilities[k] = v.toList());
+    cl._levelAbilityCategories.forEach((k, v) => _levelAbilityCategories[k] = v.toList());
+    cl._spellcasterAdvancements.forEach((k, v) => _spellcasterAdvancements[k] = v.toList());
   }
 
   void clearClassLevels() => _levelMap.clear();
@@ -169,7 +181,11 @@ class PCClass extends PObject {
   bool isMonster() => isType('Monster');
   bool hasXPPenalty() => getSafeInt(IntegerKey.levelAdjustment) != 0;
 
-  bool hasMaxLevel() => getSafeInt(IntegerKey.maxLevel) != 0;
+  /// Java: LEVEL_LIMIT is set and is not NO_LEVEL_LIMIT (MAXLEVEL token).
+  bool hasMaxLevel() {
+    final ll = getInt(IntegerKey.levelLimit);
+    return ll != null && ll != -1;
+  }
   int getMaxLevel() => getSafeInt(IntegerKey.maxLevel);
   int getLevelLimit() => getSafeInt(IntegerKey.levelLimit);
 

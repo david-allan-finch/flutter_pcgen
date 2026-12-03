@@ -18,6 +18,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
@@ -111,9 +112,14 @@ class SourceRow {
   int forgetsMade = 0;
 
   /// Class-file lines whose first field is SUBCLASS:, SUBCLASSLEVEL:,
-  /// SUBSTITUTIONCLASS: or SUBSTITUTIONLEVEL:. The class loader strips only a
-  /// CLASS: prefix, so each of these becomes a class with that literal name.
+  /// SUBSTITUTIONCLASS: or SUBSTITUTIONLEVEL:. Read as Java reads them since
+  /// FP-17; counted for information.
   int subclassLines = 0;
+
+  /// Classes made from a line that is not a CLASS: line: named after a
+  /// SUBCLASS/SUBSTITUTION line or a level line (`1:REPEATLEVEL:3`). Java
+  /// makes none (FP-17, FP-38); each is a loss.
+  int wrongClasses = 0;
 
   /// '' when the source was loaded; else why not: 'no GAMEMODE' (a .pcc with
   /// no GAMEMODE line, loadable only through a parent .pcc, as in Java) or
@@ -134,7 +140,7 @@ class SourceRow {
         'modLines': modLines, 'forgetLines': forgetLines, 'unknownTokens': unknownTokens,
         'errors': errors, 'failedFiles': failedFiles, 'noLoaderTypes': noLoaderTypes,
         'loadThrew': loadThrew, 'notLoaded': notLoaded, 'drops': drops,
-        'stubPrints': stubPrints, 'subclassLines': subclassLines,
+        'stubPrints': stubPrints, 'subclassLines': subclassLines, 'wrongClasses': wrongClasses,
         'copiesMade': copiesMade, 'forgetsMade': forgetsMade,
       };
 }
@@ -311,6 +317,13 @@ void main() {
         try {
           final loader = SourceFileLoader(delegate, [c], mode);
           await loader.run();
+          final ds = loader.getDataSetFacade();
+          if (ds is DataSet) {
+            row.wrongClasses = ds.classes
+                .where((k) => RegExp(r'^(SUBCLASS|SUBCLASSLEVEL|SUBSTITUTIONCLASS|SUBSTITUTIONLEVEL):|^[0-9]+(:|$)')
+                    .hasMatch(k.getKeyName()))
+                .length;
+          }
         } catch (e) {
           row.loadThrew = true;
           row.errors.add('load threw: $e');
@@ -414,7 +427,7 @@ void main() {
         r.unknownTokens.isEmpty &&
         r.errors.isEmpty;
     bool noVisibleLoss(SourceRow r) =>
-        oldRule(r) && r.dropCount == 0 && r.stubCount == 0 && r.subclassLines == 0;
+        oldRule(r) && r.dropCount == 0 && r.stubCount == 0 && r.wrongClasses == 0;
     final oldClean = loadedRows.where(oldRule).length;
     final clean = loadedRows.where(noVisibleLoss).length;
     // Drops by kind and by kind+detail, over loaded sources.
@@ -446,7 +459,7 @@ void main() {
       final reasons = <String>{
         for (final e in r.drops.keys) e.substring(0, e.indexOf(': ')),
         if (r.stubCount > 0) 'PCGen STUB printed',
-        if (r.subclassLines > 0) 'SUBCLASS/SUBSTITUTION lines',
+        if (r.wrongClasses > 0) 'class made from a SUBCLASS or level line',
       };
       for (final k in reasons) {
         whyNot[k] = (whyNot[k] ?? 0) + 1;
@@ -470,12 +483,14 @@ void main() {
       ..writeln('| Not loadable on their own: no GAMEMODE line (only through a parent .pcc; Java alike) | $noGameMode |')
       ..writeln('| Not loadable: GAMEMODE names a game mode that is not shipped | ${notShipped.length} (${notShipped.map((r) => r.source).join(', ')}) |')
       ..writeln('| Loaded sources with **no visible loss** (none of: failed file, file without loader, generic token, '
-          'error, loader-reported drop (e.g. a .COPY with no base), PCGen STUB print, SUBCLASS/SUBSTITUTION line) | **$clean** |')
-      ..writeln('| ... by the FP-6 first rule (without drops, stubs and SUBCLASS lines) | $oldClean |')
+          'error, loader-reported drop (e.g. a .COPY with no base), PCGen STUB print, class made from a SUBCLASS or level line) | **$clean** |')
+      ..writeln('| ... by the FP-6 first rule (without drops, stubs and wrongly made classes) | $oldClean |')
       ..writeln('| Loaded sources with a loader-reported drop (LoadDropReport) | ${loadedRows.where((r) => r.dropCount > 0).length} |')
       ..writeln('| Loaded sources with a PCGen STUB print | ${loadedRows.where((r) => r.stubCount > 0).length} |')
-      ..writeln('| Loaded sources with SUBCLASS/SUBSTITUTION lines (each made into a wrongly named class) | '
+      ..writeln('| Loaded sources with SUBCLASS/SUBSTITUTION lines (read as Java since FP-17) | '
           '${withSubclass.length} (${withSubclass.fold<int>(0, (a, r) => a + r.subclassLines)} lines) |')
+      ..writeln('| Loaded sources with classes made from a SUBCLASS or level line (Java makes none) | '
+          '${loadedRows.where((r) => r.wrongClasses > 0).length} (${loadedRows.fold<int>(0, (a, r) => a + r.wrongClasses)} classes) |')
       ..writeln('| Distinct data files listed | ${files.length} |')
       ..writeln('| Distinct files failed (missing or unreadable) | $distinctFailed |')
       ..writeln('| Distinct files of a type the port has no loader for | $distinctNoLoader ($distinctNoLoaderLines lines) |')
@@ -611,6 +626,7 @@ void main() {
         'lines': fsum((s) => s.lines),
         'copyLines': fsum((s) => s.copyLines),
         'copiesMade': loadedRows.fold<int>(0, (a, r) => a + r.copiesMade),
+        'wrongClasses': loadedRows.fold<int>(0, (a, r) => a + r.wrongClasses),
         'modLines': fsum((s) => s.modLines),
         'forgetLines': fsum((s) => s.forgetLines),
         'forgetsMade': loadedRows.fold<int>(0, (a, r) => a + r.forgetsMade),

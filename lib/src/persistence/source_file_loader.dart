@@ -217,6 +217,9 @@ class SourceFileLoader extends PCGenTask {
     await _loadFileType('FILE_EQUIP_MOD', context);
     await _loadFileType('FILE_KIT', context);
 
+    // Java: classLoader.loadSubLines(context) after every file type.
+    (_loaders['FILE_CLASS'] as PCClassLoader).loadSubLines(context);
+
     _dataset = DataSet()
       ..gameModeStr = _selectedGame.getName()
       ..gameModeKey = _selectedGame.getGameModeKey()
