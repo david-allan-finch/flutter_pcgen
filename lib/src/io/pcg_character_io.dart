@@ -81,6 +81,12 @@ class PCGCharacterIO {
     // Java's order (PCGVer2Creator.createPCGString). Each setting is written
     // back as it was read; a character that never had one gets the default.
     String setting(String tag) => _setting(data, tag);
+    // Unmodelled tags (rawTags), written back as read.
+    void raw(String tag) {
+      for (final v in ((data['pcgRaw'] as Map?)?[tag] as List?) ?? const []) {
+        buf.writeln('$tag:$v');
+      }
+    }
     buf.writeln('ROLLMETHOD:${setting('ROLLMETHOD')}');
     buf.writeln('PURCHASEPOINTS:${setting('PURCHASEPOINTS')}');
     buf.writeln('CHARACTERTYPE:${setting('CHARACTERTYPE')}');
@@ -93,6 +99,8 @@ class PCGCharacterIO {
     buf.writeln('USEHIGHERPREPPED:${setting('USEHIGHERPREPPED')}');
     buf.writeln('LOADCOMPANIONS:${setting('LOADCOMPANIONS')}');
     buf.writeln('USETEMPMODS:${setting('USETEMPMODS')}');
+    raw('OUTPUTSHEETHTML');
+    raw('OUTPUTSHEETPDF');
     buf.writeln('SKILLSOUTPUTORDER:${setting('SKILLSOUTPUTORDER')}');
     buf.writeln('SKILLFILTER:${setting('SKILLFILTER')}');
     buf.writeln('IGNORECOST:${setting('IGNORECOST')}');
@@ -396,6 +404,7 @@ class PCGCharacterIO {
     buf.writeln('# Temporary Bonuses');
     buf.writeln();
     buf.writeln('# EquipSet Temp Bonuses');
+    raw('EQSETBONUS');
     buf.writeln();
 
     // Deity & Domains
@@ -428,6 +437,7 @@ class PCGCharacterIO {
         }
       }
     }
+    raw('SPELLLIST');
     buf.writeln();
 
     // Bio / Description
@@ -442,11 +452,13 @@ class PCGCharacterIO {
 
     // Kits
     buf.writeln('# Kits');
+    raw('KIT');
     buf.writeln();
 
     // Companions
     final companions = data['companions'] as List? ?? [];
     buf.writeln('# Character Master/Follower');
+    raw('MASTER');
     for (final c in companions) {
       if (c is! Map) continue;
       final cName = c['name'] as String? ?? '';
@@ -517,12 +529,23 @@ class PCGCharacterIO {
 
     // Campaign History
     buf.writeln('# Campaign History');
+    raw('CHRONICLEENTRY');
     buf.writeln();
 
     // SUPPRESSBIOFIELDS is not written: Java 6.09 neither reads nor writes it.
 
     return buf.toString();
   }
+
+  /// Tags Java writes that the port does not model. Each is kept as read and
+  /// written back unchanged where PCGVer2Creator puts it: OUTPUTSHEET* after
+  /// USETEMPMODS, EQSETBONUS under EquipSet Temp Bonuses, SPELLLIST after
+  /// the spells, KIT under Kits, MASTER before the followers and
+  /// CHRONICLEENTRY under Campaign History.
+  static const List<String> rawTags = [
+    'OUTPUTSHEETHTML', 'OUTPUTSHEETPDF', 'EQSETBONUS', 'SPELLLIST', 'KIT',
+    'MASTER', 'CHRONICLEENTRY',
+  ];
 
   /// What the writer puts for each settings tag when the character has no
   /// value read from a file (a new character): the values the port wrote
@@ -593,6 +616,7 @@ class PCGCharacterIO {
       'knownSpells': <dynamic>[],
       'preparedSpells': <dynamic>[],
       'pcgSettings': <String, String>{}, // settings tag -> value, as read
+      'pcgRaw': <String, List<String>>{}, // unmodelled tag -> values, as read
     };
 
     // Temp: class summary from CLASS: lines (fallback if no CLASSABILITIESLEVEL)
@@ -793,9 +817,17 @@ class PCGCharacterIO {
         case 'FOLLOWER':
           _readFollower(data, value);
           break;
+        // Tags Java writes that the port does not model: kept as read and
+        // written back unchanged in Java's place (see rawTags).
         case 'MASTER':
         case 'KIT':
-          break; // recognised but not yet used
+        case 'CHRONICLEENTRY':
+        case 'SPELLLIST':
+        case 'EQSETBONUS':
+        case 'OUTPUTSHEETHTML':
+        case 'OUTPUTSHEETPDF':
+          ((data['pcgRaw'] as Map<String, List<String>>)[key] ??= <String>[]).add(value);
+          break;
         case 'TEMPBONUS':
           _readTempBonus(data, value);
           break;

@@ -358,6 +358,71 @@ void main() {
     });
   });
 
+  group('unmodelled tags are kept raw and written back in Java\'s place', () {
+    // Lines taken from pcgen-java's own characters (798dca368e).
+    const raw = {
+      'OUTPUTSHEETHTML': [r'C&colon;\sheets\std.htm'],
+      'OUTPUTSHEETPDF': ['std.pdf'],
+      'EQSETBONUS': ['0.1|TEMPBONUS:Spell=Bless'],
+      'SPELLLIST': [
+        'Psion|CLASS.Telepath|CLASS.Psion|CLASS.Telepath|CLASS.Psion',
+        'Sorcerer/Cleric (Arcane)|CLASS.Sorcerer|CLASS.Sorcerer/Cleric (Arcane)|CLASS.Cleric',
+      ],
+      'KIT': ['Rich Parents', 'Dragon Age 12 ~ Great Wyrm'],
+      'MASTER': [r'Bob|TYPE:Companion Mod|HITDICE:0|FILE:\Bob.pcg|ADJUSTMENT:0'],
+      'CHRONICLEENTRY': [
+        'Y|CAMPAIGN:Entry 1|ADVENTURE:Long and thick of it|PARTY:Cras-donas'
+            '|DATE:2019-05-19|EXPERIENCE:1000|GM:Dufus|CHRONICLE:We did stuff&colon; more',
+        'N:|CAMPAIGN:Two|ADVENTURE:|PARTY:|DATE:|EXPERIENCE:0|GM:|CHRONICLE:',
+      ],
+    };
+    String pcg() {
+      final lines = [for (final e in raw.entries) for (final v in e.value) '${e.key}:$v'];
+      return '$header${lines.join('\n')}\nFOLLOWER:Rex|TYPE:Animal Companion|HITDICE:2\n';
+    }
+
+    test('PCGCharacterIO.rawTags is this list', () {
+      expect(PCGCharacterIO.rawTags.toSet(), raw.keys.toSet());
+    });
+
+    test('every line is written back unchanged and in its order', () {
+      final out = roundTrip(pcg());
+      for (final e in raw.entries) {
+        expect(linesFor(out, [e.key]), [for (final v in e.value) '${e.key}:$v'], reason: e.key);
+      }
+    });
+
+    test('each tag sits in the section Java writes it in', () {
+      final lines = roundTrip(pcg()).split('\n').map((l) => l.trimRight()).toList();
+      String sectionOf(String tag) {
+        final i = lines.indexWhere((l) => l.startsWith('$tag:'));
+        return lines.sublist(0, i).lastWhere((l) => l.startsWith('# '));
+      }
+      expect(sectionOf('OUTPUTSHEETHTML'), '# System Information');
+      expect(sectionOf('EQSETBONUS'), '# EquipSet Temp Bonuses');
+      expect(sectionOf('SPELLLIST'), '# Character Spells Information');
+      expect(sectionOf('KIT'), '# Kits');
+      expect(sectionOf('MASTER'), '# Character Master/Follower');
+      expect(sectionOf('CHRONICLEENTRY'), '# Campaign History');
+      // Java order inside System Information: USETEMPMODS, OUTPUTSHEET*, SKILLSOUTPUTORDER
+      final i = lines.indexWhere((l) => l.startsWith('USETEMPMODS:'));
+      expect(lines.sublist(i + 1, i + 4).map((l) => l.split(':').first),
+          ['OUTPUTSHEETHTML', 'OUTPUTSHEETPDF', 'SKILLSOUTPUTORDER']);
+      // MASTER comes before the FOLLOWER lines (appendFollowerLines)
+      expect(lines.indexWhere((l) => l.startsWith('MASTER:')),
+          lessThan(lines.indexWhere((l) => l.startsWith('FOLLOWER:'))));
+    });
+
+    test('a second round trip changes nothing', () {
+      final once = roundTrip(pcg());
+      expect(withoutPortLines(roundTrip(once)), withoutPortLines(once));
+    });
+
+    test('a character without them writes none', () {
+      expect(linesFor(roundTrip(header), PCGCharacterIO.rawTags), isEmpty);
+    });
+  });
+
   group('tags Java 6.09 does not have', () {
     test('TABLABEL, AUTOSORTGEAR and SUPPRESSBIOFIELDS are read and not written', () {
       final out = roundTrip('${header}TABLABEL:0\nAUTOSORTGEAR:Y\nSUPPRESSBIOFIELDS:\n');
