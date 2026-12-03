@@ -71,6 +71,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   // Equipment sets
   final List<EquipmentSetFacadeImpl> _equipmentSets = [];
   int _activeEquipSetIndex = 0;
+  bool _noGameModeReported = false;
 
   // ---- Rules engine --------------------------------------------------------
   BonusAccumulator _bonusAcc = BonusAccumulator();
@@ -2317,9 +2318,16 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       },
     );
 
-    final bonusStacks = SystemCollections
-        .getGameModeNamed(_str('gameMode'))
-        ?.getBonusStacks() ?? '';
+    final gameModeForStacks = SystemCollections.getGameModeNamed(_str('gameMode'));
+    final bonusStacks = gameModeForStacks?.getBonusStacks() ?? '';
+    if (gameModeForStacks == null && !_noGameModeReported) {
+      // FP-20: without the game mode, BONUSSTACKS (Dodge, Circumstance ...)
+      // is unknown and those types would not stack; say so.
+      _noGameModeReported = true;
+      // ignore: avoid_print
+      print('PCGen STUB: game mode "${_str('gameMode')}" not loaded; '
+          'BONUSSTACKS unknown, so no typed bonus stacks by type');
+    }
     _bonusAcc = CharacterBonusEngine.compute(state, allBonuses, bonusStacks: bonusStacks);
 
     // Evaluate class-specific bonuses with per-class level context.
@@ -2364,7 +2372,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         final value = bonus.evaluate(clsFormulaCtx);
         if (bonus.category == 'COMBAT' && bonus.targets.any((t) => t.toUpperCase() == 'BASEAB')) {
         }
-        _bonusAcc.add(bonus, value, sourceKey: clsKey);
+        _bonusAcc.add(bonus, value);
       }
     }
 
@@ -2460,7 +2468,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
               totalLevel: counts.values.fold(0, (s, v) => s + v),
               variables: Map<String, double>.from(charVars),
             );
-            _bonusAcc.add(b, b.evaluate(ctx), sourceKey: clsKey);
+            _bonusAcc.add(b, b.evaluate(ctx));
           }
         }
       }

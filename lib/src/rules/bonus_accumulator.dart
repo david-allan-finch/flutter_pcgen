@@ -1,11 +1,17 @@
 /// Collects ParsedBonus entries from all active character objects and
 /// computes final bonus totals by category + target.
 ///
-/// Stacking rules (3.5e / Pathfinder):
-///   - Untyped bonuses always stack.
-///   - Typed bonuses of the same type: only the highest applies (no stacking).
-///   - TYPE=xxx.STACK — explicitly stacks even with same type.
-///   - TYPE=xxx.REPLACE — highest value replaces others of same type.
+/// Stacking follows Java's BonusManager (setActiveBonusStack and
+/// getActiveBonusForPrefix, pcgen.core.BonusManager:647-744 and :160-195), FP-20:
+///   - Each bonus is first cut to an integer (toward zero), except for
+///     ITEMWEIGHT, ITEMCOST, ITEMCAPACITY, LOADMULT, FEAT and DAMAGEMULT.
+///   - These add up ("stack"): an untyped bonus; a type in the game mode's
+///     BONUSSTACKS list; TYPE=X.STACK; TYPE=X.REPLACE; and any negative bonus.
+///   - Any other typed bonus: only the highest of that type counts.
+///   - Per type X: the X value (highest plus its stacking part) or the summed
+///     X.REPLACE value, whichever is larger (or the one that exists), plus the
+///     summed X.STACK value.
+/// So two classes' TYPE=Base.REPLACE base attack bonuses add up, as in Java.
 library;
 
 import 'package:flutter_pcgen/src/rules/formula_evaluator.dart';
@@ -15,12 +21,39 @@ import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 // BonusAccumulator
 // ---------------------------------------------------------------------------
 
-class BonusAccumulator {
-  // category → target → typeTag → list of values
-  final Map<String, Map<String, Map<String, List<double>>>> _values = {};
+/// One Java bonus-map key: the highest non-stacking value and the sum of the
+/// stacking ones (Java's nonStackMap and stackMap entries for that key).
+class _Slot {
+  double? highest;
+  double stacked = 0;
+  double get value => (highest ?? 0) + stacked;
+}
 
-  // category → target → list of untyped/stacking values (always stack)
-  final Map<String, Map<String, List<double>>> _untyped = {};
+/// The three keys Java keeps for one bonus type X: X, X.REPLACE and X.STACK.
+class _TypeSlots {
+  _Slot? plain, replace, stack;
+
+  /// Java getActiveBonusForPrefix for one type.
+  double get total {
+    final a = plain?.value, r = replace?.value;
+    final double base;
+    if (a == null) {
+      base = r ?? 0;
+    } else if (r == null) {
+      base = a;
+    } else {
+      base = a > r ? a : r;
+    }
+    return base + (stack?.value ?? 0);
+  }
+}
+
+class BonusAccumulator {
+  // category -> target -> TYPE (upper case) -> the type's slots
+  final Map<String, Map<String, Map<String, _TypeSlots>>> _typed = {};
+
+  // category -> target -> sum of untyped bonuses
+  final Map<String, Map<String, double>> _untyped = {};
 
   /// Bonus types that always stack (from game mode BONUSSTACKS).
   /// Populated by [setStackingTypes] from the loaded game mode's miscinfo.lst.
@@ -37,40 +70,51 @@ class BonusAccumulator {
   }
 
   void clear() {
-    _values.clear();
+    _typed.clear();
     _untyped.clear();
   }
 
-  /// Add a single evaluated bonus.
-  /// [sourceKey] differentiates REPLACE bonuses from different source objects
-  /// (e.g. different classes) so they each contribute independently rather than
-  /// competing in the "take max" rule. Within the same source, REPLACE still
-  /// takes the max (preventing double-counting of multi-formula classes).
-  void add(ParsedBonus bonus, double value,
-      {PrereqContext? prereqCtx, String sourceKey = ''}) {
+  static const _fractionalPrefixes = [
+    'ITEMWEIGHT', 'ITEMCOST', 'ITEMCAPACITY', 'LOADMULT', 'FEAT',
+  ];
+
+  /// Add a single evaluated bonus. (FP-20: there is no per-source bucket any
+  /// more; REPLACE bonuses from several classes add up by Java's own rule.)
+  void add(ParsedBonus bonus, double value, {PrereqContext? prereqCtx}) {
     if (prereqCtx != null && !bonus.checkPrereqs(prereqCtx)) return;
 
+    final cat = bonus.category.toUpperCase();
+    final type = bonus.bonusType.toUpperCase();
     for (final target in bonus.targets) {
-      final cat = bonus.category;
       final tgt = target.toUpperCase();
+      var v = value;
+      final fq = type.isEmpty ? '$cat.$tgt' : '$cat.$tgt:$type';
+      if (!_fractionalPrefixes.any(fq.startsWith) && !fq.contains('DAMAGEMULT')) {
+        v = v.truncateToDouble();
+      }
 
-      if (bonus.bonusType.isEmpty) {
-        // Untyped: always stacks
-        _untyped.putIfAbsent(cat, () => {}).putIfAbsent(tgt, () => []).add(value);
+      if (type.isEmpty) {
+        final m = _untyped.putIfAbsent(cat, () => {});
+        m[tgt] = (m[tgt] ?? 0) + v;
+        continue;
+      }
+      final slots = _typed
+          .putIfAbsent(cat, () => {})
+          .putIfAbsent(tgt, () => {})
+          .putIfAbsent(type, () => _TypeSlots());
+      final slot = switch (bonus.stack) {
+        BonusStack.stack => slots.stack ??= _Slot(),
+        BonusStack.replace => slots.replace ??= _Slot(),
+        BonusStack.normal => slots.plain ??= _Slot(),
+      };
+      final stacks = bonus.stack != BonusStack.normal ||
+          _stackingTypes.contains(type) ||
+          v < 0;
+      if (stacks) {
+        slot.stacked += v;
       } else {
-        String type = bonus.bonusType.toUpperCase();
-        // Types in the game-mode BONUSSTACKS list always stack additively.
-        if (_stackingTypes.contains(type)) {
-          _untyped.putIfAbsent(cat, () => {}).putIfAbsent(tgt, () => []).add(value);
-          continue;
-        }
-        // For REPLACE bonuses from a named source (e.g. a class), append the
-        // source key so each source gets its own max bucket and they still sum.
-        if (sourceKey.isNotEmpty && bonus.stack == BonusStack.replace) {
-          type = '$type.$sourceKey';
-        }
-        _values.putIfAbsent(cat, () => {}).putIfAbsent(tgt, () => {})
-               .putIfAbsent(type, () => []).add(value);
+        final h = slot.highest;
+        slot.highest = h == null || v > h ? v : h;
       }
     }
   }
@@ -88,32 +132,25 @@ class BonusAccumulator {
     }
   }
 
-  /// Total bonus for [category] and [target].
-  /// Typed bonuses: only the highest value per type applies (unless .STACK).
-  double total(String category, String target) {
+  double _sum(String category, String target,
+      {Set<String> exclude = const {}, String? onlyType}) {
     final cat = category.toUpperCase();
     final tgt = target.toUpperCase();
     double sum = 0;
-
-    // Untyped contributions
-    final untypedList = _untyped[cat]?[tgt];
-    if (untypedList != null) {
-      for (final v in untypedList) sum += v;
-    }
-
-    // Typed contributions — highest per type only (REPLACE / normal)
-    final typed = _values[cat]?[tgt];
+    if (onlyType == null) sum += _untyped[cat]?[tgt] ?? 0;
+    final typed = _typed[cat]?[tgt];
     if (typed != null) {
-      for (final entry in typed.entries) {
-        final typeValues = entry.value;
-        if (typeValues.isEmpty) continue;
-        // For normal/replace: take only the max
-        sum += typeValues.reduce((a, b) => a > b ? a : b);
+      for (final e in typed.entries) {
+        if (onlyType != null && e.key != onlyType) continue;
+        if (exclude.contains(e.key)) continue;
+        sum += e.value.total;
       }
     }
-
     return sum;
   }
+
+  /// Total bonus for [category] and [target], by Java's stacking rules.
+  double total(String category, String target) => _sum(category, target);
 
   /// Total for a target that may also match 'ALL' (e.g. BONUS:SAVE|ALL|2)
   double totalWithAll(String category, String target) {
@@ -123,31 +160,9 @@ class BonusAccumulator {
   /// Total excluding contributions whose type matches any in [excludeTypes].
   /// Used for touch AC (exclude Armor, NaturalArmor, Shield, ArmorEnhancement)
   /// and flat-footed AC (also exclude Dodge).
-  double totalExcluding(String category, String target, Set<String> excludeTypes) {
-    final cat = category.toUpperCase();
-    final tgt = target.toUpperCase();
-    final excl = excludeTypes.map((t) => t.toUpperCase()).toSet();
-    double sum = 0;
-
-    // Untyped always included
-    final untypedList = _untyped[cat]?[tgt];
-    if (untypedList != null) {
-      for (final v in untypedList) sum += v;
-    }
-
-    final typed = _values[cat]?[tgt];
-    if (typed != null) {
-      for (final entry in typed.entries) {
-        // Strip any sourceKey suffix (e.g. "BASE.Barbarian") before checking
-        final baseType = entry.key.split('.').first;
-        if (excl.contains(baseType)) continue;
-        final typeValues = entry.value;
-        if (typeValues.isEmpty) continue;
-        sum += typeValues.reduce((a, b) => a > b ? a : b);
-      }
-    }
-    return sum;
-  }
+  double totalExcluding(String category, String target, Set<String> excludeTypes) =>
+      _sum(category, target,
+          exclude: excludeTypes.map((t) => t.toUpperCase()).toSet());
 
   /// Integer version (rounds toward zero).
   int totalInt(String category, String target) => total(category, target).truncate();
@@ -156,26 +171,11 @@ class BonusAccumulator {
   int totalIntExcluding(String category, String target, Set<String> excludeTypes) =>
       totalExcluding(category, target, excludeTypes).truncate();
 
-  /// Total for bonuses of exactly [bonusType] only (case-insensitive).
-  /// Used to retrieve individual AC components (ARMOR, NATURALARMOR, SHIELD,
-  /// DEFLECTION) which are stored as typed bonuses under COMBAT/AC.
-  double totalOfType(String category, String target, String bonusType) {
-    final cat = category.toUpperCase();
-    final tgt = target.toUpperCase();
-    final typ = bonusType.toUpperCase();
-    double sum = 0;
-    final typed = _values[cat]?[tgt];
-    if (typed == null) return 0;
-    for (final entry in typed.entries) {
-      // Strip optional source suffix (e.g. "ARMOR.Shield+1") before matching.
-      final baseType = entry.key.split('.').first;
-      if (baseType != typ) continue;
-      final vals = entry.value;
-      if (vals.isEmpty) continue;
-      sum += vals.reduce((a, b) => a > b ? a : b);
-    }
-    return sum;
-  }
+  /// Total for bonuses of exactly [bonusType] only (case-insensitive), with
+  /// its .STACK and .REPLACE parts. Used to retrieve individual AC components
+  /// (ARMOR, NATURALARMOR, SHIELD, DEFLECTION) stored as typed COMBAT/AC bonuses.
+  double totalOfType(String category, String target, String bonusType) =>
+      _sum(category, target, onlyType: bonusType.toUpperCase());
 
   int totalIntOfType(String category, String target, String bonusType) =>
       totalOfType(category, target, bonusType).truncate();
