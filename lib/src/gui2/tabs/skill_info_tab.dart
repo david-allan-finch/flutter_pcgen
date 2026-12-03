@@ -243,7 +243,7 @@ class SkillInfoTabState extends State<SkillInfoTab> {
     final statMod = _statMod(character, keyStatAbb, stats);
     final ranks = _getRanks(character, skill);
     final skillBonus = _getSkillBonus(character, skill.getDisplayName(), skill.getKeyName());
-    final acp = skill.hasArmorCheckPenalty() ? _getACP(character) : 0;
+    final acp = skill.hasArmorCheckPenalty() ? _getACP(character) : 0; // = getSkillArmorCheck (FP-22)
     final total = ranks + statMod + skillBonus + acp;
 
     return Container(

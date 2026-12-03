@@ -562,18 +562,13 @@ class EquipInfoTabState extends State<EquipInfoTab> {
     );
     if (picked == null) return;
     if (picked == '__unequip__') {
-      // Remove from body slot and move to carriedItems.
-      try {
-        final data = (character as dynamic).toJson() as Map<String, dynamic>;
-        final eq = data['equippedSlots'] as Map?;
-        if (eq != null) {
-          eq.removeWhere((_, v) => v == key);
-          final ci = (data['carriedItems'] ??= <String>[]) as List;
-          if (!ci.contains(key)) ci.add(key);
-          currentCharacter.notifyListeners();
-          setState(() {});
-        }
-      } catch (_) {}
+      // Remove from body slot and move to carriedItems (FP-22: through the
+      // facade, which rebuilds the bonuses).
+      if (character is CharacterFacadeImpl) {
+        character.unequipItem(key, carry: true);
+        currentCharacter.notifyListeners();
+        setState(() {});
+      }
     } else {
       _equipToSlot(character, picked, item);
     }
@@ -753,30 +748,19 @@ class EquipInfoTabState extends State<EquipInfoTab> {
     }
   }
 
+  // FP-22: every change goes through the facade, which rebuilds the bonuses.
   void _equipToSlot(dynamic character, String slot, Map<String, dynamic> item) {
-    try {
-      final data = (character as dynamic).toJson() as Map<String, dynamic>;
-      final key = item['key'] as String? ?? '';
-      final eq  = (data['equippedSlots'] ??= <String, String>{}) as Map;
-      eq[slot] = key;
-      // If this item was previously carried, remove it from carriedItems.
-      final ci = data['carriedItems'] as List?;
-      ci?.remove(key);
-      currentCharacter.notifyListeners();
-      setState(() {});
-    } catch (_) {}
+    if (character is! CharacterFacadeImpl) return;
+    character.equipItem(slot, item['key'] as String? ?? '');
+    currentCharacter.notifyListeners();
+    setState(() {});
   }
 
   void _unequipSlot(dynamic character, String slot) {
-    try {
-      final data = (character as dynamic).toJson() as Map<String, dynamic>;
-      final eq = data['equippedSlots'] as Map?;
-      if (eq != null) {
-        eq.remove(slot);
-        currentCharacter.notifyListeners();
-        setState(() {});
-      }
-    } catch (_) {}
+    if (character is! CharacterFacadeImpl) return;
+    character.unequipSlot(slot);
+    currentCharacter.notifyListeners();
+    setState(() {});
   }
 
   // ---- Carried items helpers -----------------------------------------------
@@ -791,15 +775,10 @@ class EquipInfoTabState extends State<EquipInfoTab> {
   }
 
   void _uncarryItem(dynamic character, String key) {
-    try {
-      final data = (character as dynamic).toJson() as Map<String, dynamic>;
-      final ci = data['carriedItems'] as List?;
-      if (ci != null) {
-        ci.remove(key);
-        currentCharacter.notifyListeners();
-        setState(() {});
-      }
-    } catch (_) {}
+    if (character is! CharacterFacadeImpl) return;
+    character.uncarryItem(key);
+    currentCharacter.notifyListeners();
+    setState(() {});
   }
 
   Future<void> _pickCarriedItem(dynamic character,
@@ -828,14 +807,11 @@ class EquipInfoTabState extends State<EquipInfoTab> {
         }).toList(),
       ),
     );
-    if (picked == null) return;
-    try {
-      final data = (character as dynamic).toJson() as Map<String, dynamic>;
-      final ci = (data['carriedItems'] ??= <String>[]) as List;
-      final key = picked['key'] as String? ?? '';
-      if (key.isNotEmpty && !ci.contains(key)) ci.add(key);
-      currentCharacter.notifyListeners();
-      setState(() {});
-    } catch (_) {}
+    if (picked == null || character is! CharacterFacadeImpl) return;
+    final key = picked['key'] as String? ?? '';
+    if (key.isEmpty) return;
+    character.carryItem(key);
+    currentCharacter.notifyListeners();
+    setState(() {});
   }
 }

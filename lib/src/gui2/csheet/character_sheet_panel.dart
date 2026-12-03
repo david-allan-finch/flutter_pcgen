@@ -491,8 +491,11 @@ class _CharacterSheetView extends StatelessWidget {
       int rankBonus    = 0;
       try { miscBonus  = _tryGet(() => (character as dynamic).getSkillMiscBonus(name)) as int? ?? 0; } catch (_) {}
       try { rankBonus  = _tryGet(() => (character as dynamic).getSkillRankBonus(name)) as int? ?? 0; } catch (_) {}
+      // FP-22: the armour check penalty, as the skills tab adds it.
+      int acp = 0;
+      try { acp = _tryGet(() => (character as dynamic).getSkillArmorCheck(skill)) as int? ?? 0; } catch (_) {}
       final effectiveRank = rank + rankBonus;
-      final total      = effectiveRank + statMod + csBonus + miscBonus;
+      final total      = effectiveRank + statMod + csBonus + miscBonus + acp;
 
       rows.add(_SkillRow(name: name, total: total, stat: statAbb,
           statMod: statMod, ranks: rank, rankBonus: rankBonus, isClass: isClass));

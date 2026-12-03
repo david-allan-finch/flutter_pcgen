@@ -51,6 +51,7 @@ import 'package:flutter_pcgen/src/gui2/facade/equipment_set_facade_impl.dart';
 import 'package:flutter_pcgen/src/gui2/facade/companion_support_facade_impl.dart';
 import 'package:flutter_pcgen/src/gui2/facade/spell_support_facade_impl.dart';
 import 'package:flutter_pcgen/src/gui2/facade/temp_bonus_facade_impl.dart';
+import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
 import 'package:flutter_pcgen/src/core/system_collections.dart';
 
 /// Main implementation of CharacterFacade — the primary model object for an
@@ -654,8 +655,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     try {
       final dataset = _dataset;
       if (dataset != null) {
-        final equippedSlots = _data['equippedSlots'] as Map? ?? {};
-        final equippedKeys = equippedSlots.values.toSet();
+        final equippedKeys = _equippedDatasetKeys(); // FP-22
         final equipment = (dataset as dynamic).equipment as List? ?? [];
         for (final item in equipment) {
           final key = (item as dynamic).getKeyName() as String? ?? '';
@@ -798,8 +798,50 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     notifyListeners();
   }
 
-  /// Armor bonus to AC (ARMOR-typed bonus from equipped armor).
-  int getArmorBonus() => _bonusAcc.totalInt('COMBAT', 'AC');
+  /// Java's AC.Armor: the game mode's ACTYPE:Armor (Armor and
+  /// ArmorEnhancement bonuses), not every AC bonus (FP-22).
+  int getArmorBonus() => acOfType('Armor');
+
+  /// The ACTYPE lines of 3.5e and Pathfinder (miscinfo.lst), used when the
+  /// character's game mode has none: type -> (ADD, REMOVE) bonus types.
+  static const Map<String, (List<String>, List<String>)> _defaultACTypes = {
+    'Armor': (['Armor', 'ArmorEnhancement'], []),
+    'ArmorEnhancement': (['ArmorEnhancement'], []),
+    'Shield': (['Shield', 'ShieldEnhancement'], []),
+    'ShieldEnhancement': (['ShieldEnhancement'], []),
+    'NaturalArmor': (['NaturalArmor', 'NaturalArmorEnhancement'], []),
+    'NaturalArmorEnhancement': (['NaturalArmorEnhancement'], []),
+  };
+
+  /// The bonus types the game mode's ACTYPE:[type] adds and removes.
+  (List<String>, List<String>) _acTypeParts(String type) {
+    try {
+      final mode = _dataset == null ? null : (_dataset as dynamic).gameModeStr as String?;
+      final gm = mode == null ? null : SystemCollections.getGameModeNamed(mode);
+      final all = gm?.getAllACTypes() ?? const {};
+      for (final e in all.entries) {
+        if (e.key.toLowerCase() == type.toLowerCase()) return (e.value.add, e.value.remove);
+      }
+    } catch (_) {}
+    return _defaultACTypes[type] ?? ([type], const <String>[]);
+  }
+
+  /// One AC component as Java's ArmorClassFacet.calcACOfType: the sum of the
+  /// COMBAT|AC bonuses of each type its ACTYPE line adds, less those it
+  /// removes (FP-22). For the component types only; the total, touch and
+  /// flat-footed AC are [getAC], [getTouchAC] and [getFlatFootedAC]. (The
+  /// PRE conditions on ACTYPE lines are not checked.)
+  int acOfType(String type) {
+    final (add, remove) = _acTypeParts(type);
+    var total = 0;
+    for (final t in add) {
+      if (t.toUpperCase() != 'TOTAL') total += _bonusAcc.totalIntOfType('COMBAT', 'AC', t);
+    }
+    for (final t in remove) {
+      if (t.toUpperCase() != 'TOTAL') total -= _bonusAcc.totalIntOfType('COMBAT', 'AC', t);
+    }
+    return total;
+  }
   int getBonusTo(String category, String target) =>
       _bonusAcc.totalInt(category, target);
 
@@ -816,9 +858,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return total;
   }
 
-  int getNaturalArmorBonus()        => _bonusAcc.totalIntOfType('COMBAT', 'AC', 'NATURALARMOR');
-  int getShieldBonus()              => _bonusAcc.totalIntOfType('COMBAT', 'AC', 'SHIELD') +
-                                       _bonusAcc.totalIntOfType('COMBAT', 'AC', 'SHIELDENHANCEMENT');
+  int getNaturalArmorBonus()        => acOfType('NaturalArmor');
+  int getShieldBonus()              => acOfType('Shield');
   int getShieldBaseBonus()          => _bonusAcc.totalIntOfType('COMBAT', 'AC', 'SHIELD');
   int getShieldEnhancementBonus()   => _bonusAcc.totalIntOfType('COMBAT', 'AC', 'SHIELDENHANCEMENT');
   int getArmorBaseBonus()           => _bonusAcc.totalIntOfType('COMBAT', 'AC', 'ARMOR');
@@ -864,8 +905,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     try {
       final dataset = _dataset;
       if (dataset == null) return null;
-      final equippedSlots = _data['equippedSlots'] as Map? ?? {};
-      final equippedKeys = equippedSlots.values.toSet();
+      final equippedKeys = _equippedDatasetKeys(); // FP-22
       final equipment = (dataset as dynamic).equipment as List? ?? [];
       int? cap;
       for (final item in equipment) {
@@ -883,8 +923,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     try {
       final dataset = _dataset;
       if (dataset == null) return 0;
-      final equippedSlots = _data['equippedSlots'] as Map? ?? {};
-      final equippedKeys = equippedSlots.values.toSet();
+      final equippedKeys = _equippedDatasetKeys(); // FP-22
       final equipment = (dataset as dynamic).equipment as List? ?? [];
       int total = 0;
       for (final item in equipment) {
@@ -909,8 +948,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     try {
       final dataset = _dataset;
       if (dataset == null) return 0;
-      final equippedSlots = _data['equippedSlots'] as Map? ?? {};
-      final equippedKeys = equippedSlots.values.toSet();
+      final equippedKeys = _equippedDatasetKeys(); // FP-22
       final equipment = (dataset as dynamic).equipment as List? ?? [];
       for (final item in equipment) {
         final key = (item as dynamic).getKeyName() as String? ?? '';
@@ -919,6 +957,19 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
     } catch (_) {}
     return total; // negative or zero
+  }
+
+  /// The armour check penalty [skill] takes (FP-22): the equipped armour
+  /// and shields' penalty for a skill with ACHECK (Java SkillArmorCheck,
+  /// YES), else 0. [skill] is a Skill or anything with
+  /// hasArmorCheckPenalty().
+  int getSkillArmorCheck(Object? skill) {
+    try {
+      if (skill != null && ((skill as dynamic).hasArmorCheckPenalty() as bool? ?? false)) {
+        return getArmorCheckPenalty();
+      }
+    } catch (_) {}
+    return 0;
   }
 
   /// BONUS:SKILL total for a skill (from feats, racial traits, items, etc.)
@@ -1595,19 +1646,24 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // lookups and 'key' for all identity/slot references.
     try {
       final allEquip = (dataset as dynamic).equipment as List? ?? [];
-      final nameToKey = <String, String>{};
+      // FP-22: gear is never an EQMOD (an EQMOD "Leather" must not stand in
+      // for Leather armour), and an item's own key wins over another's name.
+      final byKey = <String, String>{}, byName = <String, String>{};
       for (final e in allEquip) {
+        if (e is EqModEquipment) continue;
         final n = (e as dynamic).getDisplayName() as String? ?? '';
         final k = (e as dynamic).getKeyName()     as String? ?? '';
-        if (n.isNotEmpty && k.isNotEmpty) nameToKey[n.toLowerCase()] = k;
-        if (k.isNotEmpty) nameToKey[k.toLowerCase()] = k;
+        if (k.isEmpty) continue;
+        byKey[k.toLowerCase()] = k;
+        if (n.isNotEmpty) byName.putIfAbsent(n.toLowerCase(), () => k);
       }
+      String? lookup(String s) => byKey[s] ?? byName[s];
       final gear = _data['gear'] as List? ?? [];
       for (final item in gear) {
         if (item is! Map) continue;
         final name     = (item['name']     as String? ?? '').toLowerCase();
         final baseItem = (item['baseItem'] as String? ?? '').toLowerCase();
-        final dsKey = nameToKey[name] ?? nameToKey[baseItem];
+        final dsKey = lookup(name) ?? lookup(baseItem);
         if (dsKey != null) item['dsKey'] = dsKey;
       }
     } catch (_) {}
@@ -1647,6 +1703,88 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// Called after any mutation that could affect bonus totals.
   void _rebuild() {
     if (_dataset != null) rebuildBonuses(_dataset);
+  }
+
+  // ---- Equipment changes (FP-22) -----------------------------------------
+
+  Map _equippedMap() => (_data['equippedSlots'] ??= <String, String>{}) as Map;
+  List _carriedList() => (_data['carriedItems'] ??= <String>[]) as List;
+
+  /// The data set keys of the equipped items (FP-22). A slot holds the gear
+  /// entry's own key, made from its name (e.g. "Shield, Heavy Metal"); the
+  /// item in the data set may have another key ("Shield (Heavy/Metal)"),
+  /// which restoreFromDataset stores in the entry as 'dsKey'. Comparing the
+  /// slot with the data set key directly lost every such item's AC, armour
+  /// check penalty, MAXDEX and spell failure.
+  Set<String> _equippedDatasetKeys() {
+    final slots = _data['equippedSlots'] as Map? ?? const {};
+    final gear = _data['gear'] as List? ?? const [];
+    final dsKeyOf = <String, String>{};
+    for (final g in gear) {
+      if (g is! Map) continue;
+      final k = g['key'] as String?;
+      final ds = g['dsKey'] as String?;
+      if (k != null && ds != null && ds.isNotEmpty) dsKeyOf[k] = ds;
+    }
+    return {
+      for (final v in slots.values)
+        if (v is String) dsKeyOf[v] ?? v,
+    };
+  }
+
+  /// The one call every change to what is equipped or carried ends in: the
+  /// bonuses are rebuilt (Java recalculates its BonusManager on every
+  /// change), so AC, attacks and skills follow at once, then listeners are
+  /// told.
+  void equipmentChanged() {
+    _rebuild();
+    notifyListeners();
+  }
+
+  /// Equip the item [key] in [slot] (it is no longer only carried).
+  void equipItem(String slot, String key) {
+    _equippedMap()[slot] = key;
+    _carriedList().remove(key);
+    equipmentChanged();
+  }
+
+  /// Empty [slot].
+  void unequipSlot(String slot) {
+    _equippedMap().remove(slot);
+    equipmentChanged();
+  }
+
+  /// Take the item [key] out of every slot; with [carry], it is carried.
+  void unequipItem(String key, {bool carry = false}) {
+    _equippedMap().removeWhere((_, v) => v == key);
+    if (carry && !_carriedList().contains(key)) _carriedList().add(key);
+    equipmentChanged();
+  }
+
+  /// Carry the item [key].
+  void carryItem(String key) {
+    if (!_carriedList().contains(key)) _carriedList().add(key);
+    equipmentChanged();
+  }
+
+  /// Stop carrying the item [key].
+  void uncarryItem(String key) {
+    _carriedList().remove(key);
+    equipmentChanged();
+  }
+
+  /// Remove the gear entry at [index]; an item no longer owned is no longer
+  /// equipped or carried either.
+  void removeGearAt(int index) {
+    final gear = _data['gear'] as List?;
+    if (gear == null || index < 0 || index >= gear.length) return;
+    final removed = gear.removeAt(index);
+    final key = removed is Map ? removed['key'] as String? : null;
+    if (key != null && !gear.any((g) => g is Map && g['key'] == key)) {
+      _equippedMap().removeWhere((_, v) => v == key);
+      _carriedList().remove(key);
+    }
+    equipmentChanged();
   }
 
   /// Walk the automatic-ability chain of [obj] (race or ability) and accumulate
@@ -2078,8 +2216,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     } catch (_) {}
 
     // Equipped items + their EQMOD bonuses
-    final equippedSlots = _data['equippedSlots'] as Map? ?? {};
-    final equippedKeys = equippedSlots.values.toSet();
+    final equippedKeys = _equippedDatasetKeys(); // FP-22
     try {
       final equipment = (dataset as dynamic).equipment as List? ?? [];
       // Build a key→object map for EQMOD lookups (EQMODs are also Equipment)

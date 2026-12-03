@@ -8,6 +8,7 @@ import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/equipment.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 
 class InventoryInfoTab extends StatefulWidget {
   const InventoryInfoTab({super.key});
@@ -404,15 +405,11 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
   }
 
   void _removeFromGear(dynamic character, int index) {
-    try {
-      final data = (character as dynamic).toJson() as Map<String, dynamic>;
-      final gear = data['gear'] as List?;
-      if (gear != null && index < gear.length) {
-        gear.removeAt(index);
-        currentCharacter.notifyListeners();
-        setState(() {});
-      }
-    } catch (_) {}
+    // FP-22: the item also leaves its slots, and the bonuses are rebuilt.
+    if (character is! CharacterFacadeImpl) return;
+    character.removeGearAt(index);
+    currentCharacter.notifyListeners();
+    setState(() {});
   }
 
   double _getFunds(dynamic character) {

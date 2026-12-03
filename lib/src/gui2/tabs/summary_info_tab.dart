@@ -1202,12 +1202,23 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
               _combatChip('BAB', babStr),
               _combatChip('Melee Atk', meleeSeq),
               _combatChip('Ranged Atk', rangedSeq),
-              _combatChip('AC', '${10 + dexMod}'),
+              // FP-22: the character's AC, as the sheet shows it (armour,
+              // shield and every other AC bonus), not 10 + DEX.
+              _combatChip('AC', '${_acOf(character, dexMod)}'),
             ]),
           ],
         ),
       ),
     );
+  }
+
+  /// The character's total AC (FP-22); 10 + DEX for another facade.
+  static int _acOf(dynamic character, int dexMod) {
+    try {
+      return (character as dynamic).getAC() as int;
+    } catch (_) {
+      return 10 + dexMod;
+    }
   }
 
   /// Build a full attack sequence from the first-attack total bonus.

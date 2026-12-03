@@ -25,6 +25,7 @@ import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/deity.dart';
 import 'package:flutter_pcgen/src/core/domain.dart';
+import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
 import 'package:flutter_pcgen/src/core/equipment.dart';
 import 'package:flutter_pcgen/src/core/game_mode.dart';
 import 'package:flutter_pcgen/src/core/language.dart';
@@ -111,7 +112,9 @@ class SourceFileLoader extends PCGenTask {
       'FILE_LANGUAGE':         GenericLoader<Language>(() => Language()),
       'FILE_TEMPLATE':         GenericLoader<PCTemplate>(() => PCTemplate()),
       'FILE_EQUIP':            GenericLoader<Equipment>(() => Equipment()),
-      'FILE_EQUIP_MOD':        GenericLoader<Equipment>(() => Equipment()),
+      // FP-22: EQMODs of their own type, so an EQMOD never replaces an item
+      // of the same name (Java EquipmentModifier).
+      'FILE_EQUIP_MOD':        GenericLoader<EqModEquipment>(() => EqModEquipment()),
       'FILE_WEAPON_PROF':      GenericLoader<WeaponProf>(() => WeaponProf()),
       'FILE_ARMOR_PROF':       GenericLoader<ArmorProf>(() => ArmorProf()),
       'FILE_SHIELD_PROF':      GenericLoader<ShieldProf>(() => ShieldProf()),
@@ -232,6 +235,8 @@ class SourceFileLoader extends PCGenTask {
     _dataset!.languages.addAll(ref.getAllConstructed<Language>(Language));
     _dataset!.templates.addAll(ref.getAllConstructed<PCTemplate>(PCTemplate));
     _dataset!.equipment.addAll(ref.getAllConstructed<Equipment>(Equipment));
+    // EQMODs after the items, so a lookup by key finds the item first (FP-22).
+    _dataset!.equipment.addAll(ref.getAllConstructed<EqModEquipment>(EqModEquipment));
     _dataset!.spells   .addAll(ref.getAllConstructed<Spell>(Spell));
     for (final ability in ref.getAllConstructed<Ability>(Ability)) {
       _dataset!.addAbilityFlat(ability);

@@ -1048,7 +1048,8 @@ class PcgenTokenContext extends FtlContext {
     final misc    = _pc.getSkillBonus(skName, skKey);
     switch (parts[2]) {
       case 'NAME':      return skName;
-      case 'TOTAL':     return (ranks + statMod + misc).toString();
+      // FP-22: with the armour check penalty for an ACHECK skill.
+      case 'TOTAL':     return (ranks + statMod + misc + _pc.getSkillArmorCheck(sk['skill'])).toString();
       case 'RANK':      return ranks.toString();
       case 'ABMOD':
       case 'MOD':       return _signed(statMod);

@@ -67,19 +67,18 @@ void main() {
     }, printed: printed, refused: refused);
     expect(refused, isEmpty, reason: 'the check touched a real user folder');
 
-    // Leather and Buckler are off in Unarmored. (Java's sheet has 15 with
-    // them; the port gives 13 there before and after FP-45, a separate gap.)
+    // Leather and Buckler are off in Unarmored. With them, AC 15 as Java's
+    // sheet (FP-22).
+    expect(ac['Default Set'], 15, reason: '$ac');
     expect(ac['Unarmored']!, lessThan(ac['Default Set']!), reason: '$ac');
     expect(ac['Default Set again'], ac['Default Set']);
     expect(ac['after loop'], ac['Default Set'], reason: 'the loop puts the active set back');
     expect(loop, '[Default Set ${ac['Default Set']}][Unarmored ${ac['Unarmored']}]');
   });
 
-  // The auditor's repro (FP-45-auditor.md, problem 1). The sheet's "armour"
-  // column is AC.ARMOR, getArmorBonus, which adds every AC bonus; its 1 with
-  // Leather and the Buckler is the Buckler's shield +1. Leather gives no AC
-  // in the port before any set change (master bb83f69f gives the same numbers,
-  // FP-45-logs/11-repro-on-master.txt): the known AC gap, not FP-45.
+  // The auditor's repro (FP-45-auditor.md, problem 1). Since FP-22 the
+  // numbers are Java's: Leather gives armour +2 (an EQMOD "Leather" no longer
+  // replaces it) and AC.ARMOR is ACTYPE Armor only, not every AC bonus.
   test('taking the buckler off the Default Set of a three-set Quasvin and '
       'saving keeps what the edit gave, after reopening too (auditor repro, '
       'review F1/W2)', () async {
@@ -128,6 +127,8 @@ void main() {
     expect(refused, isEmpty, reason: 'the check touched a real user folder');
 
     expect(r['shield before'], 1, reason: '$r');
+    expect(r['armour before'], 2, reason: 'Leather, as Java (FP-22): $r');
+    expect(r['AC before'], 15, reason: "Java's sheet (FP-22): $r");
     expect(r['shield edited'], 0, reason: 'the buckler is off: $r');
     expect(r['AC edited'], (r['AC before'] as int) - 1, reason: 'only the buckler is gone: $r');
     // After save and reopen the character computes what it did after the edit.
