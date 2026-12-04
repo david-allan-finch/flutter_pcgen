@@ -2846,9 +2846,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
       _shownGrantedCache = List.unmodifiable(last);
     }
-    // FP-84: once more if the speeds this pass gave differ from those it
-    // used (a MOVEADD, or the first pass of a character).
-    if (!mapEquals(getMovementValues(), _movesForPass)) {
+    // FP-84: again (at most 3 more) while the speeds this pass gave differ
+    // from those it used (a MOVEADD; the first pass of a character). The
+    // stat totals are rebuildBonuses' loop (FP-65 B).
+    for (var i = 0; i < 3 && !mapEquals(getMovementValues(), _movesForPass); i++) {
       _rebuildBonusesFrom(dataset, dataset is DataSet ? _bonusGrantedAbilities : null);
     }
   }
