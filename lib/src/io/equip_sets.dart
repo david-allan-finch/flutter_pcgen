@@ -605,6 +605,16 @@ class EquipSets {
         // The slot name IS the container's item name (e.g. "Glove of Storing").
         (cont[esSlot] ??= []).add(value);
 
+        // FP-94: Java's EquipSet.equipItem wears a contained item
+        // (EQUIPPED_NEITHER) when the top-level set it sits under is at
+        // "Equipped"; under any other location it is only carried or
+        // contained. So a stat item in a pouch at "Equipped" gives its bonus.
+        final rootEntry = idToEntry['$activeId.${suffix.split('.').first}'];
+        if ((rootEntry?['slot'] ?? '').startsWith('Equipped')) {
+          final other = (data['equippedOther'] ??= <String>[]) as List;
+          if (!other.contains(gearKey)) other.add(gearKey);
+        }
+
         // If the container is in a hand-type slot, a weapon inside it is the
         // effective equipped weapon for that slot.
         final parentId = esId.substring(0, esId.lastIndexOf('.'));

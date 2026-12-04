@@ -228,6 +228,23 @@ void main() {
     expect((c.toJson()['equippedSlots'] as Map)['Ring (Left)'], 'Pink Stone');
   });
 
+  // FP-94: Java's EquipSet.equipItem wears a contained item when the
+  // top-level set it sits under is at "Equipped" (EQUIPPED_NEITHER);
+  // under "Carried" it is only carried. The port took every contained
+  // item as not worn.
+  List<String> pouch(String location) => [
+        'EQUIPNAME:Pouch|OUTPUTORDER:2|COST:1.0|WT:0.5|QUANTITY:1.0|NOTE:',
+        'EQUIPNAME:Pink Stone|OUTPUTORDER:1|COST:10.0|WT:0.0|QUANTITY:1.0|NOTE:',
+        'EQUIPSET:Main|ID:0.1|USETEMPMODS:Y',
+        'EQUIPSET:$location|ID:0.1.20|VALUE:Pouch|QUANTITY:1.0|USETEMPMODS:Y',
+        'EQUIPSET:Pouch|ID:0.1.20.01|VALUE:Pink Stone|QUANTITY:1.0|USETEMPMODS:Y',
+      ];
+
+  test('an item in a container at "Equipped" is worn; in one at "Carried" it is not', () {
+    expect(sheet(pouch('Equipped')).pcstring('STAT.2'), '12');
+    expect(sheet(pouch('Carried')).pcstring('STAT.2'), '10');
+  });
+
   // Fria's Summary showed her items' bonuses in the Race column. Java's
   // getScoreRaceBonus: the race's own stat bonuses plus those of type
   // RACIAL; getScoreOtherBonus: the rest.
