@@ -110,6 +110,9 @@ void main() {
     LevelLoader.parseLine(gm,
         'LEVEL:LEVEL\tMINXP:(LEVEL*LEVEL-LEVEL)*500\tCSKILLMAX:LEVEL+ClassSkillMax+3\tCCSKILLMAX:(LEVEL+CrossClassSkillMax+3)/2',
         1, Uri.parse('file:///level.lst'));
+    final slow = LevelLoader.parseLine(gm, 'XPTABLE:Slow', 2, Uri.parse('file:///level.lst'));
+    LevelLoader.parseLine(gm, 'LEVEL:LEVEL\tMINXP:LEVEL*1000\tCSKILLMAX:LEVEL+10\tCCSKILLMAX:LEVEL',
+        3, Uri.parse('file:///level.lst'), slow);
     SystemCollections.addToGameModeList(gm);
     tmp = Directory.systemTemp.createTempSync('fp84_unit_');
     final c = Campaign()
@@ -265,6 +268,14 @@ void main() {
     final t = PcgenTokenContext(c, ds);
     expect(t.pcstring('MAXSKILLLEVEL'), '6');
     expect(t.pcstring('MAXCCSKILLLEVEL'), '3.0');
+  });
+
+  test("the rank caps come from the character's own XP table (EXPERIENCETABLE)", () {
+    final c = PCGCharacterIO.read([..._pcg, 'EXPERIENCETABLE:Slow'].join('\n'), dataset: ds)
+      ..restoreFromDataset(ds);
+    expect(c.getXPTableName(), 'Slow');
+    expect(c.getMaxClassSkillRank(), 3 + 10);
+    expect(c.getMaxCrossClassSkillRank(), 3);
   });
 
   test('GameMode: SKILLMULTIPLIER per level, 1 past the list; level.lst lines kept', () {

@@ -507,8 +507,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   @override
   int getXPForNextLevel() => (_data['xpForNext'] as num?)?.toInt() ?? 0;
 
+  /// The character's XP table (PCG EXPERIENCETABLE). FP-84: the reader's
+  /// key is xpTableName; before, this read 'xpTable', which nothing sets, so
+  /// the rank caps always took the default table.
   @override
-  String getXPTableName() => _str('xpTable');
+  String getXPTableName() => _str('xpTableName');
 
   // ---- Description --------------------------------------------------------
 
