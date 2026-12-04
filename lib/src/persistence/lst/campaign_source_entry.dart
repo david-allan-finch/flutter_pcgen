@@ -29,6 +29,7 @@ class CampaignSourceEntry implements SourceEntry {
   List<String> _includeItems = [];
   List<String> _excludeItems = [];
   final List<Prerequisite> _prerequisites = [];
+  final List<String> _prereqStrings = [];
 
   CampaignSourceEntry(this._campaign, this._uri);
 
@@ -46,6 +47,11 @@ class CampaignSourceEntry implements SourceEntry {
 
   @override
   List<Prerequisite> getPrerequisites() => _prerequisites;
+
+  /// The line's PRExxx parts (e.g. `PRECAMPAIGN:1,INCLUDES=Advanced Player's
+  /// Guide`), as written; judged by CampaignSourceQualifier when the sources
+  /// load (Java SourceFileLoader.addQualifiedSources). FP-51.
+  List<String> getPrereqStrings() => List.unmodifiable(_prereqStrings);
 
   String getLSTformat([bool useAny = false]) {
     final sb = StringBuffer(_uri);
@@ -88,6 +94,9 @@ class CampaignSourceEntry implements SourceEntry {
           } else {
             cse._excludeItems = items;
           }
+        } else if (tag.startsWith('PRE') || tag.startsWith('!PRE')) {
+          // Java: PreParserFactory.isPreReqString, kept as a prerequisite.
+          cse._prereqStrings.add(tag);
         }
       }
     }
@@ -166,12 +175,24 @@ class CampaignSourceEntry implements SourceEntry {
     return CampaignSourceEntry(_campaign, _resolveUri(_uri, fileName));
   }
 
+  /// Java CampaignSourceEntry.equals: the same URI and the same INCLUDE and
+  /// EXCLUDE items (by content, in order), so a file listed twice is read
+  /// once (LstObjectFileLoader.loadLstFiles). Before FP-51 the lists were
+  /// compared by identity, so no two entries were ever equal.
   @override
   bool operator ==(Object other) =>
       other is CampaignSourceEntry &&
       _uri == other._uri &&
-      _includeItems == other._includeItems &&
-      _excludeItems == other._excludeItems;
+      _listEquals(_includeItems, other._includeItems) &&
+      _listEquals(_excludeItems, other._excludeItems);
+
+  static bool _listEquals(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
 
   @override
   int get hashCode => _uri.hashCode;

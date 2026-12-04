@@ -121,6 +121,11 @@ class SourceRow {
   /// 'Duplicate key forgotten (later SOURCEDATE kept)').
   final Map<String, int> replacedBySourceDate = {};
 
+  /// .pcc file lines not loaded because their PRExxx fail, by file name
+  /// (FP-51; Java SourceFileLoader.addQualifiedSources; LoadDropReport.made
+  /// 'PCC file line skipped (its PRExxx fail)').
+  final Map<String, int> pccLinesSkipped = {};
+
   /// Class-file lines whose first field is SUBCLASS:, SUBCLASSLEVEL:,
   /// SUBSTITUTIONCLASS: or SUBSTITUTIONLEVEL:. Read as Java reads them since
   /// FP-17; counted for information.
@@ -154,6 +159,7 @@ class SourceRow {
         'copiesMade': copiesMade, 'forgetsMade': forgetsMade,
         'duplicatesForgotten': duplicatesForgotten,
         'replacedBySourceDate': replacedBySourceDate,
+        'pccLinesSkipped': pccLinesSkipped,
       };
 }
 
@@ -330,6 +336,9 @@ void main() {
           }
           if (kind == 'Duplicate key forgotten (later SOURCEDATE kept)') {
             row.replacedBySourceDate[detail] = (row.replacedBySourceDate[detail] ?? 0) + 1;
+          }
+          if (kind == 'PCC file line skipped (its PRExxx fail)') {
+            row.pccLinesSkipped[detail] = (row.pccLinesSkipped[detail] ?? 0) + 1;
           }
         };
         try {
@@ -661,6 +670,7 @@ void main() {
         'duplicatesForgottenByType': dupTotals,
         'replacedBySourceDate': replacedTotals.values.fold<int>(0, (a, b) => a + b),
         'replacedBySourceDateByType': replacedTotals,
+        'pccLinesSkipped': loadedRows.fold<int>(0, (a, r) => a + r.pccLinesSkipped.values.fold<int>(0, (x, y) => x + y)),
         'distinctGenericTokens': tokenSources.length,
         'loadedWithErrors': withErrors,
         'stubMessages': stubs.length,

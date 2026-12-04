@@ -57,6 +57,8 @@ import 'package:flutter_pcgen/src/persistence/lst/companion_mod_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/feat_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/generic_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/global_modifier_loader.dart';
+import 'package:flutter_pcgen/src/persistence/lst/load_drop_report.dart';
+import 'package:flutter_pcgen/src/persistence/lst/campaign_source_qualifier.dart';
 import 'package:flutter_pcgen/src/persistence/lst/kit_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/p_c_class_loader.dart';
 
@@ -269,8 +271,17 @@ class SourceFileLoader extends PCGenTask {
       final campaignKey = campaign.getKeyName();
       if (!seen.add(campaignKey)) continue;
       for (final lk in allKeys) {
-        final entries =
-            campaign.getSafeListFor<CampaignSourceEntry>(lk);
+        // Java addQualifiedSources: a file line whose PRExxx fail (e.g.
+        // `|PRECAMPAIGN:1,INCLUDES=Advanced Player's Guide` without that
+        // book chosen) is not loaded (FP-51).
+        final entries = <CampaignSourceEntry>[];
+        for (final cse in campaign.getSafeListFor<CampaignSourceEntry>(lk)) {
+          if (CampaignSourceQualifier.passes(cse, _selectedCampaigns)) {
+            entries.add(cse);
+          } else {
+            LoadDropReport.made('PCC file line skipped (its PRExxx fail)', cse.getURI().split('/').last);
+          }
+        }
         if (entries.isNotEmpty) {
           _fileLists.putIfAbsent(lk.toString(), () => []).addAll(entries);
         }
