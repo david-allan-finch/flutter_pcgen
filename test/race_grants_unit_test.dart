@@ -7,7 +7,9 @@
 // racial stat change, languages, granted abilities), a Halfling-like race,
 // a stat that grants an Internal `Default` chain (as the RSRD stats do),
 // a subrace chosen as an Internal ability, a Wizard class, and feats whose
-// BONUS:VAR carry the PRE kinds the review named.
+// BONUS:VAR carry the PRE kinds the review named. Each BONUS:VAR's variable
+// is DEFINEd on its object, as Java adds a BONUS:VAR only to a defined one
+// (FP-74, the pf_Rogue leadership check).
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -51,7 +53,7 @@ Smallfolk\tSIZE:S\tMOVE:Walk,20\tAUTO:LANG|Common|Halfling
 Plainfolk\tSIZE:M\tMOVE:Walk,30\tAUTO:LANG|Common
 ''',
   'FILE_CLASS': '''
-CLASS:Wizard\tHD:4\tTYPE:Base.PC\tSPELLTYPE:Arcane\tBONUS:VAR|WizLvl|CL
+CLASS:Wizard\tHD:4\tTYPE:Base.PC\tSPELLTYPE:Arcane\tBONUS:VAR|WizLvl|CL	DEFINE:WizLvl|0
 ''',
   // No game mode is loaded, so the categories are defined here.
   'FILE_ABILITY_CATEGORY': '''
@@ -60,20 +62,20 @@ ABILITYCATEGORY:Internal	VISIBLE:NO	EDITABLE:NO	EDITPOOL:NO	CATEGORY:Internal
 ABILITYCATEGORY:Special Ability	VISIBLE:NO	EDITABLE:NO	EDITPOOL:NO	CATEGORY:Special Ability
 ''',
   'FILE_ABILITY': '''
-Default\tCATEGORY:Internal\tVISIBLE:NO\tABILITY:Special Ability|AUTOMATIC|Keen Eyes\tBONUS:VAR|DefaultSeen|1
-Keen Eyes\tCATEGORY:Special Ability\tBONUS:VAR|KeenEyes|1
-Stout Traits\tCATEGORY:Internal\tBONUS:VAR|StoutTraits|1\tDEFINE:SizeUp|0\tBONUS:VAR|NatArmor|2|PREVARGTEQ:SizeUp,1\tBONUS:VAR|TraitEcho|1|PREVARGTEQ:StoutTraits,1
-Stonesense\tCATEGORY:Special Ability\tBONUS:VAR|Stonesense|1
-Deep Sight\tCATEGORY:Special Ability\tBONUS:VAR|DeepSight|1
+Default\tCATEGORY:Internal\tVISIBLE:NO\tABILITY:Special Ability|AUTOMATIC|Keen Eyes\tBONUS:VAR|DefaultSeen|1	DEFINE:DefaultSeen|0
+Keen Eyes\tCATEGORY:Special Ability\tBONUS:VAR|KeenEyes|1	DEFINE:KeenEyes|0
+Stout Traits\tCATEGORY:Internal\tBONUS:VAR|StoutTraits|1\tDEFINE:SizeUp|0\tBONUS:VAR|NatArmor|2|PREVARGTEQ:SizeUp,1\tBONUS:VAR|TraitEcho|1|PREVARGTEQ:StoutTraits,1	DEFINE:StoutTraits|0	DEFINE:NatArmor|0	DEFINE:TraitEcho|0
+Stonesense\tCATEGORY:Special Ability\tBONUS:VAR|Stonesense|1	DEFINE:Stonesense|0
+Deep Sight\tCATEGORY:Special Ability\tBONUS:VAR|DeepSight|1	DEFINE:DeepSight|0
 Stoutling ~ Hill\tCATEGORY:Internal\tABILITY:Special Ability|AUTOMATIC|Hill Hardiness
-Hill Hardiness\tCATEGORY:Special Ability\tVISION:Low-Light|Blindsense (30')\tBONUS:VAR|HillHardiness|1
+Hill Hardiness\tCATEGORY:Special Ability\tVISION:Low-Light|Blindsense (30')\tBONUS:VAR|HillHardiness|1	DEFINE:HillHardiness|0
 ''',
   'FILE_FEAT': '''
 Stout Endurance\tCATEGORY:FEAT
-Arcane Knack\tCATEGORY:FEAT\tBONUS:VAR|ArcaneKnack|1|PRECLASS:1,Wizard=1
-Wizard Focus\tCATEGORY:FEAT\tBONUS:VAR|WizFocus|1|PREVARGTEQ:WizLvl,2
-Stout Echo\tCATEGORY:FEAT\tBONUS:VAR|StoutEcho|1|PREABILITY:1,CATEGORY=Internal,Stout Traits
-Stone Echo\tCATEGORY:FEAT\tBONUS:VAR|StoneEcho|1|PREABILITY:1,CATEGORY=Special Ability,Stonesense
+Arcane Knack\tCATEGORY:FEAT\tBONUS:VAR|ArcaneKnack|1|PRECLASS:1,Wizard=1	DEFINE:ArcaneKnack|0
+Wizard Focus\tCATEGORY:FEAT\tBONUS:VAR|WizFocus|1|PREVARGTEQ:WizLvl,2	DEFINE:WizFocus|0
+Stout Echo\tCATEGORY:FEAT\tBONUS:VAR|StoutEcho|1|PREABILITY:1,CATEGORY=Internal,Stout Traits	DEFINE:StoutEcho|0
+Stone Echo\tCATEGORY:FEAT\tBONUS:VAR|StoneEcho|1|PREABILITY:1,CATEGORY=Special Ability,Stonesense	DEFINE:StoneEcho|0
 ''',
 };
 
