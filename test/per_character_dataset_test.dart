@@ -324,9 +324,27 @@ void main() {
     expect(sam.getBABInt(), 3);
 
     // Campaigns missing here: no set, not Alice's of the same game mode, and
-    // the save keeps the file's own campaign.
-    await tester.runAsync(() => frame.openCharacterForTest(monaFile.path,
-        {'gameMode': 'FP47A', 'campaigns': 'Missing Book'}));
+    // the save keeps the file's own campaign. Since FP-58 the open flow asks
+    // first; "Open anyway" is this case. The start list (opened 300 ms after
+    // start) is closed first, so it does not cover the question.
+    await tester.pump(const Duration(milliseconds: 400));
+    tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+    await tester.pump(const Duration(milliseconds: 500));
+    late Future<void> open;
+    await tester.runAsync(() async {
+      open = frame.openCharacterForTest(monaFile.path,
+          {'gameMode': 'FP47A', 'campaigns': 'Missing Book'});
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    final question = find.byKey(const Key('missing_sources_dialog'));
+    expect(question, findsOneWidget);
+    await tester.tap(find.descendant(of: question, matching: find.text('Open anyway')));
+    await tester.pump();
+    await tester.runAsync(() => open.timeout(const Duration(seconds: 30)));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
     final mona = currentCharacter.value as CharacterFacadeImpl;
     expect(mona.getNameRef().get(), 'Mona');
     expect(dataSetFor(mona), isNull);
