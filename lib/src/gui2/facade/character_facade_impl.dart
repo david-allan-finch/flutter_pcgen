@@ -2878,7 +2878,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       String _classSpellType(dynamic cls) {
         try {
           final st = (cls as dynamic).getSpellType() as String? ?? '';
-          if (st.isEmpty) return '';
+          if (st.isEmpty || st.toUpperCase() == 'NONE') return '';
           final types = (cls as dynamic)
               .getSafeListFor(ListKey.getConstant<String>('TYPE')) as List?;
           if (types != null) {

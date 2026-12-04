@@ -18,7 +18,7 @@ class PCCasterLevelTotalTermEvaluator extends BasePCTermEvaluator implements Ter
   double? resolveWithSpell(dynamic pc, dynamic aSpell) {
     int iLev = 0;
     for (final pcClass in pc.getDisplay().getClassSet()) {
-      if (pcClass.getSpellType() != 'NONE') {
+      if ((pcClass.getSpellType() as String).toUpperCase() != 'NONE') {
         final classKey = pcClass.getKeyName() as String;
         final pcBonus = (pc.getTotalBonusTo('PCLEVEL', classKey) as num).toInt();
         final castBonus = (pc.getTotalBonusTo('CASTERLEVEL', classKey) as num).toInt();

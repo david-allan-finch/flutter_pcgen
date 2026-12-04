@@ -20,9 +20,11 @@ bool judge(String pre, Map<String, double> vars) =>
 
 /// Base size and age set only (FP-64 rework).
 class _Body implements PrereqContext {
-  _Body({this.baseSizeKey = 'M', this.ageSetIndex = 0, this.names = const {}});
+  _Body({this.baseSizeKey = 'M', this.sizeKey = 'M', this.ageSetIndex = 0, this.names = const {}});
   @override
   final String baseSizeKey;
+  @override
+  final String sizeKey;
   @override
   final int ageSetIndex;
   final Map<String, int> names;
@@ -138,6 +140,16 @@ void main() {
       expect(_judgeBody('PREBASESIZEGT:Medium', _Body(baseSizeKey: 'Large')), isTrue);
       expect(_judgeBody('PREBASESIZELT:Large', _Body(baseSizeKey: 'S')), isTrue);
       expect(_judgeBody('PREBASESIZEEQ:Colossal', _Body(baseSizeKey: 'H')), isFalse);
+    });
+    test('FP-68 point 8: PRESIZE by size order, names or letters', () {
+      expect(_judgeBody('PRESIZEEQ:Medium', _Body()), isTrue);
+      expect(_judgeBody('PRESIZEEQ:M', _Body(sizeKey: 'Medium')), isTrue);
+      expect(_judgeBody('PRESIZEEQ:Large', _Body()), isFalse);
+      expect(_judgeBody('PRESIZENEQ:Medium', _Body()), isFalse);
+      expect(_judgeBody('PRESIZENEQ:Small', _Body()), isTrue);
+      expect(_judgeBody('PRESIZEGT:Small', _Body()), isTrue);
+      expect(_judgeBody('PRESIZEGT:Medium', _Body()), isFalse);
+      expect(_judgeBody('PRESIZELT:Huge', _Body(sizeKey: 'L')), isTrue);
     });
     test('age set: PREAGESET is index >= the named set', () {
       final names = {'Youth': 1, 'Adult': 2, 'Venerable': 5};

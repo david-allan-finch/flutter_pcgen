@@ -74,6 +74,10 @@ class FormulaContext {
     }
 
     // Total level aliases
+    // FP-68: CL in a class's own bonus is that class's level (Java's CL
+    // term); before it was the total level, so a Wizard 2 / Cleric 1 had
+    // BONUS:CASTERLEVEL|Wizard|CL = 3. Outside a class it stays the total.
+    if (upper == 'CL' && currentClassLevel > 0) return currentClassLevel.toDouble();
     if (upper == 'TL' || upper == 'CL' || upper == 'HD' || upper == 'ECL') {
       return totalLevel.toDouble();
     }

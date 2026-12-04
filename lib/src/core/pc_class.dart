@@ -183,7 +183,20 @@ class PCClass extends PObject {
 
   String? getAbbrev() => getString(StringKey.abbKr);
 
-  String getSpellType() => getSafeString(StringKey.listtype);
+  /// The class's spell type (FP-68): `FACT:SpellType|Arcane` (or the
+  /// SPELLTYPE fact), else Java's "None". Before, it read the CSKILL string
+  /// (StringKey.listtype holds that), so every class with class skills was a
+  /// "spellcaster" of type "Concentration|Craft|...".
+  String getSpellType() {
+    try {
+      final l = getSafeListFor(ListKey.getConstant<String>('SPELL_TYPE'));
+      for (final t in l) {
+        final s = t.toString().trim();
+        if (s.isNotEmpty) return s;
+      }
+    } catch (_) {}
+    return 'None';
+  }
 
   /// Returns the abbreviated spell base stat (e.g., "INT", "WIS").
   String getSpellBaseStat() {

@@ -80,11 +80,14 @@ class ParsedPrereq {
       case 'PREVISION':       result = _evalPreVision(ctx); break;
       case 'PRETEMPLATE':     result = _evalPreTemplate(ctx); break;
       case 'PREWEAPONPROF':   result = _evalPreWeaponProf(ctx); break;
-      case 'PRESIZEEQ':       result = _evalPreSize(ctx, (a, b) => a == b); break;
+      // FP-68 point 8: EQ and NEQ by size order too, so PRESIZEEQ:Medium
+      // matches M (they compared the raw strings).
+      case 'PRESIZEEQ':       result = _evalPreSize(ctx, (a, b) => _sizeOrdinal(a) == _sizeOrdinal(b)); break;
+      case 'PRESIZEGT':       result = _evalPreSize(ctx, (a, b) => _sizeOrdinal(a) >  _sizeOrdinal(b)); break;
       case 'PRESIZEGTEQ':     result = _evalPreSize(ctx, (a, b) => _sizeOrdinal(a) >= _sizeOrdinal(b)); break;
       case 'PRESIZELT':       result = _evalPreSize(ctx, (a, b) => _sizeOrdinal(a) <  _sizeOrdinal(b)); break;
       case 'PRESIZELTEQ':     result = _evalPreSize(ctx, (a, b) => _sizeOrdinal(a) <= _sizeOrdinal(b)); break;
-      case 'PRESIZENEQ':      result = _evalPreSize(ctx, (a, b) => a != b); break;
+      case 'PRESIZENEQ':      result = _evalPreSize(ctx, (a, b) => _sizeOrdinal(a) != _sizeOrdinal(b)); break;
       case 'PRERACETYPE':     result = _evalPreRaceType(ctx); break;
       case 'PRECHECK':
       case 'PRECHECKBASE':    result = _evalPreCheck(ctx); break;
