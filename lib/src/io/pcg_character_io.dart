@@ -868,6 +868,15 @@ class PCGCharacterIO {
     // Only process entries whose ID is a direct child of the active CALCEQUIPSET.
     EquipSets.afterRead(data, readEquipSets, calcEquipSet);
 
+    // FP-68 review F1: with every SPELLBOOK line read, a book that is not a
+    // prepared list (TYPE:1, 3, 4 or "Innate") is kept apart.
+    final prepared = data['preparedSpells'] as List;
+    final other = [for (final sp in prepared) if (sp is Map && !isPreparedBook(data, sp['book'] as String? ?? '')) sp];
+    if (other.isNotEmpty) {
+      prepared.removeWhere(other.contains);
+      ((data['bookSpells'] ??= <dynamic>[]) as List).addAll(other);
+    }
+
     final character = CharacterFacadeImpl(data);
     if (dataset != null) character.restoreFromDataset(dataset);
     // The equipped state as built from the active set; a save writes the
@@ -1401,13 +1410,38 @@ class PCGCharacterIO {
       if (featList.isNotEmpty) 'featList': featList,
       if (source.isNotEmpty) 'source': source,
     };
-    // The default book (Known Spells) is the known list; any other book
-    // (a Wizard's spellbook, a Cleric's "Prepared") is a prepared list.
+    // The default book (Known Spells) is the known list; a prepared list
+    // (SPELLBOOK TYPE:2, or a book with no SPELLBOOK line) is a prepared
+    // one; a spell book (TYPE:3), an innate list (TYPE:4, or "Innate") or
+    // another known list (TYPE:1) is kept apart and written back as read
+    // (review F1: Java's sample PCGs have TYPE:3 and TYPE:4 books).
+    // (Sorted out once every SPELLBOOK line is read, at the end of read.)
     if (book == defaultSpellBook) {
       (data['knownSpells'] as List).add(spell);
     } else {
       (data['preparedSpells'] as List).add(spell);
     }
+  }
+
+  /// The TYPE of [book] from its SPELLBOOK line (Java SpellBook: 1 known
+  /// spells, 2 prepared list, 3 spell book, 4 innate), null when it has none.
+  static int? spellBookType(Map<String, dynamic> data, String book) {
+    for (final l in (data['spellBooks'] as List? ?? const [])) {
+      final parts = l.toString().split('|');
+      if (parts.first != book) continue;
+      for (final p in parts.skip(1)) {
+        if (p.toUpperCase().startsWith('TYPE:')) return int.tryParse(p.substring(5).trim());
+      }
+    }
+    return null;
+  }
+
+  /// Whether [book] is a prepared list: SPELLBOOK TYPE:2, or no SPELLBOOK
+  /// line (the writer gives it TYPE:2); never the default or "Innate".
+  static bool isPreparedBook(Map<String, dynamic> data, String book) {
+    if (book == defaultSpellBook || book == 'Innate') return false;
+    final t = spellBookType(data, book);
+    return t == null || t == 2;
   }
 
   /// Java's default spell book (Globals.getDefaultSpellBook, the game
@@ -1428,6 +1462,7 @@ class PCGCharacterIO {
     final spells = <Map>[
       for (final s in (data['knownSpells'] as List? ?? const [])) if (s is Map) s,
       for (final s in (data['preparedSpells'] as List? ?? const [])) if (s is Map) s,
+      for (final s in (data['bookSpells'] as List? ?? const [])) if (s is Map) s,
     ];
     for (final s in spells) {
       final b = s['book'] as String? ?? defaultSpellBook;

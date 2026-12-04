@@ -35,7 +35,10 @@ Plainfolk\tSIZE:M\tMOVE:Walk,30\tABILITY:Special Ability|AUTOMATIC|Ray Knack\tAB
 CLASS:Wizard\tHD:4\tTYPE:Base.PC\tFACT:SpellType|Arcane\tSPELLSTAT:WIS\tBONUS:CASTERLEVEL|Wizard|CL\tBONUS:SAVE|BASE.Will|CL/2+2\tBONUS:SAVE|BASE.Fortitude,BASE.Reflex|CL/3
 CLASS:Cleric\tHD:8\tTYPE:Base.PC\tFACT:SpellType|Divine\tSPELLSTAT:WIS\tBONUS:CASTERLEVEL|Cleric|CL\tBONUS:SAVE|BASE.Fortitude,BASE.Will|CL/2+2\tBONUS:SAVE|BASE.Reflex|CL/3
 CLASS:Sorcerer\tHD:4\tTYPE:Base.PC\tFACT:SpellType|Arcane\tSPELLSTAT:WIS
+1\tCAST:5,3
 CLASS:Fighter\tHD:10\tTYPE:Base.PC\tBONUS:SAVE|BASE.Fortitude|CL/2+2\tBONUS:SAVE|BASE.Reflex,BASE.Will|CL/3
+CLASS:Warden\tHD:10\tTYPE:Base.PC\tFACT:SpellType|Divine\tSPELLSTAT:WIS\tBONUS:CASTERLEVEL|Warden|CL/2|PRECLASS:1,Warden=4
+4\tCAST:0,1
 ''',
   'FILE_ABILITY_CATEGORY': '''
 ABILITYCATEGORY:FEAT\tVISIBLE:YES\tEDITABLE:YES\tEDITPOOL:YES\tCATEGORY:FEAT
@@ -48,6 +51,8 @@ PC Knack\tCATEGORY:Special Ability
   'FILE_FEAT': '''
 Arcane Boost\tCATEGORY:FEAT\tBONUS:CASTERLEVEL|TYPE.Arcane|1
 Caster Echo\tCATEGORY:FEAT\tBONUS:VAR|CasterEcho|1|PRECLASS:1,SPELLCASTER.Arcane=2\tDEFINE:CasterEcho|0
+First Circle\tCATEGORY:FEAT\tBONUS:VAR|FirstCircle|1|PRECLASS:1,SPELLCASTER=1\tDEFINE:FirstCircle|0
+Third Circle\tCATEGORY:FEAT\tBONUS:VAR|ThirdCircle|1|PRECLASS:1,SPELLCASTER=3\tDEFINE:ThirdCircle|0
 ''',
 };
 
@@ -161,6 +166,47 @@ void main() {
       expect(v(make({'Wizard': 1}, feats: ['Caster Echo']), 'CasterEcho'), 0);
       expect(v(make({'Wizard': 2}, feats: ['Caster Echo']), 'CasterEcho'), 1);
       expect(v(make({'Cleric': 4}, feats: ['Caster Echo']), 'CasterEcho'), 0);
+    });
+    test('review F2: SPELLCASTER is the caster level, as Java isSpellCaster '
+        '(a Paladin-like Warden, CASTERLEVEL CL/2 from level 4)', () {
+      double first(Map<String, int> l) => v(make(l, feats: ['First Circle']), 'FirstCircle');
+      double third(Map<String, int> l) => v(make(l, feats: ['Third Circle']), 'ThirdCircle');
+      expect(first({'Warden': 2}), 0, reason: 'casts nothing yet: caster level 0');
+      expect(first({'Warden': 4}), 1, reason: 'caster level 4/2 = 2');
+      expect(third({'Warden': 4}), 0, reason: 'caster level 2, not the class level 4');
+      expect(third({'Warden': 6}), 1);
+      expect(third({'Wizard': 3}), 1);
+      expect(first({'Sorcerer': 1}), 1, reason: 'no CASTERLEVEL bonus, casts level 0: the class level');
+      expect(first({'Fighter': 5}), 0);
+    });
+    test('review F2: after the bonus pass too (the shown grants)', () {
+      final c = make({'Warden': 4});
+      expect(v(c, 'CL.SPELLCASTER'), 2);
+      expect(v(c, 'CL.SPELLCASTER.DIVINE'), 2);
+      expect(v(make({'Warden': 2}), 'CL.SPELLCASTER'), 0);
+    });
+  });
+
+  group('review N3: prepared spells through the facade', () {
+    test('prepare and unprepare mark the character changed', () {
+      final c = make({'Sorcerer': 1})..setModified(false);
+      c.prepareSpell(name: 'Sleep', cls: 'Sorcerer', level: 1);
+      expect(c.isDirty(), isTrue);
+      expect(c.getPreparedCount(cls: 'Sorcerer', level: 1), 1);
+      c.setModified(false);
+      c.unprepareSpell(name: 'Sleep', cls: 'Sorcerer', level: 1);
+      expect(c.isDirty(), isTrue);
+      expect(c.getPreparedTree(), isEmpty);
+    });
+    test('spells per day: the CAST row plus SPELLSTAT bonus spells (WIS 10 none; '
+        'WIS 14, mod +2: one each at levels 1 and 2)', () {
+      final c = make({'Sorcerer': 1});
+      expect(c.getSpellsPerDay('Sorcerer'), [5, 3]);
+      final wis = ds.stats.firstWhere((s) => s.getAbb() == 'WIS');
+      c.setScoreBase(wis, 14);
+      c.rebuildBonuses(ds);
+      expect(c.getSpellsPerDay('Sorcerer'), [5, 4]);
+      expect(c.getSpellsPerDay('Wizard'), isEmpty, reason: 'not taken');
     });
   });
 }

@@ -3,7 +3,7 @@
 // TIMES for a spell already on the list, one less on remove, gone at zero;
 // the PCG writes what was prepared, with a SPELLBOOK line for a new list.
 // Strings only: nothing is saved to disk.
-import 'package:flutter_pcgen/src/gui2/tabs/prepared_spells.dart';
+import 'package:flutter_pcgen/src/core/spell/prepared_spells.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_test/flutter_test.dart';
 

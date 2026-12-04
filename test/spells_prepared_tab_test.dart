@@ -83,5 +83,6 @@ void main() {
     expect(find.text('x2'), findsNothing);
     expect(find.text('Level 1  (1 of 1 per day)'), findsOneWidget);
     expect((c.toJson()['preparedSpells'] as List).single['times'], 1);
+    expect(c.isDirty(), isTrue, reason: 'review N3: a change asks to be saved');
   });
 }

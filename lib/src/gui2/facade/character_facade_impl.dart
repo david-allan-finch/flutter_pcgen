@@ -19,6 +19,7 @@
 
 import 'dart:math';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_pcgen/src/core/spell/prepared_spells.dart' as prep;
 import 'package:flutter_pcgen/src/io/equip_sets.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
@@ -195,6 +196,66 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   void setModified(bool modified) {
     _data['modified'] = modified;
     notifyListeners();
+  }
+
+  // ---- Prepared spells (FP-68 point 3, review N3) -------------------------
+
+  /// Prepares [name] (a [level] spell of [cls]) once more on the prepared
+  /// list [book] (Java SpellSupportFacadeImpl.addPreparedSpell), and marks
+  /// the character changed.
+  void prepareSpell({required String name, String? key, required String cls,
+      required int level, String book = prep.defaultPreparedBook}) {
+    prep.prepareSpell(_data, name: name, key: key, cls: cls, level: level, book: book);
+    setModified(true);
+  }
+
+  /// Takes one preparation off (Java removePreparedSpell); marks changed.
+  void unprepareSpell({required String name, required String cls,
+      required int level, String book = prep.defaultPreparedBook}) {
+    prep.unprepareSpell(_data, name: name, cls: cls, level: level, book: book);
+    setModified(true);
+  }
+
+  /// The prepared lists (SPELLBOOK TYPE:2 only, review F1) as list → class
+  /// → spell level → entries.
+  Map<String, Map<String, Map<int, List<Map<String, dynamic>>>>> getPreparedTree() =>
+      prep.preparedTree(_data);
+
+  /// How many [level] spells of [cls] are prepared on [book] (TIMES summed).
+  int getPreparedCount({required String cls, required int level,
+      String book = prep.defaultPreparedBook}) =>
+      prep.preparedCount(_data, cls: cls, level: level, book: book);
+
+  /// The spells per day of the class [classKeyOrName] by spell level: its
+  /// CAST row at its level, plus the bonus spells of its SPELLSTAT (D&D's
+  /// rule: at spell level L ≥ 1, one more when the modifier is at least L,
+  /// and one more per 4 over that). Moved here from the spell tab (review
+  /// N3). Empty for a class not taken or with no CAST row.
+  List<int> getSpellsPerDay(String classKeyOrName) {
+    final ds = _dataset;
+    if (ds is! DataSet) return const [];
+    PCClass? cls;
+    for (final c in ds.classes) {
+      if (c.getKeyName() == classKeyOrName || c.getDisplayName() == classKeyOrName) cls = c;
+    }
+    if (cls == null) return const [];
+    var lvl = 0;
+    for (final l in (_data['classLevels'] as List? ?? const [])) {
+      if (l is Map && l['classKey'] == cls.getKeyName()) lvl++;
+    }
+    if (lvl == 0) return const [];
+    final out = List<int>.from(cls.getSpellsPerDayAt(lvl));
+    final statAbb = cls.getSpellStat().toUpperCase();
+    var mod = 0;
+    for (final s in ds.stats) {
+      if (s.getKeyName().toUpperCase() == statAbb || s.getAbb().toUpperCase() == statAbb) {
+        mod = getModTotal(s);
+      }
+    }
+    for (var sl = 1; sl < out.length; sl++) {
+      if (mod >= sl) out[sl] += (mod - sl) ~/ 4 + 1;
+    }
+    return out;
   }
 
   // ---- Race ---------------------------------------------------------------
@@ -2460,6 +2521,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     }
     // FP-68: class levels for PRECLASS, as Java's PreClassTester reads them.
     final clVars = _classLevelVars(dataset, counts);
+    if (dataset is DataSet) {
+      final plain = Map<String, double>.of(clVars);
+      clVars.addAll(_spellcasterVars(dataset, counts,
+          (cat, key) => _classCasterBonus(dataset, counts, plain, cat, key)));
+    }
     // Collect class-specific bonuses separately — to be applied below with
     // per-class level context.
     final classBonuses = <String, List<ParsedBonus>>{}; // classKey → bonuses
@@ -3027,6 +3093,15 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // of advancements per type up to the character's level in that class, then
     // find the best matching spellcasting class and add CASTERLEVEL bonuses.
     _applySpellcasterAdvancements(dataset, counts);
+
+    // FP-68 review F2: CL.SPELLCASTER* again from the whole pass's
+    // CASTERLEVEL and PCLEVEL totals, for every PRE judged after it.
+    final vars = _data['charVariables'];
+    if (vars is Map) {
+      vars.removeWhere((k, _) => k.toString().toUpperCase().startsWith('CL.SPELLCASTER'));
+      vars.addAll(_spellcasterVars(dataset, counts,
+          (cat, key) => _bonusAcc.total(cat, key.toUpperCase())));
+    }
 
     _bonusDirty = false;
     _shownGrantedCache = null;
@@ -3861,23 +3936,97 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
             best('CL.TYPE.${t.toString().toUpperCase()}', lvl);
           }
         } catch (_) {}
-        var st = '';
-        try {
-          st = ((cls as dynamic).getSpellType() as String? ?? '').trim();
-        } catch (_) {}
-        if (st.isEmpty || st.toUpperCase() == 'NONE') continue;
-        best('CL.SPELLCASTER', lvl);
-        best('CL.SPELLCASTER.${st.toUpperCase()}', lvl);
-        try {
-          final types = ((cls as dynamic).getSafeListFor(ListKey.getConstant<String>('TYPE')) as List?) ?? const [];
-          for (final t in types) {
-            final u = t.toString().toUpperCase();
-            if (u == 'ARCANE' || u == 'DIVINE' || u == 'PSIONIC') best('CL.SPELLCASTER.$u', lvl);
-          }
-        } catch (_) {}
       }
     } catch (_) {}
     return out;
+  }
+
+  /// FP-68 review F2: `CL.SPELLCASTER` and `CL.SPELLCASTER.<spell type>`
+  /// for PRECLASS, as Java's PlayerCharacter.isSpellCaster: per class taken
+  /// (of that spell type, FACT:SpellType), its CASTERLEVEL bonus to the
+  /// class; only when that is 0 and the character casts that spell type at
+  /// spell level 0 or 1 (canCastSpellTypeLevel), the class level; plus its
+  /// PCLEVEL bonus. The highest per name, as PRECLASS asks whether one class
+  /// reaches the level. A 3.5e Paladin 4 (`CASTERLEVEL|Paladin|CL/2`) is 2;
+  /// a Paladin 1-3 casts nothing, so 0. [bonus] gives a bonus total to a
+  /// class key: the class objects' own bonuses during the bonus pass, the
+  /// whole pass after it.
+  static Map<String, double> _spellcasterVars(dynamic dataset, Map<String, int> counts,
+      double Function(String category, String classKey) bonus) {
+    final out = <String, double>{};
+    final taken = <dynamic>[];
+    try {
+      for (final cls in (dataset as dynamic).classes as List? ?? const []) {
+        if ((counts[(cls as dynamic).getKeyName() as String? ?? ''] ?? 0) > 0) taken.add(cls);
+      }
+    } catch (_) {}
+    String spellType(dynamic c) {
+      try {
+        final t = ((c as dynamic).getSpellType() as String? ?? '').trim();
+        return t.toUpperCase() == 'NONE' ? '' : t;
+      } catch (_) {
+        return '';
+      }
+    }
+    List<int> row(dynamic c, int lvl, bool known) {
+      for (var k = lvl; k >= 1; k--) {
+        final r = (known ? (c as dynamic).getKnownSlotsAt(k) : (c as dynamic).getCastSlotsAt(k)) as List<int>;
+        if (r.isNotEmpty) return r;
+      }
+      return const [];
+    }
+    bool canCast(String type) {
+      if (type.isEmpty) return false;
+      for (final c in taken) {
+        if (spellType(c).toUpperCase() != type.toUpperCase()) continue;
+        final lvl = counts[(c as dynamic).getKeyName() as String] ?? 0;
+        for (final r in [row(c, lvl, false), row(c, lvl, true)]) {
+          for (var i = 0; i < r.length && i < 2; i++) {
+            if (r[i] >= 1) return true;
+          }
+        }
+      }
+      return false;
+    }
+    void best(String k, int v) {
+      if ((out[k] ?? 0) < v) out[k] = v.toDouble();
+    }
+    for (final c in taken) {
+      final key = (c as dynamic).getKeyName() as String;
+      final st = spellType(c);
+      var cl = bonus('CASTERLEVEL', key).truncate();
+      if (cl == 0 && canCast(st)) cl = counts[key] ?? 0;
+      cl += bonus('PCLEVEL', key).truncate();
+      best('CL.SPELLCASTER', cl);
+      if (st.isNotEmpty) best('CL.SPELLCASTER.${st.toUpperCase()}', cl);
+    }
+    return out;
+  }
+
+  /// The CASTERLEVEL and PCLEVEL bonuses the taken classes' own objects give
+  /// [classKey], each in its class's level context and judged against the
+  /// class levels [clVars] (the Paladin's `PRECLASS:1,Paladin=4`): what
+  /// [_spellcasterVars] reads during the bonus pass, before the totals exist.
+  double _classCasterBonus(DataSet ds, Map<String, int> counts, Map<String, double> clVars,
+      String category, String classKey) {
+    var total = 0.0;
+    final ctx = _grantCtxWith(ds, const {}, variables: clVars);
+    for (final cls in ds.classes) {
+      final lvl = counts[cls.getKeyName()] ?? 0;
+      if (lvl <= 0) continue;
+      final fctx = FormulaContext(
+        statMods: const {}, statScores: const {},
+        totalLevel: counts.values.fold(0, (a, b) => a + b),
+        currentClassLevel: lvl,
+      );
+      for (final b in cls.getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'))) {
+        if (b.category.toUpperCase() != category) continue;
+        if (!b.targets.any((t) => t.toUpperCase() == classKey.toUpperCase())) continue;
+        if (!b.checkPrereqs(ctx)) continue;
+        total += b.evaluate(fctx);
+      }
+    }
+    return total;
   }
 
   /// The character's variables, upper-case names (from the bonus pass).

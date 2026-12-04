@@ -6,7 +6,7 @@ import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/spell/spell.dart';
 import 'package:flutter_pcgen/src/core/spell/spell_lists.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
-import 'package:flutter_pcgen/src/gui2/tabs/prepared_spells.dart';
+import 'package:flutter_pcgen/src/core/spell/prepared_spells.dart';
 
 // ---------------------------------------------------------------------------
 // Colours used to distinguish spell classes in the tree
@@ -268,10 +268,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
 
   void _prepare(dynamic character, String name, String? key, String cls, int level) {
     try {
-      final data = (character as dynamic).toJson() as Map<String, dynamic>;
-      prepareSpell(data, name: name, key: key, cls: cls, level: level);
-      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-      currentCharacter.notifyListeners();
+      (character as dynamic).prepareSpell(name: name, key: key, cls: cls, level: level);
       setState(() {});
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text('Prepared $name ($cls)'),
@@ -282,14 +279,11 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
 
   void _unprepare(dynamic character, Map<String, dynamic> sp) {
     try {
-      final data = (character as dynamic).toJson() as Map<String, dynamic>;
-      unprepareSpell(data,
+      (character as dynamic).unprepareSpell(
           name: sp['name'] as String? ?? '',
           cls: sp['class'] as String? ?? '',
           level: (sp['level'] as num?)?.toInt() ?? 0,
           book: sp['book'] as String? ?? defaultPreparedBook);
-      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-      currentCharacter.notifyListeners();
       setState(() {});
     } catch (_) {}
   }
@@ -298,21 +292,10 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
     if (character == null) {
       return const Center(child: Text('No character selected.'));
     }
-    Map<String, dynamic> data = {};
-    try { data = (character as dynamic).toJson() as Map<String, dynamic>; } catch (_) {}
-    final tree = preparedTree(data);
+    final c = character as dynamic;
+    final Map<String, Map<String, Map<int, List<Map<String, dynamic>>>>> tree = c.getPreparedTree();
     final charClasses = _charSpellclasses(character, dataset);
-    final slots = {
-      for (final e in _computeSlotSummary(character, dataset, charClasses)) e.className: e.slots,
-    };
-    String classKeyOf(String name) =>
-        charClasses.where((c) => c.name == name || c.key == name).firstOrNull?.key ?? name;
-    List<int>? slotsOf(String cls) {
-      for (final c in charClasses) {
-        if (c.key == cls || c.name == cls) return slots[c.name];
-      }
-      return null;
-    }
+    List<int> slotsOf(String cls) => (c.getSpellsPerDay(cls) as List).cast<int>();
 
     if (tree.isEmpty) {
       return const Center(
@@ -349,10 +332,10 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
                   for (final lvl in (cls.value.keys.toList()..sort()))
                     _preparedLevelNode(
                       character, book.key, cls.key, lvl, cls.value[lvl]!,
-                      preparedCount(data, cls: cls.key, level: lvl, book: book.key),
+                      c.getPreparedCount(cls: cls.key, level: lvl, book: book.key) as int,
                       () {
-                        final s = slotsOf(classKeyOf(cls.key));
-                        return s != null && lvl < s.length ? s[lvl] : null;
+                        final s = slotsOf(cls.key);
+                        return lvl < s.length ? s[lvl] : null;
                       }(),
                       _classColorFor(charClasses, cls.key, ci),
                     ),
@@ -402,15 +385,12 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
 
   void _prepareMore(dynamic character, Map<String, dynamic> sp) {
     try {
-      final data = (character as dynamic).toJson() as Map<String, dynamic>;
-      prepareSpell(data,
+      (character as dynamic).prepareSpell(
           name: sp['name'] as String? ?? '',
           key: sp['key'] as String?,
           cls: sp['class'] as String? ?? '',
           level: (sp['level'] as num?)?.toInt() ?? 0,
           book: sp['book'] as String? ?? defaultPreparedBook);
-      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-      currentCharacter.notifyListeners();
       setState(() {});
     } catch (_) {}
   }
@@ -816,17 +796,13 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
     for (final sc in charClasses) {
       final cls = dataset.classes.where((c) => c.getKeyName() == sc.key).firstOrNull;
       if (cls == null) continue;
-      final baseSlots = cls.getSpellsPerDayAt(sc.level);
-      if (baseSlots.isEmpty) continue;
+      // FP-68 review N3: worked out in the facade.
+      final totalSlots = ((character as dynamic).getSpellsPerDay(sc.key) as List).cast<int>();
+      if (totalSlots.isEmpty) continue;
 
       final spellStat = cls.getSpellStat();
       final statScore = (statScores[spellStat] as num?)?.toInt() ?? 10;
       final statMod   = ((statScore - 10) / 2).floor().clamp(0, 10);
-
-      final totalSlots = List<int>.from(baseSlots);
-      for (int sl = 1; sl <= statMod && sl < totalSlots.length; sl++) {
-        if (totalSlots[sl] > 0) totalSlots[sl]++;
-      }
 
       int cl = sc.level;
       try {

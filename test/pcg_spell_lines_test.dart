@@ -29,7 +29,8 @@ void main() {
     ].join('\n'));
     final j = c.toJson();
     expect((j['knownSpells'] as List).length, 1);
-    expect((j['preparedSpells'] as List).length, 4);
+    expect((j['preparedSpells'] as List).length, 2, reason: 'review F1: the TYPE:3 Travel Book is no prepared list');
+    expect((j['bookSpells'] as List).length, 2);
     final out = PCGCharacterIO.write(c).split(RegExp(r'\r?\n'));
     final spellBlock = out.where((l) => l.startsWith('SPELLBOOK:') || l.startsWith('SPELLNAME:')).toList();
     expect(spellBlock, _lines);
@@ -44,5 +45,25 @@ void main() {
     ].join('\n'));
     final out = PCGCharacterIO.write(c).split(RegExp(r'\r?\n'));
     expect(out.where((l) => l.startsWith('SPELLBOOK:')), ['SPELLBOOK:Prepared|TYPE:2']);
+  });
+
+  test('review F1: a spell book (TYPE:3) and an innate list (TYPE:4) are not '
+      'prepared lists; their lines are written back unchanged', () {
+    const lines = [
+      'SPELLBOOK:PDA (Satellite Datalink Gadget)|TYPE:3',
+      'SPELLBOOK:Class|TYPE:4',
+      'SPELLNAME:Fireball|TIMES:1|CLASS:Wizard|BOOK:Class|SPELLLEVEL:3|SOURCE:[TYPE:CLASS|NAME:Wizard]',
+      'SPELLNAME:Light|TIMES:1|CLASS:Wizard|BOOK:PDA (Satellite Datalink Gadget)|SPELLLEVEL:0|SOURCE:[TYPE:CLASS|NAME:Wizard]',
+    ];
+    final c = PCGCharacterIO.read([
+      'PCGVERSION:2.0',
+      'CHARACTERNAME:Book Test',
+      'CLASS:Wizard|LEVEL:5',
+      ...lines,
+    ].join('\n'));
+    expect(c.getPreparedTree(), isEmpty);
+    expect((c.toJson()['knownSpells'] as List), isEmpty);
+    final out = PCGCharacterIO.write(c).split(RegExp(r'\r?\n'));
+    expect(out.where((l) => l.startsWith('SPELLBOOK:') || l.startsWith('SPELLNAME:')), lines);
   });
 }
