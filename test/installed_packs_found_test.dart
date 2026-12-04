@@ -14,22 +14,27 @@ import 'dart:io';
 
 import 'package:archive/archive_io.dart';
 import 'package:flutter_pcgen/src/core/globals.dart';
+import 'package:flutter_pcgen/src/gui2/pc_gen_frame.dart' show missingSourcesNotOffered;
 import 'package:flutter_pcgen/src/gui2/startup/data_manager.dart';
+import 'package:flutter_pcgen/src/gui2/startup/pack_metadata.dart';
 import 'package:flutter_pcgen/src/persistence/campaign_file_loader.dart';
 import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
+import 'data_packs_screen_test.dart' show buildJavaDataSet;
+
 /// A .pcglst in [dir] holding one campaign keyed [key] under data/[folder].
-File buildPack(Directory dir, String id, String key, {String folder = 'fp69'}) {
+File buildPack(Directory dir, String id, String key,
+    {String folder = 'fp69', String mode = 'FP69'}) {
   final archive = Archive();
   void add(String name, String text) {
     final b = utf8.encode(text);
     archive.addFile(ArchiveFile(name, b.length, b));
   }
 
-  add('pack.json', jsonEncode({'id': id, 'name': key, 'version': '1.0.0', 'gameMode': 'FP69'}));
-  add('data/$folder/$id.pcc', 'CAMPAIGN:$key\nKEY:$key\nGAMEMODE:FP69\nCLASS:${id}_classes.lst\n');
+  add('pack.json', jsonEncode({'id': id, 'name': key, 'version': '1.0.0', 'gameMode': mode}));
+  add('data/$folder/$id.pcc', 'CAMPAIGN:$key\nKEY:$key\nGAMEMODE:$mode\nCLASS:${id}_classes.lst\n');
   add('data/$folder/${id}_classes.lst', 'CLASS:Packer\tHD:8\tTYPE:Base.PC\n');
   return File(p.join(dir.path, '$id.pcglst'))..writeAsBytesSync(ZipEncoder().encode(archive));
 }
@@ -99,6 +104,43 @@ void main() {
     final twins = Globals.getCampaignList().where((c) => c.getKeyName() == 'FP69 Twin Book').toList();
     expect(twins, hasLength(1));
     expect(p.isWithin(data.path, twins.single.getSourceUri()!.toFilePath()), isTrue);
+  });
+
+  test("Java's data set (.zip with install.lst): its data/ files are installed "
+      'and found; the rest is not installed', () async {
+    final zip = buildJavaDataSet(tmp, 'fp69j', 'FP69 Javan Book');
+    final meta = await DataManager().installFromFile(zip.path, onProgress: (_, __) {});
+    expect(meta.name, 'FP69 Javan Book');
+    expect(meta.description, contains('1 file(s) outside data/ are not'));
+    expect(File(p.join(docs.path, 'data', 'fp69j', 'fp69j.pcc')).existsSync(), isTrue);
+    expect(File(p.join(docs.path, 'outputsheets', 'fp69j.htm')).existsSync(), isFalse);
+    await CampaignFileLoader().run();
+    expect(keys(), contains('FP69 Javan Book'));
+    expect((await DataManager().getInstalledPacks()).map((x) => x.metadata.name),
+        contains('FP69 Javan Book'));
+  });
+
+  test('a zip with neither pack.json nor install.lst is refused, nothing written', () async {
+    final archive = Archive();
+    final b = utf8.encode('CAMPAIGN:Stray\n');
+    archive.addFile(ArchiveFile('data/stray/stray.pcc', b.length, b));
+    final zip = File(p.join(tmp.path, 'stray.zip'))..writeAsBytesSync(ZipEncoder().encode(archive));
+    await expectLater(DataManager().installFromFile(zip.path, onProgress: (_, __) {}),
+        throwsA(predicate((e) => '$e'.contains('install.lst'))));
+    expect(Directory(p.join(docs.path, 'data')).existsSync(), isFalse);
+  });
+
+  test("the question names the missing sources no catalogue pack holds", () {
+    const withContents = [
+      CatalogueEntry(
+        metadata: PackMetadata(id: 'x', name: 'X', version: '1', contents: ['Book One']),
+        url: 'https://example.invalid/x.pcglst',
+        sizeMb: '1',
+      ),
+    ];
+    expect(missingSourcesNotOffered(['book one', 'Book Two'], withContents), ['Book Two']);
+    expect(missingSourcesNotOffered(['Book One']), ['Book One'],
+        reason: 'the built-in catalogue lists no contents');
   });
 
   test('Android and iOS: the packs folder is @data itself, scanned once', () async {

@@ -161,8 +161,20 @@ class DataManager {
     await tmpFile.delete();
   }
 
-  // ── Install from local .pcglst file ──────────────────────────────────────
+  // ── Install from a local file ─────────────────────────────────────────────
 
+  /// The folder the campaign scan reads installed data from (FP-69): the
+  /// `data` folder of [baseDir].
+  static Future<String> get installedDataDir async =>
+      p.join((await baseDir).path, 'data');
+
+  /// Installs a data pack from a file (FP-69, as Java's Install Data):
+  /// - the port's .pcglst (pack.json; its system/ and data/ are extracted);
+  /// - Java's data set, a .zip or .pcz with an install.lst manifest: only its
+  ///   data/ entries are installed, into the packs folder's data folder (Java
+  ///   writes them to the data or vendor data folder; see FP-69's report).
+  ///   Its other entries (outputsheets/, or ones Java asks about) are not
+  ///   installed, and the returned description says how many.
   Future<PackMetadata> installFromFile(
     String filePath, {
     required void Function(double? progress, String status) onProgress,
@@ -171,11 +183,17 @@ class DataManager {
     final base = await baseDir;
 
     // Read pack.json from zip without full extraction first
-    final meta = await readPackMetadata(filePath);
-    if (meta == null) throw Exception('Invalid .pcglst: missing pack.json');
+    final pack = await readPackMetadata(filePath);
+    final java = pack == null ? await readJavaDataSet(filePath) : null;
+    final meta = pack ?? java;
+    if (meta == null) {
+      throw Exception('Not a data pack: no pack.json (.pcglst) and no '
+          "install.lst (Java's .zip or .pcz data set)");
+    }
+    final only = java != null ? isJavaDataEntry : null;
 
     onProgress(null, 'Installing ${meta.name}…');
-    await _extractZip(File(filePath), base);
+    await extractPack(File(filePath), base, only: only);
     // FP-69: the campaign scan reads this folder from now on.
     ConfigurationSettings.setPackRoot(base.path);
 
@@ -187,6 +205,45 @@ class DataManager {
 
     onProgress(1.0, 'Installed ${meta.name}');
     return meta;
+  }
+
+  /// An entry of a Java data set that is installed: one under data/.
+  static bool isJavaDataEntry(String name) =>
+      name.replaceAll('\\', '/').toLowerCase().startsWith('data/') &&
+      name.replaceAll('\\', '/').length > 5;
+
+  /// Reads a Java data set's install.lst (FP-69): its CAMPAIGN is the name.
+  /// Null when the archive has no install.lst.
+  Future<PackMetadata?> readJavaDataSet(String filePath) async {
+    try {
+      final bytes = await File(filePath).readAsBytes();
+      final archive = ZipDecoder().decodeBytes(bytes, throwOnError: true);
+      final manifest = archive.files
+          .where((f) => f.isFile && f.name.toLowerCase() == 'install.lst')
+          .firstOrNull;
+      if (manifest == null) return null;
+      final text = utf8.decode(manifest.content as List<int>, allowMalformed: true);
+      String? campaign;
+      for (final line in const LineSplitter().convert(text)) {
+        final t = line.trim();
+        if (t.startsWith('CAMPAIGN:')) campaign = t.substring(9).trim();
+      }
+      final name = (campaign == null || campaign.isEmpty)
+          ? p.basenameWithoutExtension(filePath)
+          : campaign;
+      final skipped = archive.files
+          .where((f) => f.isFile && f.name.toLowerCase() != 'install.lst' && !isJavaDataEntry(f.name))
+          .length;
+      return PackMetadata(
+        id: 'java-data-set:${name.toLowerCase()}',
+        name: name,
+        version: '-',
+        description: "Java data set (install.lst); its data/ files are installed"
+            "${skipped > 0 ? '; $skipped file(s) outside data/ are not' : ''}",
+      );
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Reads only the pack.json from a .pcglst zip without full extraction.
@@ -205,19 +262,20 @@ class DataManager {
 
   // ── Helpers ───────────────────────────────────────────────────────────────
 
-  Future<void> _extractZip(File zipFile, Directory dest) =>
-      extractPack(zipFile, dest);
-
   /// Extracts a data pack into [dest] (FP-7). Every entry is checked first:
   /// one that would land outside [dest] ("zip slip"), or in its characters
   /// folder (on Windows the data root Documents\pcgen is the same folder as
   /// Documents\PCGen, where the user's characters live), refuses the whole
   /// pack before anything is written.
-  static Future<void> extractPack(File zipFile, Directory dest) async {
+  /// [only], when given, picks the entries that are extracted (FP-69: a
+  /// Java data set's data/ entries).
+  static Future<void> extractPack(File zipFile, Directory dest,
+      {bool Function(String name)? only}) async {
     final inputStream = InputFileStream(zipFile.path);
     try {
       final archive = ZipDecoder().decodeStream(inputStream, throwOnError: true);
-      final entries = archive.files.where((f) => f.name != 'pack.json');
+      final entries = archive.files
+          .where((f) => f.name != 'pack.json' && (only == null || only(f.name)));
       checkArchiveEntries(dest.path, entries.map((f) => f.name));
       final characters = p.join(p.normalize(p.absolute(dest.path)), 'characters');
       final intoCharacters = [

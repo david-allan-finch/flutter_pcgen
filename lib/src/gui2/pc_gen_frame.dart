@@ -24,7 +24,9 @@ import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 import 'package:flutter_pcgen/src/gui2/character_file_groups.dart';
+import 'package:flutter_pcgen/src/gui2/startup/data_manager.dart';
 import 'package:flutter_pcgen/src/gui2/startup/data_packs_screen.dart';
+import 'package:flutter_pcgen/src/gui2/startup/pack_metadata.dart';
 import 'package:flutter_pcgen/src/persistence/campaign_file_loader.dart';
 import 'package:flutter_pcgen/src/gui2/startup/character_archive_screen.dart';
 import 'package:flutter/services.dart';
@@ -259,7 +261,9 @@ class PCGenFrameState extends State<PCGenFrame> {
       CharacterManager.getCharacters().addElement(character);
       setCharacter(character);
     }
-    return true;
+    // A file that could not be read opens nothing (FP-69, delta review N5):
+    // the start list then comes back.
+    return character != null;
   }
 
   /// The missing-sources question (FP-58; it replaces FP-53's message after
@@ -278,6 +282,15 @@ class PCGenFrameState extends State<PCGenFrame> {
       anyway = 'Open anyway opens it without source data, so most values '
           'will be missing or wrong.';
     }
+    // FP-69 (auditor, point 8): say which missing sources no pack on offer
+    // is known to hold, and that a data set can be installed from a file.
+    final notOffered = missingSourcesNotOffered(missing);
+    final offer = notOffered.isEmpty
+        ? ''
+        : 'No pack on offer is known to hold '
+            '${notOffered.length == missing.length ? 'these' : notOffered.join(', ')}; '
+            'Install Data can also install a data set from a file (.pcglst, '
+            "or Java's .zip or .pcz).\n\n";
     return showDialog<MissingSourcesChoice>(
       context: context,
       barrierDismissible: false,
@@ -287,7 +300,7 @@ class PCGenFrameState extends State<PCGenFrame> {
         content: Text(
           '$who uses sources that are not installed here:\n'
           '${missing.map((m) => '  • $m').join('\n')}\n\n'
-          'Install sources... opens Install Data, then checks again.\n\n'
+          'Install sources... opens Install Data, then checks again. $offer'
           '$anyway Its source list is kept and will be saved unchanged.',
         ),
         actions: [
@@ -1063,6 +1076,15 @@ class _FrameUIDelegate implements UIDelegate {
 
   @override
   bool showCustomSpellDialog(dynamic spellBuilderFacade) => false;
+}
+
+/// The missing sources no pack in Install Data's catalogue lists in its
+/// contents (FP-69). A catalogue pack names what it holds by campaign key.
+List<String> missingSourcesNotOffered(List<String> missing,
+    [List<CatalogueEntry> catalogue = DataManager.catalogue]) {
+  bool offered(String m) => catalogue.any((e) =>
+      e.metadata.contents.any((c) => c.toLowerCase() == m.toLowerCase()));
+  return [for (final m in missing) if (!offered(m)) m];
 }
 
 /// FP-58: the answers to "Sources not found", asked before opening.

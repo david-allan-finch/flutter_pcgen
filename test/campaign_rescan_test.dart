@@ -48,4 +48,26 @@ void main() {
     await CampaignFileLoader().run();
     expect(count(), first);
   });
+
+  test('a sub-campaign found only by a later scan is merged into its parent '
+      '(FP-69, delta review N4)', () async {
+    final child = File(p.join(tmp.path, 'n4_child.pcc'));
+    File(p.join(tmp.path, 'n4_parent.pcc')).writeAsStringSync(
+        'CAMPAIGN:N4 Parent\nKEY:N4 Parent\nGAMEMODE:F1\nCLASS:n4_parent_classes.lst\n'
+        'PCC:${child.uri}\n');
+    final classes = ListKey.getConstant<CampaignSourceEntry>('FILE_CLASS');
+    List<String> files() => Globals.getCampaignList()
+        .firstWhere((c) => c.getKeyName() == 'N4 Parent')
+        .getSafeListFor<CampaignSourceEntry>(classes)
+        .map((e) => p.basename(Uri.parse(e.getURI()).path))
+        .toList();
+
+    await CampaignFileLoader().run();
+    expect(files(), ['n4_parent_classes.lst'], reason: 'its sub-campaign is not there yet');
+    child.writeAsStringSync('CAMPAIGN:N4 Child\nKEY:N4 Child\nGAMEMODE:F1\nCLASS:n4_child_classes.lst\n');
+    await CampaignFileLoader().run();
+    expect(files(), ['n4_parent_classes.lst', 'n4_child_classes.lst']);
+    await CampaignFileLoader().run();
+    expect(files(), hasLength(2), reason: 'and not merged again');
+  });
 }

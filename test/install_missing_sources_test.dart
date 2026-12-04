@@ -19,6 +19,7 @@ import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/gui2/pc_gen_frame.dart';
 import 'package:flutter_pcgen/src/gui2/startup/data_manager.dart';
+import 'package:flutter_pcgen/src/gui2/startup/data_packs_screen.dart';
 import 'package:flutter_pcgen/src/gui2/ui_context.dart';
 import 'package:flutter_pcgen/src/io/character_file_io.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
@@ -55,6 +56,7 @@ void main() {
   });
   tearDown(() {
     PCGenFrameState.installSourcesForTest = null;
+    DataPacksScreen.pickFileForTest = null;
     DataManager.baseDirForTest = null;
     ConfigurationSettings.setPackRoot(null);
     settings.setProperty(ConfigurationSettings.pccFilesDir, pccBefore ?? '@data');
@@ -245,7 +247,7 @@ void main() {
       'extracts it into the packs folder, the rescan finds it, and the '
       'character opens with it, with no restart', (tester) async {
     Globals.addCampaign(campaign('Pack A'));
-    final pack = buildPack(tmp, 'fp69w', 'FP69 Pack Book');
+    final pack = buildPack(tmp, 'fp69w', 'FP69 Pack Book', mode: _mode);
     PCGenFrameState.installSourcesForTest =
         (_) => DataManager().installFromFile(pack.path, onProgress: (_, __) {});
     final file = characterFile('Hal', ['Pack A', 'FP69 Pack Book']);
@@ -260,6 +262,47 @@ void main() {
     expect(c.getNameRef().get(), 'Hal');
     expect(c.dataSet?.campaigns.map((x) => x.getKeyName()), ['Pack A', 'FP69 Pack Book']);
     expect(campaignLines(CharacterFileIO.saveText(c)), ['Pack A', 'FP69 Pack Book']);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Install sources... end to end (FP-69 point 5): the real Install '
+      'Data page installs a pack file, and when it is closed the real rescan '
+      'finds it and the character opens', (tester) async {
+    Globals.addCampaign(campaign('Real A'));
+    final pack = buildPack(tmp, 'fp69r', 'FP69 Real Book', mode: _mode);
+    DataPacksScreen.pickFileForTest = () async => pack.path;
+    final file = characterFile('Max', ['Real A', 'FP69 Real Book']);
+    final frame = await pumpFrame(tester);
+
+    final open = await startOpen(tester, frame, file);
+    expect(find.descendant(of: question, matching: find.textContaining('No pack on offer is known to hold')),
+        findsOneWidget);
+    await tester.tap(find.descendant(of: question, matching: find.text('Install sources...')));
+    await pumpUntil(tester, () => find.byType(DataPacksScreen).evaluate().isNotEmpty &&
+        find.byKey(const Key('install_from_file')).evaluate().isNotEmpty);
+    await tester.tap(find.byKey(const Key('install_from_file')));
+    await pumpUntil(tester, () => find.textContaining('Installed FP69 Real Book').evaluate().isNotEmpty);
+    await tester.pageBack();
+    await tester.pump();
+    await tester.runAsync(() => open.done.timeout(const Duration(seconds: 30)));
+    await settle(tester);
+
+    expect(question, findsNothing, reason: 'the rescan found it');
+    final c = currentCharacter.value as CharacterFacadeImpl;
+    expect(c.getNameRef().get(), 'Max');
+    expect(c.dataSet?.campaigns.map((x) => x.getKeyName()), ['Real A', 'FP69 Real Book']);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a file that cannot be read opens nothing, and says so to the '
+      'start list (FP-69, delta review N5)', (tester) async {
+    final bad = File(p.join(tmp.path, 'Bad.pcgft'))..writeAsStringSync('not a character');
+    final frame = await pumpFrame(tester);
+    late bool opened;
+    await tester.runAsync(() async => opened = await frame.openCharacterForTest(bad.path, {'gameMode': _mode}));
+    await settle(tester);
+    expect(opened, isFalse);
+    expect(currentCharacter.value, isNull);
     await tester.pumpWidget(const SizedBox());
   });
 

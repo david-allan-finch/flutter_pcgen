@@ -93,12 +93,12 @@ class CampaignLoader {
           .map((n) => ListKey.getConstant<CampaignSourceEntry>(n))
           .toList();
 
-  // Campaigns already processed by initRecursivePccFiles, to prevent loops
-  // and repeats. Kept across loaders (FP-58 review F1): each rescan after
-  // Install sources... is a new CampaignFileLoader and CampaignLoader, and a
-  // parent merged again would get its sub-campaigns' file lists added again.
-  // An Expando, so a campaign list emptied (Globals.emptyLists) is not held.
-  static final Expando<bool> _inittedCampaigns = Expando('initRecursivePccFiles');
+  // Campaigns already processed by this loader's initRecursivePccFiles, to
+  // prevent loops. A rescan (a new loader) sets every campaign up again;
+  // _mergeSubCampaign adds only entries the parent does not hold yet, so
+  // nothing is added twice (FP-58 review F1), and a sub-campaign found only
+  // by a later scan is still merged into its parent (FP-69, delta review N4).
+  final Set<Campaign> _inittedCampaigns = Set.identity();
 
   // ---------------------------------------------------------------------------
   // Primary loading entry point
@@ -372,8 +372,7 @@ class CampaignLoader {
   /// Resolves PCC sub-campaign references on [baseCampaign], loads any not yet
   /// in the global registry, and merges their file lists into [baseCampaign].
   void initRecursivePccFiles(Campaign baseCampaign) {
-    if (_inittedCampaigns[baseCampaign] == true) return;
-    _inittedCampaigns[baseCampaign] = true;
+    if (!_inittedCampaigns.add(baseCampaign)) return;
 
     final pccKey = ListKey.getConstant<CampaignSourceEntry>(_fileTokenToListKey[_pccToken]!);
     final subEntries = baseCampaign.getSafeListFor<CampaignSourceEntry>(pccKey);
@@ -429,13 +428,14 @@ class CampaignLoader {
     }
   }
 
-  /// Copies all file-list entries from [sub] into [base].
+  /// Copies the file-list entries of [sub] that [base] does not hold yet
+  /// (the same entry objects) into [base]; merging again adds nothing.
   void _mergeSubCampaign(Campaign base, Campaign sub) {
-    for (final lk in objectFileListKeys) {
-      base.addAllToListFor(lk, sub.getSafeListFor<CampaignSourceEntry>(lk));
-    }
-    for (final lk in otherFileListKeys) {
-      base.addAllToListFor(lk, sub.getSafeListFor<CampaignSourceEntry>(lk));
+    for (final lk in [...objectFileListKeys, ...otherFileListKeys]) {
+      final held = Set<CampaignSourceEntry>.identity()
+        ..addAll(base.getSafeListFor<CampaignSourceEntry>(lk));
+      final add = sub.getSafeListFor<CampaignSourceEntry>(lk).where(held.add).toList();
+      if (add.isNotEmpty) base.addAllToListFor(lk, add);
     }
   }
 }
