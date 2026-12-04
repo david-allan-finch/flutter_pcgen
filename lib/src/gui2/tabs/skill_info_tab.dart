@@ -65,12 +65,17 @@ class SkillInfoTabState extends State<SkillInfoTab> {
     final intMod = _statMod(character, 'INT', stats);
     final totalLevels = _totalLevels(character);
     final modSkillBonus = _getSkillPointBonus(character);
-    final pool = totalLevels > 0
+    var pool = totalLevels > 0
         ? (_computeSkillPool(character, classes, intMod, totalLevels) + modSkillBonus)
         : 0;
     // Cross-class costs: class skills cost 1pt/rank, cross-class cost 2pt/rank
-    final spent = _totalPointsSpent(character, skills, classSkillNames);
-    final remaining = pool - spent;
+    var remaining = pool - _totalPointsSpent(character, skills, classSkillNames);
+    // FP-84: the facade's points, as Java (each level's gain as read, the
+    // ranks at the cost they were bought at); the above when it has none.
+    try {
+      pool = (character as dynamic).getSkillPointsGained() as int;
+      remaining = (character as dynamic).getSkillPointsRemaining() as int;
+    } catch (_) {}
 
     return Column(
       children: [

@@ -403,8 +403,10 @@ class PcgenTokenContext extends FtlContext {
       case 'SPELLLISTCAST':     return _spellListCast(parts);
       case 'SPELLLISTMEMORIZE': return _spellListMemorize(parts);
       case 'SPELLLISTTYPE':     return _spellClassType(parts);
-      case 'MAXSKILLLEVEL':     return _pc.getTotalCharacterLevel().toString();
-      case 'MAXCCSKILLLEVEL':   return (_pc.getTotalCharacterLevel() / 2).ceil().toString();
+      // FP-84: the game mode's CSKILLMAX / CCSKILLMAX, as Java: an int, and
+      // the cross-class one as a decimal ("8.5", "4.0").
+      case 'MAXSKILLLEVEL':     return _pc.getMaxClassSkillRank().toInt().toString();
+      case 'MAXCCSKILLLEVEL':   return _pc.getMaxCrossClassSkillRank().toDouble().toString();
       case 'MAXSPELLLEVEL':     return _maxSpellLevel(parts);
       case 'SPELLMEM':          return _spell(parts);
       case 'SPELL':             return _spell(parts);

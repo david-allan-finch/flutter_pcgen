@@ -83,12 +83,15 @@ class CharacterLevelsFacadeImpl extends ChangeNotifier
 
   int getSkillPointsRemaining(int index) {
     if (index < 0 || index >= _levels.length) return 0;
-    return (_levels[index].levelData?['skillPointsRemaining'] as num?)?.toInt() ?? 0;
+    // FP-84: the reader's key is skillsRemaining.
+    final d = _levels[index].levelData;
+    return ((d?['skillsRemaining'] ?? d?['skillPointsRemaining']) as num?)?.toInt() ?? 0;
   }
 
   int getSkillPointsGained(int index) {
     if (index < 0 || index >= _levels.length) return 0;
-    return (_levels[index].levelData?['skillPointsGained'] as num?)?.toInt() ?? 0;
+    final d = _levels[index].levelData;
+    return ((d?['skillsGained'] ?? d?['skillPointsGained']) as num?)?.toInt() ?? 0;
   }
 
   void reload() => _loadLevels();

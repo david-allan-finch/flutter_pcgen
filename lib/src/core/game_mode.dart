@@ -389,10 +389,13 @@ final class GameMode implements Comparable<Object> {
   // Skill multiplier
   // ---------------------------------------------------------------------------
 
+  /// FP-84: as Java Globals.getSkillMultiplierForLevel: the level's entry
+  /// of SKILLMULTIPLIER, 1 for a level past the list (3.5e's
+  /// `SKILLMULTIPLIER:4` is x4 at level 1 only). Before, x2 at every later
+  /// level.
   int getSkillMultiplierForLevel(int level) {
-    if (skillMultiplierLevels.isEmpty) return level <= 1 ? 4 : 2;
-    // TODO: parse skillMultiplierLevels tokens
-    return level <= 1 ? 4 : 2;
+    if (level <= 0 || level > skillMultiplierLevels.length) return 1;
+    return int.tryParse(skillMultiplierLevels[level - 1]) ?? 1;
   }
 
   void addSkillMultiplierLevel(String skillMult) {
@@ -445,7 +448,21 @@ final class GameMode implements Comparable<Object> {
   XPTable? getXPTableNamed(String name) => xpTableInfo[name];
   XPTable? getLevelInfo(String xpTableName) => xpTableInfo[xpTableName];
 
+  /// FP-84: each XP table's level.lst lines by their LEVEL value, as Java
+  /// XPTable's infoMap (the skill rank caps were dropped before).
+  final Map<String, Map<String, LevelInfo>> levelInfoByTable = {};
+
+  /// Java XPTable.getLevelInfo(int): the line for [level], else the
+  /// `LEVEL:LEVEL` line; null below level 1.
+  LevelInfo? getLevelInfoFor(String xpTableName, int level) {
+    if (level < 1) return null;
+    final m = levelInfoByTable[xpTableName];
+    if (m == null) return null;
+    return m['$level'] ?? m['LEVEL'];
+  }
+
   void addLevelInfo(String xpTableName, LevelInfo levInfo) {
+    levelInfoByTable.putIfAbsent(xpTableName, () => {})[levInfo.levelString] = levInfo;
     final levelNum = int.tryParse(levInfo.levelString) ?? 0;
     final xpMin = levInfo.getMinXP();
     xpTableInfo.putIfAbsent(xpTableName, () => XPTable(xpTableName, {}));

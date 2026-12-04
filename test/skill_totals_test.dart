@@ -1,0 +1,213 @@
+// FP-84: skill totals, points and rank caps as Java.
+// - SkillModifier: each BONUS:SKILL once (name and key were both added);
+//   the skills' own, the size's and the stats' BONUS:VAR collected;
+//   MOVE[Walk] in formulas; formulas read the stat totals.
+// - SkillArmorCheck: each armour's ACCHECK with its EQMARMOR|ACCHECK
+//   (masterwork), ACHECK:DOUBLE twice.
+// - PCGVer2Parser: every CLASSBOUGHT group (FP-91), written back as read.
+// - Skill points: each level's SKILLSGAINED less the ranks at their COST;
+//   SKILLMULTIPLIER per level. Rank caps from level.lst CSKILLMAX/CCSKILLMAX.
+// Tiny data in a temp folder, nothing saved.
+import 'dart:io';
+
+import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/core/campaign.dart';
+import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/game_mode.dart';
+import 'package:flutter_pcgen/src/core/level_info.dart';
+import 'package:flutter_pcgen/src/core/system_collections.dart';
+import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
+import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
+import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
+import 'package:flutter_pcgen/src/persistence/lst/level_loader.dart';
+import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+
+const _mode = 'FP84U';
+
+class _QuietDelegate implements UIDelegate {
+  @override
+  dynamic noSuchMethod(Invocation i) => null;
+}
+
+const _files = <String, String>{
+  'FILE_STAT': '''
+Strength\tSORTKEY:1\tABB:STR\tKEY:STR\tSTATMOD:floor(SCORE/2)-5
+Dexterity\tSORTKEY:2\tABB:DEX\tKEY:DEX\tSTATMOD:floor(SCORE/2)-5\tDEFINE:INITCOMP|0\tBONUS:VAR|INITCOMP|DEX
+Constitution\tSORTKEY:3\tABB:CON\tKEY:CON\tSTATMOD:floor(SCORE/2)-5
+Intelligence\tSORTKEY:4\tABB:INT\tKEY:INT\tSTATMOD:floor(SCORE/2)-5\tDEFINE:ClassSkillMax|0\tDEFINE:CrossClassSkillMax|0
+Wisdom\tSORTKEY:5\tABB:WIS\tKEY:WIS\tSTATMOD:floor(SCORE/2)-5\tDEFINE:SynergyBonus|0\tBONUS:VAR|SynergyBonus|2
+Charisma\tSORTKEY:6\tABB:CHA\tKEY:CHA\tSTATMOD:floor(SCORE/2)-5
+''',
+  'FILE_SKILL': '''
+Listen\tKEYSTAT:WIS\tUSEUNTRAINED:YES
+Spot\tKEYSTAT:WIS\tUSEUNTRAINED:YES
+Climb\tKEYSTAT:STR\tUSEUNTRAINED:YES\tACHECK:YES
+Swim\tKEYSTAT:STR\tUSEUNTRAINED:YES\tACHECK:DOUBLE
+Jump\tKEYSTAT:STR\tUSEUNTRAINED:YES\tACHECK:YES\tBONUS:SKILL|Jump|max(floor((var("MOVE[Walk]")-30)/10)*4,0)|TYPE=Speed.STACK
+Tumble\tKEYSTAT:DEX\tUSEUNTRAINED:NO\tBONUS:SKILL|Balance|SynergyBonus
+Balance\tKEYSTAT:DEX\tUSEUNTRAINED:YES
+''',
+  'FILE_RACE': '''
+Swiftling\tSIZE:M\tMOVE:Walk,40\tBONUS:SKILL|Listen,Spot|2|TYPE=Racial\tBONUS:STAT|DEX|2
+''',
+  'FILE_CLASS': '''
+CLASS:Bard\tHD:6\tTYPE:Base.PC\tSTARTSKILLPTS:6\tCSKILL:Listen|Tumble
+CLASS:Rogue\tHD:6\tTYPE:Base.PC\tSTARTSKILLPTS:8\tCSKILL:Listen|Spot|Tumble
+''',
+  'FILE_EQUIP': '''
+Chain Shirt\tTYPE:Armor.Light.Suit\tACCHECK:-4\tCOST:100\tWT:25
+''',
+  'FILE_EQUIP_MOD': '''
+Masterwork\tKEY:MWORKA\tTYPE:Armor\tBONUS:EQMARMOR|ACCHECK|1|TYPE=Enhancement
+''',
+};
+
+const _pcg = [
+  'PCGVERSION:2.0',
+  'GAMEMODE:$_mode',
+  'CHARACTERNAME:Skill Test',
+  'STAT:STR|SCORE:10',
+  'STAT:DEX|SCORE:12',
+  'STAT:INT|SCORE:12',
+  'STAT:WIS|SCORE:10',
+  'RACE:Swiftling',
+  'CLASS:Bard|LEVEL:2',
+  'CLASS:Rogue|LEVEL:1',
+  'CLASSABILITIESLEVEL:Bard=1|HITPOINTS:6|SKILLSGAINED:28|SKILLSREMAINING:20',
+  'CLASSABILITIESLEVEL:Bard=2|HITPOINTS:4|SKILLSGAINED:7|SKILLSREMAINING:7',
+  'CLASSABILITIESLEVEL:Rogue=1|HITPOINTS:4|SKILLSGAINED:9|SKILLSREMAINING:4',
+  // 4 ranks in Bard (class, 1 each), 3 in Rogue (cross-class? no: class, 1 each) and
+  // Spot 2 in Bard at 2 each: 4 + 3 + 4 = 11; plus Tumble 2 at 1 = 13 spent of 44.
+  'SKILL:Listen|OUTPUTORDER:1|CLASSBOUGHT:[CLASS:Bard|RANKS:4.0|COST:1|CLASSSKILL:Y]|CLASSBOUGHT:[CLASS:Rogue|RANKS:3.0|COST:1|CLASSSKILL:Y]',
+  'SKILL:Spot|OUTPUTORDER:2|CLASSBOUGHT:[CLASS:Bard|RANKS:2.0|COST:2|CLASSSKILL:N]',
+  'SKILL:Tumble|OUTPUTORDER:3|CLASSBOUGHT:[CLASS:Bard|RANKS:2.0|COST:1|CLASSSKILL:Y]',
+];
+
+const _armour = [
+  r'EQUIPNAME:Masterwork Chain Shirt|OUTPUTORDER:1|COST:250.0|WT:25.0|QUANTITY:1.0|NOTE:|CUSTOMIZATION:[BASEITEM:Chain Shirt|DATA:NAME=Masterwork Chain Shirt$EQMOD=MWORKA]',
+  'EQUIPSET:Main|ID:0.1|USETEMPMODS:Y',
+  'EQUIPSET:Body|ID:0.1.3|VALUE:Masterwork Chain Shirt|QUANTITY:1.0|USETEMPMODS:Y',
+];
+
+void main() {
+  late Directory tmp;
+  late DataSet ds;
+
+  setUpAll(() async {
+    final gm = GameMode(_mode);
+    gm.addSkillMultiplierLevel('4');
+    LevelLoader.parseLine(gm,
+        'LEVEL:LEVEL\tMINXP:(LEVEL*LEVEL-LEVEL)*500\tCSKILLMAX:LEVEL+ClassSkillMax+3\tCCSKILLMAX:(LEVEL+CrossClassSkillMax+3)/2',
+        1, Uri.parse('file:///level.lst'));
+    SystemCollections.addToGameModeList(gm);
+    tmp = Directory.systemTemp.createTempSync('fp84_unit_');
+    final c = Campaign()
+      ..setName('FP84 Unit')
+      ..setKeyName('FP84 Unit');
+    c.addToListFor(ListKey.getConstant<String>('GAMEMODES'), _mode);
+    var n = 0;
+    for (final e in _files.entries) {
+      final f = File(p.join(tmp.path, 'f${n++}.lst'))..writeAsStringSync(e.value);
+      c.addToListFor(ListKey.getConstant<CampaignSourceEntry>(e.key),
+          CampaignSourceEntry(c, f.uri.toString()));
+    }
+    final l = SourceFileLoader(_QuietDelegate(), [c], _mode);
+    await l.run();
+    ds = l.getDataSetFacade() as DataSet;
+  });
+  tearDownAll(() {
+    try {
+      tmp.deleteSync(recursive: true);
+    } on FileSystemException {/* a load may still hold a file */}
+  });
+
+  CharacterFacadeImpl load([List<String> extra = const []]) =>
+      PCGCharacterIO.read([..._pcg, ...extra].join('\n'), dataset: ds)..restoreFromDataset(ds);
+  dynamic skill(String name) => ds.skills.firstWhere((s) => s.getKeyName() == name);
+
+  test('a racial skill bonus counts once (was twice: name and key)', () {
+    final c = load();
+    expect(c.getSkillBonus('Listen', 'Listen'), 2);
+    expect(c.getSkillBonus('Spot', 'Spot'), 2);
+    expect(c.getSkillBonus('Climb', 'Climb'), 0);
+  });
+
+  test("a skill's own BONUS:SKILL counts, with MOVE[Walk] (Jump at speed 40: +4)", () {
+    expect(load().getSkillBonus('Jump', 'Jump'), 4);
+  });
+
+  test("a ranked skill's bonus to another skill counts, its VAR from a stat line (synergy +2)", () {
+    expect(load().getSkillBonus('Balance', 'Balance'), 2);
+    // Without Tumble ranks Tumble (not usable untrained) gives nothing.
+    final c = PCGCharacterIO.read(
+        [..._pcg.where((l) => !l.startsWith('SKILL:Tumble'))].join('\n'),
+        dataset: ds)
+      ..restoreFromDataset(ds);
+    expect(c.getSkillBonus('Balance', 'Balance'), 0);
+  });
+
+  test("formulas read the stat totals: INITCOMP is the racial DEX's modifier", () {
+    final c = load();
+    expect(c.getStatModByAbb('DEX'), 2); // 12 + race 2 = 14
+    expect(c.getInitiative(), 2);
+  });
+
+  test('the armour check: ACCHECK with masterwork, DOUBLE twice, none for a NO skill', () {
+    final c = load(_armour);
+    expect(c.getArmorCheckPenalty(), -3); // -4, masterwork +1
+    expect(c.getSkillArmorCheck(skill('Climb')), -3);
+    expect(c.getSkillArmorCheck(skill('Swim')), -6);
+    expect(c.getSkillArmorCheck(skill('Listen')), 0);
+    expect(load().getSkillArmorCheck(skill('Swim')), 0);
+  });
+
+  test('ranks bought in two classes are added; the groups are written back as read (FP-91)', () {
+    final c = load();
+    expect(c.getSkillRanks('Listen'), 7);
+    final out = PCGCharacterIO.write(c).split(RegExp(r'\r?\n'));
+    expect(out.where((l) => l.startsWith('SKILL:Listen|')).single,
+        contains('CLASSBOUGHT:[CLASS:Bard|RANKS:4.0|COST:1|CLASSSKILL:Y]|CLASSBOUGHT:[CLASS:Rogue|RANKS:3.0|COST:1|CLASSSKILL:Y]'));
+  });
+
+  test('skill points: the levels gained less the ranks at their COST', () {
+    final c = load();
+    expect(c.getSkillPointsGained(), 44);
+    expect(c.getSkillPointsSpent(), 13); // 4 + 3 + 2*2 + 2
+    expect(c.getSkillPointsRemaining(), 31);
+  });
+
+  test('a level with no SKILLSGAINED: class points + INT mod, x SKILLMULTIPLIER at level 1', () {
+    final c = PCGCharacterIO.read(
+        [for (final l in _pcg) if (!l.startsWith('CLASSABILITIESLEVEL') && !l.startsWith('SKILL:')) l].join('\n'),
+        dataset: ds)
+      ..restoreFromDataset(ds);
+    // Bard (6 + 1) x 4, Bard 7, Rogue (8 + 1) x 1. The PCG's CLASS lines give the
+    // levels in the file order: Bard, Bard, Rogue.
+    expect(c.getSkillPointsGained(), 28 + 7 + 9);
+  });
+
+  test('the rank caps are the game mode CSKILLMAX / CCSKILLMAX at the character level', () {
+    final c = load();
+    expect(c.getMaxClassSkillRank(), 6);
+    expect(c.getMaxCrossClassSkillRank(), 3);
+    final t = PcgenTokenContext(c, ds);
+    expect(t.pcstring('MAXSKILLLEVEL'), '6');
+    expect(t.pcstring('MAXCCSKILLLEVEL'), '3.0');
+  });
+
+  test('GameMode: SKILLMULTIPLIER per level, 1 past the list; level.lst lines kept', () {
+    final gm = GameMode('FP84 other')..addSkillMultiplierLevel('4');
+    expect(gm.getSkillMultiplierForLevel(1), 4);
+    expect(gm.getSkillMultiplierForLevel(2), 1);
+    expect(gm.getSkillMultiplierForLevel(0), 1);
+    LevelLoader.parseLine(gm, 'LEVEL:LEVEL\tCSKILLMAX:LEVEL+3\tCCSKILLMAX:(LEVEL+3)/2', 1, Uri.parse('file:///l.lst'));
+    final LevelInfo info = gm.getLevelInfoFor('Default', 5)!;
+    expect(info.maxClassSkillRankFor(5, (f) => f == '5+3' ? 8 : -1), 8);
+    expect(info.maxCrossClassSkillRankFor(5, (f) => f == '(5+3)/2' ? 4 : -1), 4);
+    expect(gm.getLevelInfoFor('Default', 0), isNull);
+  });
+}

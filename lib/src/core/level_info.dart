@@ -31,6 +31,22 @@ final class LevelInfo {
     try { return double.parse(maxCrossClassSkillString); } catch (_) { return 0; }
   }
 
+  /// FP-84: Java LevelInfo.getMaxSkillRank: the cap formula with the
+  /// LEVEL value replaced by [level], worked by [eval].
+  double maxClassSkillRankFor(int level, double Function(String) eval) =>
+      _maxSkillRank(level, maxClassSkillString, eval);
+
+  double maxCrossClassSkillRankFor(int level, double Function(String) eval) =>
+      _maxSkillRank(level, maxCrossClassSkillString, eval);
+
+  double _maxSkillRank(int level, String formula, double Function(String) eval) {
+    try {
+      return eval(formula.replaceAll(RegExp(levelString), '$level'));
+    } catch (_) {
+      return 0;
+    }
+  }
+
   int getMinXP() {
     try { return int.parse(minXPString); } catch (_) { return 0; }
   }

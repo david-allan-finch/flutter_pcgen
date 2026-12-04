@@ -1350,7 +1350,99 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   }
 
   @override
-  int getSkillPointsRemaining() => (_data['skillPointsRemaining'] as num?)?.toInt() ?? 0;
+  int getSkillPointsRemaining() => getSkillPointsGained() - getSkillPointsSpent();
+
+  /// FP-84: the skill points the levels gave, as Java's sum of
+  /// PCLevelInfo.getSkillPointsGained: each level's SKILLSGAINED as read; for
+  /// a level with none (one the port added), the class's points + INT
+  /// modifier (+ BONUS:MODSKILLPOINTS), at least 1, times the game mode's
+  /// SKILLMULTIPLIER for that character level. Before, the Skills tab worked
+  /// every level as the second case and never multiplied the first.
+  int getSkillPointsGained() {
+    final levels = _data['classLevels'];
+    if (levels is! List) return 0;
+    final gm = SystemCollections.getGameModeNamed(_str('gameMode'));
+    final ds = _dataset;
+    var total = 0;
+    var n = 0;
+    for (final l in levels) {
+      n++;
+      if (l is! Map) continue;
+      final read = (l['skillsGained'] as num?)?.toInt();
+      if (read != null && l.containsKey('skillsRemaining')) {
+        total += read;
+        continue;
+      }
+      var spl = 0;
+      if (ds is DataSet) {
+        final cls = ds.classes.where((c) => c.getKeyName() == l['classKey']).firstOrNull;
+        spl = cls?.getSkillPtsPerLevel() ?? 0;
+      }
+      final perLevel = max(spl > 0 ? 1 : 0, spl + _statModByAbb('INT') + getSkillPointBonus());
+      total += perLevel * (gm?.getSkillMultiplierForLevel(n) ?? 1);
+    }
+    return total;
+  }
+
+  /// FP-84: the points the ranks cost, as Java: each CLASSBOUGHT group's
+  /// ranks times its COST, as read; a skill whose ranks the app changed,
+  /// its ranks at the game mode's class or cross-class cost.
+  int getSkillPointsSpent() {
+    final ranks = _data['skillRanks'];
+    if (ranks is! Map) return 0;
+    final groups = _data['skillClassGroups'] as Map? ?? const {};
+    final gm = SystemCollections.getGameModeNamed(_str('gameMode'));
+    var spent = 0.0;
+    ranks.forEach((k, v) {
+      final rank = (v as num?)?.toDouble() ?? 0;
+      if (rank == 0) return;
+      final raws = groups[k] as List?;
+      if (raws != null) {
+        var sum = 0.0, cost = 0.0;
+        for (final raw in raws) {
+          final r = RegExp(r'RANKS:(-?[0-9.]+)').firstMatch(raw.toString());
+          final c = RegExp(r'COST:(-?[0-9.]+)').firstMatch(raw.toString());
+          final n = r == null ? 0.0 : double.tryParse(r.group(1)!) ?? 0.0;
+          sum += n;
+          cost += n * (c == null ? 1.0 : double.tryParse(c.group(1)!) ?? 1.0);
+        }
+        if (sum == rank) {
+          spent += cost;
+          return;
+        }
+      }
+      final cost = isClassSkill(k.toString())
+          ? (gm?.skillCostClass ?? 1)
+          : (gm?.skillCostCrossClass ?? 2);
+      spent += rank * cost;
+    });
+    return spent.round();
+  }
+
+  /// FP-84: the most ranks a class skill and a cross-class skill can have,
+  /// as Java SkillUtilities.maxClassSkillForLevel / maxCrossClassSkillForLevel:
+  /// the game mode's level.lst CSKILLMAX / CCSKILLMAX at the character's
+  /// level (3.5e: LEVEL+ClassSkillMax+3 and half that). Before, the sheet
+  /// gave the level and half of it.
+  double getMaxClassSkillRank() => _maxSkillRank(cross: false);
+  double getMaxCrossClassSkillRank() => _maxSkillRank(cross: true);
+
+  double _maxSkillRank({required bool cross}) {
+    final gm = SystemCollections.getGameModeNamed(_str('gameMode'));
+    if (gm == null) return 0;
+    var table = getXPTableName();
+    if (!gm.levelInfoByTable.containsKey(table)) table = gm.getDefaultXPTableName();
+    if (!gm.levelInfoByTable.containsKey(table) && gm.levelInfoByTable.isNotEmpty) {
+      table = gm.levelInfoByTable.keys.first;
+    }
+    final level = getTotalLevels();
+    final info = gm.getLevelInfoFor(table, level);
+    if (info == null) return 0;
+    double eval(String f) => FormulaEvaluator.evaluate(f, _buildFormulaCtx()).toDouble();
+    return cross
+        ? info.maxCrossClassSkillRankFor(level, eval)
+        : info.maxClassSkillRankFor(level, eval);
+  }
 
   // ---- Languages ----------------------------------------------------------
 

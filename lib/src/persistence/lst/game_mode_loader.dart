@@ -149,7 +149,10 @@ final class GameModeLoader {
         gm.setShortRangeDistance(int.tryParse(value) ?? gm.getShortRangeDistance());
       case 'SKILLMULT':
       case 'SKILLMULTIPLIER':
-        gm.addSkillMultiplierLevel(value);
+        // FP-84: one entry per level, as Java SkillmultiplierToken.
+        for (final m in value.split('|')) {
+          if (m.trim().isNotEmpty) gm.addSkillMultiplierLevel(m.trim());
+        }
       case 'SPELLBASECONCENTRATION':
         gm.setSpellBaseConcentration(value);
       case 'SPELLBASEDC':
