@@ -10,13 +10,16 @@
 // BONUS:VAR carry the PRE kinds the review named.
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
+import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/gui2/tabs/abilities_info_tab.dart';
 import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
@@ -43,7 +46,7 @@ Dwarven\tTYPE:Spoken
 Halfling\tTYPE:Spoken
 ''',
   'FILE_RACE': '''
-Stoutling\tSIZE:M\tMOVE:Walk,20\tVISION:Darkvision (60')\tBONUS:STAT|CON|2\tBONUS:STAT|CHA|-2\tAUTO:LANG|Common|Dwarven\tABILITY:Internal|AUTOMATIC|Stout Traits\tABILITY:Special Ability|AUTOMATIC|Stonesense\tABILITY:Special Ability|AUTOMATIC|Deep Sight|PREVARGTEQ:DeepSightOn,1
+Stoutling\tSIZE:M\tMOVE:Walk,20\tVISION:Darkvision (60')\tBONUS:STAT|CON|2\tBONUS:STAT|CHA|-2\tAUTO:LANG|Common|Dwarven\tABILITY:Internal|AUTOMATIC|Stout Traits\tABILITY:Special Ability|AUTOMATIC|Stonesense\tABILITY:Special Ability|AUTOMATIC|Deep Sight|PREVARGTEQ:DeepSightOn,1\tABILITY:FEAT|AUTOMATIC|Stout Endurance
 Smallfolk\tSIZE:S\tMOVE:Walk,20\tAUTO:LANG|Common|Halfling
 Plainfolk\tSIZE:M\tMOVE:Walk,30\tAUTO:LANG|Common
 ''',
@@ -66,6 +69,7 @@ Stoutling ~ Hill\tCATEGORY:Internal\tABILITY:Special Ability|AUTOMATIC|Hill Hard
 Hill Hardiness\tCATEGORY:Special Ability\tVISION:Low-Light\tBONUS:VAR|HillHardiness|1
 ''',
   'FILE_FEAT': '''
+Stout Endurance\tCATEGORY:FEAT
 Arcane Knack\tCATEGORY:FEAT\tBONUS:VAR|ArcaneKnack|1|PRECLASS:1,Wizard=1
 Stout Echo\tCATEGORY:FEAT\tBONUS:VAR|StoutEcho|1|PREABILITY:1,CATEGORY=Internal,Stout Traits
 Stone Echo\tCATEGORY:FEAT\tBONUS:VAR|StoneEcho|1|PREABILITY:1,CATEGORY=Special Ability,Stonesense
@@ -179,6 +183,27 @@ void main() {
     expect(names, containsAll(['Stonesense', 'Keen Eyes']));
     expect(names, isNot(contains('Stout Traits')));
     expect(names, isNot(contains('Default')));
+  });
+
+  testWidgets('auditor 10: the Feats tab lists a FEAT the race grants as Granted '
+      '(Java lists AUTOMATIC abilities with the chosen ones; racial traits are '
+      'Special Ability, a category Java does not show on this tab)', (tester) async {
+    final c = make('Stoutling', chosen: [('FEAT', 'Arcane Knack')]);
+    loadedDataSet.value = ds;
+    currentCharacter.value = c;
+    addTearDown(() {
+      currentCharacter.value = null;
+      loadedDataSet.value = null;
+    });
+    tester.view.physicalSize = const Size(1600, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: AbilitiesInfoTab())));
+    await tester.pump();
+    expect(find.byKey(const Key('granted_Stout Endurance')), findsOneWidget);
+    expect(find.text('Selected (2)'), findsOneWidget);
+    expect(find.byKey(const Key('granted_Stonesense')), findsNothing,
+        reason: 'Special Ability has no tab here, as in Java');
   });
 
   group('ac-check 4: size, speed, vision, NOTEMP, languages', () {
