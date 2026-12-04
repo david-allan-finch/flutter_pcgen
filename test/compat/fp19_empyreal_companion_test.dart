@@ -1,0 +1,49 @@
+// FP-19 (the FP-8 Paladin case): Ultimate Combat's Empyreal Knight renames
+// the Paladin's Special Mount to "Empyreal Companion". The ability's
+// FOLLOWERS and COMPANIONLIST name that list, and uc_companionmods.lst has
+// the companion mods of TYPE:Empyreal Companion. Reads the port's own data/
+// (tagged compat: run with `flutter test --tags compat --run-skipped`).
+@Tags(['compat'])
+library;
+
+import 'dart:io';
+
+import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/core/ability.dart';
+import 'package:flutter_pcgen/src/core/campaign.dart';
+import 'package:flutter_pcgen/src/core/character/companion_mod.dart';
+import 'package:flutter_pcgen/src/persistence/lst/ability_loader.dart';
+import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
+import 'package:flutter_pcgen/src/persistence/lst/companion_mod_loader.dart';
+import 'package:flutter_pcgen/src/rules/context/runtime_load_context.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+const uc = 'data/pathfinder/paizo/roleplaying_game/ultimate_combat';
+
+CampaignSourceEntry entry(String file) =>
+    CampaignSourceEntry(Campaign(), Uri.file(File('$uc/$file').absolute.path).toString());
+
+void main() {
+  test('Empyreal Companion: the ability names the list, and its companion mods load', () async {
+    final ctx = RuntimeLoadContext();
+    await CompanionModLoader().loadLstFiles(ctx, [entry('uc_companionmods.lst')]);
+    await AbilityLoader().loadLstFiles(ctx, [entry('uc_abilities_class.lst')]);
+
+    final mods = ctx.getReferenceContext().getAllConstructed<CompanionMod>(CompanionMod)
+        .where((m) => m.getCompanionList() == 'Empyreal Companion')
+        .toList();
+    expect(mods, hasLength(22));
+    // FOLLOWER:EmpyrealCompanion=N: a variable (DEFINE on the ability).
+    expect(mods.map((m) => m.getVariableApplied('EmpyrealCompanion')).toSet(), containsAll([1, 2, 3, 4]));
+    expect(mods.any((m) => m.getInt(IntegerKey.hitDie) == 1), isTrue);
+
+    final mount = ctx.getReferenceContext().getAllConstructed<Ability>(Ability)
+        .firstWhere((a) => a.getKeyName() == 'Empyreal Knight ~ Special Mount');
+    // The generic loader keeps FOLLOWERS split at the pipe (port behaviour
+    // from before FP-19).
+    expect(mount.getSafeListFor<String>(ListKey.getConstant<String>('FOLLOWERS_LIST')), ['Empyreal Companion', '1']);
+    expect(mount.getSafeListFor<String>(ListKey.getConstant<String>('COMPANION_LIST')).single,
+        startsWith('Empyreal Companion|Companion (Boar)'));
+  }, timeout: const Timeout(Duration(minutes: 2)));
+}
