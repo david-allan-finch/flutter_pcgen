@@ -531,12 +531,16 @@ class PcgenTokenContext extends FtlContext {
       // sub-token (handled below); here parts[2] IS NOTEMP/NOEQUIP itself.
       case 'NOTEMP':
       case 'NOEQUIP':
-        // FP-64: as Java, the racial change is in it; only temporary
-        // bonuses are left out (it was the base score).
+        // FP-64: as Java, the racial change is in it. FP-75: Java's
+        // getPartialStatFor: NOTEMP leaves out the temporary bonuses,
+        // NOEQUIP the equipment's; STAT.x.NOTEMP.NOEQUIP both.
         if (dataset != null) {
           try {
             final stat = (dataset.stats as List).firstWhere((s) => s.getKeyName() == abb);
-            return _pc.getScoreNoTemp(stat).toString();
+            final q = parts.sublist(2).map((e) => e.toUpperCase()).toSet();
+            return _pc
+                .getPartialScore(stat, useTemp: !q.contains('NOTEMP'), useEquip: !q.contains('NOEQUIP'))
+                .toString();
           } catch (_) {}
         }
         return (_data('statScores')?[abb] as num?)?.toString() ?? '10';
@@ -560,8 +564,11 @@ class PcgenTokenContext extends FtlContext {
           try {
             final stat = (dataset.stats as List).firstWhere((s) => s.getKeyName() == abb);
             if (isBaseOnly) {
-              final noTemp = _pc.getScoreNoTemp(stat);
-              return _signed(((noTemp - 10) / 2).floor());
+              // FP-75: as the score columns (Java getPartialStatFor).
+              final q = parts.sublist(3).map((e) => e.toUpperCase()).toSet();
+              final partial = _pc.getPartialScore(stat,
+                  useTemp: !q.contains('NOTEMP'), useEquip: !q.contains('NOEQUIP'));
+              return _signed(((partial - 10) / 2).floor());
             }
             return _signed(_pc.getModTotal(stat));
           } catch (_) {}

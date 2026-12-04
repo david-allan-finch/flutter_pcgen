@@ -40,6 +40,12 @@ Stoutling\tSIZE:M\tMOVE:Walk,20\tBONUS:STAT|CHA|-2
   'FILE_CLASS': '''
 CLASS:Bard\tHD:6\tTYPE:Base.PC
 ''',
+  'FILE_EQUIP': '''
+Circlet\tTYPE:Headgear\tCOST:10\tWT:1
+''',
+  'FILE_EQUIP_MOD': '''
+Ability Bonus (Enhancement)\tKEY:BNS_ENHC_AB\tTYPE:Headgear\tBONUS:STAT|%CHOICE|TYPE=Enhancement\tCHOOSE:STATBONUS|MIN=-6|MAX=6
+''',
 };
 
 const _pcg = [
@@ -82,8 +88,9 @@ void main() {
     } on FileSystemException {/* a load may still hold a file */}
   });
 
-  CharacterFacadeImpl load() => PCGCharacterIO.read(_pcg.join('\n'), dataset: ds)..restoreFromDataset(ds);
-  PcgenTokenContext sheet() => PcgenTokenContext(load(), ds);
+  CharacterFacadeImpl load([List<String> extra = const []]) =>
+      PCGCharacterIO.read([..._pcg, ...extra].join('\n'), dataset: ds)..restoreFromDataset(ds);
+  PcgenTokenContext sheet([List<String> extra = const []]) => PcgenTokenContext(load(extra), ds);
 
   test('level-up history (PRESTAT) is not added again: score + BONUS:STAT, as Java', () {
     final t = sheet();
@@ -103,5 +110,31 @@ void main() {
     final out = PCGCharacterIO.write(load()).split(RegExp(r'\r?\n'));
     expect(out.where((l) => l.startsWith('CLASSABILITIESLEVEL:Bard=4')).single,
         contains('|PRESTAT:CHA=1|PRESTAT:CHA=4|PRESTAT:DEX=2|'));
+  });
+
+  // Lómeril's helm: a customised item's own EQMOD with a chosen value
+  // ("BNS_ENHC_AB|CHA=+2") gives BONUS:STAT|CHA|+2|TYPE=Enhancement, as
+  // Java's Equipment.addEqModifiers and EquipmentModifier.getBonusList. The
+  // port dropped the item's saved EQMODs and the %CHOICE bonus.
+  const helm = [
+    r'EQUIPNAME:Circlet (CHA +2)|OUTPUTORDER:1|COST:0.0|WT:1.0|QUANTITY:1.0|NOTE:|CUSTOMIZATION:[BASEITEM:Circlet|DATA:NAME=Circlet (CHA +2)$EQMOD=BNS_ENHC_AB&pipe;CHA=+2]',
+    'EQUIPSET:Main|ID:0.1|USETEMPMODS:Y',
+    'EQUIPSET:Head|ID:0.1.15|VALUE:Circlet (CHA +2)|QUANTITY:1.0|USETEMPMODS:Y',
+  ];
+
+  test("a customised item's chosen stat bonus (BNS_ENHC_AB|CHA=+2) counts", () {
+    final t = sheet(helm);
+    expect(t.pcstring('STAT.5'), '15'); // 15 stored, race -2, helm +2
+    expect(t.pcstring('STAT.5.NOTEMP'), '15');
+    // Java getPartialStatFor: NOEQUIP leaves the equipment's bonuses out.
+    expect(t.pcstring('STAT.5.NOEQUIP'), '13');
+    expect(t.pcstring('STAT.5.NOTEMP.NOEQUIP'), '13');
+    expect(t.pcstring('STAT.5.MOD'), '+2');
+    expect(t.pcstring('STAT.5.MOD.NOTEMP.NOEQUIP'), '+1');
+    expect(t.pcstring('STAT.1'), '12'); // only the chosen stat
+  });
+
+  test('not equipped, the chosen stat bonus does not count', () {
+    expect(sheet([helm.first]).pcstring('STAT.5'), '13');
   });
 }

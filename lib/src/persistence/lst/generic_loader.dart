@@ -1474,6 +1474,15 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
     final bonus = ParsedBonus.parse(value);
     if (bonus == null) return;
 
+    // FP-75: a bonus with %CHOICE is also kept as text, so an equipment
+    // modifier's bonus can be made again per chosen value (Java
+    // EquipmentModifier.getBonusList replaces %CHOICE in the bonus text).
+    if (value.contains('%CHOICE')) {
+      try {
+        obj.addToListFor(ListKey.getConstant<String>('CHOICE_BONUS_TEXT'), value);
+      } catch (_) {}
+    }
+
     // Store as structured ParsedBonus for the rules engine.
     try {
       obj.addToListFor(

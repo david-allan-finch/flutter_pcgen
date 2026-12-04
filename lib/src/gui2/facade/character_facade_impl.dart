@@ -1286,6 +1286,24 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return getScoreBase(stat) + bonus;
   }
 
+  /// The stat bonuses before temporary bonuses and without the equipment's,
+  /// from the last rebuild (FP-75).
+  final Map<String, int> _statBonusNoTempNoEquip = {};
+
+  /// Java's PlayerCharacter.getPartialStatFor(stat, useTemp, useEquip): the
+  /// score with the temporary bonuses only when [useTemp] and the bonuses of
+  /// equipped items and their EQMODs only when [useEquip] (FP-75; the
+  /// sheet's STAT.x.NOTEMP / .NOEQUIP / .NOTEMP.NOEQUIP). With temporary
+  /// bonuses but no equipment, the temporary part is added on top (the
+  /// port does not re-stack the two).
+  int getPartialScore(PCStat stat, {required bool useTemp, required bool useEquip}) {
+    if (useEquip) return useTemp ? getEffectiveScore(stat) : getScoreNoTemp(stat);
+    final key = stat.getKeyName().toUpperCase();
+    final noTemp = getScoreNoTemp(stat);
+    final noEquip = getScoreBase(stat) + (_statBonusNoTempNoEquip[key] ?? (noTemp - getScoreBase(stat)));
+    return useTemp ? noEquip + (getEffectiveScore(stat) - noTemp) : noEquip;
+  }
+
   // ---- Class levels ---------------------------------------------------------
 
   @override
@@ -2566,6 +2584,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     } catch (_) {}
 
     final allBonuses = <ParsedBonus>[];
+    // FP-75: the bonuses from equipped items and their EQMODs, left out of
+    // the NOEQUIP stat columns (Java BonusManager.getPartialStatBonusFor).
+    final equipBonuses = Set<ParsedBonus>.identity();
 
     // Helper: collect ParsedBonus from any CDOMObject
     void collect(dynamic obj) {
@@ -2675,30 +2696,80 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
     } catch (_) {}
 
-    // Equipped items + their EQMOD bonuses
+    // Equipped items + their EQMOD bonuses. FP-75: one pass per equipped
+    // item of the character (two of the same base item both count, as in
+    // Java). A customised item's own EQMODs, read from the .pcg, replace the
+    // base item's (Java PCGVer2Parser clears the base item's EQMOD list, then
+    // Equipment.load adds the saved ones), and a %CHOICE bonus is made once
+    // per chosen value, "=" read as "|" (Java Equipment.addEqModifiers and
+    // EquipmentModifier.getBonusList): "BNS_ENHC_AB|CHA=+2" gives
+    // BONUS:STAT|CHA|+2|TYPE=Enhancement.
     final equippedKeys = _equippedDatasetKeys(); // FP-22
+    final equipStart = allBonuses.length;
     try {
       final equipment = (dataset as dynamic).equipment as List? ?? [];
-      // Build a key→object map for EQMOD lookups (EQMODs are also Equipment)
-      final equipByKey = <String, dynamic>{};
+      final itemByKey = <String, dynamic>{}, modByKey = <String, dynamic>{};
       for (final item in equipment) {
         final k = (item as dynamic).getKeyName() as String? ?? '';
-        if (k.isNotEmpty) equipByKey[k] = item;
+        if (k.isEmpty) continue;
+        if (item is EqModEquipment) {
+          modByKey[k] = item;
+        } else {
+          itemByKey[k] = item;
+        }
+      }
+      final gearByKey = <String, Map>{
+        for (final g in _data['gear'] as List? ?? const [])
+          if (g is Map && g['key'] is String) g['key'] as String: g,
+      };
+      void collectMod(dynamic mod, String args) {
+        try {
+          final list = (mod as dynamic)
+              .getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS')) as List?;
+          for (final b in list ?? const []) {
+            if (b is! ParsedBonus) continue;
+            if (b.formula.contains('%CHOICE') ||
+                b.targets.any((t) => t.contains('%CHOICE'))) {
+              continue;
+            }
+            allBonuses.add(b);
+          }
+          final texts = (mod as dynamic)
+              .getSafeListFor(ListKey.getConstant<String>('CHOICE_BONUS_TEXT')) as List?;
+          if (texts == null || texts.isEmpty || args.isEmpty) return;
+          for (final assoc in args.split('|')) {
+            if (assoc.trim().isEmpty) continue;
+            final choice = assoc.trim().replaceAll('=', '|');
+            for (final t in texts) {
+              final b = ParsedBonus.parse((t as String).replaceAll('%CHOICE', choice));
+              if (b != null) allBonuses.add(b);
+            }
+          }
+        } catch (_) {}
       }
 
-      for (final item in equipment) {
-        final key = (item as dynamic).getKeyName() as String? ?? '';
-        if (!equippedKeys.contains(key)) continue;
+      final seen = <String>{};
+      for (final v in (_data['equippedSlots'] as Map? ?? const {}).values) {
+        if (v is! String || !seen.add(v)) continue;
+        final g = gearByKey[v];
+        final item = itemByKey[(g?['dsKey'] as String?) ?? v];
+        if (item == null) continue;
         collect(item);
-        // Collect bonuses from each EQMOD applied to this item
         try {
-          final eqmodKeys = (item as dynamic)
-              .getSafeListFor(ListKey.getConstant<String>('EQMOD_KEYS')) as List?;
-          if (eqmodKeys != null) {
-            for (final mk in eqmodKeys) {
+          if (g != null && g.containsKey('baseItem')) {
+            final args = g['eqmodArgs'] as Map? ?? const {};
+            for (final mk in g['eqmods'] as List? ?? const []) {
+              if (mk is! String) continue;
+              final mod = modByKey[mk] ?? modByKey[mk.toUpperCase()];
+              if (mod != null) collectMod(mod, args[mk.toUpperCase()] as String? ?? '');
+            }
+          } else {
+            final eqmodKeys = (item as dynamic)
+                .getSafeListFor(ListKey.getConstant<String>('EQMOD_KEYS')) as List?;
+            for (final mk in eqmodKeys ?? const []) {
               if (mk is String) {
-                final mod = equipByKey[mk];
-                if (mod != null) collect(mod);
+                final mod = modByKey[mk] ?? itemByKey[mk];
+                if (mod != null) collectMod(mod, '');
               }
             }
           }
@@ -2722,6 +2793,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         } catch (_) {}
       }
     } catch (_) {}
+    equipBonuses.addAll(allBonuses.sublist(equipStart));
 
     // Active temporary bonuses (manually added or from abilities)
     try {
@@ -3127,6 +3199,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           'BONUSSTACKS unknown, so no typed bonus stacks by type');
     }
     _bonusAcc = CharacterBonusEngine.compute(state, allBonuses, bonusStacks: bonusStacks);
+    // FP-75: the stat bonuses without the equipment's, for NOEQUIP.
+    final noEquipAcc = equipBonuses.isEmpty
+        ? null
+        : CharacterBonusEngine.compute(state, [
+            for (final b in allBonuses)
+              if (b.category == 'STAT' && !equipBonuses.contains(b)) b,
+          ], bonusStacks: bonusStacks);
 
     // Evaluate class-specific bonuses with per-class level context.
     // This ensures classlevel("APPLIEDAS=NONEPIC") returns the correct
@@ -3170,10 +3249,15 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       );
 
       final levelLines = levelLineBonuses[clsKey] ?? const <ParsedBonus>{};
-      _bonusAcc.addClassBonuses([
+      final classAdds = [
         for (final bonus in entry.value)
           if (bonus.checkPrereqs(prereqCtx))
             (bonus: bonus, value: bonus.evaluate(clsFormulaCtx), levelLine: levelLines.contains(bonus)),
+      ];
+      _bonusAcc.addClassBonuses(classAdds);
+      noEquipAcc?.addClassBonuses([
+        for (final a in classAdds)
+          if (a.bonus.category == 'STAT') a,
       ]);
     }
 
@@ -3181,10 +3265,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // STAT.x.NOTEMP (the sheet's ABILITY SCORE column carries the racial
     // change; only TEMP SCORE adds the temporary bonuses).
     _statBonusNoTemp.clear();
+    _statBonusNoTempNoEquip.clear();
     try {
       for (final s in (dataset as dynamic).stats as List? ?? const []) {
         final k = ((s as dynamic).getKeyName() as String).toUpperCase();
         _statBonusNoTemp[k] = _bonusAcc.totalIntWithAll('STAT', k);
+        _statBonusNoTempNoEquip[k] =
+            noEquipAcc?.totalIntWithAll('STAT', k) ?? _statBonusNoTemp[k]!;
       }
     } catch (_) {}
 
