@@ -816,7 +816,21 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           try { obj.putString(StringKey.monsterClass, value); } catch (_) {}
           return;
         case 'HITDICEADVANCEMENT':
-          try { obj.putString(StringKey.tempvalue, value); } catch (_) {}
+          // FP-90: as Java's HitdiceadvancementToken, the list of hit dice
+          // ("4,7,*"), a closing "*" as Integer.MAX_VALUE, for the size
+          // steps of SizeFacet.sizesToAdvance. Was a temp string nothing read.
+          try {
+            final hd = <int>[];
+            for (final t in value.split(',')) {
+              final s = t.trim();
+              final n = s == '*' ? 0x7fffffff : int.tryParse(s);
+              if (n == null) { hd.clear(); break; }
+              hd.add(n);
+            }
+            final key = ListKey.getConstant<int>('HITDICE_ADVANCEMENT');
+            obj.removeListFor(key);
+            for (final n in hd) { obj.addToListFor(key, n); }
+          } catch (_) {}
           return;
 
         // ---- Starting kits ----

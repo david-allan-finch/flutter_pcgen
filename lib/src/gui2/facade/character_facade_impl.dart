@@ -33,6 +33,7 @@ import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/io/entity_encoder.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/core/pc_template.dart';
+import 'package:flutter_pcgen/src/core/race.dart';
 import 'package:flutter_pcgen/src/core/sub_class.dart';
 import 'package:flutter_pcgen/src/core/special_ability.dart';
 import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
@@ -1636,7 +1637,85 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   // ---- Race traits --------------------------------------------------------
 
-  String getRaceSize() => _data['raceSize'] as String? ?? 'M';
+  /// The character's size letter (FP-90), as Java's SizeFacet: the race's
+  /// SIZE, the last applied template's SIZE, BONUS:SIZEMOD|NUMBER and the
+  /// race's hit dice advancement. Before, the race's SIZE only. The name is
+  /// kept for its callers (sheet, export SIZE, AC, attacks, CMB).
+  String getRaceSize() => _sizeNow ?? _raceSizeLetter();
+
+  /// The race's own SIZE as stored (FP-64), 'M' if none.
+  String _raceSizeLetter() {
+    final s = _str('raceSize');
+    return s.isEmpty ? 'M' : s;
+  }
+
+  /// FP-90: the sizes the last bonus passes used: Java's racialSizeInt
+  /// (race and templates; PREBASESIZE) and the current size (PRESIZE, AC,
+  /// attacks). Null until the first rebuild.
+  String? _sizeBase;
+  String? _sizeNow;
+
+  /// The size letters by Java's SIZEORDER (3.5e and Pathfinder sizeAdjustment.lst).
+  static const sizeLetters = ['F', 'D', 'T', 'S', 'M', 'L', 'H', 'G', 'C'];
+
+  /// The base and current size letters, as Java SizeFacet.calcRacialSizeInt
+  /// and update (pcgen-java 798dca368e). A SIZE value is a size letter or a
+  /// formula giving the size order (Pathfinder's `SIZE:DragonSizeTracker`).
+  /// Without a race the size is Medium.
+  @visibleForTesting
+  ({String base, String current}) workOutSize(DataSet dataset) {
+    final race = _raceRef.get();
+    if (race is! Race) return (base: 'M', current: 'M');
+    final vars = <String, double>{
+      for (final e in ((_data['charVariables'] as Map?) ?? const {}).entries)
+        e.key.toString(): (e.value as num).toDouble(),
+    };
+    int order(String raw) {
+      final s = raw.trim();
+      final i = sizeLetters.indexOf(s.toUpperCase());
+      if (i >= 0) return i;
+      return FormulaEvaluator.evaluate(s, FormulaContext(variables: vars)).truncate();
+    }
+
+    final raceSize = race.getSize();
+    var size = raceSize.isEmpty ? 4 : order(raceSize);
+    final byKey = {for (final t in dataset.templates) t.getKeyName(): t};
+    for (final k in getAppliedTemplateKeys()) {
+      final t = byKey[k];
+      final s = t?.getSafeObject(CDOMObjectKey.getConstant<String>('RACE_SIZE'));
+      if (s is String && s.trim().isNotEmpty) size = order(s);
+    }
+    final last = sizeLetters.length - 1;
+    final base = size.clamp(0, last);
+    var current = size + _bonusAcc.totalInt('SIZEMOD', 'NUMBER');
+    current += sizesToAdvance(race, _monsterLevelCount(dataset));
+    return (base: sizeLetters[base], current: sizeLetters[current.clamp(0, last)]);
+  }
+
+  /// Java SizeFacet.sizesToAdvance: one step for each HITDICEADVANCEMENT
+  /// entry below the last that [monsterLevels] is past.
+  @visibleForTesting
+  static int sizesToAdvance(Race race, int monsterLevels) {
+    final hda = race.getSafeListFor<int>(ListKey.getConstant<int>('HITDICE_ADVANCEMENT'));
+    if (hda.isEmpty) return 0;
+    final limit = hda.last;
+    var steps = 0;
+    for (final hd in hda) {
+      if (monsterLevels <= hd) break;
+      if (hd < limit) steps++;
+    }
+    return steps;
+  }
+
+  /// Levels in Monster-type classes (Java LevelFacet.getMonsterLevelCount).
+  int _monsterLevelCount(DataSet dataset) {
+    final monster = {for (final c in dataset.classes) if (c.isMonster()) c.getKeyName()};
+    var n = 0;
+    for (final l in (_data['classLevels'] as List? ?? const [])) {
+      if (l is Map && monster.contains(l['classKey'])) n++;
+    }
+    return n;
+  }
 
   Map<String, int> getRaceSpeeds() {
     final m = _data['raceSpeeds'];
@@ -2424,6 +2503,23 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// bonuses came from.
   void rebuildBonuses(dynamic dataset) {
     if (dataset == null) return;
+    // FP-90: the size (Java SizeFacet) depends on the passes (a template's
+    // SIZE formula reads a variable, BONUS:SIZEMOD), and the passes on the
+    // size (PRESIZE grants, the AC and attack size bonus). Work the size out
+    // after the passes and run them again while it changes (at most 3).
+    _sizeNow ??= _raceSizeLetter();
+    _sizeBase ??= _raceSizeLetter();
+    for (var sizePass = 0; sizePass < 3; sizePass++) {
+      _rebuildBonusPasses(dataset);
+      if (dataset is! DataSet) return;
+      final size = workOutSize(dataset);
+      if (size.base == _sizeBase && size.current == _sizeNow) return;
+      _sizeBase = size.base;
+      _sizeNow = size.current;
+    }
+  }
+
+  void _rebuildBonusPasses(dynamic dataset) {
     _rebuildBonusesFrom(dataset, null);
     if (dataset is DataSet) {
       // FP-79: walk again after each pass whose granted list changed, so a
@@ -2917,7 +3013,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       'F': -8, 'D': -4, 'T': -2, 'S': -1, 'M': 0,
       'L': 1, 'H': 2, 'G': 4, 'C': 8,
     };
-    final sizeMod = _sizeCombatMods[_data['raceSize'] ?? 'M'] ?? 0;
+    final sizeMod = _sizeCombatMods[getRaceSize()] ?? 0;
     final strMod = statMods['STR'] ?? 0;
     final dexMod = statMods['DEX'] ?? 0;
     final babInt = int.tryParse(getBAB().split('/').first.replaceAll('+', '')) ?? 0;
@@ -3071,6 +3167,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         spellSubSchools: spellSubSchoolMap,
         spellDescriptors:spellDescriptorMap,
         baseSizeKey: _raceBaseSize(),
+        sizeKey: getRaceSize(),
         raceTypes: dataset is DataSet ? _raceTypes(dataset) : const [],
       );
 
@@ -3219,7 +3316,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   };
 
   void _applySizeModifiers() {
-    final sizeKey = (_data['raceSize'] as String? ?? 'M').toUpperCase();
+    final sizeKey = getRaceSize().toUpperCase(); // FP-90: the current size
     final mods = _sizeMods[sizeKey];
     if (mods == null || mods.$1 == 0) return; // Medium has no modifier
 
@@ -3832,12 +3929,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     'PREBASESIZEGT', 'PREBASESIZEGTEQ',
     'PREAGESET', 'PREAGESETEQ', 'PREAGESETNEQ', 'PREAGESETGT', 'PREAGESETGTEQ',
     'PREAGESETLT', 'PREAGESETLTEQ',
-    // FP-79: the current size, taken as the race's size (the size tracker's
-    // `Current Size ~ X|PRESIZEEQ:X` grants). Unjudged, every one passed, so
-    // once a formula saw the full value of the variables it names, 3.5e's
-    // CurrentSize summed 1 to 9 and SizeIncrease (CurrentSize - BaseSize)
-    // made a Medium character Colossal-plus. Templates and BONUS:SIZEMOD
-    // that change the size come with FP-90.
+    // FP-79: the current size (the size tracker's `Current Size ~ X|PRESIZEEQ:X`
+    // grants). Unjudged, every one passed, so once a formula saw the full
+    // value of the variables it names, 3.5e's CurrentSize summed 1 to 9 and
+    // SizeIncrease (CurrentSize - BaseSize) made a Medium character
+    // Colossal-plus. FP-90: the size with templates, BONUS:SIZEMOD and hit
+    // dice advancement (workOutSize).
     'PRESIZEEQ', 'PRESIZENEQ', 'PRESIZELT', 'PRESIZELTEQ', 'PRESIZEGT', 'PRESIZEGTEQ',
   };
 
@@ -4423,6 +4520,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       variables: variables,
       knownSpellNamesLower: knownSpellNamesLower,
       baseSizeKey: _raceBaseSize(),
+      sizeKey: getRaceSize(),
       raceTypes: _raceTypes(dataset),
     );
   }
@@ -4459,11 +4557,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return out;
   }
 
-  /// The race's size letter (FP-64), 'M' if none.
-  String _raceBaseSize() {
-    final s = _str('raceSize');
-    return s.isEmpty ? 'M' : s;
-  }
+  /// The base size letter (FP-64; FP-90: with the templates' SIZE, as
+  /// Java's racialSizeInt), 'M' if none.
+  String _raceBaseSize() => _sizeBase ?? _raceSizeLetter();
 
   void _collectChainLanguages(
     dynamic obj, dynamic dataset,
@@ -4557,6 +4653,7 @@ class _SimplePrereqCtxFacade implements PrereqContext {
     this.dataset,
     this.variables = const {},
     this.baseSizeKey = 'M',
+    this.sizeKey = 'M',
     this.raceTypes = const [],
   })  : _statMods = statMods,
         _statScores = statScores,
@@ -4605,11 +4702,11 @@ class _SimplePrereqCtxFacade implements PrereqContext {
   @override List<String> get visionTypes => const [];
   @override List<String> get templateKeys => const [];
   @override List<String> get weaponProficiencies => const [];
-  /// FP-79: the current size, as the base size until FP-90 adds what
-  /// changes it (templates, BONUS:SIZEMOD). Was always 'M'.
-  @override String get sizeKey => baseSizeKey;
-  /// The race's size (FP-64), for the Size Tracker's PREBASESIZEEQ grants.
-  /// Java adds a template's SIZE; templates are not in this context yet.
+  /// The current size (FP-90, as Java's SizeFacet; FP-79 took the base
+  /// size, before that always 'M'), for PRESIZE.
+  @override final String sizeKey;
+  /// The base size: the race's (FP-64) with the templates' SIZE (FP-90),
+  /// as Java's racialSizeInt, for the Size Tracker's PREBASESIZEEQ grants.
   @override final String baseSizeKey;
   @override final List<String> raceTypes;
   /// No bio set is loaded yet (FP-34), so, as Java does when the bio set
