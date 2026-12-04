@@ -18,6 +18,7 @@
 //
 // Translation of pcgen.persistence.lst.GenericLoader
 import 'package:flutter/foundation.dart';
+import 'package:flutter_pcgen/src/core/size_adjustment.dart';
 import 'package:flutter_pcgen/src/core/special_ability.dart';
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
@@ -176,6 +177,11 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
         case 'ABB':
           // Abbreviation — e.g. ABB:STR for Strength stat
           try { obj.putString(StringKey.abbKr, value); } catch (_) {}
+          // FP-84: a size's ABB is also its KEY (Java plugin.lsttokens.
+          // sizeadjustment.AbbToken), so "S.MOD" finds Small.
+          if (obj is SizeAdjustment) {
+            try { obj.setKeyName(value); } catch (_) {}
+          }
           return;
         case 'STATMOD':
           // Stat modifier formula (e.g. floor(SCORE/2)-5). The Dart port
@@ -409,6 +415,9 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
               CDOMObjectKey.getConstant<bool>('ACHECK'),
               value.toUpperCase() == 'YES' || value.toUpperCase() == 'WEIGHT',
             );
+            // FP-84: the kind itself (Java SkillArmorCheck: NONE, YES,
+            // NONPROF, DOUBLE, WEIGHT); 3.5e's Swim is DOUBLE.
+            obj.putObject(CDOMObjectKey.getConstant<String>('ACHECK_KIND'), value.toUpperCase());
           } catch (_) {}
           return;
         case 'USE_UNTRAINED':

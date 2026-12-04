@@ -880,23 +880,20 @@ class PcgenTokenContext extends FtlContext {
         if (assoc == null || assoc.isEmpty) return out;
         assoc.sort();
         return '$out(${assoc.join(', ')})';
-      case 'TOTAL':      return _pc.getSkillBonus(skName, skKey).toString();
+      // FP-84: as Java SkillToken (the same parts as SKILLSIT): TOTAL is
+      // ranks plus SkillModifier.modifier; before, it was the bonus alone.
+      case 'TOTAL':      return (_pc.getSkillRanks(sk) + _skillModifier(sk, skName, skKey)).toString();
       case 'RANK':       return _pc.getSkillRanks(sk).toString();
-      case 'MOD':        return _pc.getSkillBonus(skName, skKey).toString();
-      case 'MISC':       return _pc.getSkillMiscBonus(skName).toString();
+      case 'MOD':        return _skillModifier(sk, skName, skKey).toString();
+      case 'MISC':       return (_skillModifier(sk, skName, skKey) -
+                             _pc.getStatModByAbb(_skillAbility(sk))).toString();
       case 'UNTRAINED':  return '1';
       case 'EXCLUSIVE':  return '0'; // exclusive skills not tracked
       case 'CLASSSK':    return _pc.isClassSkill(skName) ? '1' : '0';
       case 'ABILITY':    return _skillAbility(sk);
-      case 'ABMOD':      return _signed(_pc.getStatModByAbb(_skillAbility(sk)));
+      case 'ABMOD':      return _pc.getStatModByAbb(_skillAbility(sk)).toString(); // FP-84
       case 'ACHECK': {
-        final s = sk['skill'];
-        try {
-          if (s != null && ((s as dynamic).hasArmorCheckPenalty() as bool? ?? false)) {
-            return _pc.getArmorCheckPenalty().toString();
-          }
-        } catch (_) {}
-        return '0';
+        return _pc.getSkillArmorCheck(sk['skill']).toString(); // FP-84
       }
     }
     return _stub('SKILL field: ${parts.join(".")}');
@@ -1205,6 +1202,13 @@ class PcgenTokenContext extends FtlContext {
 
   // ─── SKILLSIT tokens: SKILLSIT.N / .NAME / .TOTAL / .RANK / .ABILITY etc. ──
 
+  /// FP-84: Java SkillModifier.modifier: the key stat's modifier, the
+  /// skill's bonuses and its armour check penalty.
+  int _skillModifier(Map<String, dynamic> sk, String skName, String skKey) =>
+      _pc.getStatModByAbb(_skillAbility(sk)) +
+      _pc.getSkillBonus(skName, skKey) +
+      _pc.getSkillArmorCheck(sk['skill']);
+
   String _skillSit(List<String> parts) {
     if (parts.length < 2) return '';
     final idx = int.tryParse(parts[1]);
@@ -1218,15 +1222,18 @@ class PcgenTokenContext extends FtlContext {
     if (parts.length == 2) return skName;
     final ranks   = _pc.getSkillRanks(sk);
     final statMod = _pc.getStatModByAbb(_skillAbility(sk));
-    final misc    = _pc.getSkillBonus(skName, skKey);
+    // FP-84: as Java SkillSitToken: MOD is SkillModifier.modifier (the stat,
+    // the bonuses and the armour check penalty), ABMOD the stat's part, MISC
+    // the rest (with the penalty, so the parts add up). Before, MOD was the
+    // stat modifier and MISC left the penalty out.
+    final misc    = _pc.getSkillBonus(skName, skKey) + _pc.getSkillArmorCheck(sk['skill']);
     switch (parts[2]) {
       case 'NAME':      return skName;
-      // FP-22: with the armour check penalty for an ACHECK skill.
-      case 'TOTAL':     return (ranks + statMod + misc + _pc.getSkillArmorCheck(sk['skill'])).toString();
+      case 'TOTAL':     return (ranks + statMod + misc).toString();
       case 'RANK':      return ranks.toString();
-      case 'ABMOD':
-      case 'MOD':       return _signed(statMod);
-      case 'MISC':      return misc != 0 ? misc.toString() : '0';
+      case 'ABMOD':     return statMod.toString();
+      case 'MOD':       return (statMod + misc).toString();
+      case 'MISC':      return misc.toString();
       case 'ABILITY':   return _skillAbility(sk);
       case 'UNTRAINED':
         final s = sk['skill'];
@@ -1234,12 +1241,7 @@ class PcgenTokenContext extends FtlContext {
       case 'EXCLUSIVE': return '0'; // intentional: exclusive skills not tracked
       case 'CLASSSK':   return _pc.isClassSkill(skName) ? '1' : '0';
       case 'ACPv':
-        // Armor check penalty applies flag (from ACHECK:YES on the skill LST)
-        final sk2 = sk['skill'];
-        if (sk2 is Skill && sk2.hasArmorCheckPenalty()) {
-          return _pc.getArmorCheckPenalty().toString();
-        }
-        return '0';
+        return _pc.getSkillArmorCheck(sk['skill']).toString(); // FP-84
     }
     return _stub('SKILLSIT field: ${parts.join(".")}');
   }

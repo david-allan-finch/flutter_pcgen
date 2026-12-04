@@ -883,6 +883,9 @@ class _ChoiceDialogState extends State<_ChoiceDialog> {
 // ---------------------------------------------------------------------------
 
 class _SimplePrereqCtx implements PrereqContext {
+  @override
+  int? moveOf(String kind) => null; // FP-84: speeds not known here
+
   // FP-21: no data set here, so PREABILITY TYPE.x finds no types.
   @override
   List<String> abilityTypes(String key, [String? category]) => const [];

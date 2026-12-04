@@ -49,6 +49,13 @@ final class Skill extends PObject {
           as bool? ??
       false;
 
+  /// The ACHECK kind as written (YES, DOUBLE, NONPROF, WEIGHT; NO when not
+  /// given), FP-84.
+  String getArmorCheckKind() {
+    final v = getSafeObject(CDOMObjectKey.getConstant<String>('ACHECK_KIND'));
+    return (v == null || v.isEmpty) ? 'NO' : v.toUpperCase();
+  }
+
   /// Returns true if armor check penalty applies to this skill (ACHECK:YES).
   bool hasArmorCheckPenalty() =>
       getSafeObject(CDOMObjectKey.getConstant<bool>('ACHECK')) as bool? ?? false;

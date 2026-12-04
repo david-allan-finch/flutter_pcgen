@@ -18,6 +18,7 @@
 // Translation of pcgen.persistence.SourceFileLoader
 
 import 'package:logging/logging.dart';
+import 'package:flutter_pcgen/src/core/size_adjustment.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/ability_category.dart';
 import 'package:flutter_pcgen/src/core/armor_prof.dart';
@@ -105,6 +106,8 @@ class SourceFileLoader extends PCGenTask {
       'FILE_ABILITY_CATEGORY': AbilityCategoryLoader(),
       'FILE_STAT':             GenericLoader<PCStat>(() => PCStat()),
       'FILE_SAVE':             GenericLoader<PCCheck>(() => PCCheck()),
+      // FP-84: the data's sizes (3.5e rsrd__size.lst), for their BONUS:SKILL.
+      'FILE_SIZE':             GenericLoader<SizeAdjustment>(() => SizeAdjustment()),
       'FILE_ALIGNMENT':        GenericLoader<PCAlignment>(() => PCAlignment()),
       'FILE_RACE':             GenericLoader<Race>(() => Race()),
       'FILE_SKILL':            GenericLoader<Skill>(() => Skill()),
@@ -234,6 +237,7 @@ class SourceFileLoader extends PCGenTask {
     _dataset!.skills  .addAll(ref.getAllConstructed<Skill>(Skill));
     _dataset!.stats   .addAll(ref.getAllConstructed<PCStat>(PCStat));
     _dataset!.checks  .addAll(ref.getAllConstructed<PCCheck>(PCCheck));
+    _dataset!.sizeAdjustments.addAll(ref.getAllConstructed<SizeAdjustment>(SizeAdjustment)); // FP-84
     _dataset!.alignments.addAll(ref.getAllConstructed<PCAlignment>(PCAlignment));
     _dataset!.deities .addAll(ref.getAllConstructed<Deity>(Deity));
     _dataset!.domains .addAll(ref.getAllConstructed<Domain>(Domain));

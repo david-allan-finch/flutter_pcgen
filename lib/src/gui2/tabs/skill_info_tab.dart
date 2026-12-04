@@ -243,7 +243,7 @@ class SkillInfoTabState extends State<SkillInfoTab> {
     final statMod = _statMod(character, keyStatAbb, stats);
     final ranks = _getRanks(character, skill);
     final skillBonus = _getSkillBonus(character, skill.getDisplayName(), skill.getKeyName());
-    final acp = skill.hasArmorCheckPenalty() ? _getACP(character) : 0; // = getSkillArmorCheck (FP-22)
+    final acp = _getACP(character, skill); // FP-84: getSkillArmorCheck (DOUBLE, masterwork)
     final total = ranks + statMod + skillBonus + acp;
 
     return Container(
@@ -408,10 +408,10 @@ class SkillInfoTabState extends State<SkillInfoTab> {
     } catch (_) { return 0; }
   }
 
-  int _getACP(dynamic character) {
+  int _getACP(dynamic character, Skill skill) {
     if (character == null) return 0;
     try {
-      return (character as dynamic).getArmorCheckPenalty() as int? ?? 0;
+      return (character as dynamic).getSkillArmorCheck(skill) as int? ?? 0;
     } catch (_) { return 0; }
   }
 

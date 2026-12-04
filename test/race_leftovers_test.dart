@@ -7,6 +7,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// Variables only; everything else is not asked for here.
 class _Vars implements PrereqContext {
+  @override
+  int? moveOf(String kind) => null; // FP-84: speeds not known here
+
   _Vars(this.vars);
   final Map<String, double> vars;
   @override
@@ -20,6 +23,9 @@ bool judge(String pre, Map<String, double> vars) =>
 
 /// Base size and age set only (FP-64 rework).
 class _Body implements PrereqContext {
+  @override
+  int? moveOf(String kind) => null; // FP-84: speeds not known here
+
   _Body({this.baseSizeKey = 'M', this.sizeKey = 'M', this.ageSetIndex = 0, this.names = const {}});
   @override
   final String baseSizeKey;
@@ -38,6 +44,9 @@ bool _judgeBody(String pre, _Body ctx) => ParsedPrereq.parse(pre)!.evaluate(ctx)
 
 /// Race key and TYPEs only (PRERACE).
 class _Race implements PrereqContext {
+  @override
+  int? moveOf(String kind) => null; // FP-84: speeds not known here
+
   _Race(this.raceKey, [this.raceTypes = const []]);
   @override
   final String raceKey;

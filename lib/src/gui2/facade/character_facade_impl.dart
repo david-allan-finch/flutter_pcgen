@@ -26,6 +26,7 @@ import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/skill.dart';
 import 'package:flutter_pcgen/src/core/domain.dart';
 import 'package:flutter_pcgen/src/core/language.dart';
 import 'package:flutter_pcgen/src/core/pc_stat.dart';
@@ -1173,34 +1174,31 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return classSkillNames.any((s) => s.toLowerCase() == lower);
   }
 
-  /// Total armor check penalty from all equipped armor and shields.
-  int getArmorCheckPenalty() {
-    int total = 0;
-    try {
-      final dataset = _dataset;
-      if (dataset == null) return 0;
-      final equippedKeys = _equippedDatasetKeys(); // FP-22
-      final equipment = (dataset as dynamic).equipment as List? ?? [];
-      for (final item in equipment) {
-        final key = (item as dynamic).getKeyName() as String? ?? '';
-        if (!equippedKeys.contains(key)) continue;
-        total += (item as dynamic).getAcCheck() as int? ?? 0;
-      }
-    } catch (_) {}
-    return total; // negative or zero
-  }
+  /// FP-84: each equipped armour and shield's armour check penalty, from
+  /// the last bonus pass (Java EqToken.getAcCheckTokenInt).
+  List<int> _itemAcChecks = const [];
 
-  /// The armour check penalty [skill] takes (FP-22): the equipped armour
-  /// and shields' penalty for a skill with ACHECK (Java SkillArmorCheck,
-  /// YES), else 0. [skill] is a Skill or anything with
-  /// hasArmorCheckPenalty().
+  /// Total armor check penalty from all equipped armor and shields (FP-84:
+  /// each item's own, its EQMODs' BONUS:EQMARMOR|ACCHECK counted, as Java
+  /// SkillArmorCheck.calculateMaxOld).
+  int getArmorCheckPenalty() => _itemAcChecks.fold(0, (a, b) => a + b);
+
+  /// The armour check penalty [skill] takes (FP-22; FP-84 as Java
+  /// SkillArmorCheck.calculateBonus): ACHECK:YES gives min(0, the items'
+  /// penalty + BONUS:MISC|ACCHECK), DOUBLE twice that, else 0. The load
+  /// penalty (Java's min with LoadInfo) is not worked: the port has no load
+  /// from weight carried yet, so it is light (0). [skill] is a Skill or
+  /// anything with getArmorCheckKind().
   int getSkillArmorCheck(Object? skill) {
+    String kind;
     try {
-      if (skill != null && ((skill as dynamic).hasArmorCheckPenalty() as bool? ?? false)) {
-        return getArmorCheckPenalty();
-      }
-    } catch (_) {}
-    return 0;
+      kind = ((skill as dynamic).getArmorCheckKind() as String?) ?? 'NO';
+    } catch (_) {
+      return 0;
+    }
+    final mult = switch (kind) { 'YES' => 1, 'DOUBLE' => 2, _ => 0 };
+    if (mult == 0) return 0;
+    return mult * min(0, getArmorCheckPenalty() + _bonusAcc.totalInt('MISC', 'ACCHECK'));
   }
 
   /// BONUS:SKILL total for a skill (from feats, racial traits, items, etc.)
@@ -1208,38 +1206,51 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// and CHOOSE-based LIST bonuses.
   int getSkillBonus(String displayName, String keyName) {
     final acc = _bonusAcc;
-    final nameUp = displayName.toUpperCase();
-    final keyUp  = keyName.toUpperCase();
-
-    int total = acc.totalIntWithAll('SKILL', nameUp) +
-                acc.totalIntWithAll('SKILL', keyUp);
-
-    // Class-skill and cross-class-skill specific bonuses
-    total += acc.totalIntWithAll('CSKILL',  nameUp) +
-             acc.totalIntWithAll('CSKILL',  keyUp)  +
-             acc.totalIntWithAll('CCSKILL', nameUp) +
-             acc.totalIntWithAll('CCSKILL', keyUp);
-
-    // Type-based skill bonuses: BONUS:SKILL|TYPE.Craft etc.
-    // Skill types come from the dataset skill object's type list.
-    try {
-      final dataset = _dataset;
-      if (dataset != null) {
-        final skills = (dataset as dynamic).skills as List? ?? [];
-        for (final sk in skills) {
-          final skName = (sk as dynamic).getDisplayName() as String? ?? '';
-          if (skName.toLowerCase() != displayName.toLowerCase()) continue;
-          final typeList = (sk as dynamic)
-              .getSafeListFor(ListKey.getConstant<String>('TYPE')) as List? ?? [];
-          for (final t in typeList) {
-            if (t is String && t.isNotEmpty) {
-              total += acc.totalInt('SKILL', 'TYPE.${t.toUpperCase()}');
-            }
-          }
+    // FP-84: as Java SkillModifier.modifier, each target once. Before, the
+    // name's and the key's totals were both added (each with ALL), so for a
+    // skill whose name is its key every bonus counted twice.
+    final names = <String>{displayName.toUpperCase(), keyName.toUpperCase()};
+    Skill? skill;
+    final dataset = _dataset;
+    if (dataset is DataSet) {
+      for (final sk in dataset.skills) {
+        if (sk.getKeyName().toLowerCase() == keyName.toLowerCase() ||
+            sk.getDisplayName().toLowerCase() == displayName.toLowerCase()) {
+          skill = sk;
           break;
         }
       }
-    } catch (_) {}
+    }
+    final types = <String>{
+      for (final t in skill?.getSafeListFor(ListKey.getConstant<String>('TYPE')) ?? const [])
+        if (t is String && t.isNotEmpty) t.toUpperCase(),
+    };
+    int sum(String category) {
+      var t = 0;
+      for (final n in names) {
+        t += acc.totalInt(category, n);
+      }
+      for (final ty in types) {
+        t += acc.totalInt(category, 'TYPE.$ty');
+      }
+      return t;
+    }
+
+    // SKILL|<key>, SKILL|TYPE.<type>, SKILL|ALL, SKILL|STAT.<key stat>.
+    int total = sum('SKILL') + acc.totalInt('SKILL', 'ALL');
+    final abb = skill?.getKeyStatAbb().toUpperCase() ?? '';
+    if (abb.isNotEmpty) {
+      final statKeys = <String>{abb, (_abbToStatKey[abb] ?? abb).toUpperCase()};
+      for (final k in statKeys) {
+        total += acc.totalInt('SKILL', 'STAT.$k');
+      }
+    }
+    // CSKILL for a class skill, CCSKILL for a cross-class one not exclusive.
+    if (isClassSkill(displayName) || isClassSkill(keyName)) {
+      total += sum('CSKILL');
+    } else if (!(skill?.isExclusive() ?? false)) {
+      total += sum('CCSKILL');
+    }
 
     // Resolve LIST bonuses: check abilityChoices for any that match this skill
     try {
@@ -2835,6 +2846,33 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
       _shownGrantedCache = List.unmodifiable(last);
     }
+    // FP-84: once more if the speeds this pass gave differ from those it
+    // used (a MOVEADD, or the first pass of a character).
+    if (!mapEquals(getMovementValues(), _movesForPass)) {
+      _rebuildBonusesFrom(dataset, dataset is DataSet ? _bonusGrantedAbilities : null);
+    }
+  }
+
+  /// FP-84: the speeds the bonus pass used.
+  Map<String, int> _movesForPass = const {};
+
+  /// FP-84: the skills Java's SkillFacet holds: those usable untrained and
+  /// not exclusive, and those with ranks (name or key, case ignored).
+  List<Skill> _skillsForBonuses(DataSet dataset) {
+    final ranked = <String>{};
+    final ranks = _data['skillRanks'];
+    if (ranks is Map) {
+      for (final e in ranks.entries) {
+        if (e.value is num && (e.value as num) > 0) ranked.add(e.key.toString().toLowerCase());
+      }
+    }
+    return [
+      for (final s in dataset.skills)
+        if ((s.isUntrained() && !s.isExclusive()) ||
+            ranked.contains(s.getKeyName().toLowerCase()) ||
+            ranked.contains(s.getDisplayName().toLowerCase()))
+          s,
+    ];
   }
 
   static bool _sameAbilities(List<Ability> a, List<Ability> b) {
@@ -2853,6 +2891,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// One bonus pass with [granted] as the granted abilities, or stage 1 of
   /// [walkGrantedAbilities] when null.
   void _rebuildBonusesFrom(dynamic dataset, List<Ability>? granted) {
+    // FP-84: the speeds as the last pass left them, for PREMOVE and
+    // var("MOVE[Walk]") in this pass (they depend on the bonuses: MOVEADD).
+    _movesForPass = getMovementValues();
 
     // Build abbreviation→keyName map from dataset stats (e.g. 'STR'→'Strength').
     // This is used by _statModByAbb and the formula context so that formulas
@@ -3040,6 +3081,39 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
     }
 
+    // FP-84: the skills' own bonuses (synergies, 3.5e Jump's speed terms).
+    // Java's PlayerCharacter.getCDOMObjectList takes them from SkillFacet:
+    // every skill usable untrained and not exclusive (UsableSkillsFacet,
+    // MasterUsableSkillFacet) and every skill with ranks (rankChanged).
+    if (dataset is DataSet) {
+      for (final s in _skillsForBonuses(dataset)) {
+        collect(s);
+      }
+    }
+
+    // FP-84: the stats' variables (3.5e's WIS line: DEFINE:SynergyBonus|0
+    // and BONUS:VAR|SynergyBonus|2, which every synergy bonus reads). Java
+    // takes all of a stat's bonuses (getCDOMObjectList, statFacet); the
+    // port still works the stats' AC, attack, damage and HP parts itself,
+    // so only their VAR bonuses are taken here.
+    // And the current size's skill bonuses (3.5e S.MOD BONUS:SKILL|Hide|4|
+    // TYPE=SIZE; Java takes the size from getSizeAdjustment). The size's AC
+    // and attack parts are still _applySizeModifiers' (FP-105).
+    if (dataset is DataSet) {
+      for (final st in dataset.stats) {
+        for (final b in st.getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'))) {
+          if (b.category.toUpperCase() == 'VAR') allBonuses.add(b);
+        }
+      }
+      final sizeNow = getRaceSize().toUpperCase();
+      for (final z in dataset.sizeAdjustments) {
+        if (z.getKeyName().toUpperCase() != sizeNow) continue;
+        for (final b in z.getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'))) {
+          if (b.category.toUpperCase() == 'SKILL') allBonuses.add(b);
+        }
+      }
+    }
+
     // Equipped items + their EQMOD bonuses. FP-75: one pass per equipped
     // item of the character (two of the same base item both count, as in
     // Java). A customised item's own EQMODs, read from the .pcg, replace the
@@ -3050,6 +3124,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // BONUS:STAT|CHA|+2|TYPE=Enhancement.
     final equippedKeys = _equippedDatasetKeys(); // FP-22
     final equipStart = allBonuses.length;
+    final itemAcChecks = <({int acCheck, List<ParsedBonus> bonuses, List<String> types})>[];
     try {
       final equipment = (dataset as dynamic).equipment as List? ?? [];
       final itemByKey = <String, dynamic>{}, modByKey = <String, dynamic>{};
@@ -3066,7 +3141,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         for (final g in _data['gear'] as List? ?? const [])
           if (g is Map && g['key'] is String) g['key'] as String: g,
       };
+      final usedMods = <dynamic>[]; // FP-84: this item's EQMODs
       void collectMod(dynamic mod, String args) {
+        usedMods.add(mod);
         try {
           final list = (mod as dynamic)
               .getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS')) as List?;
@@ -3102,6 +3179,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         final item = itemByKey[(g?['dsKey'] as String?) ?? v];
         if (item == null) continue;
         final itemStart = allBonuses.length; // FP-75 rework
+        usedMods.clear();
         collect(item);
         try {
           if (g != null && g.containsKey('baseItem')) {
@@ -3120,6 +3198,40 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
                 if (mod != null) collectMod(mod, '');
               }
             }
+          }
+        } catch (_) {}
+        // FP-84: an equipped armour or shield's own armour check penalty
+        // (Java Equipment.preFormulaAcCheck: ACCHECK plus the item's
+        // BONUS:EQMARMOR|ACCHECK, judged on the item and its EQMODs' types,
+        // at most 0). Worked out once the character's bonuses are known.
+        try {
+          final isArmor = (item as dynamic).isArmor() as bool? ?? false;
+          final isShield = (item as dynamic).isShield() as bool? ?? false;
+          if (isArmor || isShield) {
+            List<String> typesOf(dynamic o) {
+              try {
+                return [
+                  for (final t in (o as dynamic).getSafeListFor(ListKey.getConstant<String>('TYPE')) as List)
+                    t.toString(),
+                ];
+              } catch (_) {
+                return const [];
+              }
+            }
+            itemAcChecks.add((
+              acCheck: (item as dynamic).getAcCheck() as int? ?? 0,
+              bonuses: [
+                for (final b in allBonuses.sublist(itemStart))
+                  if (b.category.toUpperCase() == 'EQMARMOR' &&
+                      b.targets.any((t) => t.toUpperCase() == 'ACCHECK'))
+                    b,
+              ],
+              types: [
+                ...typesOf(item),
+                for (final m in usedMods)
+                  for (final t in typesOf(m)) 'EQMODTYPE=$t',
+              ],
+            ));
           }
         } catch (_) {}
         // PLUS:N enhancement bonus — synthesise BONUS entries for armor/shield
@@ -3283,23 +3395,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       for (final e in dataset.equipment) {
         if (equippedKeys.contains(e.getKeyName())) addDefined(e);
       }
-      // Review D1: the skills with ranks (Java SkillFacet.rankChanged), e.g.
-      // Pathfinder's Swim, which DEFINEs RacialBonus_Swim.
-      // Review N2: skillRanks is keyed by the skill's name as the PCG has
-      // it, so a skill matches on its key or its name, case ignored.
-      final ranks = _data['skillRanks'];
-      if (ranks is Map) {
-        final ranked = <String>{
-          for (final e in ranks.entries)
-            if (e.value is num && (e.value as num) > 0) e.key.toString().toLowerCase(),
-        };
-        for (final s in dataset.skills) {
-          if (ranked.contains(s.getKeyName().toLowerCase()) ||
-              ranked.contains(s.getDisplayName().toLowerCase())) {
-            addDefined(s);
-          }
-        }
-      }
+      // Review D1: the skills Java's SkillFacet holds, e.g. Pathfinder's
+      // Swim, which DEFINEs RacialBonus_Swim. FP-84: with the skills usable
+      // untrained too (UsableSkillsFacet), as the bonuses above.
+      _skillsForBonuses(dataset).forEach(addDefined);
+      // FP-84: the stats' DEFINEs (3.5e SynergyBonus).
+      dataset.stats.forEach(addDefined);
     }
     bool isDefined(String target) => defines.containsKey(target.toUpperCase());
 
@@ -3577,6 +3678,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         for (final e in ((_data['skillRanks'] as Map?) ?? {}).entries)
           e.key.toString().toLowerCase(): (e.value as num?)?.toDouble() ?? 0.0
       },
+      moves: _movesForPass, // FP-84
     );
 
     final gameModeForStacks = SystemCollections.getGameModeNamed(_str('gameMode'));
@@ -3590,6 +3692,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           'BONUSSTACKS unknown, so no typed bonus stacks by type');
     }
     _bonusAcc = CharacterBonusEngine.compute(state, allBonuses, bonusStacks: bonusStacks);
+    // FP-84: each equipped armour and shield's penalty (see above).
+    _itemAcChecks = [
+      for (final i in itemAcChecks)
+        min(0, i.acCheck + CharacterBonusEngine.itemBonus(state, i.bonuses, 'EQMARMOR', 'ACCHECK',
+            objectTypes: i.types, bonusStacks: bonusStacks).truncate()),
+    ];
     _itemWeaponAcc = {
       for (final e in itemWeapon.entries)
         e.key: CharacterBonusEngine.compute(state, e.value, bonusStacks: bonusStacks),
@@ -5204,6 +5312,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 // ---------------------------------------------------------------------------
 
 class _SimplePrereqCtxFacade implements PrereqContext {
+  @override
+  int? moveOf(String kind) => null; // FP-84: speeds not known here
+
   @override final String alignmentKey;
   @override final String raceKey;
   @override final int totalLevel;

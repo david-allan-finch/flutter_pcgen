@@ -234,6 +234,9 @@ class CharacterBonusState {
   final List<String> classSkillNames;
   final Map<String, List<String>> selectedAbilityKeys; // category → keys
   final Map<String, double> skillRanks;
+  /// The speeds by kind (FP-84), for PREMOVE and var("MOVE[Walk]"); null
+  /// when not known (PREMOVE then passes, MOVE[x] is 0).
+  final Map<String, int>? moves;
 
   const CharacterBonusState({
     required this.statMods,
@@ -247,6 +250,7 @@ class CharacterBonusState {
     required this.classSkillNames,
     required this.selectedAbilityKeys,
     required this.skillRanks,
+    this.moves,
   });
 }
 
@@ -315,9 +319,45 @@ class _PrereqCtx implements PrereqContext {
   @override String spellDescriptorFor(String spellName) => '';
   @override String get characterType => 'PC';
   @override String? getFact(String objectType, String fieldName) => null;
+
+  @override
+  int? moveOf(String kind) {
+    final m = _state.moves;
+    if (m == null) return null;
+    final k = kind.toUpperCase();
+    for (final e in m.entries) {
+      if (e.key.toUpperCase() == k) return e.value;
+    }
+    return 0;
+  }
 }
 
 class CharacterBonusEngine {
+  /// FP-84: the total of [bonuses] to [category]|[target] with the game
+  /// mode's stacking, each judged with [objectTypes] as the object's types
+  /// (an item's own BONUS:EQMARMOR, as Java Equipment.bonusTo).
+  static double itemBonus(
+    CharacterBonusState state,
+    List<ParsedBonus> bonuses,
+    String category,
+    String target, {
+    List<String> objectTypes = const [],
+    String bonusStacks = '',
+  }) {
+    if (bonuses.isEmpty) return 0;
+    final ctx = FormulaContext(
+      statMods: state.statMods,
+      statScores: state.statScores,
+      totalLevel: state.totalLevel,
+      classLevels: state.classLevelCounts,
+      variables: state.definedVars,
+    );
+    final acc = BonusAccumulator();
+    if (bonusStacks.isNotEmpty) acc.setStackingTypes(bonusStacks);
+    acc.applyAll(bonuses, ctx, _PrereqCtx(state, objectTypes: objectTypes));
+    return acc.total(category, target);
+  }
+
   /// Build and return a fully-evaluated [BonusAccumulator] for [state].
   ///
   /// [allBonuses] is every ParsedBonus from every active source object
@@ -333,7 +373,13 @@ class CharacterBonusEngine {
       statScores:  state.statScores,
       totalLevel:  state.totalLevel,
       classLevels: state.classLevelCounts.map((k, v) => MapEntry(k, v)),
-      variables:   state.definedVars,
+      // FP-84: MOVE[Walk] etc. (Java's MOVE[x] term), as 3.5e Jump's
+      // var("MOVE[Walk]") reads it.
+      variables:   {
+        ...state.definedVars,
+        for (final e in (state.moves ?? const <String, int>{}).entries)
+          'MOVE[${e.key.toUpperCase()}]': e.value.toDouble(),
+      },
     );
 
     final formulaCtxWithCallbacks = FormulaContext(

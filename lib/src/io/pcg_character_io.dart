@@ -263,12 +263,7 @@ class PCGCharacterIO {
       writtenSkills.add(skillName);
       final rank = (skillRanks[skillName] as num?)?.toDouble() ?? 0.0;
       if (rank > 0) {
-        final cls = skillClassBought[skillName] as String?
-            ?? (primaryClass.isNotEmpty ? primaryClass : '');
-        final cb = cls.isNotEmpty
-            ? '|CLASSBOUGHT:[CLASS:$cls|RANKS:${rank.toStringAsFixed(1)}'
-              '|COST:1|CLASSSKILL:Y]'
-            : '';
+        final cb = _classBoughtText(data, skillName, rank, skillClassBought, primaryClass);
         buf.writeln('SKILL:$skillName|OUTPUTORDER:${skillOrder++}$cb');
       } else {
         buf.writeln('SKILL:$skillName|OUTPUTORDER:${skillOrder++}|');
@@ -280,12 +275,7 @@ class PCGCharacterIO {
       if (writtenSkills.contains(skillName)) continue;
       final rank = (entry.value as num?)?.toDouble() ?? 0.0;
       if (rank > 0) {
-        final cls = skillClassBought[skillName] as String?
-            ?? (primaryClass.isNotEmpty ? primaryClass : '');
-        final cb = cls.isNotEmpty
-            ? '|CLASSBOUGHT:[CLASS:$cls|RANKS:${rank.toStringAsFixed(1)}'
-              '|COST:1|CLASSSKILL:Y]'
-            : '';
+        final cb = _classBoughtText(data, skillName, rank, skillClassBought, primaryClass);
         buf.writeln('SKILL:$skillName|OUTPUTORDER:${skillOrder++}$cb');
       }
     }
@@ -538,6 +528,27 @@ class PCGCharacterIO {
   };
 
   /// The value of a settings tag as read, else its default.
+  /// FP-84: a skill's CLASSBOUGHT groups for the save: those read, as
+  /// written (Java PCGVer2Creator writes one group per class), while their
+  /// ranks still add up to the skill's; else one group, as before.
+  static String _classBoughtText(Map<String, dynamic> data, String skillName, double rank,
+      Map skillClassBought, String primaryClass) {
+    final read = (data['skillClassGroups'] as Map?)?[skillName] as List?;
+    if (read != null && read.isNotEmpty) {
+      var sum = 0.0;
+      for (final g in classBoughtGroups(read.join('|'))) {
+        sum += g.ranks;
+      }
+      if ((sum - rank).abs() < 0.001) return '|${read.join('|')}';
+    }
+    final cls = skillClassBought[skillName] as String?
+        ?? (primaryClass.isNotEmpty ? primaryClass : '');
+    return cls.isNotEmpty
+        ? '|CLASSBOUGHT:[CLASS:$cls|RANKS:${rank.toStringAsFixed(1)}'
+          '|COST:1|CLASSSKILL:Y]'
+        : '';
+  }
+
   static String _setting(Map<String, dynamic> data, String tag) {
     final read = (data['pcgSettings'] as Map?)?[tag];
     return read?.toString() ?? settingDefaults[tag] ?? '';
@@ -1064,6 +1075,23 @@ class PCGCharacterIO {
     return out;
   }
 
+  /// FP-84: the CLASSBOUGHT:[...] groups of a SKILL line, each with its
+  /// class, its ranks and the group's text as written.
+  static List<({String cls, double ranks, String raw})> classBoughtGroups(String value) => [
+        for (final m in RegExp(r'CLASSBOUGHT:\[([^\]]*)\]').allMatches(value))
+          (
+            cls: [
+              for (final p in m.group(1)!.split('|'))
+                if (p.toUpperCase().startsWith('CLASS:')) p.substring(6).trim(),
+            ].firstOrNull ?? '',
+            ranks: [
+              for (final p in m.group(1)!.split('|'))
+                if (p.toUpperCase().startsWith('RANKS:')) double.tryParse(p.substring(6).trim()) ?? 0.0,
+            ].firstOrNull ?? 0.0,
+            raw: m.group(0)!,
+          ),
+      ];
+
   static void _readSkill(Map<String, dynamic> data, String value) {
     // SKILL:Diplomacy|OUTPUTORDER:6|CLASSBOUGHT:[CLASS:Paladin|RANKS:5.0|COST:1|CLASSSKILL:Y]
     final nameEnd = value.indexOf('|');
@@ -1089,16 +1117,20 @@ class PCGCharacterIO {
       ((data['skillAssociations'] ??= <String, List<String>>{}) as Map)[skillName] = assoc;
     }
 
-    // Extract RANKS and CLASS from CLASSBOUGHT block
+    // FP-84 (FP-91): every CLASSBOUGHT group, its ranks added, as Java
+    // PCGVer2Parser (a skill bought in two classes has two groups). Before,
+    // only the first group was read, so a multiclass character lost the
+    // ranks bought in the other classes. The groups are kept as read, for
+    // the write-back.
+    final groups = classBoughtGroups(value);
     double rank = 0;
-    String boughtClass = '';
-    final cbMatch = RegExp(r'CLASSBOUGHT:\[([^\]]+)\]').firstMatch(value);
-    if (cbMatch != null) {
-      for (final part in cbMatch.group(1)!.split('|')) {
-        final up = part.toUpperCase();
-        if (up.startsWith('RANKS:')) rank = double.tryParse(part.substring(6).trim()) ?? 0;
-        if (up.startsWith('CLASS:')) boughtClass = part.substring(6).trim();
-      }
+    for (final g in groups) {
+      rank += g.ranks;
+    }
+    final boughtClass = groups.isEmpty ? '' : groups.first.cls;
+    if (groups.isNotEmpty) {
+      ((data['skillClassGroups'] ??= <String, List<String>>{}) as Map)[skillName] =
+          [for (final g in groups) g.raw];
     }
     // Fallback: simple RANK: token
     if (rank == 0) {
@@ -1697,14 +1729,8 @@ class PCGCharacterIO {
         final skillName = nameEnd > 0 ? rest.substring(0, nameEnd).trim() : rest.trim();
         if (skillName.isNotEmpty) {
           double rank = 0;
-          final cbMatch = RegExp(r'CLASSBOUGHT:\[([^\]]+)\]').firstMatch(rest);
-          if (cbMatch != null) {
-            for (final part in cbMatch.group(1)!.split('|')) {
-              if (part.toUpperCase().startsWith('RANKS:')) {
-                rank = double.tryParse(part.substring(6).trim()) ?? 0;
-                break;
-              }
-            }
+          for (final g in classBoughtGroups(rest)) {
+            rank += g.ranks; // FP-84: every CLASSBOUGHT group, as Java
           }
           if (rank == 0) {
             final m = RegExp(r'RANK:([0-9.]+)').firstMatch(rest);

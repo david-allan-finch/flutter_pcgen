@@ -570,8 +570,20 @@ class ParsedPrereq {
   }
 
   bool _evalPreMove(PrereqContext ctx) {
-    // PREMOVE:TYPE=N — movement speed check; pass optimistically (no move speed in ctx)
-    return true;
+    // PREMOVE:N,Kind=speed,... (Java PreMoveTester): passes when at least N
+    // kinds are at that speed or more. FP-84: judged where the context knows
+    // the speeds ([PrereqContext.moveOf]); elsewhere it passes as before.
+    final parts = raw.split(',');
+    final needed = int.tryParse(parts.first.trim()) ?? 1;
+    var count = 0;
+    for (final p in parts.skip(1)) {
+      final eq = p.indexOf('=');
+      if (eq <= 0) continue;
+      final speed = ctx.moveOf(p.substring(0, eq).trim());
+      if (speed == null) return true;
+      if (speed >= (int.tryParse(p.substring(eq + 1).trim()) ?? 0)) count++;
+    }
+    return count >= needed;
   }
 
   bool _evalPreDR(PrereqContext ctx) {
@@ -794,6 +806,11 @@ abstract class PrereqContext {
   /// How many of the character's abilities have FACT [field] = [value]
   /// (case ignored), for PREFACT:N,ABILITIES,... (FP-21). 0 when unknown.
   int countAbilitiesWithFact(String field, String value) => 0;
+
+  /// The character's speed of movement [kind] (Walk, Swim, ...; 0 when it
+  /// has none), for PREMOVE (FP-84); null when this context does not know
+  /// the speeds, and PREMOVE passes as before.
+  int? moveOf(String kind) => null;
 
   /// Character type for PRECHARACTERTYPE evaluation (e.g. 'PC', 'NPC', 'Monster').
   String get characterType => 'PC';
