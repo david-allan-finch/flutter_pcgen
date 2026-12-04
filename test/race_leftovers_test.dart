@@ -32,7 +32,7 @@ class _Body implements PrereqContext {
   dynamic noSuchMethod(Invocation i) => null;
 }
 
-bool judgeBody(String pre, _Body ctx) => ParsedPrereq.parse(pre)!.evaluate(ctx);
+bool _judgeBody(String pre, _Body ctx) => ParsedPrereq.parse(pre)!.evaluate(ctx);
 
 /// Race key and TYPEs only (PRERACE).
 class _Race implements PrereqContext {
@@ -128,22 +128,22 @@ void main() {
 
   group('PREBASESIZE and PREAGESET (rework: Pathfinder Size Tracker and Age)', () {
     test('base size by size order', () {
-      expect(judgeBody('PREBASESIZEEQ:M', _Body()), isTrue);
-      expect(judgeBody('PREBASESIZEEQ:S', _Body()), isFalse);
-      expect(judgeBody('PREBASESIZEEQ:S', _Body(baseSizeKey: 'S')), isTrue);
-      expect(judgeBody('PREBASESIZEGTEQ:M', _Body(baseSizeKey: 'L')), isTrue);
-      expect(judgeBody('PREBASESIZELT:M', _Body(baseSizeKey: 'L')), isFalse);
+      expect(_judgeBody('PREBASESIZEEQ:M', _Body()), isTrue);
+      expect(_judgeBody('PREBASESIZEEQ:S', _Body()), isFalse);
+      expect(_judgeBody('PREBASESIZEEQ:S', _Body(baseSizeKey: 'S')), isTrue);
+      expect(_judgeBody('PREBASESIZEGTEQ:M', _Body(baseSizeKey: 'L')), isTrue);
+      expect(_judgeBody('PREBASESIZELT:M', _Body(baseSizeKey: 'L')), isFalse);
     });
     test('age set: PREAGESET is index >= the named set', () {
       final names = {'Youth': 1, 'Adult': 2, 'Venerable': 5};
-      expect(judgeBody('PREAGESET:1,Adult', _Body(ageSetIndex: 2, names: names)), isTrue);
-      expect(judgeBody('PREAGESET:1,Venerable', _Body(ageSetIndex: 2, names: names)), isFalse);
-      expect(judgeBody('!PREAGESET:1,Venerable', _Body(ageSetIndex: 2, names: names)), isTrue);
-      expect(judgeBody('PREAGESETEQ:1,Youth', _Body(ageSetIndex: 1, names: names)), isTrue);
+      expect(_judgeBody('PREAGESET:1,Adult', _Body(ageSetIndex: 2, names: names)), isTrue);
+      expect(_judgeBody('PREAGESET:1,Venerable', _Body(ageSetIndex: 2, names: names)), isFalse);
+      expect(_judgeBody('!PREAGESET:1,Venerable', _Body(ageSetIndex: 2, names: names)), isTrue);
+      expect(_judgeBody('PREAGESETEQ:1,Youth', _Body(ageSetIndex: 1, names: names)), isTrue);
     });
     test('an age set name the bio set does not know fails, as Java (no bio set yet: FP-34)', () {
-      expect(judgeBody('PREAGESET:1,Youth', _Body()), isFalse);
-      expect(judgeBody('!PREAGESET:1,Old', _Body()), isTrue);
+      expect(_judgeBody('PREAGESET:1,Youth', _Body()), isFalse);
+      expect(_judgeBody('!PREAGESET:1,Old', _Body()), isTrue);
     });
   });
 

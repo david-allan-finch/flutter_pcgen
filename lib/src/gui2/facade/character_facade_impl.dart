@@ -2099,7 +2099,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// The character's senses as Java's VisionFacet.getActiveVision (FP-64):
   /// the VISION of its race, its applied templates and the abilities it has
   /// ([getShownGrantedAbilities]), the longest range per kind, sorted as
-  /// Java's TreeSet<Vision> (by Vision.toString). BONUS:VISION is not added
+  /// Java's `TreeSet<Vision>` (by Vision.toString). BONUS:VISION is not added
   /// yet. The export's VISION token writes these with the game mode's unit.
   List<({String type, int distance})> getVisionList() {
     final raw = <String>[];
@@ -2112,7 +2112,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
     }
     final race = _raceRef.get();
-    if (race != null) raw.addAll(visionOf(race as Object));
+    if (race != null) raw.addAll(visionOf(race));
     final ds = _dataset;
     if (ds is DataSet) {
       String bare(String k) => (k.contains('|') ? k.substring(0, k.indexOf('|')) : k).trim().toLowerCase();
@@ -2503,14 +2503,39 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     for (final a in grantedList) {
       (grantedByCat[a.getCategory()] ??= <String>{}).add(a.getKeyName());
     }
-    final varPreCtx = dataset is DataSet ? _grantCtxWith(dataset, grantedByCat) : null;
-    for (final bonus in allBonuses) {
-      if (bonus.category != 'VAR') continue;
-      if (varPreCtx != null && !bonus.prereqs.every((p) => _judgeVarGatePre(p, varPreCtx))) continue;
-      final val = bonus.evaluate(varFormulaCtx);
-      for (final target in bonus.targets) {
-        charVars[target] = (charVars[target] ?? 0.0) + val;
+    // FP-64 rework: PREVAR is judged too, against the variables, worked to a
+    // fixed point. Each round starts from the DEFINE values and judges PREVAR
+    // against the last round's result (at most 4 rounds). Before, PREVAR
+    // passed here, so once the single walk gave the bonus pass Pathfinder's
+    // `Base Size ~ Medium`, every `BONUS:VAR|AC_Natural_Armor|n|
+    // PREVARGTEQ:SizeIncrease,k` applied (Merisiel AC +14). A PREVAR whose
+    // operands are not all variable names or numbers still passes
+    // ([_prevarJudgeable]): the context cannot work out a formula.
+    final varBase = Map<String, double>.of(charVars);
+    var lastRound = Map<String, double>.of(charVars);
+    for (var round = 0; round < 4; round++) {
+      charVars
+        ..clear()
+        ..addAll(varBase);
+      final varPreCtx = dataset is DataSet
+          ? _grantCtxWith(dataset, grantedByCat,
+              variables: {for (final e in lastRound.entries) e.key.toUpperCase(): e.value})
+          : null;
+      for (final bonus in allBonuses) {
+        if (bonus.category != 'VAR') continue;
+        if (varPreCtx != null &&
+            !bonus.prereqs.every((p) => _judgeVarGatePre(p, varPreCtx, judgeVariables: true))) {
+          continue;
+        }
+        final val = bonus.evaluate(varFormulaCtx);
+        for (final target in bonus.targets) {
+          charVars[target] = (charVars[target] ?? 0.0) + val;
+        }
       }
+      final same = charVars.length == lastRound.length &&
+          charVars.entries.every((e) => lastRound[e.key] == e.value);
+      lastRound = Map<String, double>.of(charVars);
+      if (same) break;
     }
     // Also evaluate VAR bonuses from class objects (per-class level context)
     try {
@@ -3055,19 +3080,31 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// [grantJudgedPreTypes] are judged, every other kind passes (PREVAR among
   /// them: the variables are still being worked out); a PREMULT counts its
   /// parts judged the same way.
-  static bool _judgeVarGatePre(ParsedPrereq pre, PrereqContext ctx) {
+  static bool _judgeVarGatePre(ParsedPrereq pre, PrereqContext ctx, {bool judgeVariables = false}) {
     if (pre.type == 'PREMULT') {
       final (needed, parts) = ParsedPrereq.multParts(pre.raw);
       if (parts.isEmpty) return true;
       var passed = 0;
       for (final t in parts) {
         final sub = ParsedPrereq.parse(t);
-        if (sub == null || _judgeVarGatePre(sub, ctx)) passed++;
+        if (sub == null || _judgeVarGatePre(sub, ctx, judgeVariables: judgeVariables)) passed++;
       }
       final ok = passed >= needed;
       return pre.negated ? !ok : ok;
     }
+    if (judgeVariables && pre.type.startsWith('PREVAR') && _prevarJudgeable(pre)) {
+      return pre.evaluate(ctx);
+    }
     return _judgeGrantPre(pre, ctx);
+  }
+
+  /// A PREVAR the variable context can judge: every operand a variable name
+  /// or a number (not a formula such as `count(...)` or `X+1`).
+  static bool _prevarJudgeable(ParsedPrereq pre) {
+    final parts = ParsedPrereq.splitTopLevel(pre.raw);
+    if (parts.length < 2 || parts.length.isOdd) return false;
+    final plain = RegExp(r'^\s*(-?\d+(\.\d+)?|[A-Za-z_][A-Za-z0-9_]*)\s*$');
+    return parts.every(plain.hasMatch);
   }
 
   /// The character's variables, upper-case names (from the bonus pass).
@@ -3170,7 +3207,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// FP-74 adds here.
   Iterable<Object> _grantRoots(DataSet ds) sync* {
     final race = _raceRef.get();
-    if (race != null) yield race as Object;
+    if (race != null) yield race;
     String bare(String k) => (k.contains('|') ? k.substring(0, k.indexOf('|')) : k).trim().toLowerCase();
     final applied = {for (final k in getAppliedTemplateKeys()) bare(k)};
     for (final t in ds.templates) {
@@ -3302,7 +3339,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
     }
     final race = _raceRef.get();
-    if (race != null) out.addAll(typesOf(race as Object));
+    if (race != null) out.addAll(typesOf(race));
     String bare(String k) => (k.contains('|') ? k.substring(0, k.indexOf('|')) : k).trim().toLowerCase();
     final applied = {for (final k in getAppliedTemplateKeys()) bare(k)};
     for (final t in ds.templates) {

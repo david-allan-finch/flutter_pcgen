@@ -62,7 +62,7 @@ ABILITYCATEGORY:Special Ability	VISIBLE:NO	EDITABLE:NO	EDITPOOL:NO	CATEGORY:Spec
   'FILE_ABILITY': '''
 Default\tCATEGORY:Internal\tVISIBLE:NO\tABILITY:Special Ability|AUTOMATIC|Keen Eyes\tBONUS:VAR|DefaultSeen|1
 Keen Eyes\tCATEGORY:Special Ability\tBONUS:VAR|KeenEyes|1
-Stout Traits\tCATEGORY:Internal\tBONUS:VAR|StoutTraits|1
+Stout Traits\tCATEGORY:Internal\tBONUS:VAR|StoutTraits|1\tDEFINE:SizeUp|0\tBONUS:VAR|NatArmor|2|PREVARGTEQ:SizeUp,1\tBONUS:VAR|TraitEcho|1|PREVARGTEQ:StoutTraits,1
 Stonesense\tCATEGORY:Special Ability\tBONUS:VAR|Stonesense|1
 Deep Sight\tCATEGORY:Special Ability\tBONUS:VAR|DeepSight|1
 Stoutling ~ Hill\tCATEGORY:Internal\tABILITY:Special Ability|AUTOMATIC|Hill Hardiness
@@ -137,6 +137,12 @@ void main() {
       final c = make('Stoutling', chosen: [('FEAT', 'Stout Echo'), ('FEAT', 'Stone Echo')]);
       expect(v(c, 'StoutEcho'), 1);
       expect(v(c, 'StoneEcho'), 1);
+    });
+    test('PREVAR on a BONUS:VAR judged against the variables (Pathfinder Base Size: '
+        'no natural armour at SizeIncrease 0), to a fixed point', () {
+      final c = make('Stoutling');
+      expect(v(c, 'NatArmor'), 0);
+      expect(v(c, 'TraitEcho'), 1, reason: 'StoutTraits is 1 from another BONUS:VAR');
     });
     test('PREABILITY still fails without the ability', () {
       final c = make('Plainfolk', chosen: [('FEAT', 'Stout Echo')]);
