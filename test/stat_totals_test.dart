@@ -169,6 +169,29 @@ void main() {
     expect(c.getScoreOtherBonus(str), 0);
   });
 
+  // Fria's saved spells: TBACTIVE:N is a bonus switched off (Java
+  // PCGVer2Parser); the port took every saved bonus as on, and dropped the
+  // switched-off ones on save.
+  const spells = [
+    'TEMPBONUS:SPELL=Bull\'s Strength|TBTARGET:PC|TBACTIVE:N|TBBONUS:STAT&pipe;STR&pipe;4&pipe;TYPE=ENHANCEMENT',
+    'TEMPBONUS:SPELL=Eagle\'s Splendor|TBTARGET:PC|TBBONUS:STAT&pipe;CHA&pipe;4&pipe;TYPE=ENHANCEMENT',
+  ];
+
+  test('a temporary bonus saved with TBACTIVE:N does not count; one without does', () {
+    final t = sheet(spells);
+    expect(t.pcstring('STAT.0'), '10'); // Bull's Strength off
+    expect(t.pcstring('STAT.5'), '17'); // 15 - 2 + 4
+    expect(t.pcstring('STAT.5.NOTEMP'), '13');
+  });
+
+  test('a switched-off temporary bonus is written back with TBACTIVE:N', () {
+    final out = PCGCharacterIO.write(load(spells)).split(RegExp(r'\r?\n'));
+    expect(out.where((l) => l.startsWith("TEMPBONUS:SPELL=Bull's Strength")).single,
+        contains('|TBACTIVE:N|'));
+    expect(out.where((l) => l.startsWith("TEMPBONUS:SPELL=Eagle's Splendor")).single,
+        isNot(contains('TBACTIVE')));
+  });
+
   test('unequipped from "Equipped", the bonus goes', () {
     final c = load(stone('Equipped'));
     c.unequipItem('Pink Stone', carry: true);

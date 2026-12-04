@@ -444,14 +444,16 @@ class PCGCharacterIO {
     if (tempBonuses is List) {
       for (final entry in tempBonuses) {
         if (entry is! Map) continue;
+        // FP-75: a switched-off bonus is written too, with TBACTIVE:N, as
+        // Java's PCGVer2Creator (it was dropped).
         final active    = entry['active'] as bool? ?? true;
-        if (!active) continue;
         final rawSource = entry['rawSource'] as String?;
         final name      = entry['name'] as String? ?? '';
         final source    = rawSource ?? 'SPELL=$name';
         final bonuses   = entry['bonuses'] as List? ?? [];
         if (bonuses.isEmpty) continue;
         final sb = StringBuffer('TEMPBONUS:$source|TBTARGET:PC');
+        if (!active) sb.write('|TBACTIVE:N');
         for (final b in bonuses) {
           if (b is! Map) continue;
           final category  = b['category'] as String? ?? '';
@@ -1163,8 +1165,14 @@ class PCGCharacterIO {
   static void _readTempBonus(Map<String, dynamic> data, String value) {
     // Format (| separators, &pipe; inside bonus values):
     //   SPELL=SpellName|TBTARGET:PC|TBBONUS:COMBAT&pipe;AC&pipe;formula&pipe;TYPE=X
-    // All TEMPBONUS lines saved in a PCG were active at save time.
+    // FP-75: TBACTIVE:N marks a bonus switched off (Java PCGVer2Parser:
+    // active only when the value ends in Y; no TBACTIVE means on). Before,
+    // every saved bonus was taken as on (Fria's Bull's Strength).
     final parts = value.split('|');
+    final active = !parts.any((p) {
+      final u = p.trim().toUpperCase();
+      return u.startsWith('TBACTIVE:') && !u.endsWith('Y');
+    });
     if (parts.isEmpty) return;
     final rawSource = parts[0].trim(); // e.g. "SPELL=Barkskin"
     // An item a bonus is on (TBTARGET other than PC): Java makes a temporary
@@ -1188,7 +1196,7 @@ class PCGCharacterIO {
     final entry = existing ?? <String, dynamic>{
       'name':      name,
       'rawSource': rawSource,
-      'active':    true,
+      'active':    active,
       'bonuses':   <Map<String, dynamic>>[],
     };
     if (existing == null) tempBonuses.add(entry);

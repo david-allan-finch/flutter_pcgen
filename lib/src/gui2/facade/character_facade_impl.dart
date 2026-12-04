@@ -2817,6 +2817,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     equipBonuses.addAll(allBonuses.sublist(equipStart));
 
     // Active temporary bonuses (manually added or from abilities)
+    final tempStart = allBonuses.length; // FP-75
     try {
       final tempBonusList = _data['tempBonuses'] as List? ?? [];
       for (final tb in tempBonusList) {
@@ -2859,6 +2860,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         }
       }
     } catch (_) {}
+    // FP-75: left out of the NOTEMP stat columns (Java getPartialStatFor).
+    final tempBonusSet = Set<ParsedBonus>.identity()..addAll(allBonuses.sublist(tempStart));
 
     // ---- Pass 1: Collect DEFINE variables from all active objects ----
     final charVars = <String, double>{};
@@ -3225,12 +3228,19 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       for (final b in raceBonuses)
         if (b.category == 'STAT') b,
     ], bonusStacks: bonusStacks);
-    // FP-75: the stat bonuses without the equipment's, for NOEQUIP.
+    // FP-75: the stat bonuses without the temporary ones (NOTEMP) and
+    // without the equipment's as well (NOTEMP.NOEQUIP).
+    final noTempAcc = tempBonusSet.isEmpty
+        ? null
+        : CharacterBonusEngine.compute(state, [
+            for (final b in allBonuses)
+              if (b.category == 'STAT' && !tempBonusSet.contains(b)) b,
+          ], bonusStacks: bonusStacks);
     final noEquipAcc = equipBonuses.isEmpty
         ? null
         : CharacterBonusEngine.compute(state, [
             for (final b in allBonuses)
-              if (b.category == 'STAT' && !equipBonuses.contains(b)) b,
+              if (b.category == 'STAT' && !equipBonuses.contains(b) && !tempBonusSet.contains(b)) b,
           ], bonusStacks: bonusStacks);
 
     // Evaluate class-specific bonuses with per-class level context.
@@ -3281,10 +3291,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
             (bonus: bonus, value: bonus.evaluate(clsFormulaCtx), levelLine: levelLines.contains(bonus)),
       ];
       _bonusAcc.addClassBonuses(classAdds);
-      noEquipAcc?.addClassBonuses([
+      final classStat = [
         for (final a in classAdds)
           if (a.bonus.category == 'STAT') a,
-      ]);
+      ];
+      noEquipAcc?.addClassBonuses(classStat);
+      noTempAcc?.addClassBonuses(classStat);
     }
 
     // FP-64: each stat's bonus before the temporary ones, for Java's
@@ -3295,7 +3307,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     try {
       for (final s in (dataset as dynamic).stats as List? ?? const []) {
         final k = ((s as dynamic).getKeyName() as String).toUpperCase();
-        _statBonusNoTemp[k] = _bonusAcc.totalIntWithAll('STAT', k);
+        _statBonusNoTemp[k] = (noTempAcc ?? _bonusAcc).totalIntWithAll('STAT', k);
         _statBonusNoTempNoEquip[k] =
             noEquipAcc?.totalIntWithAll('STAT', k) ?? _statBonusNoTemp[k]!;
         _statRaceBonus[k] = raceAcc.totalIntWithAll('STAT', k);
