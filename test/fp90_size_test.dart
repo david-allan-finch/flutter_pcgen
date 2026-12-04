@@ -43,6 +43,7 @@ T withTokens<T extends CDOMObject>(T obj, List<String> toks) {
 Future<CharacterFacadeImpl> character({
   List<String> templates = const [],
   int beastLevels = 0,
+  String race = 'Wyrmling',
 }) async {
   final ds = DataSet()..gameModeStr = 'FP90Size';
   final ctx = RuntimeLoadContext();
@@ -64,6 +65,10 @@ Future<CharacterFacadeImpl> character({
     'ABILITY:Special Ability|AUTOMATIC|Big Thing|PRESIZEGTEQ:L',
     'ABILITY:Special Ability|AUTOMATIC|Born Big|PREBASESIZEGTEQ:L',
   ]));
+  // Review F1: a template the race grants (TEMPLATE:), not in the PCG's
+  // TEMPLATESAPPLIED, as for a character made in the app.
+  ds.addRace(withTokens(Race()..setName('Ogreling'), ['SIZE:M', 'TEMPLATE:Big Kin']));
+  ds.addTemplate(withTokens(PCTemplate()..setName('Big Kin'), ['SIZE:L']));
   ds.addTemplate(withTokens(PCTemplate()..setName('Giant'), ['SIZE:L']));
   ds.addTemplate(withTokens(PCTemplate()..setName('Tiny One'), ['SIZE:T']));
   ds.addTemplate(withTokens(PCTemplate()..setName('By Formula'), ['SIZE:SizeVar']));
@@ -72,7 +77,7 @@ Future<CharacterFacadeImpl> character({
   final c = PCGCharacterIO.read([
     'PCGVERSION:2.0',
     'CHARACTERNAME:Size Test',
-    'RACE:Wyrmling',
+    'RACE:$race',
     if (beastLevels > 0) 'CLASS:Beast|LEVEL:$beastLevels' else 'CLASS:Fighter|LEVEL:1',
     for (var i = 1; i <= (beastLevels > 0 ? beastLevels : 1); i++)
       'CLASSABILITIESLEVEL:${beastLevels > 0 ? 'Beast' : 'Fighter'}=$i|HITPOINTS:8',
@@ -106,6 +111,12 @@ void main() {
     final c = await character(templates: ['By Formula']);
     expect(c.getRaceSize(), 'H', reason: 'SizeVar 6 = Huge (Fine 0 .. Colossal 8)');
     expect(c.getSizeACModifier(), -2);
+  });
+
+  test("review F1: a template the race grants counts, though it is not in the applied list", () async {
+    final c = await character(race: 'Ogreling');
+    expect(c.getAppliedTemplateKeys(), isEmpty);
+    expect(c.getRaceSize(), 'L', reason: 'Java templateFacet holds TEMPLATE:Big Kin (SIZE:L)');
   });
 
   test('BONUS:SIZEMOD|NUMBER adds steps, kept within Fine to Colossal', () async {

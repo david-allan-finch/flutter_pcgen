@@ -1679,10 +1679,15 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
     final raceSize = race.getSize();
     var size = raceSize.isEmpty ? 4 : order(raceSize);
+    // Review F1: every template the character has (Java templateFacet),
+    // granted ones too, as the grant walk found them; before the first walk,
+    // the applied list. Before, the applied list only, so a race's
+    // TEMPLATE:Ogre Large Size made in the app stayed Medium.
     final byKey = {for (final t in dataset.templates) t.getKeyName(): t};
-    for (final k in getAppliedTemplateKeys()) {
-      final t = byKey[k];
-      final s = t?.getSafeObject(CDOMObjectKey.getConstant<String>('RACE_SIZE'));
+    final templates = _walkedTemplates ??
+        [for (final k in getAppliedTemplateKeys()) if (byKey[k] case final PCTemplate t) t];
+    for (final t in templates) {
+      final s = t.getSafeObject(CDOMObjectKey.getConstant<String>('RACE_SIZE'));
       if (s is String && s.trim().isNotEmpty) size = order(s);
     }
     final last = sizeLetters.length - 1;
@@ -4372,8 +4377,17 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     for (final r in _grantRoots(ds)) {
       walk(r);
     }
+    // FP-90 review F1: every template the character has, in the order the
+    // walk reached it (Java TemplateFacet), for the size.
+    _walkedTemplates = List.unmodifiable(seenTemplates);
     return out;
   }
+
+  /// The templates the last grant walk reached (FP-90 review F1): the
+  /// applied ones and those granted by TEMPLATE: on the race, an ability,
+  /// a class level or another template, and a template's HD:/LEVEL:
+  /// templates, each once. Null before the first walk.
+  List<PCTemplate>? _walkedTemplates;
 
   /// FP-79 (Java TemplateFacet, ConditionalTemplateFacet): the templates
   /// [obj] grants: its TEMPLATE: entries, a class's level-line ones up to
@@ -4405,9 +4419,15 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final race = _raceRef.get();
     if (race != null) yield race;
     String bare(String k) => (k.contains('|') ? k.substring(0, k.indexOf('|')) : k).trim().toLowerCase();
-    final applied = {for (final k in getAppliedTemplateKeys()) bare(k)};
+    // FP-90 review F1: in the applied list's order (Java adds them to
+    // TemplateFacet in TEMPLATESAPPLIED order; the last SIZE wins).
+    final byKey = <String, PCTemplate>{};
     for (final t in ds.templates) {
-      if (applied.contains(t.getKeyName().toLowerCase())) yield t;
+      byKey.putIfAbsent(t.getKeyName().toLowerCase(), () => t);
+    }
+    for (final k in getAppliedTemplateKeys()) {
+      final t = byKey[bare(k)];
+      if (t != null) yield t;
     }
     final align = _alignmentRef.get();
     if (align != null) yield align;
