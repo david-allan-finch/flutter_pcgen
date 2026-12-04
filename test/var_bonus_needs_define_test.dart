@@ -75,6 +75,17 @@ Future<CharacterFacadeImpl> character({int swimRanks = 0, bool quick = false}) a
     'DEFINE:ChainC|0',
     'BONUS:VAR|ChainB|ChainA*2',
     'BONUS:VAR|ChainC|ChainB+1',
+    // Review R1: a bonus naming its own target is worked out once (Java).
+    'DEFINE:SelfX|10',
+    'BONUS:VAR|SelfX|SelfX',
+    'DEFINE:Clamp|60',
+    'BONUS:VAR|Clamp|min(120,max(120-Clamp,0))',
+    // A loop of two (as Swim / Swim_TOTAL), the plain number listed last.
+    'DEFINE:LoopA|0',
+    'DEFINE:LoopB|0',
+    'BONUS:VAR|LoopB|LoopA',
+    'BONUS:VAR|LoopA|LoopB',
+    'BONUS:VAR|LoopA|5',
     'BONUS:VAR|Defined|2',
     'BONUS:VAR|Undefined|5',
     'BONUS:VAR|SwimBonus|2',
@@ -134,6 +145,16 @@ void main() {
     expect(c.getVariable('ChainA'), 1, reason: "the class's BONUS:VAR|ChainA|CL");
     expect(c.getVariable('ChainB'), 2, reason: 'ChainA*2');
     expect(c.getVariable('ChainC'), 3, reason: 'ChainB+1');
+  });
+
+  test('review R1: each VAR bonus is worked out once, as Java BonusManager.processBonus', () async {
+    final c = await character();
+    expect(c.getVariable('SelfX'), 20, reason: 'DEFINE 10, BONUS:VAR|SelfX|SelfX reads 10 once');
+    expect(c.getVariable('Clamp'), 120, reason: 'DEFINE 60, min(120,max(120-60,0)) = 60 once');
+    // Java: the plain 5 first (LoopA 5); LoopB|LoopA needs LoopA|LoopB first,
+    // which skips LoopB|LoopA (on the stack) and reads LoopB 0; then LoopB = 5.
+    expect(c.getVariable('LoopA'), 5);
+    expect(c.getVariable('LoopB'), 5);
   });
 
   test('count("ABILITIES", filters) as Java JepCountType: filters ANDed, [or] inside one, each ability once', () {

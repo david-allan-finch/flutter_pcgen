@@ -2806,33 +2806,26 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // chosen-ability BONUS:VAR gated by PREVAR on a class-set variable
     // (Pathfinder's Dual Strike, PREVARGTEQ:StalkerLVL,10) sees the class's
     // value. Before, they were added after the loop and such a PREVAR failed.
-    void addClassVars(Map<String, double> formulaVars) {
-      // Also evaluate VAR bonuses from class objects (per-class level context)
-      try {
-        final classes = (dataset as dynamic).classes as List? ?? [];
-        for (final cls in classes) {
-          final clsKey = (cls as dynamic).getKeyName() as String? ?? '';
-          final clsLvl = counts[clsKey] ?? 0;
-          if (clsLvl == 0) continue;
-          final clsVarCtx = FormulaContext(
-            statMods: statMods, statScores: statScores,
-            totalLevel: classLevels.length, variables: formulaVars,
-            currentClassLevel: clsLvl,
-          );
-          final bonusList = (cls as dynamic)
-              .getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS')) as List?;
-          if (bonusList == null) continue;
-          for (final b in bonusList) {
-            if (b is! ParsedBonus || b.category != 'VAR') continue;
-            final val = b.evaluate(clsVarCtx);
-            for (final t in b.targets) {
-              if (!isDefined(t)) continue;
-              charVars[t] = (charVars[t] ?? 0.0) + val;
-            }
-          }
+    // FP-79 (review R1): the class objects' VAR bonuses, each with its
+    // class's level (classlevel(), a bare CL). They go into each round's
+    // bonuses below, ungated as before.
+    final classVarBonuses = <({ParsedBonus bonus, int classLevel})>[];
+    try {
+      final classes = (dataset as dynamic).classes as List? ?? [];
+      for (final cls in classes) {
+        final clsKey = (cls as dynamic).getKeyName() as String? ?? '';
+        final clsLvl = counts[clsKey] ?? 0;
+        if (clsLvl == 0) continue;
+        final bonusList = (cls as dynamic)
+            .getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS')) as List?;
+        if (bonusList == null) continue;
+        for (final b in bonusList) {
+          if (b is ParsedBonus && b.category == 'VAR') classVarBonuses.add((bonus: b, classLevel: clsLvl));
         }
-      } catch (_) {}
+      }
+    } catch (_) {}
 
+    void setClassLevelVars() {
       // Expose class levels as CL.<ClassName> variables for PRECLASS evaluation
       for (final entry in counts.entries) {
         charVars['CL.${entry.key}'] = entry.value.toDouble();
@@ -2876,22 +2869,22 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         args.first.trim().toUpperCase() == 'ABILITIES'
             ? countAbilities(countPool, args.sublist(1)).toDouble()
             : 0.0;
-    // FP-79 (ac-check, the Monk's AC): each round evaluates the formulas
-    // against the last round's values, as Java's getVariable resolves a
-    // variable a formula names to its full value. Before, a round read
-    // [charVars] just after its reset to the DEFINE values, so a chain such
-    // as the 3.5e Monk's `MonkACLVL = MonkLVL`, `MonkACBonus = MonkStatBonus
-    // + MonkACLVL/5` (or Pathfinder's `Fighter_CFP_Level = FighterLVL`)
-    // always ended at 0. A chain of n variables settles in n rounds.
+    // FP-79 (ac-check, the Monk's AC; review R1): each VAR bonus is worked
+    // out once per round, after the bonuses that add to the variables its
+    // formula names, against the totals so far, as Java's
+    // BonusManager.processBonus. A bonus already being worked out (its own
+    // target, or a loop of two) is skipped there, as Java's prevProcessed
+    // ("Ignoring bonus loop"). So a chain such as the 3.5e Monk's
+    // `MonkACLVL = MonkLVL`, `MonkACBonus = MonkStatBonus + MonkACLVL/5`
+    // settles, and `DEFINE:X|10` with `BONUS:VAR|X|X` gives 20 once.
+    // Before, a round read the DEFINE values (chains ended at 0); then the
+    // last round's totals (a self-reference grew every round).
+    // The rounds remain for the PREVAR gates, judged against the last round.
     for (var round = 0; round < 10; round++) {
       charVars
         ..clear()
         ..addAll(varBase);
-      final roundFormulaCtx = FormulaContext(
-        statMods: statMods, statScores: statScores,
-        totalLevel: classLevels.length, variables: lastRound,
-        countArgs: countWith,
-      );
+      setClassLevelVars();
       final varPreCtx = dataset is DataSet
           ? _grantCtxWith(dataset, grantedByCat,
               variables: {
@@ -2899,19 +2892,20 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
                 for (final e in lastRound.entries) e.key.toUpperCase(): e.value,
               })
           : null;
-      for (final bonus in allBonuses) {
-        if (bonus.category != 'VAR') continue;
-        if (varPreCtx != null &&
-            !bonus.prereqs.every((p) => _judgeVarGatePre(p, varPreCtx, judgeVariables: true))) {
-          continue;
-        }
-        final val = bonus.evaluate(roundFormulaCtx);
-        for (final target in bonus.targets) {
-          if (!isDefined(target)) continue;
-          charVars[target] = (charVars[target] ?? 0.0) + val;
-        }
-      }
-      addClassVars(lastRound);
+      final items = <({ParsedBonus bonus, int classLevel})>[
+        for (final bonus in allBonuses)
+          if (bonus.category == 'VAR' &&
+              (varPreCtx == null ||
+                  bonus.prereqs.every((p) => _judgeVarGatePre(p, varPreCtx, judgeVariables: true))))
+            (bonus: bonus, classLevel: 0),
+        ...classVarBonuses,
+      ];
+      processVarBonuses(items, charVars, (item) => FormulaContext(
+            statMods: statMods, statScores: statScores,
+            totalLevel: classLevels.length, variables: charVars,
+            currentClassLevel: item.classLevel,
+            countArgs: countWith,
+          ), isDefined);
       final same = charVars.length == lastRound.length &&
           charVars.entries.every((e) => lastRound[e.key] == e.value);
       lastRound = Map<String, double>.of(charVars);
@@ -3846,6 +3840,66 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // that change the size come with FP-90.
     'PRESIZEEQ', 'PRESIZENEQ', 'PRESIZELT', 'PRESIZELTEQ', 'PRESIZEGT', 'PRESIZEGTEQ',
   };
+
+  /// The variable names [formula] reads, upper case (FP-79 review R1): its
+  /// names outside quotes, and the name in `var("X")`. For the order of the
+  /// VAR bonuses, as Java's BonusObj.getDependsOn.
+  static Set<String> formulaVariableNames(String formula) {
+    final out = <String>{};
+    for (final m in RegExp(r'''var\(\s*["']([^"']+)["']''', caseSensitive: false).allMatches(formula)) {
+      out.add(m.group(1)!.trim().toUpperCase());
+    }
+    final unquoted = formula.replaceAll(RegExp("\"[^\"]*\"|'[^']*'"), ' ');
+    for (final m in RegExp(r'[A-Za-z_][A-Za-z0-9_.]*').allMatches(unquoted)) {
+      out.add(m.group(0)!.toUpperCase());
+    }
+    return out;
+  }
+
+  /// Works out each VAR bonus in [items] once into [vars] (FP-79 review R1),
+  /// as Java's BonusManager.processBonus: the plain numbers first (Java's
+  /// static pass); for each other, first the unprocessed bonuses
+  /// that add to a variable its formula names, then itself, against the
+  /// totals so far. A bonus already on the stack (its own target, or a
+  /// loop) is skipped there, as Java's prevProcessed. A target counts only
+  /// when [isDefined] (Java getVariable, FP-74).
+  @visibleForTesting
+  static void processVarBonuses<T extends ({ParsedBonus bonus, int classLevel})>(
+      List<T> items, Map<String, double> vars, FormulaContext Function(T item) ctxFor,
+      bool Function(String target) isDefined) {
+    final byTarget = <String, List<int>>{};
+    for (var i = 0; i < items.length; i++) {
+      for (final t in items[i].bonus.targets) {
+        (byTarget[t.toUpperCase()] ??= <int>[]).add(i);
+      }
+    }
+    final processed = <int>{};
+    final stack = <int>{};
+    void process(int i) {
+      if (stack.contains(i)) return; // Java: "Ignoring bonus loop"
+      stack.add(i);
+      for (final name in formulaVariableNames(items[i].bonus.formula)) {
+        for (final j in byTarget[name] ?? const <int>[]) {
+          if (!processed.contains(j)) process(j);
+        }
+      }
+      if (processed.add(i)) {
+        final val = items[i].bonus.evaluate(ctxFor(items[i]));
+        for (final t in items[i].bonus.targets) {
+          if (!isDefined(t)) continue;
+          vars[t] = (vars[t] ?? 0.0) + val;
+        }
+      }
+      stack.remove(i);
+    }
+    // Java's first pass: the bonuses whose value is a plain number.
+    for (var i = 0; i < items.length; i++) {
+      if (double.tryParse(items[i].bonus.formula.trim()) != null) process(i);
+    }
+    for (var i = 0; i < items.length; i++) {
+      process(i);
+    }
+  }
 
   /// count("ABILITIES", filters...) over [pool], as Java's JepCountType
   /// ABILITIES (FP-79): each filter must pass (an argument's `[or]` parts,
