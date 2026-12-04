@@ -79,9 +79,9 @@ const _pcg = [
   'CLASS:Rogue|LEVEL:1',
   'CLASSABILITIESLEVEL:Bard=1|HITPOINTS:6|SKILLSGAINED:28|SKILLSREMAINING:20',
   'CLASSABILITIESLEVEL:Bard=2|HITPOINTS:4|SKILLSGAINED:7|SKILLSREMAINING:7',
-  'CLASSABILITIESLEVEL:Rogue=1|HITPOINTS:4|SKILLSGAINED:9|SKILLSREMAINING:4',
-  // 4 ranks in Bard (class, 1 each), 3 in Rogue (cross-class? no: class, 1 each) and
-  // Spot 2 in Bard at 2 each: 4 + 3 + 4 = 11; plus Tumble 2 at 1 = 13 spent of 44.
+  'CLASSABILITIESLEVEL:Rogue=1|HITPOINTS:4|SKILLSGAINED:11|SKILLSREMAINING:6',
+  // Listen 4 ranks in Bard and 3 in Rogue (class skill, 1 each),
+  // Spot 2 in Bard at 2 each: 4 + 3 + 4 = 11; plus Tumble 2 at 1 = 13 spent of 46.
   'SKILL:Listen|OUTPUTORDER:1|CLASSBOUGHT:[CLASS:Bard|RANKS:4.0|COST:1|CLASSSKILL:Y]|CLASSBOUGHT:[CLASS:Rogue|RANKS:3.0|COST:1|CLASSSKILL:Y]',
   'SKILL:Spot|OUTPUTORDER:2|CLASSBOUGHT:[CLASS:Bard|RANKS:2.0|COST:2|CLASSSKILL:N]',
   'SKILL:Tumble|OUTPUTORDER:3|CLASSBOUGHT:[CLASS:Bard|RANKS:2.0|COST:1|CLASSSKILL:Y]',
@@ -175,9 +175,11 @@ void main() {
 
   test('skill points: the levels gained less the ranks at their COST', () {
     final c = load();
-    expect(c.getSkillPointsGained(), 44);
+    // The Rogue level's 11 is read as is (Java's gain had a bonus); worked
+    // out it would be 9.
+    expect(c.getSkillPointsGained(), 46);
     expect(c.getSkillPointsSpent(), 13); // 4 + 3 + 2*2 + 2
-    expect(c.getSkillPointsRemaining(), 31);
+    expect(c.getSkillPointsRemaining(), 33);
   });
 
   test('a level with no SKILLSGAINED: class points + INT mod, x SKILLMULTIPLIER at level 1', () {
