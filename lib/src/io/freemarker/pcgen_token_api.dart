@@ -10,6 +10,7 @@
 //   SKILL.0.TOTAL       → first skill total
 //   ABILITY.FEAT.0.NAME → first feat name
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_pcgen/src/cdom/enumeration/source_format.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
@@ -29,6 +30,7 @@ import 'package:flutter_pcgen/src/io/migration/migration_utils.dart';
 import 'package:flutter_pcgen/src/io/filters/export_pattern_filter.dart';
 import 'package:flutter_pcgen/src/io/freemarker/ftl_context.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/rules/formula_evaluator.dart';
 
 class PcgenTokenContext extends FtlContext {
   final CharacterFacadeImpl _pc;
@@ -152,6 +154,17 @@ class PcgenTokenContext extends FtlContext {
     }
     if (token.startsWith('(') && token.endsWith(')')) {
       return _resolve(token.substring(1, token.length - 1).trim());
+    }
+
+    // FP-86: COUNT[...] terms in arithmetic, e.g. base.xml.ftl's spell loop
+    // to COUNT[SPELLRACE]+COUNT[CLASSES]-1: each term is replaced by its
+    // count and the rest worked out, as Java's pcvar (JEP, the terms as
+    // variables). Before, only one "+n" or "-n" after the first term was
+    // read, so that bound was COUNT[SPELLRACE] (0) and only the first class
+    // got a spell block.
+    if (token.startsWith('COUNT[')) {
+      final arith = countArithmetic(token, _count);
+      if (arith != null) return arith;
     }
 
     // COUNT[...] tokens (with optional arithmetic suffix: COUNT[STATS]-1)
@@ -2028,35 +2041,30 @@ class PcgenTokenContext extends FtlContext {
     } catch (_) { return null; }
   }
 
-  /// Bonus spell slots at [spellLevel] for a caster stat modifier [statMod].
-  /// In 3.5e: if statMod >= spellLevel, you get +1 slot at that spell level.
-  int _bonusSpells(int statMod, int spellLevel) {
-    if (spellLevel == 0 || statMod < spellLevel) return 0;
-    // One bonus slot per spell level up to statMod (capped at level 9).
-    return 1;
-  }
-
+  /// SPELLLISTCLASS.N[.CASTERLEVEL|.LEVEL] as Java's SpellListClassToken
+  /// (FP-86): N is the spell-class index (getSpellClassAtIndex), not the
+  /// class list's; the name, the caster level (getCasterLevelForClass; the
+  /// port gave the class name, cause 5), or the class level plus
+  /// BONUS:PCLEVEL. CONCENTRATION is left empty (Java gives it only when the
+  /// game mode has a spell base concentration).
   String _spellClass(List<String> parts) {
     final clses = _spellClasses();
-    // SPELLLISTCLASS.N where N = classIdx within the character's class list.
-    // The template iterates all classes; return '' for non-casters.
     if (parts.length < 2) return clses.firstOrNull?.key ?? '';
     final idx = int.tryParse(parts[1]);
     if (idx == null) return '';
-    // Map class list index to spell class — skip non-casting classes.
-    // The index here is the global class index, not the spell-class index.
-    final classLevels = _data('classLevels') as List? ?? [];
-    final order = <String>[];
-    for (final l in classLevels) {
-      if (l is Map) {
-        final k = l['classKey'] as String? ?? '';
-        if (!order.contains(k)) order.add(k);
-      }
+    final sc = _spellClsByIdx(idx);
+    if (sc == null) return '';
+    final field = parts.length > 2 ? parts[2].toUpperCase() : '';
+    switch (field) {
+      case 'CASTERLEVEL':
+        return '${_pc.getCasterLevel(sc.key)}';
+      case 'LEVEL':
+        return '${_pc.spellTableLevel(sc.cls)}';
+      case 'CONCENTRATION':
+        return '';
     }
-    if (idx >= order.length) return '';
-    final key = order[idx];
-    // Return the class name only if it is a casting class.
-    return clses.any((c) => c.key == key) ? key : '';
+    final name = (sc.cls as dynamic).getDisplayName() as String? ?? '';
+    return name.isNotEmpty ? name : sc.key;
   }
 
   String _spellClassType(List<String> parts) {
@@ -2073,13 +2081,11 @@ class PcgenTokenContext extends FtlContext {
     if (parts.length < 3) return '0';
     final idx   = int.tryParse(parts[1]) ?? 0;
     final level = int.tryParse(parts[2]) ?? 0;
-    final clses = _spellClasses();
-    // parts[1] is a global class index — find the spell class for that position.
     final sc = _spellClsByIdx(idx);
     if (sc == null) return '0';
     if (sc.memorizes) return '∞'; // prepared casters know all spells in their list
     try {
-      final known = (sc.cls as dynamic).getKnownSlotsAt(sc.effectiveLevel) as List?;
+      final known = (sc.cls as dynamic).getKnownSlotsAt(_pc.spellTableLevel(sc.cls)) as List?;
       if (known != null && level < known.length) return known[level].toString();
     } catch (_) {}
     return '0';
@@ -2092,18 +2098,12 @@ class PcgenTokenContext extends FtlContext {
     final level = int.tryParse(parts[2]) ?? 0;
     final sc = _spellClsByIdx(idx);
     if (sc == null) return '0';
-    try {
-      final slots = (sc.cls as dynamic).getSpellsPerDayAt(sc.effectiveLevel) as List?;
-      if (slots == null || level >= slots.length) return '0';
-      int base = (slots[level] as num?)?.toInt() ?? 0;
-      if (base < 0) return '0'; // -1 means "no access at this level"
-      // Add stat bonus spells (level ≥ 1 only, not cantrips).
-      if (level > 0) {
-        final statMod = _pc.getStatModByAbb(sc.spellStat);
-        base += _bonusSpells(statMod, level);
-      }
-      return base.toString();
-    } catch (_) { return '0'; }
+    // FP-86: the facade's rule, the one the Spells tab shows (the table at
+    // the class level, bonus spells 1 + (mod - level) / 4). Before, a copy
+    // here read the table at the caster level and gave at most 1 bonus.
+    final slots = _pc.getSpellsPerDay(sc.key);
+    if (level >= slots.length || slots[level] < 0) return '0';
+    return slots[level].toString();
   }
 
   // SPELLLISTMEMORIZE.classIdx — 1 if class prepares spells, 0 if spontaneous.
@@ -2114,21 +2114,15 @@ class PcgenTokenContext extends FtlContext {
     return (sc?.memorizes ?? false) ? '1' : '0';
   }
 
-  /// Maps a global class index to a _SpellCls, or null if that class doesn't cast.
-  _SpellCls? _spellClsByIdx(int globalIdx) {
-    final classLevels = _data('classLevels') as List? ?? [];
-    final order = <String>[];
-    for (final l in classLevels) {
-      if (l is Map) {
-        final k = l['classKey'] as String? ?? '';
-        if (!order.contains(k)) order.add(k);
-      }
-    }
-    if (globalIdx >= order.length) return null;
-    final key = order[globalIdx];
+  /// The spell class at Java's spell-class index (FP-86,
+  /// PlayerCharacter.getSpellClassAtIndex: the classes with spells, in the
+  /// order taken; the port has no racial spell class). Before, the index
+  /// was read as the character's class list's, so a Fighter / Cleric's
+  /// Cleric was block 1 where Java has 0, and SPELLLISTTYPE (already by
+  /// spell class) disagreed with the others.
+  _SpellCls? _spellClsByIdx(int idx) {
     final clses = _spellClasses();
-    for (final sc in clses) { if (sc.key == key) return sc; }
-    return null;
+    return idx >= 0 && idx < clses.length ? clses[idx] : null;
   }
 
   // MAXSPELLLEVEL.classIdx — highest spell level available at current level.
@@ -2138,7 +2132,7 @@ class PcgenTokenContext extends FtlContext {
     final sc = _spellClsByIdx(idx);
     if (sc == null) return '0';
     try {
-      final slots = (sc.cls as dynamic).getSpellsPerDayAt(sc.effectiveLevel) as List?;
+      final slots = (sc.cls as dynamic).getSpellsPerDayAt(_pc.spellTableLevel(sc.cls)) as List?;
       if (slots == null || slots.isEmpty) return '0';
       // Max level is the highest index with a non-negative entry.
       for (int i = slots.length - 1; i >= 0; i--) {
@@ -2154,7 +2148,12 @@ class PcgenTokenContext extends FtlContext {
   /// Template convention: books 2..COUNT[SPELLBOOKS]-1 are actual spellbooks.
   int _countSpellbooks() {
     final clses = _spellClasses();
-    if (clses.isEmpty) return 1; // base only — no spell section rendered
+    // FP-86: Java always has its two default books (Known Spells and
+    // Innate; PlayerCharacter adds them), so a character with no spell class
+    // counts 2. With COUNT[...] arithmetic now worked out in full, the old 1
+    // made `COUNT[SPELLRACE]+COUNT[SPELLBOOKS]-2` -1 and printed an empty
+    // memorized-spells section where Java prints <memorized_spells/>.
+    if (clses.isEmpty) return 2;
     return 2 + clses.length; // book 0=known, 1=unused, 2+N=class spellbooks
   }
 
@@ -3050,6 +3049,21 @@ class PcgenTokenContext extends FtlContext {
       return base - sub;
     }
     return 0;
+  }
+
+  /// [token] with every `COUNT[...]` replaced by [count] of its inside and
+  /// the arithmetic left worked out (+ - * / and brackets), as a whole
+  /// number; null when [token] is a single term with nothing after it, or
+  /// anything other than numbers and operators is left (FP-86).
+  @visibleForTesting
+  static String? countArithmetic(String token, int Function(String inner) count) {
+    final term = RegExp(r'COUNT\[([^\]]*)\]');
+    final ms = term.allMatches(token).toList();
+    if (ms.isEmpty) return null;
+    if (ms.length == 1 && token.substring(ms.first.end).trim().isEmpty) return null;
+    final expr = token.replaceAllMapped(term, (m) => '(${count(m.group(1)!)})');
+    if (!RegExp(r'^[0-9+\-*/()\s.]+$').hasMatch(expr)) return null;
+    return FormulaEvaluator.evaluate(expr, const FormulaContext()).truncate().toString();
   }
 
   // ─── Export / meta tokens ──────────────────────────────────────────────────

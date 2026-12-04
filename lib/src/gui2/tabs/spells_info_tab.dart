@@ -219,7 +219,8 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
       children: spells.map((sp) {
         final name = sp['name'] as String? ?? '';
         int dc = 0;
-        try { dc = (character as dynamic).getSpellSaveDC(level) as int? ?? 0; } catch (_) {}
+        // FP-86: the class's DC (was INT's: Fria 13 + level, Java 19 + level).
+        try { dc = (character as dynamic).getSpellSaveDC(level, className) as int? ?? 0; } catch (_) {}
         final dsSpell = _findSpellInDataset(dataset, name);
         return ListTile(
           dense: true,
@@ -815,7 +816,9 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
         spellStat:   spellStat.isEmpty ? '—' : spellStat,
         slots:       totalSlots,
         casterLevel: cl,
-        baseDc:      10 + statMod,
+        // FP-86: the facade's DC, as Java (was the stored score's modifier,
+        // clamped to 0..10, with no bonuses).
+        baseDc:      _baseDc(character, cls.getKeyName(), 10 + statMod),
       ));
     }
     return result;
@@ -1143,6 +1146,16 @@ class _InnateEntry {
   final String spell, timesPerDay, cl;
   const _InnateEntry(
       {required this.spell, required this.timesPerDay, required this.cl});
+}
+
+/// The DC of a level-0 spell of [classKey] from the facade (FP-86), or
+/// [fallback] for a character that has no such method.
+int _baseDc(dynamic character, String classKey, int fallback) {
+  try {
+    return (character as dynamic).getSpellSaveDC(0, classKey) as int;
+  } catch (_) {
+    return fallback;
+  }
 }
 
 class _ClassSlotEntry {

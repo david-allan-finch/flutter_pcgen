@@ -246,12 +246,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       if (c.getKeyName() == classKeyOrName || c.getDisplayName() == classKeyOrName) cls = c;
     }
     if (cls == null) return const [];
-    var lvl = 0;
-    for (final l in (_data['classLevels'] as List? ?? const [])) {
-      if (l is Map && l['classKey'] == cls.getKeyName()) lvl++;
-    }
-    if (lvl == 0) return const [];
-    final out = List<int>.from(cls.getSpellsPerDayAt(lvl));
+    final lvl = spellTableLevel(cls);
+    if (lvl <= 0) return const [];
+    final table = cls.getSpellsPerDayAt(lvl);
     final statAbb = cls.getSpellStat().toUpperCase();
     var mod = 0;
     for (final s in ds.stats) {
@@ -259,10 +256,63 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         mod = getModTotal(s);
       }
     }
-    for (var sl = 1; sl < out.length; sl++) {
-      if (mod >= sl) out[sl] += (mod - sl) ~/ 4 + 1;
+    int bonusSpells(int sl) => sl >= 1 && mod >= sl ? (mod - sl) ~/ 4 + 1 : 0;
+    // FP-86 (cause 4): BONUS:SPELLCAST and SPELLCASTMULT as Java's
+    // getCastForLevel. Data writes `CLASS=Wizard;LEVEL=1`; Java's SpellCast
+    // bonus reads it as `CLASS.Wizard;LEVEL.1`. A Ring of Wizardry's
+    // SPELLCASTMULT doubles the table's number (not the stat's bonus).
+    final key = cls.getKeyName().toUpperCase();
+    var type = cls.getSpellType().trim().toUpperCase();
+    if (type == 'NONE') type = '';
+    int spellBonus(String category, Set<String> wanted) {
+      var total = 0;
+      for (final t in _bonusAcc.targetsOf(category)) {
+        if (wanted.contains(t.replaceAll('=', '.').toUpperCase())) {
+          total += _bonusAcc.totalInt(category, t);
+        }
+      }
+      return total;
+    }
+    final out = <int>[];
+    for (var sl = 0; sl < table.length; sl++) {
+      final t = table[sl];
+      final ownLevel = 'CLASS.$key;LEVEL.$sl';
+      if (t < 0) {
+        // Java: a level the class cannot cast still gets its own
+        // SPELLCAST slots (and then the stat's bonus).
+        final extra = spellBonus('SPELLCAST', {ownLevel});
+        out.add(extra > 0 ? extra + bonusSpells(sl) : -1);
+        continue;
+      }
+      final cast = spellBonus('SPELLCAST', {
+        ownLevel, 'CLASS.ANY;LEVEL.$sl', 'CLASS.$key;LEVEL.ALL', 'CLASS.ANY;LEVEL.ALL',
+        if (type.isNotEmpty) ...['TYPE.$type;LEVEL.$sl', 'TYPE.$type;LEVEL.ALL'],
+      });
+      var mult = spellBonus('SPELLCASTMULT', {ownLevel, if (type.isNotEmpty) 'TYPE.$type;LEVEL.$sl'});
+      if (mult < 1) mult = 1;
+      out.add(cast + t * mult + bonusSpells(sl));
     }
     return out;
+  }
+
+  /// The level [cls]'s CAST and KNOWN tables are read at, as Java's
+  /// SpellSupportForPCClass (getCastForLevel, getKnownForLevel): the class
+  /// level plus BONUS:PCLEVEL to the class and to `TYPE.<spell type>` (a
+  /// prestige class's "+1 spellcasting level"). Not the caster level
+  /// (FP-86: the export read the table at the caster level, so a Sorcerer 19
+  /// with caster level 38 got the level-20 row). 0 when not taken.
+  int spellTableLevel(PCClass cls) {
+    var lvl = 0;
+    for (final l in (_data['classLevels'] as List? ?? const [])) {
+      if (l is Map && l['classKey'] == cls.getKeyName()) lvl++;
+    }
+    if (lvl == 0) return 0;
+    lvl += _bonusAcc.totalInt('PCLEVEL', cls.getKeyName());
+    final type = cls.getSpellType().trim();
+    if (type.isNotEmpty && type.toUpperCase() != 'NONE') {
+      lvl += _bonusAcc.totalInt('PCLEVEL', 'TYPE.$type');
+    }
+    return lvl;
   }
 
   // ---- Race ---------------------------------------------------------------
@@ -2166,23 +2216,45 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// Bonus to skill points per level from BONUS:MODSKILLPOINTS (e.g. Pathfinder INT bonus feats).
   int getSkillPointBonus() => _bonusAcc.totalInt('MODSKILLPOINTS', 'NUMBER');
 
-  /// Spell save DC for a spell of [spellLevel] using the primary spellcasting stat.
-  int getSpellSaveDC(int spellLevel, [String? spellcastingClassKey]) {
-    String spellStat = 'INT';
-    try {
-      final dataset = _dataset;
-      if (dataset != null && spellcastingClassKey != null) {
-        final classes = (dataset as dynamic).classes as List? ?? [];
-        for (final cls in classes) {
-          if ((cls as dynamic).getKeyName() == spellcastingClassKey) {
-            spellStat = (cls as dynamic).getSpellStat() as String? ?? 'INT';
-            if (spellStat.isEmpty) spellStat = 'INT';
-            break;
-          }
-        }
+  /// Spell save DC as Java's getDC with the game mode's SPELLBASEDC
+  /// `10+SPELLLEVEL+BASESPELLSTAT` (FP-86): BASESPELLSTAT is the modifier of
+  /// the class's spell stat total plus BONUS:STAT to BASESPELLSTAT,
+  /// `BASESPELLSTAT;CLASS=<class>` and `CAST.<stat>` (PCBaseSpellStatTerm-
+  /// Evaluator); then BONUS:DC to ALLSPELLS, `CLASS.<class>` and
+  /// `TYPE.<spell type>`. The per-spell DC bonuses (SPELL., SCHOOL., ...) need
+  /// the spell and are not here. [classKeyOrName] by key or name; without a
+  /// class the stat is INT, as before.
+  int getSpellSaveDC(int spellLevel, [String? classKeyOrName]) {
+    PCClass? cls;
+    final ds = _dataset;
+    if (ds is DataSet && classKeyOrName != null) {
+      for (final c in ds.classes) {
+        if (c.getKeyName() == classKeyOrName || c.getDisplayName() == classKeyOrName) cls = c;
       }
-    } catch (_) {}
-    return 10 + spellLevel + _statModByAbb(spellStat);
+    }
+    if (cls == null) return 10 + spellLevel + _statModByAbb('INT');
+    var statAbb = cls.getSpellStat().toUpperCase();
+    if (statAbb.isEmpty) statAbb = 'INT';
+    PCStat? stat;
+    if (ds is DataSet) {
+      for (final s in ds.stats) {
+        if (s.getKeyName().toUpperCase() == statAbb || s.getAbb().toUpperCase() == statAbb) stat = s;
+      }
+    }
+    final key = cls.getKeyName();
+    int b(String cat, String target) => _bonusAcc.totalInt(cat, target);
+    int statMod;
+    if (stat == null) {
+      statMod = _statModByAbb(statAbb);
+    } else {
+      final score = getEffectiveScore(stat) +
+          b('STAT', 'BASESPELLSTAT') + b('STAT', 'BASESPELLSTAT;CLASS=$key') + b('STAT', 'CAST.${stat.getKeyName()}');
+      statMod = ((score - 10) / 2).floor();
+    }
+    var type = cls.getSpellType().trim();
+    if (type.toUpperCase() == 'NONE') type = '';
+    return 10 + spellLevel + statMod +
+        b('DC', 'ALLSPELLS') + b('DC', 'CLASS.$key') + (type.isEmpty ? 0 : b('DC', 'TYPE.$type'));
   }
 
   /// Natural attacks from race (name:count:damage strings).
@@ -3679,8 +3751,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           }
 
           if (bestKey == null) continue;
-          // Add CASTERLEVEL bonus to the best matching class
-          final b = ParsedBonus.parse('CASTERLEVEL|$bestKey|$advCount');
+          // FP-86: as Java's SpellCasterToken.applyChoice, each advancement
+          // is BONUS:PCLEVEL|<class>|1 (was CASTERLEVEL). PCLEVEL raises the
+          // caster level the same (getCasterLevel adds it) and also the
+          // spells-per-day and known tables (spellTableLevel), which the
+          // CASTERLEVEL bonus never reached: a Mystic Theurge's Cleric cast
+          // from its own level 3 table.
+          final b = ParsedBonus.parse('PCLEVEL|$bestKey|$advCount');
           if (b != null) {
             final charVars = _data['charVariables'] as Map? ?? {};
             final ctx = FormulaContext(
