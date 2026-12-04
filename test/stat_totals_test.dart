@@ -367,6 +367,19 @@ void main() {
     expect(c.getEffectiveScore(str), 12);
   });
 
+  // FP-75 ac-check remark 1: MAXVALUE had no test of its own. Java's
+  // StatCalcFacet bounds the total too: min(MAXVALUE, base + bonuses).
+  // STR 10, a +5 bonus, MAXVALUE max(12,TL) = 12: 12, not 15.
+  test('DEFINESTAT:MAXVALUE bounds the total', () {
+    final t = sheet(const [
+      'STAT:STR|SCORE:10',
+      'TEMPLATESAPPLIED:[NAME:Capped]',
+      'TEMPBONUS:SPELL=Bull|TBTARGET:PC|TBBONUS:STAT&pipe;STR&pipe;5',
+    ]);
+    expect(t.pcstring('STAT.0'), '12');
+    expect(t.pcstring('STAT.0.BASE'), '10');
+  });
+
   // FP-94: DEFINESTAT:LOCK sets the base (Java getBaseStatFor); UNLOCK
   // undoes it.
   test('DEFINESTAT:LOCK sets the base; UNLOCK undoes it', () {
