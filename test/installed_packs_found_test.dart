@@ -15,6 +15,7 @@ import 'dart:io';
 import 'package:archive/archive_io.dart';
 import 'package:flutter_pcgen/src/core/globals.dart';
 import 'package:flutter_pcgen/src/gui2/pc_gen_frame.dart' show missingSourcesNotOffered;
+import 'package:flutter_pcgen/src/gui2/startup/archive_paths.dart';
 import 'package:flutter_pcgen/src/gui2/startup/data_manager.dart';
 import 'package:flutter_pcgen/src/gui2/startup/pack_metadata.dart';
 import 'package:flutter_pcgen/src/persistence/campaign_file_loader.dart';
@@ -118,6 +119,24 @@ void main() {
     expect(keys(), contains('FP69 Javan Book'));
     expect((await DataManager().getInstalledPacks()).map((x) => x.metadata.name),
         contains('FP69 Javan Book'));
+  });
+
+  test("a Java data set entry that would land outside the packs folder (zip "
+      'slip) refuses the whole set, nothing written', () async {
+    final archive = Archive();
+    void add(String n, String text) {
+      final b = utf8.encode(text);
+      archive.addFile(ArchiveFile(n, b.length, b));
+    }
+    add('install.lst', 'CAMPAIGN:Slip\n');
+    add('data/slip/slip.pcc', 'CAMPAIGN:Slip\nKEY:Slip\n');
+    add('data/../../escaped.txt', 'out');
+    final zip = File(p.join(tmp.path, 'slip.zip'))..writeAsBytesSync(ZipEncoder().encode(archive));
+    await expectLater(DataManager().installFromFile(zip.path, onProgress: (_, _) {}),
+        throwsA(isA<UnsafeArchiveEntryException>()));
+    expect(Directory(p.join(docs.path, 'data')).existsSync(), isFalse);
+    expect(File(p.join(docs.path, '..', 'escaped.txt')).existsSync(), isFalse);
+    expect(File(p.join(tmp.path, 'escaped.txt')).existsSync(), isFalse);
   });
 
   test('a zip with neither pack.json nor install.lst is refused, nothing written', () async {

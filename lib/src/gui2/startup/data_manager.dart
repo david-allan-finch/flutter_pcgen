@@ -9,12 +9,12 @@
 // All packs are merged into the single <baseDir> tree so ConfigurationSettings
 // can point @system and @data at it without needing to know about pack structure.
 
+import 'package:flutter_pcgen/src/system/user_folders.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:archive/archive_io.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import 'package:flutter_pcgen/src/gui2/startup/archive_paths.dart';
 import 'package:flutter_pcgen/src/gui2/startup/pack_metadata.dart';
 import 'package:flutter_pcgen/src/system/configuration_settings.dart';
@@ -60,7 +60,7 @@ class DataManager {
     final forTest = baseDirForTest;
     final dir = forTest != null
         ? Directory(forTest)
-        : Directory('${(await getApplicationDocumentsDirectory()).path}/pcgen');
+        : Directory('${(await UserFolders.documents()).path}/pcgen');
     if (!dir.existsSync()) await dir.create(recursive: true);
     return dir;
   }

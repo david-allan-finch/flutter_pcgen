@@ -4,11 +4,11 @@
 //   characters.json  — CharacterArchiveMetadata (summary of included characters)
 //   *.pcg            — individual character files in PCG v2 format
 
+import 'package:flutter_pcgen/src/system/user_folders.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:archive/archive_io.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import 'package:flutter_pcgen/src/gui2/startup/archive_paths.dart';
 import 'package:flutter_pcgen/src/gui2/startup/pack_metadata.dart';
 import 'package:flutter_pcgen/src/io/character_saver.dart';
@@ -18,7 +18,7 @@ class CharacterArchiveManager {
   // ── Character directory ───────────────────────────────────────────────────
 
   static Future<Directory> get charDir async {
-    final docs = await getApplicationDocumentsDirectory();
+    final docs = await UserFolders.documents();
     final dir = Directory(p.join(docs.path, 'PCGen', 'characters'));
     if (!dir.existsSync()) await dir.create(recursive: true);
     return dir;
@@ -205,7 +205,7 @@ class CharacterArchiveManager {
   }
 
   Future<String> _defaultExportPath() async {
-    final docs = await getApplicationDocumentsDirectory();
+    final docs = await UserFolders.documents();
     final date = _isoDate(DateTime.now());
     return p.join(docs.path, 'PCGen', 'characters_$date.pcgch');
   }

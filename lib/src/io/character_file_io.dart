@@ -3,10 +3,10 @@
 // Writes in PCGen PCG v2 format (compatible with the Java PCGen application).
 // Reads both PCG v2 and our older JSON format for backwards compatibility.
 
+import 'package:flutter_pcgen/src/system/user_folders.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart' show visibleForTesting;
-import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
@@ -20,9 +20,14 @@ class CharacterFileIO {
   @visibleForTesting
   static String? charDirForTest;
 
+  /// The characters folder's path, for the test that checks it is not the
+  /// real one (FP-69 review F1).
+  @visibleForTesting
+  static Future<String> charDirPathForTest() async => (await _getCharDir()).path;
+
   static Future<Directory> _getCharDir() async {
     if (charDirForTest != null) return Directory(charDirForTest!);
-    final docs = await getApplicationDocumentsDirectory();
+    final docs = await UserFolders.documents();
     final dir = Directory(p.join(docs.path, 'PCGen', 'characters'));
     if (!dir.existsSync()) dir.createSync(recursive: true);
     return dir;
