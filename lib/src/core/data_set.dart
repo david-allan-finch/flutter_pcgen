@@ -192,20 +192,26 @@ class DataSet {
     } catch (_) {
       return out;
     }
-    final presOf = <String, List<String>>{};
+    // Each grant of a key has its own PREs (FP-21 F2): the key is granted
+    // if any one of its grants passes, as each ABILITY: token is its own
+    // conditional grant in Java.
+    final grantsOf = <String, List<List<String>>>{};
     for (final e in presList ?? const []) {
       if (e is! String) continue;
       final parts = e.split('\t');
-      presOf[parts.first] = parts.skip(1).toList();
+      (grantsOf[parts.first] ??= []).add(parts.skip(1).toList());
     }
+    final done = <String>{};
     for (final ref in refs ?? const []) {
       if (ref is! String) continue;
+      if (!done.add(ref)) continue;
       if (seen != null && seen.contains(ref)) continue;
       final sep = ref.indexOf('|');
       if (sep < 0) continue;
       final a = findAbility(ref.substring(0, sep), ref.substring(sep + 1));
       if (a == null) continue;
-      if (qualifies != null && !qualifies(presOf[ref] ?? const [], a)) continue;
+      final grants = grantsOf[ref] ?? const [<String>[]];
+      if (qualifies != null && !grants.any((g) => qualifies(g, a))) continue;
       seen?.add(ref);
       out.add(a);
     }

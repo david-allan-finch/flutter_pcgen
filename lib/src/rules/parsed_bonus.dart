@@ -187,14 +187,15 @@ class ParsedPrereq {
     final needed = int.tryParse(parts[0].trim()) ?? 1;
     String? category;
     final names = <String>[];
-    final types = <String>[];
+    final types = <List<String>>[];
     for (int i = 1; i < parts.length; i++) {
       final p = parts[i].trim();
       if (p.toUpperCase().startsWith('CATEGORY=')) {
         category = p.substring(9);
       } else if (p.toUpperCase().startsWith('TYPE.') || p.toUpperCase().startsWith('TYPE=')) {
-        // FP-21: an ability of this TYPE counts (Java's PREABILITY TYPE.x).
-        types.add(p.substring(5).toLowerCase());
+        // FP-21: an ability of this TYPE counts (Java's PREABILITY TYPE.x);
+        // TYPE.a.b needs all of the types (review N1).
+        types.add(p.substring(5).toLowerCase().split('.').where((t) => t.isNotEmpty).toList());
       } else {
         names.add(p.toLowerCase());
       }
@@ -215,7 +216,8 @@ class ParsedPrereq {
             ? storedKey.substring(0, storedKey.indexOf('|'))
             : storedKey;
         final have = ctx.abilityTypes(base, category).map((t) => t.toLowerCase());
-        if (have.any(types.contains)) matched++;
+        final haveSet = have.toSet();
+        if (types.any((all) => all.isNotEmpty && all.every(haveSet.contains))) matched++;
       }
     }
     return matched >= needed;
@@ -478,14 +480,24 @@ class ParsedPrereq {
     final cs = raw.split(',');
     if (cs.length >= 3 && int.tryParse(cs[0].trim()) != null &&
         cs[1].trim().toUpperCase() == 'ABILITIES') {
+      // As Java's PreFactParser: one Field=value counts the abilities that
+      // have it; several make a group, and N of the fields must each be had
+      // by at least one ability (each subprerequisite is ">= 1").
       final needed = int.parse(cs[0].trim());
-      var count = 0;
+      final facts = <(String, String)>[];
       for (final f in cs.skip(2)) {
         final eq = f.indexOf('=');
         if (eq <= 0) continue;
-        count += ctx.countAbilitiesWithFact(f.substring(0, eq).trim(), f.substring(eq + 1).trim());
+        facts.add((f.substring(0, eq).trim(), f.substring(eq + 1).trim()));
       }
-      return count >= needed;
+      if (facts.length == 1) {
+        return ctx.countAbilitiesWithFact(facts.single.$1, facts.single.$2) >= needed;
+      }
+      var fields = 0;
+      for (final (field, value) in facts) {
+        if (ctx.countAbilitiesWithFact(field, value) >= 1) fields++;
+      }
+      return fields >= needed;
     }
     // PREFACT:ObjectType|FactField|RequiredValue — checks a FACT field value.
     // Format: ABILITY|IsPC|TRUE  or  CLASS|ClassType|PC

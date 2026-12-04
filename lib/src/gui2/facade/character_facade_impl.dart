@@ -2776,8 +2776,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// The abilities this character's race grants it, the whole chain, each
   /// grant checked as for its bonuses (FP-21): e.g. a Dwarf's "Dwarf ~ Hill",
   /// and not "Elf ~ High" for a Wood Elf. For racial trait lists.
-  List<Ability> getRaceGrantedAbilities() {
-    final race = _raceRef.get();
+  List<Ability> getRaceGrantedAbilities() => getGrantedAbilitiesFrom(_raceRef.get());
+
+  /// The abilities [root] grants this character, the whole chain, each grant
+  /// checked as for the race (e.g. from the game mode's `Default` ability
+  /// that a stats file grants).
+  List<Ability> getGrantedAbilitiesFrom(dynamic root) {
+    final race = root;
     final ds = _dataset;
     if (race == null || ds is! DataSet) return const [];
     final out = <Ability>[];
@@ -2798,37 +2803,104 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   List<Ability> _grantedAbilities(dynamic obj, dynamic dataset, Set<String> seen) {
     if (dataset is! DataSet) return const [];
     final ctx = _grantPrereqCtx(dataset);
-    return dataset.autoGrantedAbilities(obj, seen, (grantPres, ability) {
-      for (final t in grantPres) {
-        final pre = ParsedPrereq.parse(t);
-        if (pre != null && !pre.evaluate(ctx)) return false;
-      }
-      try {
-        final own = ability.getSafeListFor(
-            ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ'));
-        for (final pre in own) {
-          if (!pre.evaluate(ctx)) return false;
-        }
-      } catch (_) {}
-      return true;
-    });
+    return dataset.autoGrantedAbilities(
+        obj, seen, (grantPres, ability) => _grantQualifies(grantPres, ability, ctx));
   }
 
+  /// The PRE kinds a grant is judged on (FP-21, review F1 option a). The
+  /// grant context (_grantPrereqCtx) knows the character's abilities, chosen
+  /// and granted, its race, alignment and skill ranks, and nothing else yet:
+  /// no stats, variables, class levels, size, templates, deity or domains.
+  /// So every other PRE on a grant (PREVAR*, PRECLASS, PRESTAT, PRESIZE*,
+  /// PRETEMPLATE, PREDEITY, PREMULT, ...) passes, as all did before FP-21.
+  /// FP-65 gives the context the real values; this list then goes.
+  static const grantJudgedPreTypes = {
+    'PREABILITY', 'PREFEAT', 'PREFACT', 'PRERACE', 'PREALIGN', 'PRESKILL',
+  };
+
+  static bool _judgeGrantPre(ParsedPrereq pre, PrereqContext ctx) =>
+      !grantJudgedPreTypes.contains(pre.type) || pre.evaluate(ctx);
+
+  /// One grant of [ability] counts when the PREs on its ABILITY: token pass,
+  /// then the ability's own, each judged as [_judgeGrantPre] says.
+  static bool _grantQualifies(List<String> grantPres, Ability ability, PrereqContext ctx) {
+    for (final t in grantPres) {
+      final pre = ParsedPrereq.parse(t);
+      if (pre != null && !_judgeGrantPre(pre, ctx)) return false;
+    }
+    try {
+      final own = ability.getSafeListFor(
+          ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ'));
+      for (final pre in own) {
+        if (!_judgeGrantPre(pre, ctx)) return false;
+      }
+    } catch (_) {}
+    return true;
+  }
+
+  String? _grantCtxSig;
+  PrereqContext? _grantCtx;
+
   /// What a granted ability's PREs are checked against: the character's
-  /// race, alignment, level, chosen abilities (with their TYPEs) and skill
-  /// ranks. Stats are not known yet while the bonuses are collected.
+  /// race, alignment, level, skill ranks, and abilities of every source as
+  /// Java counts them for PREABILITY and PREFACT: the chosen ones and those
+  /// the race's chain grants (review F1). The granted set depends on the
+  /// context, so it is worked out to a fixed point (at most 4 rounds) and
+  /// kept until the character's race, alignment, level, abilities, skill
+  /// ranks or data set change.
   PrereqContext _grantPrereqCtx(DataSet dataset) {
+    final sig = '${identityHashCode(dataset)}|${_str('raceKey')}|${_str('alignmentKey')}'
+        '|${(_data['classLevels'] as List?)?.length}|${_data['selectedAbilities']}'
+        '|${_data['skillRanks']}';
+    final cached = _grantCtx;
+    if (cached != null && sig == _grantCtxSig) return cached;
+    var ctx = _grantCtxWith(dataset, const {});
+    final race = _raceRef.get();
+    if (race != null) {
+      var last = '';
+      for (var round = 0; round < 4; round++) {
+        final granted = <String, Set<String>>{};
+        final c = ctx;
+        void walk(dynamic obj, Set<String> seen) {
+          for (final a in dataset.autoGrantedAbilities(
+              obj, seen, (g, ab) => _grantQualifies(g, ab, c))) {
+            (granted[a.getCategory()] ??= <String>{}).add(a.getKeyName());
+            walk(a, seen);
+          }
+        }
+        walk(race, <String>{});
+        final now = (granted.entries.map((e) => '${e.key}:${(e.value.toList()..sort()).join(',')}')
+                .toList()..sort())
+            .join(';');
+        if (now == last) break;
+        last = now;
+        ctx = _grantCtxWith(dataset, granted);
+      }
+    }
+    _grantCtxSig = sig;
+    _grantCtx = ctx;
+    return ctx;
+  }
+
+  PrereqContext _grantCtxWith(DataSet dataset, Map<String, Set<String>> granted) {
     final selected = _data['selectedAbilities'] as Map? ?? {};
+    final abilities = <String, List<String>>{
+      for (final e in selected.entries)
+        e.key.toString(): [...((e.value as List?)?.cast<String>() ?? const <String>[])]
+    };
+    for (final e in granted.entries) {
+      final list = abilities[e.key] ??= <String>[];
+      for (final k in e.value) {
+        if (!list.any((s) => s == k || s.startsWith('$k|'))) list.add(k);
+      }
+    }
     return _SimplePrereqCtxFacade(
       alignmentKey: _str('alignmentKey'),
       raceKey: _str('raceKey'),
       totalLevel: (_data['classLevels'] as List?)?.length ?? 0,
       statMods: const {},
       statScores: const {},
-      selectedAbilities: {
-        for (final e in selected.entries)
-          e.key.toString(): (e.value as List?)?.cast<String>() ?? []
-      },
+      selectedAbilities: abilities,
       skillRanks: {
         for (final e in ((_data['skillRanks'] as Map?) ?? {}).entries)
           e.key.toString().toLowerCase(): (e.value as num?)?.toDouble() ?? 0.0

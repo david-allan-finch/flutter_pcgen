@@ -45,6 +45,29 @@ const abilities = [
   'Grace\tKEY:Elfy ~ Grace\tCATEGORY:Special Ability\t!PREFACT:1,ABILITIES,Elfy_ReplaceGrace=true'
       '\tBONUS:STAT|DEX|2|TYPE=Racial',
   'Clumsy Upbringing\tCATEGORY:Special Ability\tFACT:Elfy_ReplaceGrace|true',
+  // Review fixes: grants behind PREs the grant context cannot judge, a key
+  // granted twice, TYPE.a.b, PREs that see granted abilities, and the
+  // multi-field PREFACT.
+  'Darkvision\tCATEGORY:Special Ability',
+  'Twice\tCATEGORY:Special Ability',
+  'Keen Friend\tCATEGORY:Special Ability',
+  'Common Kin\tCATEGORY:Special Ability',
+  'Moss\tKEY:Elfy ~ Moss\tCATEGORY:Internal\tTYPE:ElfySubrace.AltSubraceChoice.Rare',
+  'Fact A1\tCATEGORY:Special Ability\tFACT:Elfy_F1|true',
+  'Fact A2\tCATEGORY:Special Ability\tFACT:Elfy_F1|true',
+  'Fact B\tCATEGORY:Special Ability\tFACT:Elfy_F2|true',
+  'Two Facts\tCATEGORY:Special Ability',
+];
+
+const raceGrants = [
+  'ABILITY:Internal|AUTOMATIC|Race Traits ~ Elfy',
+  'ABILITY:Special Ability|AUTOMATIC|Darkvision|PREVARGTEQ:DarkvisionRange,1',
+  // The passing grant first, so a check of only the last grant fails.
+  'ABILITY:Special Ability|AUTOMATIC|Twice|PRERACE:1,Elfy',
+  'ABILITY:Special Ability|AUTOMATIC|Twice|PRERACE:1,Nobody',
+  'ABILITY:Special Ability|AUTOMATIC|Keen Friend|PREABILITY:1,CATEGORY=Special Ability,Keen Eyes',
+  'ABILITY:Special Ability|AUTOMATIC|Common Kin|!PREABILITY:1,CATEGORY=Internal,TYPE.AltSubraceChoice.Rare',
+  'ABILITY:Special Ability|AUTOMATIC|Two Facts|PREFACT:2,ABILITIES,Elfy_F1=true,Elfy_F2=true',
 ];
 
 Future<(DataSet, Race)> load() async {
@@ -55,8 +78,9 @@ Future<(DataSet, Race)> load() async {
     ds.addAbilityFlat(a);
   }
   final race = Race()..setName('Elfy');
-  GenericLoader<Race>(() => Race()).processToken(
-      RuntimeLoadContext(), race, entry(''), 'ABILITY:Internal|AUTOMATIC|Race Traits ~ Elfy');
+  for (final t in raceGrants) {
+    GenericLoader<Race>(() => Race()).processToken(RuntimeLoadContext(), race, entry(''), t);
+  }
   ds.addRace(race);
   return (ds, race);
 }
@@ -122,5 +146,42 @@ void main() {
     final (ds, race) = await load();
     final c = elfy(ds, race, [('Special Ability', 'Keen Eyes')]);
     expect(stats(c)['CON'], 2);
+  });
+
+  test('review F1: a grant behind a PRE the grant context cannot judge '
+      '(PREVARGTEQ, as the RSRD Darkvision grant) is kept', () async {
+    final (ds, race) = await load();
+    expect(granted(elfy(ds, race)), contains('Darkvision'));
+  });
+
+  test('review F1: PREABILITY on a grant sees granted abilities, not only '
+      'chosen ones (Java counts abilities of every source)', () async {
+    final (ds, race) = await load();
+    expect(granted(elfy(ds, race)), contains('Keen Friend'),
+        reason: 'Keen Eyes is granted by the race chain, not chosen');
+  });
+
+  test('review F2: a key granted twice under different PREs is granted when '
+      'either passes', () async {
+    final (ds, race) = await load();
+    expect(granted(elfy(ds, race)), contains('Twice'),
+        reason: 'PRERACE:1,Nobody fails, PRERACE:1,Elfy passes');
+  });
+
+  test('review N1: PREABILITY TYPE.a.b needs all of the types', () async {
+    final (ds, race) = await load();
+    expect(granted(elfy(ds, race, [('Internal', 'Elfy ~ Wood')])), contains('Common Kin'),
+        reason: 'Wood is AltSubraceChoice but not Rare');
+    expect(granted(elfy(ds, race, [('Internal', 'Elfy ~ Moss')])), isNot(contains('Common Kin')),
+        reason: 'Moss is both');
+  });
+
+  test('review N2: multi-field PREFACT counts fields, as PreFactParser '
+      '(N of the Field=value each had by one ability)', () async {
+    final (ds, race) = await load();
+    expect(granted(elfy(ds, race, [('Special Ability', 'Fact A1'), ('Special Ability', 'Fact A2')])),
+        isNot(contains('Two Facts')), reason: 'two abilities, one field');
+    expect(granted(elfy(ds, race, [('Special Ability', 'Fact A1'), ('Special Ability', 'Fact B')])),
+        contains('Two Facts'), reason: 'both fields');
   });
 }

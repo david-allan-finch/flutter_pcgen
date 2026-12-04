@@ -26,6 +26,7 @@ void main() {
     final seen = <String, Map<String, int>>{};
     final chains = <String, List<String>>{};
     final langs = <String, List<String>>{};
+    final fromDefault = <String, List<String>>{};
     await guardedZone(printed: printed, refused: refused, () async {
       await GameModeFileLoader().run();
       await CampaignFileLoader().run();
@@ -51,6 +52,10 @@ void main() {
           };
           chains[label] = c.getRaceGrantedAbilities().map((a) => a.getKeyName()).toList();
           langs[label] = ((c.toJson()['languageKeys'] as List?) ?? const []).cast<String>();
+          final def = ds.findAbility('Internal', 'Default');
+          fromDefault[label] = def == null
+              ? const []
+              : c.getGrantedAbilitiesFrom(def).map((a) => a.getKeyName()).toList();
         } finally {
           CharacterManager.closeCharacter(c);
         }
@@ -91,6 +96,10 @@ void main() {
     expect(langs['35e Elf'], containsAll(['Common', 'Elven']));
     expect(langs['PF Elf'], containsAll(['Common', 'Elven']));
     expect(chains['35e Dwarf'], contains('Dwarf Racial Traits'));
+    // Review F1: grants behind PREs the grant context cannot judge stay. In
+    // the RSRD these sit on the Internal "Default" ability (granted by
+    // rsrd__stats.lst): ABILITY:...|Darkvision|PREVARGTEQ:DarkvisionRange,1.
+    expect(fromDefault['35e Dwarf'], containsAll(['Darkvision', 'Low-Light Vision']));
     expect(chains['PF Elf'], containsAll(['Elf ~ Keen Senses', 'Elf ~ Elven Immunities', 'Elf ~ Languages']));
   }, timeout: const Timeout(Duration(minutes: 5)));
 }

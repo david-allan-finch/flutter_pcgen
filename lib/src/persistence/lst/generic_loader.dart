@@ -516,12 +516,12 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
                 final ref = '${abParts[0].trim()}|$rawName';
                 obj.addToListFor(
                   ListKey.getConstant<String>('AUTO_ABILITY_REFS'), ref);
-                // Its PREs: "<category>|<key>" then each PRE, tab-separated.
-                if (pres.isNotEmpty) {
-                  obj.addToListFor(
-                    ListKey.getConstant<String>('AUTO_ABILITY_REF_PRES'),
-                    [ref, ...pres].join('\t'));
-                }
+                // This grant's PREs: "<category>|<key>" then each PRE,
+                // tab-separated; one entry per grant, also with no PREs, so
+                // a key granted twice under different PREs keeps both (FP-21 F2).
+                obj.addToListFor(
+                  ListKey.getConstant<String>('AUTO_ABILITY_REF_PRES'),
+                  [ref, ...pres].join('\t'));
               } catch (_) {}
             }
           }
