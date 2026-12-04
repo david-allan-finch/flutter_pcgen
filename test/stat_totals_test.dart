@@ -216,6 +216,18 @@ void main() {
     expect(sheet(stone('Carried')).pcstring('STAT.2'), '10');
   });
 
+  // FP-94: pf_Rogue's Headband of Vast Intelligence (INT 13, Java 15) and
+  // rings. Java's EquipSet.equipItem wears an item at any location but
+  // "Carried" and "Not Carried"; the port knew only its own slot names, so
+  // Pathfinder's "Headband" and "Ring" (and Starfinder's) were dropped.
+  test('an item at a game mode slot the port has no name for is worn', () {
+    expect(sheet(stone('Headband')).pcstring('STAT.2'), '12');
+    expect(sheet(stone('Ring')).pcstring('STAT.2'), '12');
+    expect(sheet(stone('Not Carried')).pcstring('STAT.2'), '10');
+    final c = load(stone('Ring'));
+    expect((c.toJson()['equippedSlots'] as Map)['Ring (Left)'], 'Pink Stone');
+  });
+
   // Fria's Summary showed her items' bonuses in the Race column. Java's
   // getScoreRaceBonus: the race's own stat bonuses plus those of type
   // RACIAL; getScoreOtherBonus: the rest.

@@ -580,11 +580,18 @@ class EquipSets {
         // (EquipmentLocation.EQUIPPED_NEITHER, e.g. an Ioun Stone): its
         // bonuses count. The port lists it with the carried items for the
         // screen, and keeps it in equippedOther for the bonuses.
-        if (esSlot.toLowerCase().startsWith('equipped')) {
+        // FP-94: any other location is a body slot of the game mode (Java
+        // EquipSet.equipItem: only "Carried" and "Not Carried" are not
+        // worn), e.g. Pathfinder's "Headband" and "Ring", which the port has
+        // no slot for. Such an item is worn: kept with equippedOther for its
+        // bonuses and listed with the carried items, as "Equipped".
+        final lower = esSlot.trim().toLowerCase();
+        final otherSlot = slot == null && lower.isNotEmpty && !lower.startsWith('not carried');
+        if (lower.startsWith('equipped') || otherSlot) {
           final other = (data['equippedOther'] ??= <String>[]) as List;
           if (!other.contains(gearKey)) other.add(gearKey);
         }
-        if (slot == 'Carried') {
+        if (slot == 'Carried' || otherSlot) {
           // Multiple items can be carried — store in list, not single-value map.
           if (!carried.contains(gearKey)) carried.add(gearKey);
         } else if (slot != null) {
@@ -636,6 +643,7 @@ class EquipSets {
       case 'hands':          return 'Hands';
       // The first ring goes left, the next right (before FP-45 review a
       // second ring took the left hand again and the first was lost).
+      case 'ring':           // Pathfinder's name for the finger slot (FP-94)
       case 'fingers':        return leftRingUsed ? 'Ring (Right)' : 'Ring (Left)';
       case 'ring (left)':    return 'Ring (Left)';
       case 'ring (right)':   return 'Ring (Right)';
