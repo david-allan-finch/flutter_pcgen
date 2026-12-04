@@ -97,17 +97,18 @@ void main() {
 
     test('a second line with the same category + key: the first is kept (Java storeObject)', () async {
       final drops = <String>[];
-      final before = LoadDropReport.listener;
-      LoadDropReport.listener = (kind, detail) { if (kind == 'Ability duplicate (first kept)') drops.add(detail); };
+      final before = LoadDropReport.madeListener;
+      // FP-54: Java forgets it too, so it is counted apart from the drops.
+      LoadDropReport.madeListener = (kind, detail) { if (kind == 'Duplicate key forgotten') drops.add(detail); };
       try {
         final (ctx, ds) = await load(['Fighter\tCATEGORY:Class\tTYPE:A\n', 'fighter\tCATEGORY:Class\tTYPE:B\n']);
         final all = ctx.getReferenceContext().getAllConstructed<Ability>(Ability);
         expect(all, hasLength(1));
         expect(ds.findAbility('Class', 'Fighter')!.isType('A'), isTrue);
         expect(ds.findAbility('Class', 'Fighter')!.isType('B'), isFalse);
-        expect(drops, hasLength(1));
+        expect(drops, ['Ability']);
       } finally {
-        LoadDropReport.listener = before;
+        LoadDropReport.madeListener = before;
       }
     });
 

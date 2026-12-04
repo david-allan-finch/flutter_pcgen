@@ -131,12 +131,21 @@ void main() {
     expect(r.logs, isEmpty);
   });
 
-  test('a .FORGET of a key loaded twice leaves the other object, as Java\'s duplicate', () async {
-    final r = await load(equipLoader(), Equipment, [
-      f('Holy Smite\tCOST:5\n'),
-      f('Holy Smite\tCOST:7\nHoly Smite.FORGET\n'),
-    ]);
-    expect(r.keys, ['Holy Smite']);
-    expect(r.made, ['.FORGET made: Holy Smite']);
-  });
+  // FP-54: Java's storeObject forgets a later object whose key is taken
+  // (PObject.equals compares keys, case ignored; no later SOURCEDATE), so
+  // when the .FORGET runs the first object is the only one left, and
+  // nothing survives it.
+  for (final n in [2, 3]) {
+    test('a .FORGET of a key loaded $n times leaves nothing, as Java', () async {
+      final r = await load(equipLoader(), Equipment, [
+        for (var i = 1; i < n; i++) f('Holy Smite\tCOST:$i\n'),
+        f('holy smite\tCOST:9\nHoly Smite.FORGET\n'),
+      ]);
+      expect(r.keys, isEmpty);
+      expect(r.made, [
+        for (var i = 1; i < n; i++) 'Duplicate key forgotten: Equipment',
+        '.FORGET made: Holy Smite',
+      ]);
+    });
+  }
 }

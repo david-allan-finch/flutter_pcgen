@@ -114,89 +114,101 @@ abstract class AbstractReferenceContext {
     // stub
   }
 
-  // Keyed object registry: runtimeType → (keyName → object)
+  // Java AbstractReferenceManufacturer, one per type: `active` (one object
+  // per key, letter case ignored, as Java's KeyMap) and `duplicates` (later
+  // objects registered under a key that is taken, oldest first). Keys here
+  // are upper-cased registry keys (registryKeyOf).
   final Map<Type, Map<String, Loadable>> _objectRegistry = {};
+  final Map<Type, Map<String, List<Loadable>>> _duplicates = {};
 
-  // Objects a later registration under the same key displaced, newest last.
-  // Java keeps such an object as the manufacturer's duplicate; if the newer
-  // one is forgotten (e.g. excluded by a second INCLUDE entry for the same
-  // file), the older one is active again (forgetLoadable).
-  final Map<Type, Map<String, List<Loadable>>> _displaced = {};
+  static String _norm(String key) => key.toUpperCase();
 
-  // Register a Loadable into the keyed object registry.
-  void register<T extends Loadable>(T obj) {
-    // Abilities by category + key (abilityRegistryKey), as Java does.
-    final key = registryKeyOf(obj);
+  /// Java addObject: the first object under a key stays active; a later one
+  /// is kept as a duplicate (FP-54). The loaders then forget the duplicate
+  /// when the line is complete (Java storeObject), unless it is excluded.
+  void register<T extends Loadable>(T obj) => _add(obj, _norm(registryKeyOf(obj)));
+
+  void _add(Loadable obj, String key) {
     final byKey = _objectRegistry.putIfAbsent(obj.runtimeType, () => {});
-    final prev = byKey[key];
-    if (prev != null && !identical(prev, obj)) {
-      _displaced.putIfAbsent(obj.runtimeType, () => {}).putIfAbsent(key, () => []).add(prev);
+    final current = byKey[key];
+    if (current == null) {
+      byKey[key] = obj;
+    } else if (!identical(current, obj)) {
+      final dups = _duplicates.putIfAbsent(obj.runtimeType, () => {}).putIfAbsent(key, () => []);
+      if (!dups.any((d) => identical(d, obj))) dups.add(obj);
     }
-    byKey[key] = obj;
   }
 
-  /// Java keys an object by its KEY (KeyLst re-keys it when the token is
-  /// read). The loaders register an object by name before its tokens are
-  /// read, so once they are, this moves it to its key: any other entry that
-  /// is this object goes (bringing back an object it displaced there), and it
-  /// is registered under registryKeyOf. Without it, a copy named like a base's
-  /// name (`Breastplate (Base).COPY=Breastplate`) replaced the base.
+  /// Java renameObject (KeyLst): the loaders register an object by name
+  /// before its tokens are read; once they are, this moves it to its KEY
+  /// (forgetObject, then addObject). Where it was active, the oldest
+  /// duplicate there becomes active.
   void reassociateKey(Loadable obj) {
-    final key = registryKeyOf(obj);
-    final byKey = _objectRegistry[obj.runtimeType];
-    if (byKey != null) {
-      final displaced = _displaced[obj.runtimeType];
-      final stale = [for (final e in byKey.entries) if (identical(e.value, obj) && e.key != key) e.key];
-      for (final k in stale) {
-        final older = displaced?[k];
-        if (older != null && older.isNotEmpty) {
-          byKey[k] = older.removeLast();
-        } else {
-          byKey.remove(k);
-        }
-      }
-      if (identical(byKey[key], obj)) return;
+    final key = _norm(registryKeyOf(obj));
+    if (identical(_objectRegistry[obj.runtimeType]?[key], obj)) {
+      // Already active under its key: only drop stale entries elsewhere.
+      _remove(obj, keep: key);
+      return;
     }
-    register(obj);
+    _remove(obj);
+    _add(obj, key);
   }
 
-  // Returns all registered objects of type T.
+  /// Java forgetObject, for every entry that is [obj] except [keep]: an
+  /// active entry is replaced by the oldest duplicate under that key (or
+  /// removed); a duplicate entry is removed. True if anything was removed.
+  bool _remove(Loadable obj, {String? keep}) {
+    var removed = false;
+    final dupsByKey = _duplicates[obj.runtimeType];
+    if (dupsByKey != null) {
+      for (final l in dupsByKey.values) {
+        final before = l.length;
+        l.removeWhere((d) => identical(d, obj));
+        if (l.length != before) removed = true;
+      }
+    }
+    final byKey = _objectRegistry[obj.runtimeType];
+    if (byKey == null) return removed;
+    final keys = [for (final e in byKey.entries) if (identical(e.value, obj) && e.key != keep) e.key];
+    for (final k in keys) {
+      final dups = dupsByKey?[k];
+      if (dups != null && dups.isNotEmpty) {
+        byKey[k] = dups.removeAt(0);
+      } else {
+        byKey.remove(k);
+      }
+      removed = true;
+    }
+    return removed;
+  }
+
+  // Returns all active objects of type T (Java getAllObjects: duplicates
+  // are not listed).
   List<T> getAllConstructed<T extends Loadable>(Type type) {
     final byKey = _objectRegistry[type];
     if (byKey == null) return [];
     return byKey.values.whereType<T>().toList();
   }
 
-  // Returns a registered object by type and key, or null.
+  /// The active object of [type] under [key], letter case ignored (Java
+  /// getActiveObject / silentlyGetConstructedCDOMObject), or null.
   T? getConstructed<T extends Loadable>(Type type, String key) {
-    return _objectRegistry[type]?[key] as T?;
+    return _objectRegistry[type]?[_norm(key)] as T?;
   }
+
+  /// Java's duplicates under [key] (oldest first): objects registered
+  /// under a key that was taken and not yet forgotten. For tests.
+  List<Loadable> getDuplicates(Type type, String key) =>
+      List.unmodifiable(_duplicates[type]?[_norm(key)] ?? const []);
 
   /// The ability with [key] made in [category] (Java
   /// getManufacturerId(category).getActiveObject(key) for a parent category).
   Ability? getConstructedAbility(Category<dynamic>? category, String key) =>
       getConstructed<Ability>(Ability, abilityRegistryKey(category, key));
 
-  // Remove an object by its abbreviation; returns true if removed.
-  // Java's forget: the object is no longer constructed. It may be listed
-  // under more than one key (its name, then its KEY), so every entry that is
-  // this object goes.
-  bool forgetLoadable<T extends Loadable>(T obj) {
-    final byKey = _objectRegistry[obj.runtimeType];
-    if (byKey == null) return false;
-    final displaced = _displaced[obj.runtimeType];
-    displaced?.values.forEach((l) => l.removeWhere((v) => identical(v, obj)));
-    final keys = [for (final e in byKey.entries) if (identical(e.value, obj)) e.key];
-    for (final key in keys) {
-      final older = displaced?[key];
-      if (older != null && older.isNotEmpty) {
-        byKey[key] = older.removeLast();
-      } else {
-        byKey.remove(key);
-      }
-    }
-    return keys.isNotEmpty;
-  }
+  /// Java forget: the object is no longer constructed. If it was active,
+  /// the oldest duplicate under its key becomes active (Java forgetObject).
+  bool forgetLoadable<T extends Loadable>(T obj) => _remove(obj);
 
   // Returns the current source URI.
   String? getSourceURI() => null; // stub
