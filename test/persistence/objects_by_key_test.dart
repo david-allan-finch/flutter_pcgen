@@ -102,6 +102,23 @@ void main() {
       expect(ref.forgetLoadable(b), isFalse);
     });
 
+    test('with three objects under one key, forgetting the active one makes the OLDEST duplicate '
+        'active, not the newest (Java forgetObject: duplicates element 0)', () {
+      final ref = RuntimeLoadContext().getReferenceContext();
+      final first = Equipment()..setName('Rope');
+      final second = Equipment()..setName('Rope');
+      final third = Equipment()..setName('Rope');
+      ref.register(first);
+      ref.register(second);
+      ref.register(third);
+      expect(ref.forgetLoadable(first), isTrue);
+      expect(ref.getConstructed<Equipment>(Equipment, 'Rope'), same(second));
+      expect(ref.getDuplicates(Equipment, 'Rope'), [third]);
+      expect(ref.forgetLoadable(second), isTrue);
+      expect(ref.getConstructed<Equipment>(Equipment, 'Rope'), same(third));
+      expect(ref.getDuplicates(Equipment, 'Rope'), isEmpty);
+    });
+
     test('moving an object to its KEY leaves its name to the object there before', () {
       final ref = RuntimeLoadContext().getReferenceContext();
       final first = Skill()..setName('Disable Device');
