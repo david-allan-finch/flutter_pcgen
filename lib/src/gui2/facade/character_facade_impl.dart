@@ -721,7 +721,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// less Dodge, both unless the character has `Retain Dex To AC ~
   /// Flat-footed`; armour, shield and natural armour stay. Before, it left
   /// those out (the touch exclusions) and took DEX off a sum that never had
-  /// it. Without a Flatfooted line, the 3.5e line.
+  /// it. A game mode with no Flatfooted line gives 0, as Java (calcACOfType
+  /// logs "Invalid ACType" and returns 0; review P1: Killshot, default).
   @override
   int getFlatFootedAC() {
     final ds = _dataset;
@@ -730,21 +731,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     for (final e in (gm?.getAllACTypes() ?? const <String, ACType>{}).entries) {
       if (e.key.toLowerCase() == 'flatfooted') line = e.value;
     }
-    if (line == null || (line.addControls.isEmpty && line.removeControls.isEmpty)) {
-      line = defaultFlatfootedACType;
-    }
+    if (line == null) return 0;
     return acOfControls(line, ds is DataSet ? _acTypePrereqCtx(ds) : null);
   }
-
-  /// The 3.5e ACTYPE:Flatfooted line (miscinfo.lst), for a game mode with
-  /// none (FP-106).
-  static const defaultFlatfootedACType = ACType('Flatfooted', addControls: [
-    ACControl(['TOTAL'], []),
-  ], removeControls: [
-    ACControl(['Ability'],
-        ['PRESTAT:1,DEX=10', '!PREABILITY:1,CATEGORY=Special Ability,Retain Dex To AC ~ Flat-footed']),
-    ACControl(['Dodge'], ['!PREABILITY:1,CATEGORY=Special Ability,Retain Dex To AC ~ Flat-footed']),
-  ]);
 
   /// Java's calcACOfType over [line]'s ADD and REMOVE tokens (FP-106): each
   /// counts only when its PREs pass against [ctx] (all pass without one).

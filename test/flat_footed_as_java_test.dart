@@ -5,6 +5,7 @@
 // Flat-footed`. Armour, shield and natural armour stay. Before, the port left
 // those out (as touch AC does) and took DEX off a sum that never had it.
 // The game mode loader keeps each ADD:/REMOVE: token's PREs (Java ACControl).
+// A mode with no Flatfooted line gives 0, as Java (review P1).
 // In memory and a temp folder only: nothing is saved.
 
 import 'dart:io';
@@ -86,6 +87,13 @@ void main() {
     final gm = GameMode('FP106PF');
     GameModeLoader.parseMiscGameInfoLine(gm, pathfinderLine, Uri.parse('file:///miscinfo.lst'), 1);
     SystemCollections.addToGameModeList(gm);
+    // Review: a mode whose own line differs from 3.5e's (keeps Dodge,
+    // removes Armor) must be the line used.
+    final odd = GameMode('FP106Odd');
+    GameModeLoader.parseMiscGameInfoLine(
+        odd, 'ACTYPE:Flatfooted	ADD:TOTAL	REMOVE:Armor	REMOVE:Ability|PRESTAT:1,DEX=10',
+        Uri.parse('file:///miscinfo.lst'), 1);
+    SystemCollections.addToGameModeList(odd);
   });
   tearDownAll(() => tmp.deleteSync(recursive: true));
 
@@ -100,7 +108,18 @@ void main() {
     expect(line.remove, isNot(contains(startsWith('!PRE'))), reason: 'a !PRE part was taken for a bonus type');
   });
 
-  for (final mode in ['FP106Plain', 'FP106PF']) {
+  test('review P1: a game mode with no Flatfooted line gives 0, as Java calcACOfType', () async {
+    final c = await character(gameMode: 'FP106Plain');
+    expect(c.getAC(), 19);
+    expect(c.getFlatFootedAC(), 0, reason: 'Java logs "Invalid ACType" and returns 0 (Killshot, default)');
+  });
+
+  test("review: the game mode's own Flatfooted line is the one used", () async {
+    final c = await character(gameMode: 'FP106Odd');
+    expect(c.getFlatFootedAC(), 13, reason: '19 - Armor 4 - Ability 2; Dodge and natural armour stay');
+  });
+
+  for (final mode in ['FP106PF']) {
     test('$mode: flat-footed keeps armour and natural armour, loses DEX and Dodge', () async {
       final c = await character(gameMode: mode);
       expect(c.getAC(), 19, reason: '10 + DEX 2 + Armor 4 + Dodge 1 + NaturalArmor 2');
