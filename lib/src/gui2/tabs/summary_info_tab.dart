@@ -827,7 +827,8 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
       try { racial     = (character as dynamic).getRacialBonus(statObj)    as int? ?? 0;  } catch (_) {}
       try { levelGains = (character as dynamic).getLevelStatGains(statObj) as int? ?? 0;  } catch (_) {}
     }
-    final effective = base + racial + levelGains;
+    // FP-75: level gains are already in the base score (Java).
+    final effective = base + racial;
     final mod = ((effective - 10) / 2).floor();
     final modStr = mod >= 0 ? '+$mod' : '$mod';
 
@@ -878,7 +879,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
                   message: [
                     'Base: $base',
                     if (racial != 0) 'Race: ${racial > 0 ? "+$racial" : "$racial"}',
-                    if (levelGains != 0) 'Levels: ${levelGains > 0 ? "+$levelGains" : "$levelGains"}',
+                    if (levelGains != 0) 'Raised at level-up: ${levelGains > 0 ? "+$levelGains" : "$levelGains"} (in Base)',
                     'Total: $effective',
                   ].join('\n'),
                   child: Text('$effective',
@@ -960,15 +961,13 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
   Widget _buildPointBuyRow(dynamic character, String statKey, PCStat statObj,
       int score, int remaining) {
     int racial = 0;
-    int levelGains = 0;
     try { racial     = (character as dynamic).getRacialBonus(statObj)    as int? ?? 0; } catch (_) {}
-    try { levelGains = (character as dynamic).getLevelStatGains(statObj) as int? ?? 0; } catch (_) {}
 
     final cost      = _pointBuyCostFor(score);
     final costUp    = score < 18 ? _pointBuyCostFor(score + 1) - cost : 999;
     final canInc    = score < 18 && costUp <= remaining;
     final canDec    = score > 8;
-    final effective = score + racial + levelGains;
+    final effective = score + racial;
     final mod       = ((effective - 10) / 2).floor();
 
     void setScore(int newScore) {
@@ -1008,7 +1007,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
           child: Text('(${cost}pt)',
               style: TextStyle(fontSize: 10, color: Colors.grey.shade600)),
         ),
-        if (racial != 0 || levelGains != 0) ...[
+        if (racial != 0) ...[
           const SizedBox(width: 4),
           Text('→ $effective',
               style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
@@ -1101,12 +1100,10 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
       List<PCStat> statObjects, String statKey, PCStat? statObj, List<int> sortedPool) {
     final assigned = _assignments[statKey];
     int racial = 0;
-    int levelGains = 0;
     if (statObj != null) {
       try { racial     = (character as dynamic).getRacialBonus(statObj)    as int? ?? 0; } catch (_) {}
-      try { levelGains = (character as dynamic).getLevelStatGains(statObj) as int? ?? 0; } catch (_) {}
     }
-    final effective = (assigned ?? 10) + racial + levelGains;
+    final effective = (assigned ?? 10) + racial;
     final mod = ((effective - 10) / 2).floor();
 
     return Padding(
@@ -1144,7 +1141,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
         ),
         const SizedBox(width: 12),
         if (assigned != null) ...[
-          if (racial != 0 || levelGains != 0) ...[
+          if (racial != 0) ...[
             Text('→ $effective',
                 style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
             const SizedBox(width: 8),

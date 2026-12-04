@@ -206,7 +206,16 @@ class PCGCharacterIO {
           final skillsGained = (l['skillsGained'] as num?)?.toInt() ?? 0;
           final statGains = l['statGains'] as Map? ?? {};
           final b2 = StringBuffer('CLASSABILITIESLEVEL:$k=$n|HITPOINTS:$hp');
-          for (final sg in statGains.entries) b2.write('|PRESTAT:${sg.key}=${sg.value}');
+          final gainLines = l['statGainLines'] as List?;
+          if (gainLines != null) {
+            for (final g in gainLines) {
+              b2.write('|PRESTAT:$g');
+            }
+          } else {
+            for (final sg in statGains.entries) {
+              b2.write('|PRESTAT:${sg.key}=${sg.value}');
+            }
+          }
           // SKILLSREMAINING: the level's unspent points as read (Java
           // pcl.getSkillPointsRemaining()); 0 for a level the port added.
           final skillsRemaining = (l['skillsRemaining'] as num?)?.toInt() ?? 0;
@@ -959,6 +968,7 @@ class PCGCharacterIO {
     int skillsGained = 0;
     int? skillsRemaining;
     final statGains = <String, int>{};
+    final statGainLines = <String>[];
 
     for (final p in parts.skip(1)) {
       final up = p.toUpperCase();
@@ -970,9 +980,12 @@ class PCGCharacterIO {
       } else if (up.startsWith('SKILLSREMAINING:') || up.startsWith('SKILLPOINTSREMAINING:')) {
         final idx = p.indexOf(':');
         skillsRemaining = int.tryParse(p.substring(idx + 1).trim());
-      } else if (up.startsWith('PRESTAT:')) {
-        // PRESTAT:STR=1
-        final rest = p.substring(8).trim();
+      } else if (up.startsWith('PRESTAT:') || up.startsWith('POSTSTAT:')) {
+        // PRESTAT:STR=1 (Java PCLevelInfo stat mods: history only, the
+        // STAT score has them). Each entry is kept as written, for the
+        // round trip (FP-75; Java writes POSTSTAT ones as PRESTAT too).
+        final rest = p.substring(p.indexOf(':') + 1).trim();
+        statGainLines.add(rest);
         final sIdx = rest.indexOf('=');
         if (sIdx > 0) {
           final stat = rest.substring(0, sIdx).toUpperCase();
@@ -988,6 +1001,7 @@ class PCGCharacterIO {
       'skillsGained': skillsGained,
       if (skillsRemaining != null) 'skillsRemaining': skillsRemaining,
       if (statGains.isNotEmpty) 'statGains': statGains,
+      if (statGainLines.isNotEmpty) 'statGainLines': statGainLines,
     });
   }
 

@@ -663,18 +663,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         final rawScore = scores[statKeyName] ?? scores[upper];
         if (rawScore != null) {
           final base = (rawScore as num?)?.toInt() ?? 10;
-          int levelGains = 0;
-          final levels = _data['classLevels'] as List? ?? [];
-          for (final l in levels) {
-            if (l is Map) {
-              final gains = l['statGains'] as Map?;
-              if (gains != null) {
-                levelGains += ((gains[statKeyName] ?? gains[upper]) as num?)?.toInt() ?? 0;
-              }
-            }
-          }
+          // FP-75: no level gains (PRESTAT): the score already has them.
           final itemBonus = _bonusAcc.totalIntWithAll('STAT', upper);
-          return ((base + levelGains + itemBonus - 10) / 2).floor();
+          return ((base + itemBonus - 10) / 2).floor();
         }
       }
     } catch (_) {}
@@ -1253,6 +1244,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   }
 
   /// Total stat gains from level-up ability score increases (PRESTAT in PCG).
+  /// FP-75: history only, as Java's PCLevelInfo stat mods: the stored score
+  /// already has them (Java StatCalcFacet.getTotalStatFor never adds them;
+  /// they serve STAT.x.LEVEL.n). Never add this to a total.
   int getLevelStatGains(PCStat stat) {
     int total = 0;
     final levels = _data['classLevels'] as List? ?? [];
@@ -1267,15 +1261,14 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return total;
   }
 
-  /// Base score + all BONUS:STAT contributions + level ASI gains.
+  /// Base score + all BONUS:STAT contributions (Java getTotalStatFor).
   /// Reads from the bonus accumulator so racial, enhancement, inherent, etc.
   /// bonuses are all included regardless of data source (3.5e, PF2e, 5e).
+  /// FP-75: level-up gains are already in the base score (as Java).
   int getEffectiveScore(PCStat stat) {
     final key = stat.getKeyName().toUpperCase();
     final accBonus = _bonusAcc.totalIntWithAll('STAT', key);
-    final base = getScoreBase(stat);
-    final lvl = getLevelStatGains(stat);
-    return base + accBonus + lvl;
+    return getScoreBase(stat) + accBonus;
   }
 
   @override
@@ -1285,12 +1278,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   final Map<String, int> _statBonusNoTemp = {};
 
   /// The score without temporary bonuses (FP-64; Java STAT.x.NOTEMP): base,
-  /// racial and every other bonus, and level gains. Equipment bonuses are
+  /// racial and every other bonus (level gains are in the base, FP-75). Equipment bonuses are
   /// still in it (Java's NOEQUIP leaves them out too; not separated yet).
   int getScoreNoTemp(PCStat stat) {
     final key = stat.getKeyName().toUpperCase();
     final bonus = _statBonusNoTemp[key] ?? _bonusAcc.totalIntWithAll('STAT', key);
-    return getScoreBase(stat) + bonus + getLevelStatGains(stat);
+    return getScoreBase(stat) + bonus;
   }
 
   // ---- Class levels ---------------------------------------------------------
