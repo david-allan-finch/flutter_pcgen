@@ -134,7 +134,23 @@ class ACType {
   final List<String> add;    // bonus types to include
   final List<String> remove; // bonus types to exclude
 
-  const ACType(this.name, {this.add = const [], this.remove = const []});
+  /// Each ADD: / REMOVE: token as Java's ACControl (FP-106): its bonus types
+  /// and the PREs that must pass for it to count.
+  final List<ACControl> addControls;
+  final List<ACControl> removeControls;
+
+  const ACType(this.name,
+      {this.add = const [], this.remove = const [],
+      this.addControls = const [], this.removeControls = const []});
+}
+
+/// One ADD: or REMOVE: token of an ACTYPE line (FP-106, Java ACControl):
+/// `REMOVE:Ability|PRESTAT:1,DEX=10|!PREABILITY:1,...` is the type Ability
+/// with two PREs.
+class ACControl {
+  final List<String> types;
+  final List<String> pres;
+  const ACControl(this.types, this.pres);
 }
 
 // ---------------------------------------------------------------------------

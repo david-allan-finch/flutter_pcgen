@@ -438,28 +438,33 @@ final class GameModeLoader {
 
   static void _parseACType(GameMode gm, String name, String fullLine) {
     // ACTYPE lines have multiple ADD: and REMOVE: subtokens. We parse them all.
+    // FP-106: each ADD: / REMOVE: token keeps its PREs (Java ACControl); a
+    // `!PRE...` part was taken for a bonus type before.
     final addTypes = <String>[];
     final removeTypes = <String>[];
+    final addControls = <ACControl>[], removeControls = <ACControl>[];
     for (final tok in fullLine.split('\t')) {
       final t = tok.trim();
       final c = t.indexOf(':');
       if (c <= 0) continue;
       final tKey = t.substring(0, c).toUpperCase();
       final tVal = t.substring(c + 1);
-      if (tKey == 'ADD') {
-        // ADD:Type1|Type2  — split by | but drop PREV... conditions
-        for (final part in tVal.split('|')) {
-          final p = part.trim();
-          if (p.isNotEmpty && !p.startsWith('PRE')) addTypes.add(p);
-        }
-      } else if (tKey == 'REMOVE') {
-        for (final part in tVal.split('|')) {
-          final p = part.trim();
-          if (p.isNotEmpty && !p.startsWith('PRE')) removeTypes.add(p);
+      if (tKey != 'ADD' && tKey != 'REMOVE') continue;
+      final types = <String>[], pres = <String>[];
+      for (final part in tVal.split('|')) {
+        final p = part.trim();
+        if (p.isEmpty) continue;
+        if (p.startsWith('PRE') || p.startsWith('!PRE')) {
+          pres.add(p);
+        } else {
+          types.add(p);
         }
       }
+      (tKey == 'ADD' ? addTypes : removeTypes).addAll(types);
+      (tKey == 'ADD' ? addControls : removeControls).add(ACControl(types, pres));
     }
-    gm.addACType(ACType(name, add: addTypes, remove: removeTypes));
+    gm.addACType(ACType(name, add: addTypes, remove: removeTypes,
+        addControls: addControls, removeControls: removeControls));
   }
 
   static void _parseWieldCategory(GameMode gm, String name, String fullLine) {

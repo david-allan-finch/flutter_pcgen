@@ -59,6 +59,7 @@ import 'package:flutter_pcgen/src/gui2/facade/companion_support_facade_impl.dart
 import 'package:flutter_pcgen/src/gui2/facade/spell_support_facade_impl.dart';
 import 'package:flutter_pcgen/src/gui2/facade/temp_bonus_facade_impl.dart';
 import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
+import 'package:flutter_pcgen/src/core/game_mode.dart' show ACType, ACControl;
 import 'package:flutter_pcgen/src/core/system_collections.dart';
 
 /// Main implementation of CharacterFacade — the primary model object for an
@@ -699,7 +700,6 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   // Bonus types excluded from touch AC (physical protection that touch ignores).
   static const _touchACExclude = {'ARMOR', 'ARMORENHANCEMENT', 'NATURALARMOR', 'SHIELD', 'SHIELDENHANCEMENT'};
   // Flat-footed additionally loses Dodge and DEX.
-  static const _flatFootedACExclude = {'ARMOR', 'ARMORENHANCEMENT', 'NATURALARMOR', 'SHIELD', 'SHIELDENHANCEMENT', 'DODGE'};
 
   @override
   int getAC() {
@@ -715,14 +715,73 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         _bonusAcc.totalInt('COMBAT', 'ALL');
   }
 
+  /// Flat-footed AC as Java (FP-106): the game mode's ACTYPE:Flatfooted
+  /// line through ArmorClassFacet.calcACOfType. In 3.5e and Pathfinder that
+  /// is the total, less the Ability bonus (DEX) when DEX is 10 or more, and
+  /// less Dodge, both unless the character has `Retain Dex To AC ~
+  /// Flat-footed`; armour, shield and natural armour stay. Before, it left
+  /// those out (the touch exclusions) and took DEX off a sum that never had
+  /// it. Without a Flatfooted line, the 3.5e line.
   @override
   int getFlatFootedAC() {
-    // Flat-footed: loses DEX and Dodge bonuses in addition to touch exclusions.
-    final dexContrib = _effectiveDexForAC().clamp(0, 99);
-    return 10 +
-        _bonusAcc.totalIntExcluding('COMBAT', 'AC', _flatFootedACExclude) +
-        _bonusAcc.totalInt('COMBAT', 'ALL') -
-        dexContrib;
+    final ds = _dataset;
+    final gm = ds is DataSet ? SystemCollections.getGameModeNamed(ds.gameModeStr) : null;
+    ACType? line;
+    for (final e in (gm?.getAllACTypes() ?? const <String, ACType>{}).entries) {
+      if (e.key.toLowerCase() == 'flatfooted') line = e.value;
+    }
+    if (line == null || (line.addControls.isEmpty && line.removeControls.isEmpty)) {
+      line = defaultFlatfootedACType;
+    }
+    return acOfControls(line, ds is DataSet ? _acTypePrereqCtx(ds) : null);
+  }
+
+  /// The 3.5e ACTYPE:Flatfooted line (miscinfo.lst), for a game mode with
+  /// none (FP-106).
+  static const defaultFlatfootedACType = ACType('Flatfooted', addControls: [
+    ACControl(['TOTAL'], []),
+  ], removeControls: [
+    ACControl(['Ability'],
+        ['PRESTAT:1,DEX=10', '!PREABILITY:1,CATEGORY=Special Ability,Retain Dex To AC ~ Flat-footed']),
+    ACControl(['Dodge'], ['!PREABILITY:1,CATEGORY=Special Ability,Retain Dex To AC ~ Flat-footed']),
+  ]);
+
+  /// Java's calcACOfType over [line]'s ADD and REMOVE tokens (FP-106): each
+  /// counts only when its PREs pass against [ctx] (all pass without one).
+  /// TOTAL is every COMBAT|AC bonus ([getAC]); Ability is the DEX bonus to
+  /// AC the port works out itself ([_effectiveDexForAC]) plus the
+  /// Ability-typed bonuses; any other is the bonuses of that type.
+  @visibleForTesting
+  int acOfControls(ACType line, PrereqContext? ctx) {
+    bool passes(ACControl c) =>
+        ctx == null ||
+        c.pres.every((t) => ParsedPrereq.parse(t)?.evaluate(ctx) ?? true);
+    int value(String type) {
+      final u = type.toUpperCase();
+      if (u == 'TOTAL') return getAC();
+      final typed = _bonusAcc.totalIntOfType('COMBAT', 'AC', u);
+      return u == 'ABILITY' ? typed + _effectiveDexForAC() : typed;
+    }
+    var total = 0;
+    for (final c in line.addControls) {
+      if (passes(c)) for (final t in c.types) { total += value(t); }
+    }
+    for (final c in line.removeControls) {
+      if (passes(c)) for (final t in c.types) { total -= value(t); }
+    }
+    return total;
+  }
+
+  /// The context ACTYPE PREs are judged in (FP-106): the abilities the
+  /// character has, chosen and granted, and its stat scores (PRESTAT).
+  PrereqContext _acTypePrereqCtx(DataSet ds) {
+    final granted = <String, Set<String>>{};
+    for (final a in _bonusGrantedAbilities) {
+      (granted[a.getCategory()] ??= <String>{}).add(a.getKeyName());
+    }
+    return _grantCtxWith(ds, granted, statScores: {
+      for (final st in ds.stats) st.getAbb().toUpperCase(): getEffectiveScore(st),
+    });
   }
 
   /// DEX bonus to AC, capped by the lowest MAXDEX among equipped armor/shields.
@@ -4746,7 +4805,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   }
 
   PrereqContext _grantCtxWith(DataSet dataset, Map<String, Set<String>> granted,
-      {Map<String, double> variables = const {}, Set<String>? knownSpellNamesLower}) {
+      {Map<String, double> variables = const {}, Set<String>? knownSpellNamesLower,
+      Map<String, int> statScores = const {}}) {
     final selected = _data['selectedAbilities'] as Map? ?? {};
     final abilities = <String, List<String>>{
       for (final e in selected.entries)
@@ -4763,7 +4823,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       raceKey: _str('raceKey'),
       totalLevel: (_data['classLevels'] as List?)?.length ?? 0,
       statMods: const {},
-      statScores: const {},
+      statScores: statScores,
       selectedAbilities: abilities,
       skillRanks: {
         for (final e in ((_data['skillRanks'] as Map?) ?? {}).entries)
