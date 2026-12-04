@@ -471,6 +471,22 @@ class ParsedPrereq {
   }
 
   bool _evalPreFact(PrereqContext ctx) {
+    // FP-21: Java's form, PREFACT:N,ABILITIES,Field=value[,Field=value]: at
+    // least N of the character's abilities have one of those FACTs
+    // (e.g. !PREFACT:1,ABILITIES,Elf_ReplaceAbilityScores=true on a racial
+    // trait: no alternate trait replaces it).
+    final cs = raw.split(',');
+    if (cs.length >= 3 && int.tryParse(cs[0].trim()) != null &&
+        cs[1].trim().toUpperCase() == 'ABILITIES') {
+      final needed = int.parse(cs[0].trim());
+      var count = 0;
+      for (final f in cs.skip(2)) {
+        final eq = f.indexOf('=');
+        if (eq <= 0) continue;
+        count += ctx.countAbilitiesWithFact(f.substring(0, eq).trim(), f.substring(eq + 1).trim());
+      }
+      return count >= needed;
+    }
     // PREFACT:ObjectType|FactField|RequiredValue — checks a FACT field value.
     // Format: ABILITY|IsPC|TRUE  or  CLASS|ClassType|PC
     final parts = raw.split('|');
@@ -626,6 +642,10 @@ abstract class PrereqContext {
   /// The TYPEs of ability [key] (in [category] if given), for PREABILITY's
   /// TYPE.x entries (FP-21). Empty when unknown.
   List<String> abilityTypes(String key, [String? category]) => const [];
+
+  /// How many of the character's abilities have FACT [field] = [value]
+  /// (case ignored), for PREFACT:N,ABILITIES,... (FP-21). 0 when unknown.
+  int countAbilitiesWithFact(String field, String value) => 0;
 
   /// Character type for PRECHARACTERTYPE evaluation (e.g. 'PC', 'NPC', 'Monster').
   String get characterType => 'PC';

@@ -860,6 +860,12 @@ class _ChoiceDialogState extends State<_ChoiceDialog> {
 // ---------------------------------------------------------------------------
 
 class _SimplePrereqCtx implements PrereqContext {
+  // FP-21: no data set here, so PREABILITY TYPE.x finds no types.
+  @override
+  List<String> abilityTypes(String key, [String? category]) => const [];
+  @override
+  int countAbilitiesWithFact(String field, String value) => 0;
+
   @override final String alignmentKey;
   @override final String raceKey;
   @override final int totalLevel;

@@ -244,6 +244,12 @@ class CharacterBonusState {
 }
 
 class _PrereqCtx implements PrereqContext {
+  // FP-21: no data set here, so PREABILITY TYPE.x finds no types.
+  @override
+  List<String> abilityTypes(String key, [String? category]) => const [];
+  @override
+  int countAbilitiesWithFact(String field, String value) => 0;
+
   final CharacterBonusState _state;
   @override final List<String> objectTypes;
 

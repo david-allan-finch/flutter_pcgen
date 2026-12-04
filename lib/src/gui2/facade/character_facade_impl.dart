@@ -2898,6 +2898,24 @@ class _SimplePrereqCtxFacade implements PrereqContext {
   List<String> abilityTypes(String key, [String? category]) =>
       dataset?.abilityTypes(key, category) ?? const [];
 
+  @override
+  int countAbilitiesWithFact(String field, String value) {
+    final ds = dataset;
+    if (ds == null) return 0;
+    final want = '${field.toUpperCase()}|${value.toLowerCase()}';
+    var n = 0;
+    for (final e in _selectedAbilities.entries) {
+      for (final stored in e.value) {
+        final key = stored.contains('|') ? stored.substring(0, stored.indexOf('|')) : stored;
+        final a = ds.findAbility(e.key, key);
+        if (a == null) continue;
+        final facts = a.getSafeListFor<String>(ListKey.getConstant<String>('FACT_PAIRS'));
+        if (facts.any((f) => f.toLowerCase() == want.toLowerCase())) n++;
+      }
+    }
+    return n;
+  }
+
   _SimplePrereqCtxFacade({
     required this.alignmentKey,
     required this.raceKey,

@@ -438,6 +438,10 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
             if (pipeIdx > 0) {
               final factName = value.substring(0, pipeIdx).toUpperCase();
               final factVal  = value.substring(pipeIdx + 1).trim();
+              // FP-21: every FACT as "<FIELD>|<value>", for PREFACT.
+              try {
+                obj.addToListFor(ListKey.getConstant<String>('FACT_PAIRS'), '$factName|$factVal');
+              } catch (_) {}
               switch (factName) {
                 case 'BASESIZE':
                   try { obj.putString(StringKey.sizeformula, factVal); } catch (_) {}
