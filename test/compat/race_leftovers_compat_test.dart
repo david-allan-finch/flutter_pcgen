@@ -35,7 +35,7 @@ class _Seen {
   String visionCount = '';
   List<String> forOutput = const [];
   List<String> forTab = const [];
-  List<String> specialAbilities = const [];
+  List<String> specialAbilities = [];
   Map<String, String> notemp = const {};
   int acLessDex = 0;
   Map<String, double> vars = const {};
@@ -83,10 +83,13 @@ void main() {
             for (final l in c.getShownGrantedByCategory(forOutput: false).values)
               for (final a in l) a.getKeyName()
           ];
-          s.specialAbilities = [
-            for (var i = 0; i < tok.pcvar('COUNT[SA]').toInt(); i++)
-              tok.pcstring('ABILITYALL.Special Ability.$i')
-          ];
+          // Java's ABILITYALL (FP-70): visible ones, by output name.
+          s.specialAbilities = [];
+          for (var i = 0; i < 80; i++) {
+            final name = tok.pcstring('ABILITYALL.Special Ability.VISIBLE.$i');
+            if (name.isEmpty) break;
+            s.specialAbilities.add(name);
+          }
           s.notemp = {
             for (var i = 0; i < ds.stats.length; i++)
               ds.stats[i].getAbb(): '${tok.pcstring('STAT.$i.NOTEMP')}/${tok.pcstring('STAT.$i')}'

@@ -1385,9 +1385,10 @@ class PcgenTokenContext extends FtlContext {
   /// every category for null), of the given [natures], one row per ability
   /// (Java's MapToList<Ability, CNAbility>), its PCG lines together. An
   /// ability the data set lacks is left out, as Java's PCG reader drops it.
-  /// The PCG has NORMAL and VIRTUAL lines; AUTOMATIC abilities (granted by
-  /// class, race and the game mode) the port does not work out yet, so they
-  /// are none here.
+  /// The PCG has NORMAL and VIRTUAL lines. AUTOMATIC ones (FP-64) are those
+  /// the character has from its race, its chosen abilities and the game
+  /// mode's stats (CharacterFacadeImpl.getShownGrantedAbilities); those a
+  /// class grants are not worked out yet.
   List<_AbRow> _abRowsFor(String? category, Set<String> natures) {
     final selected = _data('selectedAbilities') as Map? ?? const {};
     final natureOf = _data('abilityNatures') as Map? ?? const {};
@@ -1406,6 +1407,17 @@ class PcgenTokenContext extends FtlContext {
         if (ab == null && ds is DataSet) continue;
         final id = '${cat.toUpperCase()}|${(ab?.getKeyName() ?? key).toLowerCase()}';
         (rows[id] ??= _AbRow(cat, key, ab)).stores.add(store);
+      }
+    }
+    if (natures.contains('AUTOMATIC')) {
+      for (final ab in _pc.getShownGrantedAbilities()) {
+        final cat = ab.getCategory();
+        if (catUp != null && cat.toUpperCase() != catUp) continue;
+        final id = '${cat.toUpperCase()}|${ab.getKeyName().toLowerCase()}';
+        if (rows.containsKey(id)) continue;
+        rows[id] = _AbRow(cat, ab.getKeyName(), ab)
+          ..automatic = true
+          ..stores.add(ab.getKeyName());
       }
     }
     // Globals.sortPObjectListByName: SORTKEY, else the name, by Collator
@@ -1624,7 +1636,9 @@ class PcgenTokenContext extends FtlContext {
     final rows = _abRowsFor(category, const {'NORMAL', 'AUTOMATIC', 'VIRTUAL'});
     final natureOf = _data('abilityNatures') as Map? ?? const {};
     for (final r in rows) {
-      final nature = natureOf['${r.category}|${r.stores.first}'] as String? ?? 'NORMAL';
+      final nature = r.automatic
+          ? 'AUTOMATIC'
+          : natureOf['${r.category}|${r.stores.first}'] as String? ?? 'NORMAL';
       final vis = _abVisibility(r.ability);
       bool pass((String, String) t) {
         final (k, v) = t;
@@ -3078,6 +3092,8 @@ class _AbRow {
   final String key;
   final Ability? ability;
   final List<String> stores = [];
+  /// Granted, not chosen (FP-64): Java's AUTOMATIC nature.
+  bool automatic = false;
   _AbRow(this.category, this.key, this.ability);
 
   String get sortName => ability?.getString(StringKey.sortKey) ?? ability?.getDisplayName() ?? key;
