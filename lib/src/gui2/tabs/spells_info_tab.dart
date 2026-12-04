@@ -6,6 +6,7 @@ import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/spell/spell.dart';
 import 'package:flutter_pcgen/src/core/spell/spell_lists.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
+import 'package:flutter_pcgen/src/gui2/tabs/prepared_spells.dart';
 
 // ---------------------------------------------------------------------------
 // Colours used to distinguish spell classes in the tree
@@ -35,7 +36,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(length: 4, vsync: this);
   }
 
   @override
@@ -59,6 +60,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
                   controller: _tabController,
                   tabs: const [
                     Tab(text: 'Known'),
+                    Tab(text: 'Prepared'),
                     Tab(text: 'Available'),
                     Tab(text: 'Innate'),
                   ],
@@ -68,6 +70,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
                     controller: _tabController,
                     children: [
                       _buildKnownTab(character, dataset),
+                      _buildPreparedTab(character, dataset),
                       _buildAvailableTab(character, dataset),
                       _buildInnateTab(character),
                     ],
@@ -241,6 +244,11 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
                 onPressed: () => _showSpellDetail(context, dsSpell),
               ),
             IconButton(
+              icon: Icon(Icons.playlist_add, size: 16, color: color),
+              tooltip: 'Prepare',
+              onPressed: () => _prepare(character, name, sp['key'] as String?, className, level),
+            ),
+            IconButton(
               icon: const Icon(Icons.remove_circle_outline, size: 16, color: Colors.red),
               tooltip: 'Remove',
               onPressed: () => _removeFromList(character, 'knownSpells', name),
@@ -250,6 +258,161 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
         );
       }).toList(),
     );
+  }
+
+  // ==========================================================================
+  // Prepared tab (FP-68 point 3; Java's Prepared Spells tab): the prepared
+  // lists, each by class and spell level, prepared count against the spells
+  // per day; a spell is prepared from the Known or Available tab.
+  // ==========================================================================
+
+  void _prepare(dynamic character, String name, String? key, String cls, int level) {
+    try {
+      final data = (character as dynamic).toJson() as Map<String, dynamic>;
+      prepareSpell(data, name: name, key: key, cls: cls, level: level);
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      currentCharacter.notifyListeners();
+      setState(() {});
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Prepared $name ($cls)'),
+        duration: const Duration(seconds: 1),
+      ));
+    } catch (_) {}
+  }
+
+  void _unprepare(dynamic character, Map<String, dynamic> sp) {
+    try {
+      final data = (character as dynamic).toJson() as Map<String, dynamic>;
+      unprepareSpell(data,
+          name: sp['name'] as String? ?? '',
+          cls: sp['class'] as String? ?? '',
+          level: (sp['level'] as num?)?.toInt() ?? 0,
+          book: sp['book'] as String? ?? defaultPreparedBook);
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      currentCharacter.notifyListeners();
+      setState(() {});
+    } catch (_) {}
+  }
+
+  Widget _buildPreparedTab(dynamic character, DataSet? dataset) {
+    if (character == null) {
+      return const Center(child: Text('No character selected.'));
+    }
+    Map<String, dynamic> data = {};
+    try { data = (character as dynamic).toJson() as Map<String, dynamic>; } catch (_) {}
+    final tree = preparedTree(data);
+    final charClasses = _charSpellclasses(character, dataset);
+    final slots = {
+      for (final e in _computeSlotSummary(character, dataset, charClasses)) e.className: e.slots,
+    };
+    String classKeyOf(String name) =>
+        charClasses.where((c) => c.name == name || c.key == name).firstOrNull?.key ?? name;
+    List<int>? slotsOf(String cls) {
+      for (final c in charClasses) {
+        if (c.key == cls || c.name == cls) return slots[c.name];
+      }
+      return null;
+    }
+
+    if (tree.isEmpty) {
+      return const Center(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.menu_book, size: 48, color: Colors.grey),
+          SizedBox(height: 8),
+          Text('No prepared spells.',
+              style: TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)),
+          SizedBox(height: 4),
+          Text('Use Prepare on the Known or Available tab.',
+              style: TextStyle(color: Colors.grey, fontSize: 12)),
+        ]),
+      );
+    }
+    return ListView(children: [
+      for (final book in tree.entries)
+        ExpansionTile(
+          initiallyExpanded: true,
+          tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+          title: Row(children: [
+            const Icon(Icons.menu_book, size: 14),
+            const SizedBox(width: 6),
+            Text(book.key, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+          ]),
+          children: [
+            for (final (ci, cls) in book.value.entries.indexed)
+              ExpansionTile(
+                initiallyExpanded: true,
+                tilePadding: const EdgeInsets.only(left: 24, right: 12),
+                title: Text(cls.key.isEmpty ? 'Other' : cls.key,
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12,
+                        color: _classColorFor(charClasses, cls.key, ci))),
+                children: [
+                  for (final lvl in (cls.value.keys.toList()..sort()))
+                    _preparedLevelNode(
+                      character, book.key, cls.key, lvl, cls.value[lvl]!,
+                      preparedCount(data, cls: cls.key, level: lvl, book: book.key),
+                      () {
+                        final s = slotsOf(classKeyOf(cls.key));
+                        return s != null && lvl < s.length ? s[lvl] : null;
+                      }(),
+                      _classColorFor(charClasses, cls.key, ci),
+                    ),
+                ],
+              ),
+          ],
+        ),
+    ]);
+  }
+
+  Widget _preparedLevelNode(dynamic character, String book, String cls, int level,
+      List<Map<String, dynamic>> spells, int used, int? perDay, Color color) {
+    final label = level == 0 ? 'Cantrips / Orisons' : 'Level $level';
+    final over = perDay != null && used > perDay;
+    return ExpansionTile(
+      initiallyExpanded: true,
+      tilePadding: const EdgeInsets.only(left: 40, right: 12),
+      title: Text('$label  ($used${perDay != null ? ' of $perDay per day' : ''})',
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500,
+              color: over ? Colors.red : color.withValues(alpha: 0.85))),
+      children: [
+        for (final sp in spells)
+          ListTile(
+            dense: true,
+            contentPadding: const EdgeInsets.only(left: 60, right: 8),
+            title: Text(sp['name'] as String? ?? '', style: const TextStyle(fontSize: 12)),
+            subtitle: ((sp['times'] as num?)?.toInt() ?? 1) > 1
+                ? Text('x${sp['times']}',
+                    style: TextStyle(fontSize: 10, color: Colors.grey.shade600))
+                : null,
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              IconButton(
+                icon: Icon(Icons.add_circle_outline, size: 16, color: color),
+                tooltip: 'Prepare once more',
+                onPressed: () => _prepareMore(character, sp),
+              ),
+              IconButton(
+                icon: const Icon(Icons.remove_circle_outline, size: 16, color: Colors.red),
+                tooltip: 'Remove one',
+                onPressed: () => _unprepare(character, sp),
+              ),
+            ]),
+          ),
+      ],
+    );
+  }
+
+  void _prepareMore(dynamic character, Map<String, dynamic> sp) {
+    try {
+      final data = (character as dynamic).toJson() as Map<String, dynamic>;
+      prepareSpell(data,
+          name: sp['name'] as String? ?? '',
+          key: sp['key'] as String?,
+          cls: sp['class'] as String? ?? '',
+          level: (sp['level'] as num?)?.toInt() ?? 0,
+          book: sp['book'] as String? ?? defaultPreparedBook);
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      currentCharacter.notifyListeners();
+      setState(() {});
+    } catch (_) {}
   }
 
   // ==========================================================================
@@ -513,7 +676,16 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
                           color: knownHere ? color : Colors.grey.shade400),
                     )
                   : isCharClass
-                      ? _addButton(character, className, spell, level, color)
+                      ? Row(mainAxisSize: MainAxisSize.min, children: [
+                          IconButton(
+                            icon: Icon(Icons.playlist_add, size: 16, color: color),
+                            tooltip: 'Prepare',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () => _prepare(character, name,
+                                spell.getKeyName(), className, level),
+                          ),
+                          _addButton(character, className, spell, level, color),
+                        ])
                       : null,
           onTap: () => _showSpellDetail(context, spell),
         );
