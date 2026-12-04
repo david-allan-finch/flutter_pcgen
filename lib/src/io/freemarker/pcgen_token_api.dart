@@ -10,6 +10,7 @@
 //   SKILL.0.TOTAL       → first skill total
 //   ABILITY.FEAT.0.NAME → first feat name
 
+import 'package:flutter_pcgen/src/cdom/enumeration/source_format.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/system_collections.dart';
@@ -1546,7 +1547,11 @@ class PcgenTokenContext extends FtlContext {
       if (abilityType != null && !_abIsType(r.ability, abilityType)) return false;
       if (types.isNotEmpty && !types.any((t) => _abIsType(r.ability, t))) return false;
       if (negate.any((t) => _abIsType(r.ability, t))) return false;
-      if (aspect != null && (r.ability == null || _getAspectValue(r.ability, aspect).isEmpty)) return false;
+      // Java abilityMatchesAspect: has an aspect of that name (PREs not judged).
+      if (aspect != null &&
+          !CharacterFacadeImpl.abilityAspects(r.ability).keys.any((k) => k.toUpperCase() == aspect!.toUpperCase())) {
+        return false;
+      }
       return true;
     }).toList();
     if (index < 0 || index >= rows.length) return '';
@@ -1556,10 +1561,32 @@ class PcgenTokenContext extends FtlContext {
   String _abField(_AbRow r, String field) {
     final a = r.ability;
     final ref = (category: r.category, key: r.stores.first);
-    if (field.startsWith('HASASPECT.')) {
-      return a != null && _getAspectValue(a, field.substring(10)).isNotEmpty ? 'Y' : 'N';
+    // Java AbilityToken.getRetString, in its order: HASINFO, INFO, then the
+    // rest; aspects as Aspect.printAspect (FP-74 point 5).
+    if (field.startsWith('HASINFO.')) return a != null && _abInfo(a, field.substring(8)) != null ? 'Y' : 'N';
+    if (field.startsWith('INFO.')) return a == null ? '' : _abInfo(a, field.substring(5)) ?? '';
+    String? aspectText(String name) =>
+        a == null ? null : _pc.abilityAspectText(a, name, outputName: _templateOutputName(a), assocs: r.associations);
+    final aspectNames = (CharacterFacadeImpl.abilityAspects(a).keys.toList())..sort();
+    String printAspect(String name) {
+      final t = aspectText(name);
+      return t == null ? '' : '$name: $t';
     }
-    if (field.startsWith('ASPECT.')) return a == null ? '' : _getAspectValue(a, field.substring(7));
+    if (field == 'ASPECT') {
+      final b = StringBuffer();
+      for (final n in aspectNames) {
+        if (b.isNotEmpty) b.write(', ');
+        b.write(printAspect(n));
+      }
+      return b.toString();
+    }
+    if (field.startsWith('ASPECT.')) {
+      final key = field.substring(7);
+      final n = int.tryParse(key);
+      if (n != null) return n >= 0 && n < aspectNames.length ? printAspect(aspectNames[n]) : '';
+      return aspectText(key) ?? '';
+    }
+    if (field.startsWith('HASASPECT.')) return aspectText(field.substring(10)) != null ? 'Y' : 'N';
     switch (field) {
       case '': return _abQualifiedName(r);
       case 'NAME': return a?.getDisplayName() ?? r.key;
@@ -1567,8 +1594,11 @@ class PcgenTokenContext extends FtlContext {
       case 'TYPE': return (a?.getTypes() ?? const <String>[]).join('.').toUpperCase();
       case 'ASSOCIATED': return (r.associations.toList()..sort()).join(',');
       case 'ASSOCIATEDCOUNT': return r.associations.length.toString();
-      case 'ASPECTCOUNT': return '0';
-      case 'SOURCE' || 'SOURCESHORT': return '';
+      case 'ASPECTCOUNT': return aspectNames.length.toString();
+      // Java: SourceFormat.getFormattedString(ability, LONG (the default
+      // source display), true) and SourceFormat.formatShort(ability, 8).
+      case 'SOURCE': return a == null ? '' : SourceFormat.getFormattedString(a, SourceFormat.long_, true);
+      case 'SOURCESHORT': return a == null ? '' : SourceFormat.formatShort(a, 8);
       case 'DESC': {
         if (a != null) {
           final d = a.getString(StringKey.description);
@@ -1582,6 +1612,17 @@ class PcgenTokenContext extends FtlContext {
       }
     }
     return _abQualifiedName(r);
+  }
+
+  /// Java PlayerCharacter.getInfoToken: the INFO: pattern named [name]
+  /// (case ignored), or null when the ability has none.
+  static String? _abInfo(Ability a, String name) {
+    String? out;
+    for (final raw in a.getSafeListFor(ListKey.getConstant<String>('INFO_LIST'))) {
+      final p = raw.indexOf('|');
+      if (p > 0 && raw.substring(0, p).toUpperCase() == name.toUpperCase()) out = raw.substring(p + 1);
+    }
+    return out;
   }
 
   /// Java QualifiedName.qualifiedName: the output name (OUTPUTNAME, [NAME],
@@ -1614,8 +1655,11 @@ class PcgenTokenContext extends FtlContext {
   }
 
   /// Java's COUNT[FEATS|FEATSAUTO|VFEATS|FEATSALL(.VISIBLE|.HIDDEN|.ALL)]
-  /// (BasePCCountAbilitiesTermEvaluator): each PCG line once; hidden means
-  /// VISIBLE NO or DISPLAY, the rest count as visible.
+  /// (BasePCCountAbilitiesTermEvaluator, onceOnly): 1 per CNAbility, that is
+  /// per ability and nature (getPoolAbilities is a HashSet of CNAbility,
+  /// equal by category, ability and nature), so a feat taken twice counts
+  /// once (FP-74 point 5; before, each PCG line). Hidden means VISIBLE NO or
+  /// DISPLAY, the rest count as visible.
   int? _countFeatsNature(String what) {
     final m = RegExp(r'^(FEATS|FEATSAUTO|VFEATS|FEATSALL)(?:\.(ALL|HIDDEN|VISIBLE))?$').firstMatch(what);
     if (m == null) return null;
@@ -1626,10 +1670,13 @@ class PcgenTokenContext extends FtlContext {
       _ => const {'NORMAL'},
     };
     final visible = m[2] != 'HIDDEN', hidden = m[2] == 'HIDDEN' || m[2] == 'ALL';
+    final natureOf = _data('abilityNatures') as Map? ?? const {};
     var n = 0;
     for (final r in _abRowsFor('FEAT', natures)) {
       final h = _abVisibleTo(_abVisibility(r.ability), 'HIDDEN');
-      if (h ? hidden : visible) n += r.stores.length;
+      if (h ? hidden : visible) {
+        n += {for (final s in r.stores) natureOf['${r.category}|$s'] as String? ?? 'NORMAL'}.length;
+      }
     }
     return n;
   }
@@ -2486,6 +2533,19 @@ class PcgenTokenContext extends FtlContext {
         }
         if (t == 'NOT') rows = rows.where((r) => !isType(r)).toList();
         if (t == 'IS') rows = rows.where(isType).toList();
+        if (t == 'ADD') {
+          // Java PlayerCharacter.addEqType (FP-74 point 5; before, ignored):
+          // appends every item of the character of that type, or with a
+          // parent for CONTAINED, unmerged, even one already listed. Java
+          // walks its equipment facet; the port the equipment set's lines.
+          rows = [
+            ...rows,
+            for (final r in _eqRows('MERGENONE') ?? const <Map<String, dynamic>>[])
+              if (r['temporary'] != true &&
+                  (isType(r) || (type.toUpperCase() == 'CONTAINED' && r['parent'] != null)))
+                r,
+          ];
+        }
         i += 2;
         continue;
       }

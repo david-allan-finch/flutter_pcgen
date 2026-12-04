@@ -773,6 +773,14 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
         case 'ASPECT':
           try { obj.addToListFor(ListKey.getConstant<String>('ASPECT_LIST'), value); } catch (_) {}
           return;
+        case 'INFO':
+          // Java InfoLst: INFO:name|pattern (MapKey.INFO; a later one with
+          // the same name replaces it). FP-74 point 5.
+          final p = value.indexOf('|');
+          if (p > 0 && p < value.length - 1) {
+            try { obj.addToListFor(ListKey.getConstant<String>('INFO_LIST'), value); } catch (_) {}
+          }
+          return;
 
         // ---- Monster info ----
         case 'MONSTERCLASS':
@@ -821,6 +829,9 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
 
         // ---- Pure metadata — no rules value, discard ----
         case 'SOURCEPAGE':
+          // Java SourcepageLst (FP-74 point 5: ability SOURCE gives the page).
+          try { obj.putString(StringKey.sourcePage, value); } catch (_) {}
+          return;
         case 'SOURCEWEB2':
         case 'SOURCELONG2':
         case 'SOURCESHORT2':

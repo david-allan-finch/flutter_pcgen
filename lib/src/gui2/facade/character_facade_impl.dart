@@ -29,6 +29,7 @@ import 'package:flutter_pcgen/src/core/domain.dart';
 import 'package:flutter_pcgen/src/core/language.dart';
 import 'package:flutter_pcgen/src/core/pc_stat.dart';
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
+import 'package:flutter_pcgen/src/io/entity_encoder.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/core/pc_template.dart';
 import 'package:flutter_pcgen/src/core/sub_class.dart';
@@ -2986,6 +2987,107 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// grant checked as for its bonuses (FP-21): e.g. a Dwarf's "Dwarf ~ Hill",
   /// and not "Elf ~ High" for a Wood Elf. For racial trait lists.
   List<Ability> getRaceGrantedAbilities() => getGrantedAbilitiesFrom(_raceRef.get());
+
+  // ---- Ability aspects, FP-74 point 5 (Java Aspect, AbilityToken) ---------
+
+  /// Java MapKey.ASPECT: [a]'s ASPECT: definitions by aspect name, in data
+  /// order. Java's AspectName map is case-insensitive and keeps the first
+  /// spelling, so names are grouped the same way.
+  static Map<String, List<String>> abilityAspects(CDOMObject? a) {
+    final out = <String, List<String>>{};
+    if (a == null) return out;
+    final first = <String, String>{};
+    for (final raw in a.getSafeListFor(ListKey.getConstant<String>('ASPECT_LIST'))) {
+      final p = raw.indexOf('|');
+      if (p <= 0 || p == raw.length - 1) continue;
+      final name = first.putIfAbsent(raw.substring(0, p).toUpperCase(), () => raw.substring(0, p));
+      out.putIfAbsent(name, () => []).add(raw.substring(p + 1));
+    }
+    return out;
+  }
+
+  /// Java Aspect.lastPassingAspect, then getAspectText: the last of [a]'s
+  /// aspects named [name] whose PREs pass, its text with `%n` filled from
+  /// its variables (%NAME: [outputName]; %LIST: [assocs] sorted, " and "
+  /// for two, else ", "; "quoted": the text; else the variable's value).
+  /// Null when none passes. An aspect behind a PRE kind the port does not
+  /// judge yet is left out, as SABs are (FP-65).
+  String? abilityAspectText(CDOMObject a, String name, {required String outputName, List<String> assocs = const []}) {
+    String? defsKey;
+    final all = abilityAspects(a);
+    for (final k in all.keys) {
+      if (k.toUpperCase() == name.toUpperCase()) defsKey = k;
+    }
+    if (defsKey == null) return null;
+    final ds = _dataset;
+    final ctx = ds is DataSet ? _grantPrereqCtx(ds) : null;
+    String? text;
+    for (final def in all[defsKey]!) {
+      final toks = def.split('|').where((t) => t.isNotEmpty).toList();
+      if (toks.isEmpty) continue;
+      final vars = <String>[];
+      var passes = true;
+      for (final t in toks.skip(1)) {
+        if (t.startsWith('PRE') || t.startsWith('!PRE')) {
+          final pre = ParsedPrereq.parse(t);
+          if (pre == null) continue;
+          if (ctx == null || !grantJudgedPreTypes.contains(pre.type) || !pre.evaluate(ctx)) passes = false;
+        } else {
+          vars.add(t);
+        }
+      }
+      if (passes) text = _aspectFill(EntityEncoder.decode(toks.first), vars, outputName, assocs);
+    }
+    return text;
+  }
+
+  /// Java Aspect.parseAspectString + getAspectText.
+  String _aspectFill(String s, List<String> vars, String outputName, List<String> assocs) {
+    String varText(int n) {
+      if (n < 1 || n > vars.length) return '';
+      final v = vars[n - 1];
+      if (v == '%NAME') return outputName;
+      if (v == '%LIST') {
+        final l = [...assocs]..sort();
+        return l.join(l.length == 2 ? ' and ' : ', ');
+      }
+      if (v.startsWith('"')) return v.length >= 2 ? v.substring(1, v.length - 1) : '';
+      return _saVariable(v).toString();
+    }
+
+    bool digit(String c) => c.codeUnitAt(0) >= 48 && c.codeUnitAt(0) <= 57;
+    final b = StringBuffer();
+    var i = 0;
+    while (true) {
+      final p = s.indexOf('%', i);
+      if (p < 0) break;
+      b.write(s.substring(i, p));
+      if (p == s.length - 1) return (b..write('%')).toString();
+      final c = s[p + 1];
+      if (c == '{') {
+        // Java takes "%{n}" but then fails on it; the port reads n.
+        final e = s.indexOf('}', p + 1);
+        if (e < 0) {
+          i = p;
+          break;
+        }
+        b.write(varText(int.tryParse(s.substring(p + 2, e)) ?? -1));
+        i = e + 1;
+      } else if (c == '%') {
+        b.write('%');
+        i = p + 2;
+      } else {
+        var j = p + 1;
+        while (j < s.length && digit(s[j])) {
+          j++;
+        }
+        b.write(j > p + 1 ? varText(int.parse(s.substring(p + 1, j))) : '%');
+        i = j;
+      }
+    }
+    b.write(s.substring(i));
+    return b.toString();
+  }
 
   // ---- Special abilities (SAB), FP-74 ---------------------------------------
 

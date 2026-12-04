@@ -20,6 +20,8 @@
 //   SPELLNAME:Fireball|TIMES:1|CLASS:Wizard|BOOK:Class|SPELLLEVEL:3|SOURCE:[TYPE:CLASS|NAME:Wizard]
 //   NOTE:name|ID:1|PARENTID:-1|VALUE:text
 
+import 'package:flutter_pcgen/src/io/migration/migration_utils.dart';
+import 'package:flutter_pcgen/src/io/migration/ability_migration.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/entity_encoder.dart';
 import 'package:flutter_pcgen/src/io/equip_sets.dart';
@@ -1107,6 +1109,18 @@ class PCGCharacterIO {
       }
     }
     if (abilityKey.isEmpty) return;
+    // Java PCGVer2Parser.parseAbilityLine: the category and key go through
+    // the game mode's ability migration rules for the file's VERSION
+    // (AbilityMigration), and the new ones are kept, so they are written
+    // back. FP-74 point 5; before, only the export looked them up migrated
+    // and the file kept the old keys.
+    final migrated = AbilityMigration.getNewAbilityKey(
+        category,
+        abilityKey,
+        MigrationUtils.convertVersionToNumber((data['pcgSettings'] as Map?)?['VERSION'] as String?),
+        data['gameMode'] as String? ?? '');
+    category = migrated.category;
+    abilityKey = migrated.key;
 
     final storeKey = appliedTo.isNotEmpty ? '$abilityKey|$appliedTo' : abilityKey;
     final abilities = data['selectedAbilities'] as Map;
