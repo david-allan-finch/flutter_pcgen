@@ -260,11 +260,82 @@ void main() {
     expect(question, findsOneWidget);
     expect(currentCharacter.value, isNull);
     await tester.tap(find.descendant(of: question, matching: find.text('Cancel')));
-    await pumpUntil(tester, () => question.evaluate().isEmpty);
+    await pumpUntil(tester, () => question.evaluate().isEmpty && fay.evaluate().isNotEmpty);
     expect(question, findsNothing);
     expect(currentCharacter.value, isNull);
+    expect(fay, findsWidgets, reason: 'the start list is shown again, not an empty frame');
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the start list: a question closed with no answer counts as '
+      'Cancel, and the start list is shown again', (tester) async {
+    Globals.addCampaign(campaign('NoAnswer A'));
+    characterFile('Ida', ['NoAnswer A', 'NoAnswer Missing'], dir: CharacterFileIO.charDirForTest);
+    await pumpFrame(tester, closeStartList: false);
+
+    final ida = find.textContaining('Ida');
+    await pumpUntil(tester, () => ida.evaluate().isNotEmpty);
+    await tester.tap(ida.first);
+    await pumpUntil(tester, () => question.evaluate().isNotEmpty);
+    tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+    await pumpUntil(tester, () => question.evaluate().isEmpty && ida.evaluate().isNotEmpty);
+    expect(currentCharacter.value, isNull);
+    expect(ida, findsWidgets, reason: 'the start list is back');
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('File > Open, then Cancel: the character already open stays '
+      'shown, and the start list does not come back', (tester) async {
+    Globals.addCampaign(campaign('Stay A'));
+    final kept = characterFile('Jo', ['Stay A']);
+    characterFile('Kit', ['Stay A', 'Stay Missing'], dir: CharacterFileIO.charDirForTest);
+    final frame = await pumpFrame(tester);
+    await tester.runAsync(() => frame.openCharacterForTest(
+        kept.path, PCGCharacterIO.peekHeader(kept.readAsStringSync())));
+    await settle(tester);
+    final jo = currentCharacter.value;
+    expect((jo as CharacterFacadeImpl).getNameRef().get(), 'Jo');
+
+    frame.showOpenCharacterChooser();
+    final kit = find.textContaining('Kit');
+    await pumpUntil(tester, () => kit.evaluate().isNotEmpty);
+    await tester.tap(kit.first);
+    await pumpUntil(tester, () => question.evaluate().isNotEmpty);
+    await tester.tap(find.descendant(of: question, matching: find.text('Cancel')));
+    await pumpUntil(tester, () => question.evaluate().isEmpty);
+    expect(currentCharacter.value, same(jo));
+    expect(find.text('Recent Characters'), findsNothing);
+    expect(find.byType(Dialog), findsNothing, reason: 'no list is shown again');
     expect(find.byType(AlertDialog), findsNothing);
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Install sources... that fails (review N1): the problem is '
+      'shown, then the question is asked again', (tester) async {
+    Globals.addCampaign(campaign('Fail A'));
+    PCGenFrameState.installSourcesForTest = (_) async => throw StateError('disk full');
+    final file = characterFile('Lou', ['Fail A', 'Fail Missing']);
+    final frame = await pumpFrame(tester);
+
+    final open = await startOpen(tester, frame, file);
+    await tester.tap(find.descendant(of: question, matching: find.text('Install sources...')));
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await settle(tester);
+    final problem = find.byKey(const Key('install_problem_dialog'));
+    expect(problem, findsOneWidget);
+    expect(find.descendant(of: problem, matching: find.textContaining('disk full')), findsOneWidget);
+    await tester.tap(find.descendant(of: problem, matching: find.text('OK')));
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await settle(tester);
+    expect(problem, findsNothing);
+    expect(question, findsOneWidget, reason: 'asked again');
+    await answer(tester, open, 'Cancel');
+    expect(currentCharacter.value, isNull);
     await tester.pumpWidget(const SizedBox());
   });
 

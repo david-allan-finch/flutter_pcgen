@@ -93,8 +93,12 @@ class CampaignLoader {
           .map((n) => ListKey.getConstant<CampaignSourceEntry>(n))
           .toList();
 
-  // Tracks campaigns already processed by initRecursivePccFiles to prevent loops.
-  final List<Campaign> _inittedCampaigns = [];
+  // Campaigns already processed by initRecursivePccFiles, to prevent loops
+  // and repeats. Kept across loaders (FP-58 review F1): each rescan after
+  // Install sources... is a new CampaignFileLoader and CampaignLoader, and a
+  // parent merged again would get its sub-campaigns' file lists added again.
+  // An Expando, so a campaign list emptied (Globals.emptyLists) is not held.
+  static final Expando<bool> _inittedCampaigns = Expando('initRecursivePccFiles');
 
   // ---------------------------------------------------------------------------
   // Primary loading entry point
@@ -368,8 +372,8 @@ class CampaignLoader {
   /// Resolves PCC sub-campaign references on [baseCampaign], loads any not yet
   /// in the global registry, and merges their file lists into [baseCampaign].
   void initRecursivePccFiles(Campaign baseCampaign) {
-    if (_inittedCampaigns.contains(baseCampaign)) return;
-    _inittedCampaigns.add(baseCampaign);
+    if (_inittedCampaigns[baseCampaign] == true) return;
+    _inittedCampaigns[baseCampaign] = true;
 
     final pccKey = ListKey.getConstant<CampaignSourceEntry>(_fileTokenToListKey[_pccToken]!);
     final subEntries = baseCampaign.getSafeListFor<CampaignSourceEntry>(pccKey);

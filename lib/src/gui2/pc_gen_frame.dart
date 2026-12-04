@@ -114,22 +114,31 @@ class PCGenFrameState extends State<PCGenFrame> {
 
   void _doStartup() {
     // Delay so the OS window is fully focused before we show a dialog.
-    Future.delayed(const Duration(milliseconds: 300), () {
-      if (!mounted) return;
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => _CharacterLauncherDialog(
-          onLoadCharacter: _loadCharacterWithSources,
-          onNewCharacter: showSourceSelectionDialog,
-        ),
-      );
-    });
+    Future.delayed(const Duration(milliseconds: 300), _showStartList);
+  }
+
+  /// The start list. It closes itself when a character is picked; when that
+  /// character is not opened (FP-58: Cancel on the missing-sources
+  /// question), it is shown again, so the user is not left with an empty
+  /// frame.
+  void _showStartList() {
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _CharacterLauncherDialog(
+        onLoadCharacter: (path, header) async {
+          final opened = await _loadCharacterWithSources(path, header);
+          if (!opened && mounted) _showStartList();
+        },
+        onNewCharacter: showSourceSelectionDialog,
+      ),
+    );
   }
 
   /// The open flow, for tests (FP-47): as the open dialog calls it.
   @visibleForTesting
-  Future<void> openCharacterForTest(String path, Map<String, String> header) =>
+  Future<bool> openCharacterForTest(String path, Map<String, String> header) =>
       _loadCharacterWithSources(path, header);
 
   /// FP-58: what "Install sources..." does in place of Install Data and the
@@ -153,9 +162,27 @@ class PCGenFrameState extends State<PCGenFrame> {
     await CampaignFileLoader().run();
   }
 
-  /// Load sources matching the PCG file's CAMPAIGN header then load the character.
-  Future<void> _loadCharacterWithSources(String path, Map<String, String> header) async {
-    if (!mounted) return;
+  /// A failed install or rescan (FP-58 review N1) is shown, and the user is
+  /// asked again; it never ends the open flow unanswered.
+  Future<void> _showInstallProblem(Object error) {
+    return showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        key: const Key('install_problem_dialog'),
+        title: const Text('Install sources'),
+        content: Text('The sources could not be installed or found:\n$error'),
+        actions: [
+          TextButton(onPressed: () => closeOwnRoute(ctx), child: const Text('OK')),
+        ],
+      ),
+    );
+  }
+
+  /// Load sources matching the PCG file's CAMPAIGN header then load the
+  /// character. False when nothing was opened (FP-58: Cancel, or no answer).
+  Future<bool> _loadCharacterWithSources(String path, Map<String, String> header) async {
+    if (!mounted) return false;
     final gameModeName  = header['gameMode'] ?? '35e';
     final gameModeKey   = gameModeName.toLowerCase();
     final campaignNames = (header['campaigns'] ?? '').split('|')
@@ -173,16 +200,22 @@ class PCGenFrameState extends State<PCGenFrame> {
     // them (then check again), open anyway (FP-53: with what is installed,
     // the file's own source list kept), or cancel (nothing is opened).
     while (match.missing.isNotEmpty) {
-      if (!mounted) return;
+      if (!mounted) return false;
       final fallback = match.found.isEmpty
           ? _bestFallbackCampaign(Globals.getCampaignList(), gameModeName)
           : null;
       final choice = await _askMissingSources(
           header['name'] ?? '', match.missing, match.found, fallback);
-      if (!mounted) return;
+      if (!mounted) return false;
       if (choice == MissingSourcesChoice.openAnyway) break;
-      if (choice != MissingSourcesChoice.install) return; // Cancel
-      await _installSourcesThenRescan();
+      if (choice != MissingSourcesChoice.install) return false; // Cancel
+      try {
+        await _installSourcesThenRescan();
+      } catch (e) {
+        if (!mounted) return false;
+        await _showInstallProblem(e);
+      }
+      if (!mounted) return false;
       match = matchFileCampaigns(campaignNames, gameModeName,
           Globals.getCampaignList(), pcgVersion: pcgVersion);
     }
@@ -217,7 +250,7 @@ class PCGenFrameState extends State<PCGenFrame> {
       }
     }
 
-    if (!mounted) return;
+    if (!mounted) return false;
     // The character is built with its own game mode's data set, never with
     // whatever another character shows (FP-47).
     final character = await CharacterFileIO.load(path, dataset: fileDataSet);
@@ -225,6 +258,7 @@ class PCGenFrameState extends State<PCGenFrame> {
       CharacterManager.getCharacters().addElement(character);
       setCharacter(character);
     }
+    return true;
   }
 
   /// The missing-sources question (FP-58; it replaces FP-53's message after
