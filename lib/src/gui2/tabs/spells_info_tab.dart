@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/spell/spell.dart';
+import 'package:flutter_pcgen/src/core/spell/spell_lists.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 
 // ---------------------------------------------------------------------------
@@ -107,9 +108,8 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
         if (dataset != null) {
           final dsSpell = _findSpellInDataset(dataset, name);
           if (dsSpell != null) {
-            final classMap = _parseSpellClasses(dsSpell);
-            for (final cc in charClasses.map((c) => c.name)) {
-              if (classMap.containsKey(cc)) { cls = cc; break; }
+            for (final cc in charClasses) {
+              if (spellLevelForClass(dsSpell, cc.key, cc.name) != null) { cls = cc.name; break; }
             }
           }
         }
@@ -277,23 +277,21 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
       final spellName = spell.getDisplayName();
       if (query.isNotEmpty && !spellName.toLowerCase().contains(query)) continue;
 
-      final classMap = _parseSpellClasses(spell);
-      if (classMap.isEmpty) continue;
-
+      // FP-26: each CLASSES entry is one class at one level (Java's
+      // ClassesToken); a class gets only the levels it can cast.
       bool placedInMine = false;
-      for (final entry in classMap.entries) {
-        final cls = entry.key;
-        final lvl = entry.value;
-        if (myClassNames.contains(cls)) {
-          ((myTrees[cls] ??= {})[lvl] ??= []).add(spell);
-          placedInMine = true;
-          placedSpellKeys.add(spell.getKeyName());
-        }
+      for (final sc in charClasses) {
+        final lvl = spellLevelForClass(spell, sc.key, sc.name);
+        if (lvl == null || lvl > sc.maxLevel) continue;
+        ((myTrees[sc.name] ??= {})[lvl] ??= []).add(spell);
+        placedInMine = true;
+        placedSpellKeys.add(spell.getKeyName());
       }
 
       if (!placedInMine && _showOtherClasses) {
-        for (final entry in classMap.entries) {
-          ((otherTrees[entry.key] ??= {})[entry.value] ??= []).add(spell);
+        for (final e in spell.getClassLevels()) {
+          if (e.prereq != null || myClassNames.contains(e.classKey)) continue;
+          ((otherTrees[e.classKey] ??= {})[e.level] ??= []).add(spell);
         }
       }
     }
@@ -760,6 +758,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
         key:   cls.getKeyName(),
         name:  cls.getDisplayName(),
         level: lvl,
+        maxLevel: cls.maxSpellLevelAt(lvl),
       ));
     }
     return result;
@@ -773,23 +772,6 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
         .firstWhere(
             (s) => s?.getDisplayName().toLowerCase() == lower,
             orElse: () => null);
-  }
-
-  /// Parse the CLASSES: token value into a map of className→spellLevel.
-  Map<String, int> _parseSpellClasses(Spell spell) {
-    String raw = '';
-    try { raw = spell.getString(StringKey.campaignSetting) ?? ''; } catch (_) {}
-    if (raw.isEmpty) return {};
-    final result = <String, int>{};
-    for (final part in raw.split('|')) {
-      final eq = part.indexOf('=');
-      if (eq > 0) {
-        final cls = part.substring(0, eq).trim();
-        final lvl = int.tryParse(part.substring(eq + 1).trim()) ?? 0;
-        if (cls.isNotEmpty) result[cls] = lvl;
-      }
-    }
-    return result;
   }
 
   List<Map<String, dynamic>> _getSpellList(dynamic character, String key) {
@@ -914,15 +896,11 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
     final target     = strFor(StringKey.targetArea);
     final saveInfo   = strFor(StringKey.convertName);
     final desc       = strFor(StringKey.description);
-    final classesRaw = strFor(StringKey.campaignSetting);
-
-    final classEntries = <String>[];
-    for (final part in classesRaw.split('|')) {
-      final eq = part.indexOf('=');
-      if (eq > 0) {
-        classEntries.add('${part.substring(0, eq)} ${part.substring(eq + 1)}');
-      }
-    }
+    final classEntries = <String>[
+      if (spell is Spell)
+        for (final e in spell.getClassLevels())
+          '${e.classKey} ${e.level}${e.prereq == null ? '' : ' [${e.prereq}]'}',
+    ];
 
     final schoolLine = [
       school,
@@ -1007,7 +985,10 @@ class _SpellClass {
   final String key;
   final String name;
   final int level;
-  const _SpellClass({required this.key, required this.name, required this.level});
+  /// The highest spell level the class casts at [level] (FP-26).
+  final int maxLevel;
+  const _SpellClass({required this.key, required this.name, required this.level,
+      required this.maxLevel});
 }
 
 class _InnateEntry {

@@ -25,6 +25,8 @@ import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/skill.dart';
 import 'package:flutter_pcgen/src/base/logging/pcgen_logging.dart';
 import 'package:flutter_pcgen/src/persistence/lst/ability_token.dart';
+import 'package:flutter_pcgen/src/core/spell/spell.dart';
+import 'package:flutter_pcgen/src/persistence/lst/load_drop_report.dart';
 import 'package:flutter_pcgen/src/persistence/lst/lst_utils.dart';
 import 'package:flutter_pcgen/src/rules/context/load_context.dart';
 import 'package:flutter_pcgen/src/persistence/lst/lst_object_file_loader.dart';
@@ -277,26 +279,14 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           try { obj.putString(StringKey.dataFormat, value); } catch (_) {}
           return;
         case 'CLASSES':
-          // CLASSES:Wizard=3|Sorcerer=3|... — append to existing entry so that
-          // multiple .MOD lines each adding one class accumulate correctly.
-          try {
-            final existing = obj.getString(StringKey.campaignSetting) ?? '';
-            if (existing.isEmpty) {
-              obj.putString(StringKey.campaignSetting, value);
-            } else {
-              // Merge: add only entries not already present (by class name)
-              final existing2 = existing;
-              final currentKeys = existing2.split('|')
-                  .map((e) => e.split('=').first.trim())
-                  .toSet();
-              final newParts = value.split('|').where((p) {
-                final cls = p.split('=').first.trim();
-                return cls.isNotEmpty && !currentKeys.contains(cls);
-              }).join('|');
-              obj.putString(StringKey.campaignSetting,
-                  newParts.isEmpty ? existing2 : '$existing2|$newParts');
+          // FP-26: CLASSES:Bard,Cleric=1|Wizard=2[PRE...], read as Java's
+          // spell ClassesToken into the spell's own list (Spell.getClassLevels).
+          if (obj is Spell) {
+            final err = obj.applyClassesToken(value);
+            if (err != null) {
+              LoadDropReport.drop('Spell CLASSES', '${obj.getKeyName()}: $err');
             }
-          } catch (_) {}
+          }
           return;
         case 'CASTTIME':
         case 'CASTINGTIME':
@@ -1144,17 +1134,8 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           final level = int.tryParse(p.substring(eq + 1).trim());
           if (cls.isNotEmpty && level != null) {
             classLevels.add('$cls=$level');
-            // Also update the CLASSES: (campaignSetting) string for backward compat
-            try {
-              final existing =
-                  obj.getString(StringKey.campaignSetting) ?? '';
-              if (!existing.contains('$cls=')) {
-                final updated = existing.isEmpty
-                    ? '$cls=$level'
-                    : '$existing|$cls=$level';
-                obj.putString(StringKey.campaignSetting, updated);
-              }
-            } catch (_) {}
+            // FP-26: no longer copied into campaignSetting (CLASSES has its
+            // own list on the spell, Spell.getClassLevels).
           }
         }
       }

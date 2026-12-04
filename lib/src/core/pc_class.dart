@@ -99,6 +99,21 @@ class PCClass extends PObject {
   /// Spells known at [level] (the KNOWN: table row).
   List<int> getKnownSlotsAt(int level) => _knownSlots[level] ?? const [];
 
+  /// The highest spell level this class casts at class level [clsLevel]:
+  /// the last column of its CAST (or KNOWN) row for that level, -1 if none
+  /// (FP-26: a level-2 Cleric is offered spell levels 0 and 1 only).
+  int maxSpellLevelAt(int clsLevel) {
+    int cols(Map<int, List<int>> rows) {
+      int? key;
+      for (final k in rows.keys) {
+        if (k <= clsLevel && (key == null || k > key)) key = k;
+      }
+      return key == null ? 0 : rows[key]!.length;
+    }
+    final c = cols(_castSlots), k = cols(_knownSlots);
+    return (c > k ? c : k) - 1;
+  }
+
   /// All levels that have CAST data defined.
   List<int> get definedCastLevels => _castSlots.keys.toList()..sort();
 
