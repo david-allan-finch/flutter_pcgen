@@ -72,7 +72,7 @@ void main() {
     await CampaignFileLoader().run();
     expect(keys(), isNot(contains('FP69 Installed Book')), reason: 'not installed yet');
 
-    await DataManager().installFromFile(pack.path, onProgress: (_, __) {});
+    await DataManager().installFromFile(pack.path, onProgress: (_, _) {});
     expect(File(p.join(docs.path, 'data', 'fp69', 'fp69a.pcc')).existsSync(), isTrue,
         reason: 'extracted into the packs folder');
     expect(ConfigurationSettings.packRoot, docs.path);
@@ -99,7 +99,7 @@ void main() {
     File(p.join(own.path, 'twin.pcc'))
         .writeAsStringSync('CAMPAIGN:FP69 Twin Book\nKEY:FP69 Twin Book\nGAMEMODE:FP69\n');
     await DataManager().installFromFile(buildPack(tmp, 'fp69c', 'FP69 Twin Book').path,
-        onProgress: (_, __) {});
+        onProgress: (_, _) {});
     await CampaignFileLoader().run();
     final twins = Globals.getCampaignList().where((c) => c.getKeyName() == 'FP69 Twin Book').toList();
     expect(twins, hasLength(1));
@@ -109,7 +109,7 @@ void main() {
   test("Java's data set (.zip with install.lst): its data/ files are installed "
       'and found; the rest is not installed', () async {
     final zip = buildJavaDataSet(tmp, 'fp69j', 'FP69 Javan Book');
-    final meta = await DataManager().installFromFile(zip.path, onProgress: (_, __) {});
+    final meta = await DataManager().installFromFile(zip.path, onProgress: (_, _) {});
     expect(meta.name, 'FP69 Javan Book');
     expect(meta.description, contains('1 file(s) outside data/ are not'));
     expect(File(p.join(docs.path, 'data', 'fp69j', 'fp69j.pcc')).existsSync(), isTrue);
@@ -125,7 +125,7 @@ void main() {
     final b = utf8.encode('CAMPAIGN:Stray\n');
     archive.addFile(ArchiveFile('data/stray/stray.pcc', b.length, b));
     final zip = File(p.join(tmp.path, 'stray.zip'))..writeAsBytesSync(ZipEncoder().encode(archive));
-    await expectLater(DataManager().installFromFile(zip.path, onProgress: (_, __) {}),
+    await expectLater(DataManager().installFromFile(zip.path, onProgress: (_, _) {}),
         throwsA(predicate((e) => '$e'.contains('install.lst'))));
     expect(Directory(p.join(docs.path, 'data')).existsSync(), isFalse);
   });

@@ -249,7 +249,7 @@ void main() {
     Globals.addCampaign(campaign('Pack A'));
     final pack = buildPack(tmp, 'fp69w', 'FP69 Pack Book', mode: _mode);
     PCGenFrameState.installSourcesForTest =
-        (_) => DataManager().installFromFile(pack.path, onProgress: (_, __) {});
+        (_) => DataManager().installFromFile(pack.path, onProgress: (_, _) {});
     final file = characterFile('Hal', ['Pack A', 'FP69 Pack Book']);
     final frame = await pumpFrame(tester);
 
