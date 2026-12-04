@@ -133,9 +133,21 @@ class PCGenFrameState extends State<PCGenFrame> {
           final opened = await _loadCharacterWithSources(path, header);
           if (!opened && mounted) _showStartList();
         },
-        onNewCharacter: showSourceSelectionDialog,
+        onNewCharacter: newCharacterFromStart,
       ),
     );
+  }
+
+  /// The start list's "New Character..." (FP-64, auditor point 9): with
+  /// sources loaded, a new character at once; else the sources dialog, and a
+  /// new character on the sources it loads. Before, it only opened the
+  /// sources dialog, so New Character had to be pressed again.
+  void newCharacterFromStart() {
+    if (lastLoadedDataSet != null || loadedDataSet.value != null) {
+      createNewCharacter(null);
+      return;
+    }
+    showSourceSelectionDialog(onLoaded: createNewCharacter);
   }
 
   /// The open flow, for tests (FP-47): as the open dialog calls it.
@@ -703,21 +715,29 @@ class PCGenFrameState extends State<PCGenFrame> {
     );
   }
 
-  void showSourceSelectionDialog() {
+  /// [onLoaded] (FP-64) runs with the data set the dialog loaded, after it
+  /// has closed and its messages are shown; not when nothing was loaded.
+  void showSourceSelectionDialog({void Function(DataSet dataset)? onLoaded}) {
     if (!mounted) return;
     // FP-57: the dialog shows the load's progress, so its messages wait
     // until it has closed (else they open on top of it).
     final delegate = _DeferredUIDelegate(context);
+    DataSet? loaded;
     showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (_) => SourceSelectionDialog(
         uiContext: widget.uiContext,
-        onLoad: (campaigns, gameModeName) =>
-            _loadSources(campaigns, gameModeName, delegate: delegate),
+        onLoad: (campaigns, gameModeName) async {
+          final ds = await _loadSources(campaigns, gameModeName, delegate: delegate);
+          if (ds != null) loaded = ds;
+        },
       ),
     ).then((_) {
-      if (mounted) delegate.showPending();
+      if (!mounted) return;
+      delegate.showPending();
+      final ds = loaded;
+      if (ds != null && onLoaded != null) onLoaded(ds);
     });
   }
 

@@ -201,6 +201,18 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// the live object is kept in [_raceRef] for in-session use.
   @override
   void setRace(Object race) {
+    // FP-64: the old race's automatic languages go with it, as in Java (a
+    // Dwarf turned Halfling no longer speaks Dwarven). Those the new race
+    // also grants are added back below.
+    final old = _raceRef.get();
+    if (old != null && !identical(old, race)) {
+      final oldAuto = <String>{};
+      try {
+        _collectChainLanguages(old, _dataset, oldAuto, <String>{}, {});
+      } catch (_) {}
+      final langKeys = _data['languageKeys'];
+      if (langKeys is List && oldAuto.isNotEmpty) langKeys.removeWhere(oldAuto.contains);
+    }
     _data['raceKey'] = (race as dynamic).getKeyName() as String? ?? '';
     _raceRef.set(race);
     _applyRaceTraits(race);
@@ -1196,6 +1208,18 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   @override
   int getModTotal(PCStat stat) => ((getEffectiveScore(stat) - 10) / 2).floor();
 
+  /// The stat bonuses before temporary bonuses, from the last rebuild.
+  final Map<String, int> _statBonusNoTemp = {};
+
+  /// The score without temporary bonuses (FP-64; Java STAT.x.NOTEMP): base,
+  /// racial and every other bonus, and level gains. Equipment bonuses are
+  /// still in it (Java's NOEQUIP leaves them out too; not separated yet).
+  int getScoreNoTemp(PCStat stat) {
+    final key = stat.getKeyName().toUpperCase();
+    final bonus = _statBonusNoTemp[key] ?? _bonusAcc.totalIntWithAll('STAT', key);
+    return getScoreBase(stat) + bonus + getLevelStatGains(stat);
+  }
+
   // ---- Class levels ---------------------------------------------------------
 
   @override
@@ -2149,7 +2173,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
     // Also walk AUTO_ABILITIES chain for race (racial abilities with bonuses)
     final chainAbilities = <Ability>{};
-    _collectAbilityChainBonuses(raceObj, dataset, allBonuses, {}, chainAbilities);
+    final chainSeen = <String>{};
+    _collectAbilityChainBonuses(raceObj, dataset, allBonuses, chainSeen, chainAbilities);
 
     // Class objects — evaluated per-class so classlevel() returns the right value.
     // We don't collect class bonuses into allBonuses (which uses a single context);
@@ -2194,6 +2219,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
     // Selected feats / abilities
     final selectedAbilities = _data['selectedAbilities'] as Map? ?? {};
+    final chosenAbilities = <Ability>{};
     try {
       for (final cat in selectedAbilities.keys) {
         final keys = (selectedAbilities[cat] as List?)?.cast<String>() ?? [];
@@ -2201,8 +2227,25 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           // Exact stored key, as before ("Key|Choice" entries do not match).
           final ab = dataset is DataSet ? dataset.findAbility(cat as String, key) : null;
           // FP-21: one the race's chain already granted is not counted twice.
-          if (ab != null && !chainAbilities.contains(ab)) collect(ab);
+          if (ab != null && !chainAbilities.contains(ab)) {
+            collect(ab);
+            chosenAbilities.add(ab);
+          }
         }
+      }
+    } catch (_) {}
+    // FP-64: what a chosen ability grants, the whole chain, as Java grants
+    // from every object the character has: a chosen subrace (`Elf ~ Wood`)
+    // gives its traits. Each ability counted once.
+    void walkChosen(dynamic obj) {
+      for (final g in _grantedAbilities(obj, dataset, chainSeen)) {
+        if (chainAbilities.add(g) && !chosenAbilities.contains(g)) collect(g);
+        walkChosen(g);
+      }
+    }
+    try {
+      for (final ab in List.of(chosenAbilities)) {
+        walkChosen(ab);
       }
     } catch (_) {}
 
@@ -2615,6 +2658,17 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       ]);
     }
 
+    // FP-64: each stat's bonus before the temporary ones, for Java's
+    // STAT.x.NOTEMP (the sheet's ABILITY SCORE column carries the racial
+    // change; only TEMP SCORE adds the temporary bonuses).
+    _statBonusNoTemp.clear();
+    try {
+      for (final s in (dataset as dynamic).stats as List? ?? const []) {
+        final k = ((s as dynamic).getKeyName() as String).toUpperCase();
+        _statBonusNoTemp[k] = _bonusAcc.totalIntWithAll('STAT', k);
+      }
+    } catch (_) {}
+
     // Apply active temporary bonuses (spell effects, rage, etc.)
     _applyTempBonuses();
 
@@ -2903,18 +2957,22 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // The 3.5e Default grants Spiritual Weapon and Grasping Hand on
     // PRESPELL: only to a character who knows the spell.
     'PRESPELL',
+    // Pathfinder's Default grants Mindless Traits to NPCs and monsters only.
+    'PRECHARACTERTYPE',
   };
 
   static bool _judgeShownPre(ParsedPrereq pre, PrereqContext ctx) {
     if (pre.type == 'PREMULT') {
-      // Judged only when every part is a judged kind; otherwise it passes,
-      // as an unjudged kind does.
-      final parts = RegExp(r'\[([^\]]*)\]').allMatches(pre.raw).map((m) => m.group(1)!).toList();
-      final subs = [for (final t in parts) ParsedPrereq.parse(t.trim())];
-      if (subs.isEmpty || subs.any((s) => s == null || !shownJudgedPreTypes.contains(s.type))) {
-        return true;
+      // Each part judged by these same rules (an unjudged kind passes).
+      final (needed, parts) = ParsedPrereq.multParts(pre.raw);
+      if (parts.isEmpty) return true;
+      var passed = 0;
+      for (final t in parts) {
+        final sub = ParsedPrereq.parse(t);
+        if (sub == null || _judgeShownPre(sub, ctx)) passed++;
       }
-      return pre.evaluate(ctx);
+      final ok = passed >= needed;
+      return pre.negated ? !ok : ok;
     }
     return !shownJudgedPreTypes.contains(pre.type) || pre.evaluate(ctx);
   }
@@ -2988,6 +3046,14 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     }
     final race = _raceRef.get();
     if (race != null) walk(race);
+    // FP-64: and what the chosen abilities grant (a chosen subrace's traits).
+    final selected = _data['selectedAbilities'] as Map? ?? {};
+    for (final e in selected.entries) {
+      for (final k in (e.value as List?)?.cast<String>() ?? const <String>[]) {
+        final ab = ds.findSelectedAbility(e.key.toString(), k);
+        if (ab != null) walk(ab);
+      }
+    }
     for (final s in ds.stats) {
       walk(s);
     }

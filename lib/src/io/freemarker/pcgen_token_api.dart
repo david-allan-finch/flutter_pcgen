@@ -525,10 +525,12 @@ class PcgenTokenContext extends FtlContext {
       // sub-token (handled below); here parts[2] IS NOTEMP/NOEQUIP itself.
       case 'NOTEMP':
       case 'NOEQUIP':
+        // FP-64: as Java, the racial change is in it; only temporary
+        // bonuses are left out (it was the base score).
         if (dataset != null) {
           try {
             final stat = (dataset.stats as List).firstWhere((s) => s.getKeyName() == abb);
-            return _pc.getScoreBase(stat).toString();
+            return _pc.getScoreNoTemp(stat).toString();
           } catch (_) {}
         }
         return (_data('statScores')?[abb] as num?)?.toString() ?? '10';
@@ -552,8 +554,8 @@ class PcgenTokenContext extends FtlContext {
           try {
             final stat = (dataset.stats as List).firstWhere((s) => s.getKeyName() == abb);
             if (isBaseOnly) {
-              final base = _pc.getScoreBase(stat);
-              return _signed(((base - 10) / 2).floor());
+              final noTemp = _pc.getScoreNoTemp(stat);
+              return _signed(((noTemp - 10) / 2).floor());
             }
             return _signed(_pc.getModTotal(stat));
           } catch (_) {}
@@ -596,12 +598,12 @@ class PcgenTokenContext extends FtlContext {
         return longNames[abb] ?? abb;
       case 'MOD.NOTEMP.NOEQUIP':
       case 'MOD.NOTEMP':
-        // base mod without temp/equip bonuses — use base score
+        // the mod without temporary bonuses (FP-64: racial change included)
         if (dataset != null) {
           try {
             final stat = (dataset.stats as List).firstWhere((s) => s.getKeyName() == abb);
-            final base = _pc.getScoreBase(stat);
-            return _signed(((base - 10) / 2).floor());
+            final noTemp = _pc.getScoreNoTemp(stat);
+            return _signed(((noTemp - 10) / 2).floor());
           } catch (_) {}
         }
         return '+0';

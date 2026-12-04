@@ -137,13 +137,39 @@ class ParsedPrereq {
   // ---- Evaluators ----------------------------------------------------------
 
   bool _evalVarOp(PrereqContext ctx, bool Function(double, double) op) {
-    // raw: 'VarName,value'
+    // raw: 'VarName,value[,VarName2,value2...]'. FP-64, as Java's
+    // PreVariableTester: every pair must pass, and a value may be another
+    // variable ('SaveBonus_vs_Poison,SaveBonus_vs_Spells'). Before, only the
+    // first pair was read, and a value that was not a number counted as 0.
+    final parts = raw.split(',').map((s) => s.trim()).toList();
+    if (parts.length < 2) return true;
+    for (var i = 0; i + 1 < parts.length; i += 2) {
+      final actual = ctx.getVariable(parts[i]);
+      final threshold = double.tryParse(parts[i + 1]) ?? ctx.getVariable(parts[i + 1]);
+      if (!op(actual, threshold)) return false;
+    }
+    return true;
+  }
+
+  /// PREMULT's count and its parts: `N,[PRE1],[PRE2]` gives N and the PRE
+  /// texts, each whole (FP-64: a part may hold commas, e.g.
+  /// `[PREVARGTEQ:LowLightRange,1]`; splitting on every comma cut it up).
+  static (int, List<String>) multParts(String raw) {
     final comma = raw.indexOf(',');
-    if (comma < 0) return true;
-    final varName = raw.substring(0, comma).trim();
-    final threshold = double.tryParse(raw.substring(comma + 1).trim()) ?? 0;
-    final actual = ctx.getVariable(varName);
-    return op(actual, threshold);
+    final needed = int.tryParse((comma < 0 ? raw : raw.substring(0, comma)).trim()) ?? 1;
+    final parts = <String>[];
+    var depth = 0, start = -1;
+    for (var i = 0; i < raw.length; i++) {
+      final ch = raw[i];
+      if (ch == '[') {
+        if (depth == 0) start = i + 1;
+        depth++;
+      } else if (ch == ']' && depth > 0) {
+        depth--;
+        if (depth == 0 && start >= 0) parts.add(raw.substring(start, i).trim());
+      }
+    }
+    return (needed, parts);
   }
 
   bool _evalAlign(PrereqContext ctx) {
@@ -299,12 +325,11 @@ class ParsedPrereq {
 
   bool _evalMult(PrereqContext ctx) {
     // PREMULT:N,[prereq1],[prereq2] — N of the sub-prereqs must pass
-    final parts = raw.split(',');
+    final (needed, parts) = multParts(raw);
     if (parts.isEmpty) return true;
-    final needed = int.tryParse(parts[0].trim()) ?? 1;
     int passed = 0;
-    for (int i = 1; i < parts.length; i++) {
-      final sub = ParsedPrereq.parse(parts[i].trim().replaceAll('[', '').replaceAll(']', ''));
+    for (final t in parts) {
+      final sub = ParsedPrereq.parse(t);
       if (sub != null && sub.evaluate(ctx)) passed++;
     }
     return passed >= needed;

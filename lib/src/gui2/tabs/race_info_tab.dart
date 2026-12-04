@@ -193,7 +193,7 @@ class RaceInfoTabState extends State<RaceInfoTab> {
           if (v != null && v != 0) {
             for (final t in b.targets) {
               final sign = v > 0 ? '+' : '';
-              info.skillBonuses.add('$t $sign$v');
+              info.skillBonuses.add('${raceSkillTargetText(t)} $sign$v');
             }
           }
         }
@@ -487,4 +487,15 @@ class _RaceInfo {
   final weaponProfs   = <String>[];
   final skillBonuses  = <String>[];
   final specialAbilities = <String>[];
+}
+
+/// A BONUS:SKILL target as the race panel shows it (FP-64): `TYPE=x` is every
+/// skill of type x, so "skills of type Craft (Stonemasonry)", not the raw
+/// "TYPE=Craft (Stonemasonry)".
+String raceSkillTargetText(String target) {
+  final t = target.trim();
+  if (t.toUpperCase().startsWith('TYPE=') || t.toUpperCase().startsWith('TYPE.')) {
+    return 'skills of type ${t.substring(5)}';
+  }
+  return t;
 }
