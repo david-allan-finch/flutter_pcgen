@@ -25,6 +25,7 @@ import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
 import 'package:flutter_pcgen/src/io/migration/ability_migration.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
+import 'package:flutter_pcgen/src/persistence/lst/migration_loader.dart';
 import 'package:flutter_pcgen/src/rules/parsed_choose.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -173,5 +174,21 @@ void main() {
     expect(t.pcstring('TEMPLATE.0.NAME'), 'Chosen');
     expect(t.pcstring('TEMPLATE.1'), 'TEST-a Shown');
     expect(t.pcstring('TEMPLATE.3.NAME'), '');
+  });
+
+  test('the migration loader reads an ABILITY line as "category|key", as Java', () {
+    // Through the real loader (FP-70 ac-check: the other test builds its
+    // rule by hand). Before FP-70 the loader kept "Special Ability|Old Key"
+    // as the key with no category, so no ability rule ever matched.
+    final loader = MigrationLoader()..setGameMode('FP70Loader');
+    final uri = Uri.parse('file:///migration.lst');
+    loader.parseLine(null, 'ABILITY:Special Ability|Old Key\tMAXVER:6.4.00\tNEWKEY:New Key', uri);
+    loader.parseLine(null, 'ABILITY:NoCategory Key\tNEWKEY:Never', uri);
+    loader.parseLine(null, 'FEAT:Old Feat\tNEWKEY:Never Either', uri);
+    final rules = SystemCollections.getUnmodifiableMigrationRuleList('FP70Loader');
+    expect([for (final r in rules) '${r.oldCategory}|${r.oldKey}'], ['Special Ability|Old Key'],
+        reason: 'no category: Java logs and drops it; FEAT is not a Java rule type');
+    expect(AbilityMigration.getNewAbilityKey('Special Ability', 'old key', [6, 1, 3], 'FP70Loader').key, 'New Key');
+    expect(AbilityMigration.getNewAbilityKey('FEAT', 'Old Feat', [6, 1, 3], 'FP70Loader').key, 'Old Feat');
   });
 }

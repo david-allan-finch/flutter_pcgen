@@ -108,4 +108,19 @@ void main() {
     expect(t.pcstring('EQ.MERGELOC.IS.Weapon.0.NAME'), 'Dagger');
     expect(t.pcstring('EQ.MERGELOC.NOT.Weapon.5.NAME'), 'Wooden Stake');
   });
+
+  test("a customized item's own name (DATA:NAME) is its row's name, over the data item's OUTPUTNAME", () {
+    // Java Equipment.load: a customized item takes DATA:NAME as its name and
+    // output name (FP-70 ac-check: no test held this).
+    final t = sheet([
+      'EQUIPNAME:Lantern (Bullseye) (Silver)|OUTPUTORDER:1|COST:40|WT:3.0|QUANTITY:1.0|'
+          'CUSTOMIZATION:[BASEITEM:Lantern (Bullseye)|DATA:NAME=Lantern (Bullseye) (Silver)\$EQMOD=SILVER]',
+      'EQUIPNAME:Lantern (Bullseye)|OUTPUTORDER:2|COST:12|WT:3.0|QUANTITY:1.0',
+      'EQUIPSET:Default Set|ID:0.1',
+      'EQUIPSET:Carried|ID:0.1.01|VALUE:Lantern (Bullseye) (Silver)|QUANTITY:1.0',
+      'EQUIPSET:Carried|ID:0.1.02|VALUE:Lantern (Bullseye)|QUANTITY:1.0',
+    ]);
+    expect(col(t, 'NAME'), ['Lantern (Bullseye) (Silver)', 'Bullseye Lantern']);
+    expect(t.pcstring('EQ.MERGELOC.0.LONGNAME'), 'Lantern (Bullseye) (Silver)');
+  });
 }
