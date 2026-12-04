@@ -38,10 +38,12 @@ import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/io/character_file_io.dart';
 import 'package:flutter_pcgen/src/io/freemarker/character_export_action.dart';
+import 'package:flutter_pcgen/src/io/migration/migration_utils.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_pcgen/src/persistence/campaign_file_loader.dart';
 import 'package:flutter_pcgen/src/persistence/game_mode_file_loader.dart';
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
+import 'package:flutter_pcgen/src/system/campaign_match.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'compat_support.dart';
@@ -128,16 +130,6 @@ class PcgRow {
       };
 }
 
-Campaign? findCampaign(String name) {
-  final k = Globals.getCampaignKeyed(name);
-  if (k != null) return k;
-  final lower = name.toLowerCase();
-  for (final c in Globals.getCampaignList()) {
-    if (c.getDisplayName().toLowerCase() == lower || c.getKeyName().toLowerCase() == lower) return c;
-  }
-  return null;
-}
-
 void main() {
   test('PCG round trip of upstream test characters', () async {
     final inDir = Directory('${pcgenJavaDir()}/code/testsuite/PCGfiles');
@@ -165,15 +157,16 @@ void main() {
             row.campaigns.addAll(l.trim().substring(9).split('|CAMPAIGN:').map((s) => s.trim()));
           }
         }
-        final camps = <Campaign>[];
-        for (final n in row.campaigns) {
-          final c = findCampaign(n);
-          if (c == null) {
-            row.missingCampaigns.add(n);
-          } else {
-            camps.add(c);
-          }
-        }
+        // The character's own sources, as the app opens it and as Java's
+        // test run loads them (PCGVer2Parser.getCampaignList): by KEY, after
+        // the game mode's SOURCE migration rules for the file's VERSION
+        // (FP-53 matchFileCampaigns). FP-66: before, a plain key or display
+        // name lookup missed the old Pathfinder names (pf_Rogue opened with
+        // no Core Rulebook, so no Halfling). Names not found are listed.
+        final match = matchFileCampaigns(row.campaigns, row.gameMode, Globals.getCampaignList(),
+            pcgVersion: MigrationUtils.convertVersionToNumber(row.version));
+        final List<Campaign> camps = match.found;
+        row.missingCampaigns.addAll(match.missing);
         final gm = SystemCollections.getGameModeNamed(row.gameMode);
         if (gm == null) {
           row.error = 'game mode ${row.gameMode} not loaded';
