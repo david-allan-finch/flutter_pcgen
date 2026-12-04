@@ -206,6 +206,18 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
     final query = _search.text.trim().toLowerCase();
     final selectedKeys =
         character != null ? _getSelectedKeys(character, category) : const <String>[];
+    // FP-64: what the character has from its race and stats (Java lists these
+    // with the chosen ones; they cannot be removed here).
+    final chosenBase = {for (final k in selectedKeys) k.split('|').first};
+    var granted = const <Ability>[];
+    try {
+      final byCat = (character as dynamic)?.getShownGrantedByCategory(forOutput: false)
+          as Map<String, List<Ability>>?;
+      granted = [
+        for (final a in byCat?[category] ?? const <Ability>[])
+          if (!chosenBase.contains(a.getKeyName())) a
+      ];
+    } catch (_) {}
 
     var filtered = query.isEmpty
         ? available
@@ -319,18 +331,29 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
             children: [
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                child: Text('Selected (${selectedKeys.length})',
+                child: Text('Selected (${selectedKeys.length + granted.length})',
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
               ),
               Expanded(
-                child: selectedKeys.isEmpty
+                child: selectedKeys.isEmpty && granted.isEmpty
                     ? const Center(
                         child: Text('None selected.',
                             style: TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)),
                       )
                     : ListView.builder(
-                        itemCount: selectedKeys.length,
+                        itemCount: selectedKeys.length + granted.length,
                         itemBuilder: (context, i) {
+                          if (i >= selectedKeys.length) {
+                            final ab = granted[i - selectedKeys.length];
+                            return ListTile(
+                              key: Key('granted_${ab.getKeyName()}'),
+                              dense: true,
+                              title: Text(ab.getDisplayName(),
+                                  style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic)),
+                              subtitle: const Text('Granted', style: TextStyle(fontSize: 10)),
+                              onTap: () => setState(() => _focusedAbility = ab),
+                            );
+                          }
                           final key = selectedKeys[i];
                           final pipeIdx = key.indexOf('|');
                           final baseKey = pipeIdx > 0 ? key.substring(0, pipeIdx) : key;

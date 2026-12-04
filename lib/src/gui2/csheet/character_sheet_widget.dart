@@ -297,7 +297,20 @@ class CharacterSheetWidget extends StatelessWidget {
 
   Widget _buildFeats() {
     final data     = pc.toJson();
-    final selected = (data['selectedAbilities'] as Map? ?? {});
+    // FP-64: the abilities from race and stats an output sheet shows, after
+    // the chosen ones (Java's sheet lists both).
+    final selected = <String, List<String>>{
+      for (final e in (data['selectedAbilities'] as Map? ?? {}).entries)
+        e.key.toString(): [...((e.value as List?)?.cast<String>() ?? const <String>[])]
+    };
+    try {
+      for (final e in pc.getShownGrantedByCategory(forOutput: true).entries) {
+        final list = selected[e.key] ??= <String>[];
+        for (final a in e.value) {
+          if (!list.any((s) => s.split('|').first == a.getKeyName())) list.add(a.getKeyName());
+        }
+      }
+    } catch (_) {}
     final types    = (data['abilityTypes']       as Map? ?? {});
     final descs    = (data['abilityDescs']        as Map? ?? {});
 

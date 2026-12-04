@@ -2376,8 +2376,30 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       statMods: statMods, statScores: statScores,
       totalLevel: classLevels.length, variables: charVars,
     );
+    // FP-64: a BONUS:VAR applies only when its PREs pass, as in Java. Before,
+    // every one applied, so Pathfinder's `BONUS:VAR|Dwarf_ReplaceVision|1|
+    // PREFACT:1,ABILITIES,Dwarf_ReplaceVision=True` set the variable for
+    // every Dwarf and the racial traits it gates were dropped. PREVAR kinds
+    // are not judged here (the variables are still being worked out).
+    final varPreCtx = _SimplePrereqCtxFacade(
+      alignmentKey: _str('alignmentKey'),
+      raceKey: _str('raceKey'),
+      totalLevel: classLevels.length,
+      statMods: statMods,
+      statScores: statScores,
+      selectedAbilities: {
+        for (final e in selectedAbilities.entries)
+          e.key.toString(): (e.value as List?)?.cast<String>() ?? []
+      },
+      skillRanks: {
+        for (final e in ((_data['skillRanks'] as Map?) ?? {}).entries)
+          e.key.toString().toLowerCase(): (e.value as num?)?.toDouble() ?? 0.0
+      },
+      dataset: dataset is DataSet ? dataset : null,
+    );
     for (final bonus in allBonuses) {
       if (bonus.category != 'VAR') continue;
+      if (!bonus.prereqs.every((p) => _isVarPre(p) || p.evaluate(varPreCtx))) continue;
       final val = bonus.evaluate(varFormulaCtx);
       for (final target in bonus.targets) {
         charVars[target] = (charVars[target] ?? 0.0) + val;
@@ -2477,6 +2499,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       final n = (sp as Map?)?['name'] as String? ?? '';
       if (n.isNotEmpty) knownSpellNamesLower.add(n.toLowerCase());
     }
+    _knownSpellNamesLower = knownSpellNamesLower;
 
     // Collect class skill names for PrereqContext (PRECSKILL evaluation)
     final classSkillSet = <String>{};
@@ -2605,6 +2628,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     _applySpellcasterAdvancements(dataset, counts);
 
     _bonusDirty = false;
+    _shownGrantedCache = null;
   }
 
   void _applySpellcasterAdvancements(dynamic dataset, Map<String, int> counts) {
@@ -2876,6 +2900,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   static const shownJudgedPreTypes = {
     ...grantJudgedPreTypes,
     'PREVAREQ', 'PREVARNE', 'PREVARNEQ', 'PREVARGTEQ', 'PREVARGT', 'PREVARLTEQ', 'PREVARLT',
+    // The 3.5e Default grants Spiritual Weapon and Grasping Hand on
+    // PRESPELL: only to a character who knows the spell.
+    'PRESPELL',
   };
 
   static bool _judgeShownPre(ParsedPrereq pre, PrereqContext ctx) {
@@ -2892,6 +2919,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return !shownJudgedPreTypes.contains(pre.type) || pre.evaluate(ctx);
   }
 
+  /// A PREVAR kind, or a PREMULT holding one (FP-64: not judged while the
+  /// variables are being worked out).
+  static bool _isVarPre(ParsedPrereq pre) =>
+      pre.type.startsWith('PREVAR') ||
+      (pre.type == 'PREMULT' && pre.raw.toUpperCase().contains('PREVAR'));
+
   /// The character's variables, upper-case names (from the bonus pass).
   Map<String, double> _variablesUpper() {
     final vars = _data['charVariables'];
@@ -2907,7 +2940,34 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// as Darkvision), each grant judged with [shownJudgedPreTypes], in walk
   /// order, each ability once. For the abilities tab, the sheet's special
   /// abilities and VISION. Chosen abilities are not in it.
-  List<Ability> getShownGrantedAbilities() {
+  List<Ability> getShownGrantedAbilities() =>
+      _shownGrantedCache ??= List.unmodifiable(_walkShownGrantedAbilities());
+
+  /// [getShownGrantedAbilities], kept until the next bonus rebuild (the walk
+  /// takes about half a second over Pathfinder's data).
+  List<Ability>? _shownGrantedCache;
+
+  /// The spells the character knows, lower case, from the last bonus rebuild.
+  Set<String> _knownSpellNamesLower = const {};
+
+  /// [getShownGrantedAbilities] by category, for a list a person reads: the
+  /// abilities tab ([forOutput] false: Java's DISPLAY and DEFAULT ones) or an
+  /// output sheet ([forOutput] true: EXPORT and DEFAULT). Hidden (`NO`) and
+  /// `Internal` ones are left out, as Java leaves them out.
+  Map<String, List<Ability>> getShownGrantedByCategory({required bool forOutput}) {
+    final out = <String, List<Ability>>{};
+    for (final a in getShownGrantedAbilities()) {
+      final cat = a.getCategory();
+      if (cat.toLowerCase() == 'internal') continue;
+      final vis = (a.getSafeObject(CDOMObjectKey.getConstant<String>('VISIBLE')) ?? '').toString().toUpperCase();
+      if (vis == 'NO') continue;
+      if (forOutput ? vis == 'DISPLAY' : vis == 'EXPORT') continue;
+      (out[cat] ??= <Ability>[]).add(a);
+    }
+    return out;
+  }
+
+  List<Ability> _walkShownGrantedAbilities() {
     final ds = _dataset;
     if (ds is! DataSet) return const [];
     final raceChain = getRaceGrantedAbilities();
@@ -2915,7 +2975,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     for (final a in raceChain) {
       (granted[a.getCategory()] ??= <String>{}).add(a.getKeyName());
     }
-    final ctx = _grantCtxWith(ds, granted, variables: _variablesUpper());
+    final ctx = _grantCtxWith(ds, granted,
+        variables: _variablesUpper(), knownSpellNamesLower: _knownSpellNamesLower);
     final out = <Ability>[];
     final seen = <String>{};
     void walk(dynamic obj) {
@@ -2995,7 +3056,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   }
 
   PrereqContext _grantCtxWith(DataSet dataset, Map<String, Set<String>> granted,
-      {Map<String, double> variables = const {}}) {
+      {Map<String, double> variables = const {}, Set<String>? knownSpellNamesLower}) {
     final selected = _data['selectedAbilities'] as Map? ?? {};
     final abilities = <String, List<String>>{
       for (final e in selected.entries)
@@ -3020,6 +3081,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       },
       dataset: dataset,
       variables: variables,
+      knownSpellNamesLower: knownSpellNamesLower,
     );
   }
 

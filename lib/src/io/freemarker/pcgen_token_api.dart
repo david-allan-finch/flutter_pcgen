@@ -313,7 +313,9 @@ class PcgenTokenContext extends FtlContext {
       case 'FACE.SHORT':  return '5 ft.';
       case 'FACE':        return '5 ft. × 5 ft.';
       case 'REACH':       return '5 ft.';
-      case 'VISION':      return _data('vision') as String? ?? '';
+      // FP-64: the character's senses, as Java's VISION (nothing stored a
+      // 'vision' entry, so the sheet always said "Normal").
+      case 'VISION':      return _pc.getVisionTypes().join(', ');
       case 'COLOR':       return _color(parts);
       case 'LENGTH':      return _length(parts);
       case 'MOVE':        return _move(parts);
@@ -1358,6 +1360,18 @@ class PcgenTokenContext extends FtlContext {
         out.add((category: key, key: k));
       }
       if (catUpper != null) break;
+    }
+    // FP-64: the abilities the character has from its race and stats, as
+    // Java's ABILITYALL lists them (output visibility), after the chosen
+    // ones and each once.
+    final held = {for (final r in out) '${r.category.toUpperCase()}|${_displayName(r.key)}'};
+    for (final e in _pc.getShownGrantedByCategory(forOutput: true).entries) {
+      if (catUpper != null && e.key.toUpperCase() != catUpper) continue;
+      for (final a in e.value) {
+        if (held.add('${e.key.toUpperCase()}|${a.getKeyName()}')) {
+          out.add((category: e.key, key: a.getKeyName()));
+        }
+      }
     }
     return out;
   }
@@ -2706,7 +2720,7 @@ class PcgenTokenContext extends FtlContext {
     }
     if (w == 'SKILLS') return _countSkills();
     if (w == 'VISION') {
-      return (_data('vision') as String? ?? '').isNotEmpty ? 1 : 0;
+      return _pc.getVisionTypes().length;
     }
     if (w == 'MOVE') {
       return (_data('moveSpeeds') as Map? ?? {}).length;
