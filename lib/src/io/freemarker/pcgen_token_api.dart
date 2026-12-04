@@ -280,7 +280,9 @@ class PcgenTokenContext extends FtlContext {
     switch (parts[0]) {
       case 'NAME':        return _pc.getName();
       case 'PLAYERNAME':  return _pc.getPlayersName();
-      case 'RACE':        return _raceName();
+      // Java RaceToken: RACE, RACE.ABILITYLIST (FP-74: the race's SABs;
+      // before, every RACE.x gave the race's name); other sub-tokens ''.
+      case 'RACE':        return parts.length == 1 ? _raceName() : parts[1] == 'ABILITYLIST' && parts.length == 2 ? _pc.getRaceSAList() : '';
       case 'SUBRACE':     return _data('subRace') ?? '';
       case 'ALIGNMENT':   return _pc.getAlignmentKey();
       case 'DEITY':       return _pc.getDeityKey();
@@ -468,7 +470,7 @@ class PcgenTokenContext extends FtlContext {
 
       // ── Special abilities ────────────────────────────────────────────────
       case 'SPECIALABILITY': return _specialAbility(parts);
-      case 'SPECIALLIST':    return _specialList();
+      case 'SPECIALLIST':    return _specialList(token);
       case 'PROHIBITEDLIST': return _prohibitedList();
 
       // ── Ability lists (comma-separated) ──────────────────────────────────
@@ -728,6 +730,8 @@ class PcgenTokenContext extends FtlContext {
       case 'ABB':       return key.length > 3 ? key.substring(0, 3) : key;
       case 'LEVEL':     return clsLvl.toString();
       case 'TYPE':      return _classType(key);
+      // Java ClassToken SALIST (FP-74).
+      case 'SALIST':    return _pc.getClassSAList(key).join(', ');
       case 'BAB':       return _pc.getBABAsInt().toString();
       case 'SPELLSTAT': {
         try { return (clsObj as dynamic).getSpellStat() as String? ?? ''; } catch (_) {}
@@ -2803,7 +2807,7 @@ class PcgenTokenContext extends FtlContext {
       return _abilitiesForCat(cat).length;
     }
     if (w == 'CHECKS' || w == 'SAVES') return _saveNames.length;
-    if (w == 'SA') return _abilitiesForCat('Special Ability').length;
+    if (w == 'SA') return _pc.getSpecialAbilityTimesList().length;
     if (w == 'TEMPBONUSNAMES' || w == 'TEMPBONUS') {
       return (_data('tempBonuses') as List? ?? []).length;
     }
@@ -2940,19 +2944,23 @@ class PcgenTokenContext extends FtlContext {
     return '';
   }
 
+  /// Java SpecialAbilityToken: SPECIALABILITY[.n][.DESCRIPTION], the n-th
+  /// of CharacterFacadeImpl.getSpecialAbilityTimesList (FP-74; before, the
+  /// "Special Ability" abilities); DESCRIPTION is always ''.
   String _specialAbility(List<String> parts) {
-    // SPECIALABILITY.N — Nth special ability name from selectedAbilities['Special Ability']
-    if (parts.length < 2) return '';
-    final idx = int.tryParse(parts[1]) ?? -1;
-    final sas = _abilitiesForCat('Special Ability');
+    final idx = parts.length > 1 ? int.tryParse(parts[1]) ?? -1 : 0;
+    if (parts.length > 2 && parts[2] == 'DESCRIPTION') return '';
+    final sas = _pc.getSpecialAbilityTimesList();
     if (idx < 0 || idx >= sas.length) return '';
-    return _displayName(sas[idx]);
+    return sas[idx];
   }
 
-  String _specialList() {
-    // SPECIALLIST — comma-separated list of all special abilities
-    final sas = _abilitiesForCat('Special Ability');
-    return sas.map(_displayName).join(', ');
+  /// Java SpecialListToken: the same list joined by what follows
+  /// "SPECIALLIST" in the token (", " when nothing).
+  String _specialList(String token) {
+    var delim = token.length > 11 ? token.substring(11) : '';
+    if (delim.isEmpty) delim = ', ';
+    return _pc.getSpecialAbilityTimesList().join(delim);
   }
 
   String _prohibitedList() {

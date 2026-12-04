@@ -29,6 +29,7 @@ import 'package:flutter_pcgen/src/core/domain.dart';
 import 'package:flutter_pcgen/src/core/language.dart';
 import 'package:flutter_pcgen/src/core/pc_stat.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
+import 'package:flutter_pcgen/src/core/special_ability.dart';
 import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 import 'package:flutter_pcgen/src/rules/bonus_accumulator.dart';
 import 'package:flutter_pcgen/src/rules/formula_evaluator.dart';
@@ -2982,6 +2983,248 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// grant checked as for its bonuses (FP-21): e.g. a Dwarf's "Dwarf ~ Hill",
   /// and not "Elf ~ High" for a Wood Elf. For racial trait lists.
   List<Ability> getRaceGrantedAbilities() => getGrantedAbilitiesFrom(_raceRef.get());
+
+  // ---- Special abilities (SAB), FP-74 ---------------------------------------
+
+  /// The SABs [getSpecialAbilityTimesList] last left out, by PRE kind: those
+  /// behind a PRE kind the port does not judge yet (as FP-74's option (b)
+  /// for AUTOMATIC abilities; FP-65 judges them all). For the compat report.
+  final Map<String, int> saLeftOut = {};
+
+  /// The objects whose SABs count (Java: CDOMObjectConsolidationFacet, every
+  /// object the character has): race, applied templates, alignment, deity,
+  /// domains, the game mode's stats and checks, the classes taken, the
+  /// abilities chosen and those the race grants, each once. A class's level
+  /// lines are added by [_sabsOf].
+  List<Object> _saSources(DataSet ds) {
+    final out = <Object>[];
+    final seen = Set<Object>.identity();
+    void add(Object? o) {
+      if (o != null && seen.add(o)) out.add(o);
+    }
+    add(_raceRef.get());
+    String bare(String k) => (k.contains('|') ? k.substring(0, k.indexOf('|')) : k).trim().toLowerCase();
+    final applied = {for (final k in getAppliedTemplateKeys()) bare(k)};
+    for (final t in ds.templates) {
+      if (applied.contains(t.getKeyName().toLowerCase())) add(t);
+    }
+    add(_alignmentRef.get());
+    add(_deityRef.get());
+    final domains = {for (final k in getSelectedDomainKeys()) k.toLowerCase()};
+    for (final d in ds.domains) {
+      if (domains.contains(d.getKeyName().toLowerCase())) add(d);
+    }
+    ds.stats.forEach(add);
+    ds.checks.forEach(add);
+    _saClassLevels(ds).keys.forEach(add);
+    final selected = _data['selectedAbilities'] as Map? ?? const {};
+    for (final e in selected.entries) {
+      for (final s in (e.value as List?)?.cast<String>() ?? const <String>[]) {
+        add(ds.findSelectedAbility(e.key.toString(), s));
+      }
+    }
+    getRaceGrantedAbilities().forEach(add);
+    return out;
+  }
+
+  /// Each class the character has levels in, with its level, in the order
+  /// first taken.
+  Map<PCClass, int> _saClassLevels(DataSet ds) {
+    final counts = <String, int>{};
+    for (final l in (_data['classLevels'] as List?) ?? const []) {
+      if (l is Map) {
+        final k = (l['classKey'] as String? ?? '').toLowerCase();
+        counts[k] = (counts[k] ?? 0) + 1;
+      }
+    }
+    final out = <PCClass, int>{};
+    for (final k in counts.keys) {
+      for (final c in ds.classes) {
+        if (c.getKeyName().toLowerCase() == k) {
+          out[c] = counts[k]!;
+          break;
+        }
+      }
+    }
+    return out;
+  }
+
+  /// [obj]'s SABs; for a class, its level lines' too up to [level].
+  static List<SpecialAbility> _sabsOf(Object obj, [int level = 0]) {
+    final out = <SpecialAbility>[];
+    try {
+      out.addAll((obj as dynamic).getSafeListFor(ListKey.getConstant<SpecialAbility>('SAB')) as List<SpecialAbility>);
+      if (obj is PCClass) {
+        for (final sa in obj.getSafeListFor(ListKey.getConstant<SpecialAbility>('LEVEL_SAB'))) {
+          if ((sa.classLevel ?? 0) <= level) out.add(sa);
+        }
+      }
+    } catch (_) {}
+    return out;
+  }
+
+  /// Whether [sa]'s PREs pass (Java PrerequisiteFacet.qualifies): the kinds
+  /// of [grantJudgedPreTypes], judged as grants are. One of another kind
+  /// leaves the SAB out ([saLeftOut]) until FP-65.
+  bool _saQualifies(SpecialAbility sa, PrereqContext ctx) {
+    final kinds = <String>{};
+    for (final pre in sa.getSafeListFor(ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ'))) {
+      if (!grantJudgedPreTypes.contains(pre.type)) {
+        kinds.add(pre.type);
+      } else if (!pre.evaluate(ctx)) {
+        return false;
+      }
+    }
+    for (final k in kinds) {
+      saLeftOut[k] = (saLeftOut[k] ?? 0) + 1;
+    }
+    return kinds.isEmpty;
+  }
+
+  /// A SAB variable's value (Java getVariableValue(...).intValue()).
+  int _saVariable(String token) {
+    final n = num.tryParse(token);
+    if (n != null) return n.toInt();
+    final vars = _data['charVariables'];
+    if (vars is Map) {
+      for (final e in vars.entries) {
+        if (e.key.toString().toUpperCase() == token.toUpperCase() && e.value is num) {
+          return (e.value as num).toInt();
+        }
+      }
+    }
+    try {
+      return FormulaEvaluator.evaluate(token, _buildFormulaCtx()).toInt();
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// Java SAProcessor: `%CHOICE` becomes the source's choices. The port
+  /// does not keep choices on races, templates and classes, so it becomes
+  /// '' (Java's text when the object has none).
+  static String _saResolvedName(SpecialAbility sa) {
+    final key = sa.getKeyName();
+    final idx = key.indexOf('%CHOICE');
+    return idx < 0 ? key : key.substring(0, idx) + key.substring(idx + 7);
+  }
+
+  /// Java TextProperty.getParsedText: `text|var1|var2`, each `%` in the
+  /// text taken by the next variable's value; '' when every value is 0.
+  String _saParsedText(String fullDesc) {
+    if (fullDesc.isEmpty) return '';
+    final toks = fullDesc.split('|').where((t) => t.isNotEmpty).toList();
+    if (toks.isEmpty) return '';
+    final description = toks.first;
+    if (toks.length == 1) return description;
+    final values = [for (final t in toks.skip(1)) _saVariable(t)];
+    if (values.every((v) => v == 0)) return '';
+    return _saFill(description, values);
+  }
+
+  static String _saFill(String text, List<int> values) {
+    final sb = StringBuffer();
+    var n = 0;
+    for (final ch in text.split('')) {
+      if (ch == '%') {
+        sb.write(n < values.length ? values[n++] : '%');
+      } else {
+        sb.write(ch);
+      }
+    }
+    return sb.toString();
+  }
+
+  /// Java PlayerCharacter.getSpecialAbilityTimesList (COUNT[SA],
+  /// SPECIALABILITY.n, SPECIALLIST): the text of every qualifying SAB of
+  /// every object the character has ([_saSources]), sorted, a repeated text
+  /// once with " (n)". Java's count array is indexed oddly (by the place in
+  /// the full list for the first copy, the place in the short list for
+  /// the others); kept, so the counts are Java's. Before FP-74 these tokens
+  /// listed the "Special Ability" abilities.
+  List<String> getSpecialAbilityTimesList() {
+    final ds = _dataset;
+    if (ds is! DataSet) return const [];
+    saLeftOut.clear();
+    final ctx = _grantPrereqCtx(ds);
+    final levels = _saClassLevels(ds);
+    final list = <String>[];
+    for (final src in _saSources(ds)) {
+      for (final sa in _sabsOf(src, levels[src] ?? 0)) {
+        if (_saQualifies(sa, ctx)) list.add(_saParsedText(sa.getKeyName()));
+      }
+    }
+    list.sort();
+    final sortList = <String>[];
+    final numTimes = List<int>.filled(list.length, 0);
+    for (var i = 0; i < list.length; i++) {
+      final ability = list[i];
+      if (sortList.contains(ability)) {
+        for (var j = 0; j < sortList.length; j++) {
+          if (sortList[j] == ability) numTimes[j]++;
+        }
+      } else {
+        sortList.add(ability);
+        numTimes[i] = 1;
+      }
+    }
+    return [
+      for (var i = 0; i < sortList.length; i++) numTimes[i] > 1 ? '${sortList[i]} (${numTimes[i]})' : sortList[i],
+    ];
+  }
+
+  /// Java RACE.ABILITYLIST: the race's qualifying SABs, their names as
+  /// written (variables included), joined with ", ".
+  String getRaceSAList() {
+    final ds = _dataset;
+    final race = _raceRef.get();
+    if (ds is! DataSet || race == null) return '';
+    final ctx = _grantPrereqCtx(ds);
+    return [for (final sa in _sabsOf(race)) if (_saQualifies(sa, ctx)) _saResolvedName(sa)].join(', ');
+  }
+
+  /// Java CLASS.n.SALIST (ClassToken.getClassSpecialAbilityList): the
+  /// class's qualifying SABs and its level lines' up to its level, sorted by
+  /// name (case ignored), each `%` filled with the next variable; one whose
+  /// every filled value is 0 is left out. [classKey] as in classLevels.
+  List<String> getClassSAList(String classKey) {
+    final ds = _dataset;
+    if (ds is! DataSet) return const [];
+    final ctx = _grantPrereqCtx(ds);
+    final entry = _saClassLevels(ds).entries
+        .where((e) => e.key.getKeyName().toLowerCase() == classKey.toLowerCase())
+        .firstOrNull;
+    if (entry == null) return const [];
+    final names = [
+      for (final sa in _sabsOf(entry.key, entry.value)) if (_saQualifies(sa, ctx)) _saResolvedName(sa)
+    ];
+    final idx = List.generate(names.length, (i) => i)
+      ..sort((a, b) {
+        final c = names[a].toLowerCase().compareTo(names[b].toLowerCase());
+        return c != 0 ? c : a - b;
+      });
+    final out = <String>[];
+    for (final i in idx) {
+      final str = names[i];
+      if (str.isEmpty) continue;
+      final toks = str.split('|').where((t) => t.isNotEmpty).toList();
+      if (toks.isEmpty) continue;
+      final values = [for (final t in toks.skip(1)) _saVariable(t)];
+      final text = toks.first;
+      // Java: hidden only when the text has a '%' and every one filled is 0.
+      var isZero = false, n = 0, first = true;
+      for (final ch in text.split('')) {
+        if (ch != '%') continue;
+        if (first) {
+          isZero = true;
+          first = false;
+        }
+        if (n < values.length) isZero &= values[n++] == 0;
+      }
+      if (!isZero) out.add(_saFill(text, values));
+    }
+    return out;
+  }
 
   /// The abilities [root] grants this character, the whole chain, each grant
   /// checked as for the race (e.g. from the game mode's `Default` ability
