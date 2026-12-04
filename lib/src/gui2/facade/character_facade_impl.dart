@@ -30,6 +30,7 @@ import 'package:flutter_pcgen/src/core/language.dart';
 import 'package:flutter_pcgen/src/core/pc_stat.dart';
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
+import 'package:flutter_pcgen/src/core/pc_template.dart';
 import 'package:flutter_pcgen/src/core/sub_class.dart';
 import 'package:flutter_pcgen/src/core/special_ability.dart';
 import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
@@ -3026,7 +3027,38 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
     }
     getRaceGrantedAbilities().forEach(add);
+    // FP-74 point 6: the templates those grant (TEMPLATE:), and theirs.
+    for (var i = 0; i < out.length; i++) {
+      final o = out[i];
+      if (o is! CDOMObject) continue;
+      final keys = [
+        ...o.getSafeListFor(ListKey.getConstant<String>('AUTO_TEMPLATES')),
+        if (o is PCClass)
+          for (final e in o.getSafeListFor(ListKey.getConstant<String>('LEVEL_TEMPLATES')))
+            if ((int.tryParse(e.split(':').first) ?? 99) <= (_saClassLevels(ds)[o] ?? 0)) e.substring(e.indexOf(':') + 1),
+      ];
+      for (final k in keys) {
+        for (final t in ds.templates) {
+          if (t.getKeyName().toLowerCase() == k.trim().toLowerCase()) add(t);
+        }
+      }
+    }
     return out;
+  }
+
+  /// FP-74 point 6: the templates the character has without having chosen
+  /// them (Java TemplateFacet, fed by every object's TEMPLATE:): those its
+  /// race, classes (level lines up to its level), abilities and other
+  /// templates grant. The PCG keeps only the applied ones.
+  List<PCTemplate> getGrantedTemplates() {
+    final ds = _dataset;
+    if (ds is! DataSet) return const [];
+    String bare(String k) => (k.contains('|') ? k.substring(0, k.indexOf('|')) : k).trim().toLowerCase();
+    final applied = {for (final k in getAppliedTemplateKeys()) bare(k)};
+    return [
+      for (final o in _saSources(ds))
+        if (o is PCTemplate && !applied.contains(o.getKeyName().toLowerCase())) o,
+    ];
   }
 
   /// Each class the character has levels in, with its level, in the order
@@ -3190,6 +3222,73 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return [
       for (var i = 0; i < sortList.length; i++) numTimes[i] > 1 ? '${sortList[i]} (${numTimes[i]})' : sortList[i],
     ];
+  }
+
+  // ---- Template export fields, FP-74 point 3 (Java TemplateToken) ----------
+
+  /// The template's conditional templates at the character's level (Java
+  /// passes the total hit dice too; the port has no total of hit dice, so
+  /// the level stands in, which only matters for HD-range templates).
+  List<PCTemplate> _templateConditionals(PCTemplate t) {
+    final lvl = getTotalLevels();
+    return t.getConditionalTemplates(lvl, lvl);
+  }
+
+  /// Java TemplateToken getModToken / BonusCalc.getStatMod: the template's
+  /// own BONUS:STAT to [statKey] (e.g. STR), summed; a bonus whose PREs fail
+  /// as grants are judged does not count.
+  int templateStatMod(PCTemplate t, String statKey) {
+    final ds = _dataset;
+    final ctx = ds is DataSet ? _grantPrereqCtx(ds) : null;
+    var total = 0.0;
+    for (final b in t.getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'))) {
+      if (b.category.toUpperCase() != 'STAT') continue;
+      if (!b.targets.any((x) => x.toUpperCase() == statKey.toUpperCase())) continue;
+      if (ctx != null && !b.prereqs.every((p) => _judgeGrantPre(p, ctx))) continue;
+      try {
+        total += b.evaluate(_buildFormulaCtx());
+      } catch (_) {}
+    }
+    return total.toInt();
+  }
+
+  /// Java PCTemplate.getCR (CR modifiers of the template and its
+  /// conditional templates).
+  int templateCR(PCTemplate t) {
+    final lvl = getTotalLevels();
+    return t.getCR(lvl, lvl);
+  }
+
+  /// Java CharacterDisplay.getTemplateSR: the highest SR of the template and
+  /// its conditional templates.
+  int templateSR(PCTemplate t) {
+    var sr = 0;
+    for (final x in [t, ..._templateConditionals(t)]) {
+      final f = x.getObject(CDOMObjectKey.getConstant<String>('SR_FORMULA'));
+      if (f is String && f.isNotEmpty) {
+        final v = _evalTempFormula(f).toInt();
+        if (v > sr) sr = v;
+      }
+    }
+    return sr;
+  }
+
+  /// Java TemplateToken getSAToken: the qualifying SABs of the template and
+  /// its conditional templates, their texts with the variables filled, the
+  /// empty ones left out, joined with ", ".
+  String templateSA(PCTemplate t) {
+    final ds = _dataset;
+    if (ds is! DataSet) return '';
+    final ctx = _grantPrereqCtx(ds);
+    final texts = <String>[];
+    for (final x in [t, ..._templateConditionals(t)]) {
+      for (final sa in _sabsOf(x)) {
+        if (!_saQualifies(sa, ctx)) continue;
+        final text = _saParsedText(sa.getKeyName());
+        if (text.isNotEmpty) texts.add(text);
+      }
+    }
+    return texts.join(', ');
   }
 
   /// Java RACE.ABILITYLIST: the race's qualifying SABs, their names as

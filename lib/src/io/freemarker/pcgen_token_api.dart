@@ -1785,6 +1785,13 @@ class PcgenTokenContext extends FtlContext {
       if (v == 'NO' || v == 'DISPLAY') continue;
       byKey[t.getKeyName()] = t;
     }
+    // FP-74 point 6: and the templates granted by what the character has
+    // (Java's template list holds both).
+    for (final t in _pc.getGrantedTemplates()) {
+      final v = t.getObject(CDOMObjectKey.getConstant<String>('VISIBLE'));
+      if (v == 'NO' || v == 'DISPLAY') continue;
+      byKey[t.getKeyName()] = t;
+    }
     return byKey.values.toList()..sort((a, b) => a.getKeyName().compareTo(b.getKeyName()));
   }
 
@@ -1801,14 +1808,41 @@ class PcgenTokenContext extends FtlContext {
 
   String _template(List<String> parts) {
     if (_dataset is DataSet && parts.length >= 2) {
-      // TEMPLATE.n[.NAME|.OUTPUTNAME]: the output name (Java TemplateToken);
-      // the other fields (STRMOD, CR, DR, FEAT, SA, SR, BONUSLIST) the port
-      // does not work out yet: empty, where before they repeated the key.
+      // Java TemplateToken: TEMPLATE.n[.field], the output-visible templates.
+      // FP-74 point 3: the fields as Java (before FP-74 only the name).
       final rows = _templateRows();
       final idx = int.tryParse(parts[1]);
       if (idx == null || idx < 0 || idx >= rows.length) return '';
+      final t = rows[idx];
       final field = parts.length > 2 ? parts[2] : 'NAME';
-      return field == 'NAME' || field == 'OUTPUTNAME' ? _templateOutputName(rows[idx]) : '';
+      switch (field) {
+        case 'NAME':
+        case 'OUTPUTNAME':
+          return _templateOutputName(t);
+        case 'APPLIEDNAME':
+          // Java: the FACT AppliedName, else the template's name.
+          return t.getDisplayName();
+        case 'SA':
+          return _pc.templateSA(t);
+        case 'FEAT':
+          // Java: the feats the template (and its level/HD templates) gave
+          // by FEAT:; the port keeps no such list ('' in every sample).
+          return '';
+        case 'SR':
+          return _pc.templateSR(t).toString();
+        case 'CR':
+          return _pc.templateCR(t).toString();
+        case 'DR':
+          // Java: the character's whole DR (calcDR), not the template's.
+          return _data('dr') as String? ?? '';
+      }
+      // Java getModToken: <STAT>MOD for each of the game mode's stats; any
+      // other field (BONUSLIST, ...) gives ''.
+      final ds = _dataset;
+      for (final s in ds.stats) {
+        if ('${s.getKeyName()}MOD' == field) return _pc.templateStatMod(t, s.getKeyName()).toString();
+      }
+      return '';
     }
     final tmpl = _pc.getAppliedTemplateKeys();
     if (parts.length < 2) return tmpl.join(', ');

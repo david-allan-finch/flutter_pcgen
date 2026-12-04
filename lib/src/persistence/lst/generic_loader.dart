@@ -548,15 +548,30 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
         case 'DR':
           try { obj.addToListFor(ListKey.getConstant<String>('DR_LIST'), value.trim()); } catch (_) {}
           return;
-        case 'TEMPLATE':
-          // TEMPLATE:TemplateName|TemplateName2
+        case 'TEMPLATE': {
+          // Java TemplateLst: TEMPLATE:CHOOSE:a|b and TEMPLATE:ADDCHOICE:a|b
+          // are a choice (kept whole in TEMPLATE_CHOICES); otherwise each
+          // name is granted, but `x.REMOVE` removes and `%LIST` is a choice.
+          // FP-74: before, only the CHOOSE part's first name was skipped, so
+          // the other choices were granted.
+          final up = value.toUpperCase();
+          if (up.startsWith('CHOOSE:') || up.startsWith('ADDCHOICE:')) {
+            try { obj.addToListFor(ListKey.getConstant<String>('TEMPLATE_CHOICES'), value); } catch (_) {}
+            return;
+          }
           for (final t in value.split('|')) {
             final name = t.trim();
-            if (name.isNotEmpty && !name.toUpperCase().startsWith('CHOOSE')) {
-              try { obj.addToListFor(ListKey.getConstant<String>('AUTO_TEMPLATES'), name); } catch (_) {}
+            if (name.isEmpty || name == '%LIST') continue;
+            if (name.endsWith('.REMOVE')) {
+              try {
+                obj.addToListFor(ListKey.getConstant<String>('REMOVE_TEMPLATES'), name.substring(0, name.length - 7));
+              } catch (_) {}
+              continue;
             }
+            try { obj.addToListFor(ListKey.getConstant<String>('AUTO_TEMPLATES'), name); } catch (_) {}
           }
           return;
+        }
         case 'SPELLS':
           // SPELLS:Innate|TIMES=1|SpellName,DC — store raw for innate spell use
           try { obj.addToListFor(ListKey.getConstant<String>('INNATE_SPELLS'), value); } catch (_) {}
