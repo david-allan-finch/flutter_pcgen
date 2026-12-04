@@ -53,6 +53,8 @@ import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
 import 'package:flutter_pcgen/src/system/character_manager.dart';
 import 'package:flutter_pcgen/src/core/globals.dart';
+import 'package:flutter_pcgen/src/system/campaign_match.dart';
+import 'package:flutter_pcgen/src/io/migration/migration_utils.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/version.dart';
 
@@ -137,23 +139,21 @@ class PCGenFrameState extends State<PCGenFrame> {
     final campaignNames = (header['campaigns'] ?? '').split('|')
         .map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
 
-    // Match the character's CAMPAIGN: lines to locally available PCC files.
+    // Match the character's CAMPAIGN: lines to the installed campaigns as
+    // Java does: by KEY (FP-53; a display name only for the port's older
+    // saves, and only when unique within the game mode).
     final allCampaigns = Globals.getCampaignList();
-    final matched = <Campaign>[];
-    for (final name in campaignNames) {
-      final nameLower = name.toLowerCase();
-      final found = allCampaigns.where((c) =>
-          c.getDisplayName().toLowerCase() == nameLower ||
-          c.getKeyName().toLowerCase() == nameLower).firstOrNull;
-      if (found != null) matched.add(found);
-    }
+    final match = matchFileCampaigns(campaignNames, gameModeName, allCampaigns,
+        pcgVersion: MigrationUtils.convertVersionToNumber(header['pcgenVersion']));
+    final matched = match.found;
+    Campaign? usedFallback;
 
     // The data set this file is opened with: only the cached set whose
     // campaigns are the file's (cachedDataSetForFile), or sources just loaded
     // for this file. Never another character's set of the same game mode
     // (FP-47 review F1).
     DataSet? fileDataSet = cachedDataSetForFile(gameModeName, campaignNames,
-        matched.map((c) => c.getDisplayName()));
+        matched.map((c) => c.getKeyName()));
     if (fileDataSet != null) {
       // 1. Correct dataset already loaded — reuse instantly. The shown data
       // set changes only when the character is selected (FP-47).
@@ -171,29 +171,7 @@ class PCGenFrameState extends State<PCGenFrame> {
         final fallback = _bestFallbackCampaign(allCampaigns, gameModeName);
         if (fallback != null) {
           fileDataSet = await _loadSourcesWithOverlay([fallback], gameModeName);
-          if (mounted && campaignNames.isNotEmpty) {
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-              content: Text(
-                'Source "${campaignNames.first}" not found locally — '
-                'loaded "${fallback.getDisplayName()}" as fallback.',
-              ),
-              duration: const Duration(seconds: 5),
-            ));
-          }
-        } else if (campaignNames.isNotEmpty && mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(
-              'Could not find source data for "$gameModeName". '
-              'The character may not display correctly.\n'
-              'Missing: ${campaignNames.take(3).join(', ')}'
-              '${campaignNames.length > 3 ? ' (+${campaignNames.length - 3} more)' : ''}',
-            ),
-            duration: const Duration(seconds: 6),
-            action: SnackBarAction(
-              label: 'Load Sources',
-              onPressed: showSourceSelectionDialog,
-            ),
-          ));
+          usedFallback = fallback;
         }
       }
     }
@@ -205,7 +183,51 @@ class PCGenFrameState extends State<PCGenFrame> {
     if (character != null) {
       CharacterManager.getCharacters().addElement(character);
       setCharacter(character);
+      // FP-53: the user is told which sources are missing (Java asks before
+      // loading a character whose sources are not found). The character keeps
+      // its own source list either way.
+      if (match.missing.isNotEmpty && mounted) {
+        _showMissingSources(character.getName(), match.missing, matched,
+            usedFallback, fileDataSet != null);
+      }
     }
+  }
+
+  /// The missing-sources message (FP-53). It stays until the user closes it.
+  void _showMissingSources(String name, List<String> missing,
+      List<Campaign> found, Campaign? fallback, bool hasData) {
+    final who = name.trim().isEmpty ? 'This character' : name.trim();
+    final String opened;
+    if (found.isNotEmpty) {
+      opened = 'It was opened with the sources that are installed: '
+          '${found.map((c) => c.getDisplayName()).join(', ')}.';
+    } else if (fallback != null) {
+      opened = 'It was opened with "${fallback.getDisplayName()}" instead, '
+          'so some values may be wrong.';
+    } else if (hasData) {
+      opened = 'It was opened with the sources already loaded, so some '
+          'values may be wrong.';
+    } else {
+      opened = 'It was opened without source data, so most values will be '
+          'missing or wrong.';
+    }
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const Key('missing_sources_dialog'),
+        title: const Text('Sources not found'),
+        content: Text(
+          '$who uses sources that are not installed here:\n'
+          '${missing.map((m) => '  • $m').join('\n')}\n\n'
+          '$opened\n\n'
+          'Its source list is kept and will be saved unchanged. To use the '
+          'missing sources, install them and open the character again.',
+        ),
+        actions: [
+          TextButton(onPressed: () => closeOwnRoute(ctx), child: const Text('OK')), // FP-57
+        ],
+      ),
+    );
   }
 
   /// Returns the best available campaign for [gameModeName] when the character's
@@ -615,7 +637,8 @@ class PCGenFrameState extends State<PCGenFrame> {
     final dataset = loader.getDataSetFacade();
     if (dataset != null) {
       // A shown character keeps its own data set (FP-47).
-      registerLoadedSources(gameModeName, dataset, campaigns.map((c) => c.getDisplayName()));
+      // By KEY (FP-53): display names are not unique ("Core Rulebook").
+      registerLoadedSources(gameModeName, dataset, campaigns.map((c) => c.getKeyName()));
       GenericLoader.flushUnknownTagReport();
     }
     return dataset;

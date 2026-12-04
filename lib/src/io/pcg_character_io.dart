@@ -1600,6 +1600,8 @@ class PCGCharacterIO {
           result['name'] = _text(val, isLegacyPortFile(content));
         case 'GAMEMODE':
           result['gameMode'] = val;
+        case 'VERSION':
+          result['pcgenVersion'] = val; // FP-53: for SourceMigration
         case 'RACE':
           result['race'] = val;
         case 'CAMPAIGN':

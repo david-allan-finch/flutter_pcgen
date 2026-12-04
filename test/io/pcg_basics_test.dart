@@ -327,7 +327,8 @@ void main() {
       expect(PCGCharacterIO.campaignKeys('Book: One|CAMPAIGN:x'), ['Book: One', 'x']);
     });
 
-    test('a save writes the loaded data set by KEY, not display name', () {
+    test("a save writes the character's campaigns by KEY, not display name "
+        '(FP-53: its own list, not every campaign of the loaded data set)', () {
       final ds = DataSet();
       ds.campaigns.add(Campaign()
         ..setKeyName('CMP_SRD35_BASICS')
@@ -338,8 +339,7 @@ void main() {
       // FP-47: the character's own data set, not the shown one.
       final out = CharacterFileIO.saveText(
           PCGCharacterIO.read('${header}CAMPAIGN:3.5 RSRD Basics\n', dataset: ds));
-      expect(linesFor(out, ['CAMPAIGN']),
-          ['CAMPAIGN:CMP_SRD35_BASICS|CAMPAIGN:CMP_SRD35_MONSTERS']);
+      expect(linesFor(out, ['CAMPAIGN']), ['CAMPAIGN:CMP_SRD35_BASICS']);
     });
   });
 

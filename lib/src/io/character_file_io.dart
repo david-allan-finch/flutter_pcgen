@@ -58,20 +58,37 @@ class CharacterFileIO {
         return null; // drop non-serialisable items
       }).where((e) => e != null).toList();
 
-  /// Sync [character]'s own data set's campaign KEYS and game mode onto it
-  /// (FP-47: never another character's), as Java writes them from the
-  /// character's loaded data
-  /// (PCGVer2Creator appendCampaignLine: campaign.getKeyName();
-  /// appendGameModeLine: getGameMode().getName(), which is the GAMEMODEKEY
-  /// when the game mode has one, e.g. Pathfinder_RPG).
+  /// Sync the game mode and campaign KEYS from [character]'s own data set
+  /// (FP-47: never another character's). Java writes campaign.getKeyName()
+  /// (PCGVer2Creator appendCampaignLine) and getGameMode().getName(), the
+  /// GAMEMODEKEY when there is one, e.g. Pathfinder_RPG.
+  ///
+  /// FP-53: the character's own campaign list is kept. Sources that are
+  /// missing here, or a fallback loaded in their place, never change it:
+  /// - a character with no campaigns (a new one) takes its data set's;
+  /// - otherwise each name that is one of its loaded campaigns is written as
+  ///   that campaign's key (the port's older saves wrote display names), and
+  ///   every other name is written as it was read.
+  /// Only [CharacterFacadeImpl.useSources], an explicit change of sources,
+  /// replaces the list.
   static void _syncFromOwnDataSet(CharacterFacadeImpl character) {
     final dataset = dataSetFor(character);
     if (dataset == null) return; // nothing loaded for it: keep what it has
-    final names = dataset.campaigns
-        .map((c) => c.getKeyName() as String? ?? '')
-        .where((n) => n.isNotEmpty)
-        .toList();
-    if (names.isNotEmpty) character.setActiveCampaignNames(names);
+    final loaded = dataset.campaigns.toList();
+    final own = character.getActiveCampaignNames();
+    if (own.isEmpty) {
+      final keys = loaded.map((c) => c.getKeyName()).where((n) => n.isNotEmpty).toList();
+      if (keys.isNotEmpty) character.setActiveCampaignNames(keys);
+    } else {
+      String keyFor(String name) {
+        final lower = name.trim().toLowerCase();
+        final byKey = loaded.where((c) => c.getKeyName().toLowerCase() == lower);
+        if (byKey.isNotEmpty) return byKey.first.getKeyName();
+        final byName = loaded.where((c) => c.getDisplayName().toLowerCase() == lower).toList();
+        return byName.length == 1 ? byName.single.getKeyName() : name;
+      }
+      character.setActiveCampaignNames([for (final n in own) keyFor(n)]);
+    }
     if (dataset.pcgGameMode.isNotEmpty) {
       character.setGameMode(dataset.pcgGameMode);
     }
