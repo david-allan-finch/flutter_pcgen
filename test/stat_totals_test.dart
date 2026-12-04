@@ -358,6 +358,18 @@ void main() {
     expect(c.getBaseStatFor(con), 10);
   });
 
+  // FP-94: the modifier by abbreviation (saves, HP, AC, spell DC, the
+  // dd-compare facts) is the total's modifier, as Java: a non-ability CON
+  // gives +0 (the Ghost companions), a lock and MINVALUE count.
+  test('the stat modifier by abbreviation follows the total', () {
+    final ghost = load(const ['STAT:CON|SCORE:0', 'TEMPLATESAPPLIED:[NAME:Spectre]']);
+    expect(ghost.getStatModByAbb('CON'), 0);
+    final golem = load(const ['TEMPLATESAPPLIED:[NAME:Golem]']);
+    expect(golem.getStatModByAbb('DEX'), 4);
+    final wee = load(const ['STAT:INT|SCORE:2', 'TEMPLATESAPPLIED:[NAME:Wee]']);
+    expect(wee.getStatModByAbb('INT'), -1);
+  });
+
   // FP-94 D1: the Summary takes base, total and modifier from the facade
   // (Java StatTableModel); a non-ability shows "*" (it added base + race +
   // other itself and showed 10). INT with MINVALUE 6 and +2: base 6, 8.

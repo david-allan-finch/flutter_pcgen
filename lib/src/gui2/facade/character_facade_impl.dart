@@ -98,6 +98,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// Built from dataset.stats in rebuildBonuses so _statModByAbb can resolve.
   final Map<String, String> _abbToStatKey = {};
 
+  /// The dataset's stats by abbreviation (FP-94), so [_statModByAbb] can
+  /// take the modifier of the total as Java does (non-ability, lock, bounds).
+  final Map<String, PCStat> _statByAbb = {};
+
   /// Class skill names for this character (populated during rebuildBonuses).
   List<String> classSkillNames = const [];
 
@@ -655,6 +659,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final upper = abb.toUpperCase();
     // Resolve the stat's key name in _data['statScores'] via the abbreviation map.
     // E.g. 'STR' → 'Strength', then look up _data['statScores']['Strength'].
+    // FP-94: Java's stat modifier is the modifier of the total
+    // (StatCalcFacet.getTotalStatFor): a non-ability is 10, a lock and the
+    // MINVALUE / MAXVALUE bounds count.
+    final stat = _statByAbb[upper];
+    if (stat != null) return getModTotal(stat);
     final statKeyName = _abbToStatKey[upper];
     try {
       final scores = _data['statScores'];
@@ -2684,12 +2693,14 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // This is used by _statModByAbb and the formula context so that formulas
     // referencing 'STR' resolve to the correct score in statScores.
     _abbToStatKey.clear();
+    _statByAbb.clear();
     try {
       final stats = (dataset as dynamic).stats as List? ?? [];
       for (final s in stats) {
         final abb    = (s as dynamic).getAbb()      as String? ?? '';
         final keyN   = (s as dynamic).getKeyName()  as String? ?? '';
         if (abb.isNotEmpty && keyN.isNotEmpty) _abbToStatKey[abb.toUpperCase()] = keyN;
+        if (abb.isNotEmpty && s is PCStat) _statByAbb[abb.toUpperCase()] = s;
       }
     } catch (_) {}
 
