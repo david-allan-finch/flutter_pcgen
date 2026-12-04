@@ -380,6 +380,17 @@ void main() {
     expect(t.pcstring('STAT.0.BASE'), '10');
   });
 
+  // FP-75 ac-check remark 2 (35e_Dave: base_attack_bonus -1, Java +0):
+  // Java's bare ATTACK.MELEE is getAttackString(MELEE, 0), the base attack
+  // bonus alone; the stat modifier is only in TOTAL and STAT.
+  test('ATTACK.MELEE is the base attack bonus alone; TOTAL has the stat', () {
+    final t = sheet(const ['STAT:STR|SCORE:8']);
+    expect(t.pcstring('ATTACK.MELEE.STAT'), '-1');
+    expect(t.pcstring('ATTACK.MELEE.TOTAL'), '-1');
+    expect(t.pcstring('ATTACK.MELEE'), '+0');
+    expect(t.pcstring('ATTACK.MELEE.BASE'), '+0');
+  });
+
   // FP-94: DEFINESTAT:LOCK sets the base (Java getBaseStatFor); UNLOCK
   // undoes it.
   test('DEFINESTAT:LOCK sets the base; UNLOCK undoes it', () {

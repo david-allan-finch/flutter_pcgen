@@ -1286,10 +1286,15 @@ class PcgenTokenContext extends FtlContext {
       return attacks.join('/');
     }
 
+    // FP-94 (FP-75 ac-check remark 2, 35e_Dave): Java AttackInfo.getSubToken
+    // gives the bare token getAttackString(type, 0), the attack cycle of the
+    // base attack bonus alone, with no stat or other to-hit bonus
+    // ("+7/+2"); BASE is baseAttackBonus(), one number ("+7"). The port had
+    // the total for the bare token and the cycle for BASE.
     switch (sub) {
-      case '':
+      case '':         return _atkString(bab);
       case 'TOTAL':    return _atkString(totalHit);
-      case 'BASE':     return _atkString(bab);
+      case 'BASE':     return _signed(bab);
       case 'STAT':     return _signed(statMod);
       case 'SIZE':     return _signed(_pc.getSizeACModifier());
       case 'EPIC':     return '+0';
