@@ -10,6 +10,9 @@
 //   (getSpellClassAtIndex: the classes with spells, in the order taken), and
 //   SPELLLISTCLASS.N.CASTERLEVEL is the caster level, not the class name
 //   (cause 5); .LEVEL is the class level plus BONUS:PCLEVEL.
+// - Review F1: a class with FACT:SpellType is a spell class whatever its
+//   caster level (the test Paladin's CL-3 is below 1 at level 2); F2:
+//   MAXLEVELSTAT and the stat's CAST / BASESPELLSTAT bonuses.
 // - BONUS:SPELLCAST and SPELLCASTMULT count (cause 4), and the DC is Java's
 //   10 + level + BASESPELLSTAT (with BONUS:STAT|CAST.x) + BONUS:DC; the
 //   Spells tab's rows used INT's modifier (Fria 13 + level, Java 19 + level).
@@ -40,6 +43,7 @@ const _files = <String, String>{
   'FILE_STAT': '''
 Wisdom\tSORTKEY:1\tABB:WIS\tKEY:WIS\tSTATMOD:floor(SCORE/2)-5
 Charisma\tSORTKEY:2\tABB:CHA\tKEY:CHA\tSTATMOD:floor(SCORE/2)-5
+Intelligence\tSORTKEY:3\tABB:INT\tKEY:INT\tSTATMOD:floor(SCORE/2)-5\tDEFINE:MAXLEVELSTAT=INT|INTSCORE-10
 ''',
   'FILE_RACE': '''
 Plainfolk\tSIZE:M\tMOVE:Walk,30
@@ -55,6 +59,11 @@ CLASS:Sorcerer\tHD:4\tTYPE:Base.PC\tFACT:SpellType|Arcane\tSPELLSTAT:CHA\tBONUS:
 CLASS:Cleric\tHD:8\tTYPE:Base.PC\tFACT:SpellType|Divine\tSPELLSTAT:WIS
 1\tCAST:3,1
 CLASS:Fighter\tHD:10\tTYPE:Base.PC
+CLASS:Wizard\tHD:4\tTYPE:Base.PC\tFACT:SpellType|Arcane\tSPELLSTAT:INT
+1\tCAST:3,1
+5\tCAST:4,3,2,1
+CLASS:Paladin\tHD:10\tTYPE:Base.PC\tFACT:SpellType|Divine\tSPELLSTAT:WIS\tBONUS:CASTERLEVEL|Paladin|CL-3
+4\tCAST:-1,0
 CLASS:Theurge\tHD:6\tTYPE:PC.Prestige
 1\tADD:SPELLCASTER|Arcane
 2\tADD:SPELLCASTER|Arcane
@@ -96,7 +105,8 @@ void main() {
     } on FileSystemException {/* a load may still hold a file */}
   });
 
-  CharacterFacadeImpl make(Map<String, int> levels, {List<String> feats = const [], int cha = 10}) {
+  CharacterFacadeImpl make(Map<String, int> levels,
+      {List<String> feats = const [], int cha = 10, int intel = 10}) {
     final c = CharacterManager.createNewCharacter(null, ds) as CharacterFacadeImpl
       ..restoreFromDataset(ds);
     addTearDown(() => CharacterManager.closeCharacter(c));
@@ -109,6 +119,7 @@ void main() {
     }
     c.setRace(ds.findRace('Plainfolk')!);
     c.setScoreBase(ds.stats.firstWhere((s) => s.getAbb() == 'CHA'), cha);
+    c.setScoreBase(ds.stats.firstWhere((s) => s.getAbb() == 'INT'), intel);
     c.rebuildBonuses(ds);
     return c;
   }
@@ -193,5 +204,24 @@ void main() {
     expect(c.spellTableLevel(ds.classes.firstWhere((k) => k.getKeyName() == 'Sorcerer')), 3);
     expect(c.getSpellsPerDay('Sorcerer'), [6, 5], reason: 'the level 3 row; the port used level 1 [5, 3]');
     expect(c.getCasterLevel('Sorcerer'), 4, reason: 'CL*2 for its own level, + 2: as before');
+  });
+
+  test("review F1: every class with a SpellType is a spell class, in the order taken, as Java", () {
+    final c = make({'Paladin': 2, 'Wizard': 1}, intel: 14);
+    final api = PcgenTokenContext(c, ds);
+    expect(api.pcstring('SPELLLISTCLASS.0'), 'Paladin', reason: 'caster level 0, but Java counts it');
+    expect(api.pcstring('SPELLLISTCLASS.1'), 'Wizard');
+    expect(c.getCasterLevel('Paladin'), lessThan(1), reason: 'CL-3: the case the old caster-level test left out');
+    final alone = PcgenTokenContext(make({'Paladin': 2}), ds);
+    expect(alone.pcstring('SPELLLISTCLASS.0'), 'Paladin', reason: 'Java has a block with 0 slots');
+    expect(alone.pcstring('SPELLLISTCAST.0.1'), '0');
+  });
+
+  test('review F2: MAXLEVELSTAT limits the levels, bonusStat raises the bonus spells, as getCastForLevel', () {
+    final w = make({'Wizard': 5}, intel: 12); // MAXLEVELSTAT=INT 2, mod +1
+    expect(w.getSpellsPerDay('Wizard'), [4, 3 + 1, 2, 0], reason: 'Java: no third-level spells; the port gave the table 1');
+    expect(make({'Sorcerer': 2}, cha: 26).getSpellsPerDay('Sorcerer'), [6, 4 + 2]);
+    expect(make({'Sorcerer': 2}, cha: 26, feats: ['Focused Mind']).getSpellsPerDay('Sorcerer'), [6, 4 + 3],
+        reason: 'CHA 26 + CAST.CHA 4: mod +10, the same stat the DC uses');
   });
 }

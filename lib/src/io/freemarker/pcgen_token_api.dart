@@ -2004,8 +2004,13 @@ class PcgenTokenContext extends FtlContext {
       for (final key in order) {
         for (final cls in classes) {
           if ((cls as dynamic).getKeyName() != key) continue;
-          final hasSpells = (cls as dynamic).hasSpells as bool? ?? false;
-          if (!hasSpells) break;
+          // FP-86 review F1: Java's getSpellClassList takes every class with
+          // FACT:SpellType, in the order taken, whatever its caster level
+          // (a Paladin 2 has a block with 0 slots, and is index 0 before a
+          // Wizard taken after it). The port also asked for CAST tables and
+          // a caster level above 0.
+          final st = ((cls as dynamic).getSpellType() as String? ?? '').trim();
+          if (st.isEmpty || st.toUpperCase() == 'NONE') break;
           // FP-68: the caster level as Java (class level when no
           // BONUS:CASTERLEVEL names the class, plus PCLEVEL and CL bonuses).
           // Before, the class level was added to getCasterLevel, which with
@@ -2013,7 +2018,6 @@ class PcgenTokenContext extends FtlContext {
           final ownLevel = counts[key] ?? 0;
           if (ownLevel <= 0) break;
           final effLevel = _pc.getCasterLevel(key);
-          if (effLevel <= 0) break;
           final stat = (cls as dynamic).getSpellStat() as String? ?? 'INT';
           final type = (cls as dynamic).getSpellType() as String? ?? '';
           // Memorizes if the MEMORIZE_SPELLS CDOMObjectKey is set to true, OR

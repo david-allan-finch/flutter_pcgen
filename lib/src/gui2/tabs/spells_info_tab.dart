@@ -789,9 +789,6 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
     List<_SpellClass> charClasses,
   ) {
     if (character == null || dataset == null) return [];
-    Map<String, dynamic> data = {};
-    try { data = (character as dynamic).toJson() as Map<String, dynamic>; } catch (_) {}
-    final statScores = data['statScores'] as Map? ?? {};
 
     final result = <_ClassSlotEntry>[];
     for (final sc in charClasses) {
@@ -802,14 +799,10 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
       if (totalSlots.isEmpty) continue;
 
       final spellStat = cls.getSpellStat();
-      final statScore = (statScores[spellStat] as num?)?.toInt() ?? 10;
-      final statMod   = ((statScore - 10) / 2).floor().clamp(0, 10);
-
-      int cl = sc.level;
-      try {
-        final bonusCl = (character as dynamic).getCasterLevel(cls.getDisplayName()) as int?;
-        if (bonusCl != null && bonusCl > 0) cl = bonusCl;
-      } catch (_) {}
+      // FP-86 review N1/N2: the caster level and the DC are the facade's
+      // alone. A caster level of 0 (a Paladin 1-3) shows 0, as Java; the
+      // tab showed the class level. No stat rule of the tab's own.
+      final cl = (character as dynamic).getCasterLevel(cls.getKeyName()) as int;
 
       result.add(_ClassSlotEntry(
         className:   cls.getDisplayName(),
@@ -818,7 +811,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
         casterLevel: cl,
         // FP-86: the facade's DC, as Java (was the stored score's modifier,
         // clamped to 0..10, with no bonuses).
-        baseDc:      _baseDc(character, cls.getKeyName(), 10 + statMod),
+        baseDc:      (character as dynamic).getSpellSaveDC(0, cls.getKeyName()) as int,
       ));
     }
     return result;
@@ -1146,16 +1139,6 @@ class _InnateEntry {
   final String spell, timesPerDay, cl;
   const _InnateEntry(
       {required this.spell, required this.timesPerDay, required this.cl});
-}
-
-/// The DC of a level-0 spell of [classKey] from the facade (FP-86), or
-/// [fallback] for a character that has no such method.
-int _baseDc(dynamic character, String classKey, int fallback) {
-  try {
-    return (character as dynamic).getSpellSaveDC(0, classKey) as int;
-  } catch (_) {
-    return fallback;
-  }
 }
 
 class _ClassSlotEntry {

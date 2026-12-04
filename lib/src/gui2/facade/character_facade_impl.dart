@@ -249,14 +249,18 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final lvl = spellTableLevel(cls);
     if (lvl <= 0) return const [];
     final table = cls.getSpellsPerDayAt(lvl);
-    final statAbb = cls.getSpellStat().toUpperCase();
-    var mod = 0;
-    for (final s in ds.stats) {
-      if (s.getKeyName().toUpperCase() == statAbb || s.getAbb().toUpperCase() == statAbb) {
-        mod = getModTotal(s);
-      }
-    }
+    // FP-86 review F2: as Java's getCastForLevel, the stat for bonus spells
+    // is the score plus bonusStat (BONUS:STAT CAST.<stat>, BASESPELLSTAT,
+    // BASESPELLSTAT;CLASS=<class>), the same stat the DC uses.
+    final stat = _spellStatOf(cls);
+    final bonusStat = _spellStatBonus(cls, stat);
+    final mod = stat == null ? 0 : ((getEffectiveScore(stat) + bonusStat - 10) / 2).floor();
     int bonusSpells(int sl) => sl >= 1 && mod >= sl ? (mod - sl) ~/ 4 + 1 : 0;
+    // limitByStat: MAXLEVELSTAT=<stat> + bonusStat below the spell level
+    // gives only the SPELLCAST bonuses (a Wizard 5 with INT 12 casts no
+    // third-level spells). No limit when the game mode defines no such
+    // variable.
+    final maxLevelStat = stat == null ? null : _variableOrNull('MAXLEVELSTAT=${stat.getKeyName()}');
     // FP-86 (cause 4): BONUS:SPELLCAST and SPELLCASTMULT as Java's
     // getCastForLevel. Data writes `CLASS=Wizard;LEVEL=1`; Java's SpellCast
     // bonus reads it as `CLASS.Wizard;LEVEL.1`. A Ring of Wizardry's
@@ -288,11 +292,47 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         ownLevel, 'CLASS.ANY;LEVEL.$sl', 'CLASS.$key;LEVEL.ALL', 'CLASS.ANY;LEVEL.ALL',
         if (type.isNotEmpty) ...['TYPE.$type;LEVEL.$sl', 'TYPE.$type;LEVEL.ALL'],
       });
+      if (maxLevelStat != null && maxLevelStat + bonusStat < sl) {
+        out.add(cast);
+        continue;
+      }
       var mult = spellBonus('SPELLCASTMULT', {ownLevel, if (type.isNotEmpty) 'TYPE.$type;LEVEL.$sl'});
       if (mult < 1) mult = 1;
       out.add(cast + t * mult + bonusSpells(sl));
     }
     return out;
+  }
+
+  /// The PCStat of [cls]'s SPELLSTAT (by key or abbreviation), or null.
+  PCStat? _spellStatOf(PCClass cls) {
+    final ds = _dataset;
+    if (ds is! DataSet) return null;
+    final abb = cls.getSpellStat().toUpperCase();
+    if (abb.isEmpty) return null;
+    for (final s in ds.stats) {
+      if (s.getKeyName().toUpperCase() == abb || s.getAbb().toUpperCase() == abb) return s;
+    }
+    return null;
+  }
+
+  /// Java's bonusStat for [cls] (getCastForLevel, PCBaseSpellStatTerm-
+  /// Evaluator): BONUS:STAT to `CAST.<stat>`, `BASESPELLSTAT` and
+  /// `BASESPELLSTAT;CLASS=<class>`. Added to the score for both the bonus
+  /// spells and the DC (FP-86 review F2).
+  int _spellStatBonus(PCClass cls, PCStat? stat) =>
+      (stat == null ? 0 : _bonusAcc.totalInt('STAT', 'CAST.${stat.getKeyName()}')) +
+      _bonusAcc.totalInt('STAT', 'BASESPELLSTAT') +
+      _bonusAcc.totalInt('STAT', 'BASESPELLSTAT;CLASS=${cls.getKeyName()}');
+
+  /// The character variable [name] (case ignored), or null if it has none.
+  int? _variableOrNull(String name) {
+    final vars = _data['charVariables'];
+    if (vars is! Map) return null;
+    final want = name.toUpperCase();
+    for (final e in vars.entries) {
+      if (e.key.toString().toUpperCase() == want && e.value is num) return (e.value as num).toInt();
+    }
+    return null;
   }
 
   /// The level [cls]'s CAST and KNOWN tables are read at, as Java's
@@ -2233,24 +2273,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
     }
     if (cls == null) return 10 + spellLevel + _statModByAbb('INT');
-    var statAbb = cls.getSpellStat().toUpperCase();
-    if (statAbb.isEmpty) statAbb = 'INT';
-    PCStat? stat;
-    if (ds is DataSet) {
-      for (final s in ds.stats) {
-        if (s.getKeyName().toUpperCase() == statAbb || s.getAbb().toUpperCase() == statAbb) stat = s;
-      }
-    }
     final key = cls.getKeyName();
     int b(String cat, String target) => _bonusAcc.totalInt(cat, target);
-    int statMod;
-    if (stat == null) {
-      statMod = _statModByAbb(statAbb);
-    } else {
-      final score = getEffectiveScore(stat) +
-          b('STAT', 'BASESPELLSTAT') + b('STAT', 'BASESPELLSTAT;CLASS=$key') + b('STAT', 'CAST.${stat.getKeyName()}');
-      statMod = ((score - 10) / 2).floor();
-    }
+    final stat = _spellStatOf(cls);
+    final statMod = stat == null
+        ? _statModByAbb(cls.getSpellStat().isEmpty ? 'INT' : cls.getSpellStat())
+        : ((getEffectiveScore(stat) + _spellStatBonus(cls, stat) - 10) / 2).floor();
     var type = cls.getSpellType().trim();
     if (type.toUpperCase() == 'NONE') type = '';
     return 10 + spellLevel + statMod +
