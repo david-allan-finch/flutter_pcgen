@@ -43,6 +43,9 @@ CLASS:Bard\tHD:6\tTYPE:Base.PC
   'FILE_TEMPLATE': '''
 Spirit\tBONUS:STAT|CHA|4
 Spirit (One)\tVISIBLE:NO
+Spectre\tDEFINESTAT:NONSTAT|CON
+Living\tDEFINESTAT:STAT|CON
+Sturdy\tDEFINESTAT:MINVALUE|STR|3
 ''',
   'FILE_EQUIP': '''
 Circlet\tTYPE:Headgear\tCOST:10\tWT:1
@@ -222,6 +225,38 @@ void main() {
   test('a template line with CHOSENTEMPLATE is written back as read', () {
     final out = PCGCharacterIO.write(load(spirit)).split(RegExp(r'\r?\n'));
     expect(out.where((l) => l.startsWith('TEMPLATESAPPLIED:')).toList(), spirit);
+  });
+
+  // The Ghost companions: DEFINESTAT:NONSTAT|CON makes CON a non-ability
+  // (Java StatCalcFacet: 10, so +0; the export prints "*" and "+0").
+  // DEFINESTAT:STAT undoes it; MINVALUE bounds the total.
+  test('DEFINESTAT:NONSTAT makes a non-ability: 10, printed * and +0', () {
+    final c = load(const ['STAT:CON|SCORE:16', 'TEMPLATESAPPLIED:[NAME:Spectre]']);
+    final con = ds.stats.firstWhere((s) => s.getKeyName() == 'CON');
+    expect(c.getEffectiveScore(con), 10);
+    expect(c.getModTotal(con), 0);
+    final t = PcgenTokenContext(c, ds);
+    expect(t.pcstring('STAT.2'), '*');
+    expect(t.pcstring('STAT.2.MOD'), '+0');
+    expect(t.pcstring('STAT.2.ISNONABILITY'), 'Y');
+  });
+
+  test('DEFINESTAT:STAT undoes a NONSTAT', () {
+    final t = sheet(const [
+      'STAT:CON|SCORE:16',
+      'TEMPLATESAPPLIED:[NAME:Spectre]',
+      'TEMPLATESAPPLIED:[NAME:Living]',
+    ]);
+    expect(t.pcstring('STAT.2'), '16');
+    expect(t.pcstring('STAT.2.ISNONABILITY'), 'N');
+  });
+
+  test('DEFINESTAT:MINVALUE bounds the total', () {
+    final t = sheet(const [
+      'TEMPLATESAPPLIED:[NAME:Sturdy]',
+      'TEMPBONUS:TEMPLATE=Ability Damaged (Strength)|TBTARGET:PC|TBBONUS:STAT&pipe;STR&pipe;-9',
+    ]);
+    expect(t.pcstring('STAT.0'), '3'); // 10 - 9 = 1, at least 3
   });
 
   test('unequipped from "Equipped", the bonus goes', () {

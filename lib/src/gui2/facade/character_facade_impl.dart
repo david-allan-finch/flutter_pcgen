@@ -1282,8 +1282,27 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   int getEffectiveScore(PCStat stat) {
     final key = stat.getKeyName().toUpperCase();
     final accBonus = _bonusAcc.totalIntWithAll('STAT', key);
-    return getScoreBase(stat) + accBonus;
+    return _finalStat(key, getScoreBase(stat) + accBonus);
   }
+
+  /// FP-75: DEFINESTAT of the race, templates, abilities and items, from
+  /// the last rebuild. NONSTAT (not undone by a DEFINESTAT:STAT) makes the
+  /// stat a non-ability; MINVALUE / MAXVALUE bound the total.
+  Set<String> _nonAbilityStats = {};
+  Map<String, int> _statMinValue = {}, _statMaxValue = {};
+
+  /// Java StatCalcFacet.getTotalStatFor: a non-ability is 10; otherwise
+  /// the total, at most the lowest MAXVALUE and at least the highest MINVALUE.
+  int _finalStat(String key, int y) {
+    if (_nonAbilityStats.contains(key)) return 10;
+    final max = _statMaxValue[key], min = _statMinValue[key];
+    if (max != null && y > max) y = max;
+    if (min != null && y < min) y = min;
+    return y;
+  }
+
+  /// Whether [stat] is a non-ability (Java isNonAbility; FP-75).
+  bool isNonAbilityStat(PCStat stat) => _nonAbilityStats.contains(stat.getKeyName().toUpperCase());
 
   @override
   int getModTotal(PCStat stat) => ((getEffectiveScore(stat) - 10) / 2).floor();
@@ -1297,7 +1316,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   int getScoreNoTemp(PCStat stat) {
     final key = stat.getKeyName().toUpperCase();
     final bonus = _statBonusNoTemp[key] ?? _bonusAcc.totalIntWithAll('STAT', key);
-    return getScoreBase(stat) + bonus;
+    return _finalStat(key, getScoreBase(stat) + bonus);
   }
 
   /// The stat bonuses before temporary bonuses and without the equipment's,
@@ -1313,9 +1332,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   int getPartialScore(PCStat stat, {required bool useTemp, required bool useEquip}) {
     if (useEquip) return useTemp ? getEffectiveScore(stat) : getScoreNoTemp(stat);
     final key = stat.getKeyName().toUpperCase();
-    final noTemp = getScoreNoTemp(stat);
-    final noEquip = getScoreBase(stat) + (_statBonusNoTempNoEquip[key] ?? (noTemp - getScoreBase(stat)));
-    return useTemp ? noEquip + (getEffectiveScore(stat) - noTemp) : noEquip;
+    final all = _bonusAcc.totalIntWithAll('STAT', key);
+    final noTemp = _statBonusNoTemp[key] ?? all;
+    final noEquip = _statBonusNoTempNoEquip[key] ?? noTemp;
+    return _finalStat(key, getScoreBase(stat) + noEquip + (useTemp ? all - noTemp : 0));
   }
 
   // ---- Class levels ---------------------------------------------------------
@@ -2605,7 +2625,31 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final equipBonuses = Set<ParsedBonus>.identity();
 
     // Helper: collect ParsedBonus from any CDOMObject
+    // FP-75: DEFINESTAT of everything collected (Java's NonStatStatFacet,
+    // NonStatToStatFacet, StatMinValueFacet, StatMaxValueFacet).
+    final nonStat = <String>{}, statAgain = <String>{};
+    final minValue = <String, int>{}, maxValue = <String, int>{};
+    void defineStats(dynamic obj) {
+      try {
+        final list = (obj as dynamic)
+            .getSafeListFor(ListKey.getConstant<String>('DEFINESTAT_LIST')) as List?;
+        for (final d in list ?? const []) {
+          final parts = (d as String).split('|');
+          if (parts.length < 2) continue;
+          final kind = parts[0].trim().toUpperCase();
+          final stat = parts[1].trim().toUpperCase();
+          if (kind == 'NONSTAT') nonStat.add(stat);
+          if (kind == 'STAT') statAgain.add(stat);
+          final v = parts.length > 2 ? int.tryParse(parts[2].trim()) : null;
+          if (v == null) continue;
+          if (kind == 'MINVALUE' && (minValue[stat] == null || v > minValue[stat]!)) minValue[stat] = v;
+          if (kind == 'MAXVALUE' && (maxValue[stat] == null || v < maxValue[stat]!)) maxValue[stat] = v;
+        }
+      } catch (_) {}
+    }
+
     void collect(dynamic obj) {
+      defineStats(obj);
       try {
         final list = (obj as dynamic)
             .getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS')) as List?;
@@ -2864,6 +2908,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     } catch (_) {}
     // FP-75: left out of the NOTEMP stat columns (Java getPartialStatFor).
     final tempBonusSet = Set<ParsedBonus>.identity()..addAll(allBonuses.sublist(tempStart));
+    _nonAbilityStats = nonStat.difference(statAgain);
+    _statMinValue = minValue;
+    _statMaxValue = maxValue;
 
     // ---- Pass 1: Collect DEFINE variables from all active objects ----
     final charVars = <String, double>{};

@@ -523,6 +523,20 @@ class PcgenTokenContext extends FtlContext {
     if (idx == null || idx >= _statOrder.length) return '';
     final abb = _statOrder[idx];
     final dataset = _dataset;
+    // FP-75: a non-ability stat (DEFINESTAT:NONSTAT) prints "*" as its
+    // score and base and "+0" as its modifiers (Java StatToken).
+    if (dataset != null) {
+      try {
+        final stat = (dataset.stats as List).firstWhere((s) => s.getKeyName() == abb);
+        final non = _pc.isNonAbilityStat(stat);
+        final sub = parts[2].toUpperCase();
+        if (sub == 'ISNONABILITY') return non ? 'Y' : 'N';
+        if (non) {
+          if (sub == 'MOD' || sub == 'BASEMOD' || sub.startsWith('MOD.')) return '+0';
+          if (const {'SCORE', 'TOTAL', 'NOTEMP', 'NOEQUIP', 'NOTEMP.NOEQUIP', 'BASE'}.contains(sub)) return '*';
+        }
+      } catch (_) {}
+    }
     switch (parts[2]) {
       case 'NAME':    return abb;
       case 'ABB':     return abb;
