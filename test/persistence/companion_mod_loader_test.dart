@@ -54,7 +54,7 @@ void main() {
 
   test('a line with FOLLOWER, COPYMASTERBAB, HD and a BONUS is stored on the CompanionMod', () async {
     final r = await load('FOLLOWER:Druid,EmpyrealCompanion=4\tTYPE:Animal Companion\tCOPYMASTERBAB:MASTER'
-        '\tCOPYMASTERCHECK:MASTER\tCOPYMASTERHD:MASTER\tHD:2\tUSEMASTERSKILL:YES\tMASTERBONUSRACE:Elf|Human'
+        '\tCOPYMASTERCHECK:MASTER\tCOPYMASTERHP:MASTER\tHD:2\tUSEMASTERSKILL:YES\tMASTERBONUSRACE:Elf|Human'
         '\tRACETYPE:Magical Beast\tBONUS:STAT|STR,DEX|1\tDEFINE:MasterLevel|0\n');
     final m = r.mods.single;
     expect(m.getKeyName(), startsWith('COMPANIONMOD_'));

@@ -70,7 +70,12 @@ class CompanionModLoader extends SimpleLoader<CompanionMod> {
         if (context is LoadContext) context.getReferenceContext().register(mod); // Java importObject (a stub in the port)
       }
     }
-    if (!foundType) LoadDropReport.drop('COMPANIONMOD line without TYPE', tokens.isEmpty ? '' : dropTokenName(tokens.first));
+    // Java gives SOURCE lines (SOURCELONG, ...) to parseLine too; with no TYPE
+    // they go to the dummy object, which loses nothing. Any other line
+    // without a TYPE is lost (silently in Java), so it is reported here.
+    if (!foundType && tokens.isNotEmpty && !tokens.first.startsWith('SOURCE')) {
+      LoadDropReport.drop('COMPANIONMOD line without TYPE', dropTokenName(tokens.first));
+    }
     final source = CampaignSourceEntry(Campaign(), sourceUri.toString());
     for (final token in tokens) {
       final colon = token.indexOf(':');
@@ -137,7 +142,7 @@ class CompanionModLoader extends SimpleLoader<CompanionMod> {
       case 'COPYMASTERCHECK':
         mod.putString(StringKey.masterCheckFormula, value);
         return null;
-      case 'COPYMASTERHD':
+      case 'COPYMASTERHP':
         mod.putString(StringKey.masterHpFormula, value);
         return null;
       case 'HD':
