@@ -340,6 +340,27 @@ void main() {
     expect(n, greaterThan(3));
   });
 
+  test("the export's TOTAL has the ranks (SKILL.n and SKILLSIT.n), RANK as Java's float", () {
+    // FP-84 ac-check: no test failed when TOTAL left the ranks out.
+    final c = load(_armour);
+    final t = PcgenTokenContext(c, ds);
+    int at(String token) {
+      for (var i = 0; i < 20; i++) {
+        if (t.pcstring('$token.$i') == 'Listen') return i;
+      }
+      return -1;
+    }
+    final s = at('SKILL'), si = at('SKILLSIT');
+    expect(s, isNot(-1));
+    expect(si, isNot(-1));
+    // Listen: 7 ranks + WIS 10 (0) + racial 2.
+    expect(t.pcstring('SKILL.$s.TOTAL'), '9');
+    expect(t.pcstring('SKILL.$s.RANK'), '7.0');
+    expect(t.pcstring('SKILLSIT.$si.TOTAL'), '9');
+    expect(t.pcstring('SKILLSIT.$si.RANK'), '7.0');
+    expect(t.pcstring('SKILLSIT.$si.MOD'), '2');
+  });
+
   test('the rank caps are the game mode CSKILLMAX / CCSKILLMAX at the character level', () {
     final c = load();
     expect(c.getMaxClassSkillRank(), 6);
