@@ -52,7 +52,8 @@ void main() {
 
   /// A campaign keyed [key] (display name [name]) of [modes], whose one class
   /// file gives class [cls].
-  Campaign campaign(String key, {String? name, List<String> modes = const [_mode], String cls = 'Warrior'}) {
+  Campaign campaign(String key, {String? name, List<String> modes = const [_mode], String cls = 'Warrior',
+      bool loadProblem = false}) {
     final f = File(p.join(tmp.path, '${key.replaceAll(RegExp(r'\W'), '_')}.lst'))
       ..writeAsStringSync('CLASS:$cls\tHD:8\tTYPE:Base.PC\tBONUS:COMBAT|BASEAB|3|TYPE=Base');
     final c = Campaign()
@@ -63,6 +64,13 @@ void main() {
     }
     c.addToListFor(ListKey.getConstant<CampaignSourceEntry>('FILE_CLASS'),
         CampaignSourceEntry(c, f.uri.toString()));
+    if (loadProblem) {
+      // A .MOD of a race that does not exist: the load reports it (FP-57).
+      final r = File(p.join(tmp.path, '${key.replaceAll(RegExp(r'\W'), '_')}-races.lst'))
+        ..writeAsStringSync('Human\tSIZE:M\nNobody.MOD\tSIZE:S');
+      c.addToListFor(ListKey.getConstant<CampaignSourceEntry>('FILE_RACE'),
+          CampaignSourceEntry(c, r.uri.toString()));
+    }
     return c;
   }
 
@@ -190,6 +198,7 @@ void main() {
         {'gameMode': _mode, 'campaigns': 'Auditor Imaginary Sourcebook'}));
     await tester.pump();
     final c1 = currentCharacter.value as CharacterFacadeImpl;
+    expect(find.byKey(const Key('loading_sources_box')), findsNothing);
     expect(find.byKey(const Key('missing_sources_dialog')), findsOneWidget);
     expect(find.textContaining('Auditor Imaginary Sourcebook'), findsOneWidget);
     expect(find.textContaining('"Fallback RSRD" instead'), findsOneWidget);
@@ -197,6 +206,7 @@ void main() {
     await tester.tap(find.text('OK'));
     await tester.pump();
     expect(find.byKey(const Key('missing_sources_dialog')), findsNothing);
+    expect(find.byType(AlertDialog), findsNothing, reason: 'nothing is left open (FP-57)');
 
     // One of two installed: the user is told, and both are kept.
     await tester.runAsync(() => frame.openCharacterForTest(partial.path,
@@ -209,6 +219,62 @@ void main() {
     expect(campaignLines(CharacterFileIO.saveText(c2)), ['Campaign A', 'Missing Book']);
     await tester.tap(find.text('OK'));
     await tester.pump(const Duration(seconds: 1)); // the frame's start-up timer
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('FP-57: a missing source and a fallback whose load reports a '
+      'problem: the loading box closes, both dialogs show, and OK closes each',
+      (tester) async {
+    // Its own game mode, so the fallback is this campaign and not one an
+    // earlier test added to Globals.
+    final fallback = campaign('Problem RSRD', modes: [_mode, 'FP57'], loadProblem: true);
+    Globals.addCampaign(fallback);
+    late File imaginary;
+    await tester.runAsync(() async {
+      final base = CharacterFileIO.saveText(character(['X'], await load([fallback])));
+      imaginary = File(p.join(tmp.path, 'Imaginary.pcgft'))
+        ..writeAsStringSync(base.replaceFirst(RegExp(r'^CAMPAIGN:.*$', multiLine: true),
+            'CAMPAIGN:Auditor Imaginary Sourcebook'));
+    });
+    CharacterManager.getCharacters().clearContents();
+    addTearDown(() => CharacterManager.getCharacters().clearContents());
+    tester.view.physicalSize = const Size(1600, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final key = GlobalKey<PCGenFrameState>();
+    await tester.pumpWidget(MaterialApp(home: PCGenFrame(UIContext(), key: key)));
+    final frame = key.currentState!;
+    // The start list opens 300 ms after start; picking a character there
+    // closes it, then runs the open flow.
+    await tester.pump(const Duration(milliseconds: 400));
+    tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    await tester.runAsync(() => frame.openCharacterForTest(imaginary.path,
+        {'gameMode': 'FP57', 'campaigns': 'Auditor Imaginary Sourcebook'}));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    final box = find.byKey(const Key('loading_sources_box'));
+    final missing = find.byKey(const Key('missing_sources_dialog'));
+    final error = find.widgetWithText(AlertDialog, 'PCGen');
+    expect(box, findsNothing, reason: 'the loading box closes');
+    expect(missing, findsOneWidget);
+    expect(error, findsOneWidget);
+    expect(find.descendant(of: error, matching: find.textContaining('Nobody')), findsOneWidget);
+    expect(find.descendant(of: error, matching: find.textContaining('.MOD skipped')), findsOneWidget);
+    expect((currentCharacter.value as CharacterFacadeImpl).getBABInt(), 3);
+
+    await tester.tap(find.descendant(of: missing, matching: find.text('OK')));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500)); // the close animation
+    expect(missing, findsNothing);
+    expect(error, findsOneWidget, reason: 'OK closes only its own dialog');
+    await tester.tap(find.descendant(of: error, matching: find.text('OK')));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500)); // the close animation
+    expect(find.byType(AlertDialog), findsNothing, reason: 'nothing is left open');
+    expect(find.byType(PCGenFrame), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }
