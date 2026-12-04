@@ -827,8 +827,16 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
     int racial = 0;
     int other = 0;
     int levelGains = 0;
+    int total = 10;
+    int mod = 0;
+    bool nonAbility = false;
     if (statObj != null) {
-      try { base       = (character as dynamic).getScoreBase(statObj)      as int? ?? 10; } catch (_) {}
+      // FP-94 D1: every number from the facade, as Java's StatTableModel
+      // (base = getBaseStatFor, total and modifier from the facade).
+      try { base       = (character as dynamic).getBaseStatFor(statObj)    as int? ?? 10; } catch (_) {}
+      try { total      = (character as dynamic).getEffectiveScore(statObj) as int? ?? base; } catch (_) {}
+      try { mod        = (character as dynamic).getModTotal(statObj)       as int? ?? 0; } catch (_) {}
+      try { nonAbility = (character as dynamic).isNonAbilityStat(statObj)  as bool? ?? false; } catch (_) {}
       try { racial     = (character as dynamic).getScoreRaceBonus(statObj) as int? ?? 0;  } catch (_) {}
       try { other      = (character as dynamic).getScoreOtherBonus(statObj) as int? ?? 0; } catch (_) {}
       try { levelGains = (character as dynamic).getLevelStatGains(statObj) as int? ?? 0;  } catch (_) {}
@@ -836,9 +844,10 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
     // FP-75: as Java's Summary: Race = the race's own and RACIAL bonuses,
     // Other = the rest (items, templates, abilities); level gains are
     // already in the base score.
-    final effective = base + racial + other;
+    // A non-ability shows "*" (Java getScoreTotalString).
+    final effective = total;
+    final effStr = nonAbility ? '*' : '$effective';
     final otherStr = other == 0 ? '—' : (other > 0 ? '+$other' : '$other');
-    final mod = ((effective - 10) / 2).floor();
     final modStr = mod >= 0 ? '+$mod' : '$mod';
 
     final racialStr = racial == 0 ? '—' : (racial > 0 ? '+$racial' : '$racial');
@@ -893,16 +902,16 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 4),
           child: (racial == 0 && other == 0 && levelGains == 0)
-              ? Text('$effective', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12))
+              ? Text(effStr, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12))
               : Tooltip(
                   message: [
                     'Base: $base',
                     if (racial != 0) 'Race: ${racial > 0 ? "+$racial" : "$racial"}',
                     if (other != 0) 'Other: ${other > 0 ? "+$other" : "$other"}',
                     if (levelGains != 0) 'Raised at level-up: ${levelGains > 0 ? "+$levelGains" : "$levelGains"} (in Base)',
-                    'Total: $effective',
+                    'Total: $effStr',
                   ].join('\n'),
-                  child: Text('$effective',
+                  child: Text(effStr,
                       style: TextStyle(
                           fontWeight: FontWeight.bold, fontSize: 12,
                           color: effective > base ? Colors.blue.shade700 : Colors.orange.shade700)),

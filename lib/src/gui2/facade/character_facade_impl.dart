@@ -1258,14 +1258,16 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   @override
   int getScoreRaceBonus(PCStat stat) {
     final key = stat.getKeyName().toUpperCase();
+    if (_nonAbilityStats.contains(key)) return 0; // FP-94, as Java
     return (_statRaceBonus[key] ?? 0) + _bonusAcc.totalIntOfType('STAT', key, 'RACIAL');
   }
 
   /// Java getScoreOtherBonus (the Summary's Other column): total minus base
   /// minus the race column.
   @override
-  int getScoreOtherBonus(PCStat stat) =>
-      getEffectiveScore(stat) - getScoreBase(stat) - getScoreRaceBonus(stat);
+  int getScoreOtherBonus(PCStat stat) => isNonAbilityStat(stat)
+      ? 0 // FP-94, as Java
+      : getEffectiveScore(stat) - getBaseStatFor(stat) - getScoreRaceBonus(stat);
 
   /// Total stat gains from level-up ability score increases (PRESTAT in PCG).
   /// FP-75: history only, as Java's PCLevelInfo stat mods: the stored score
@@ -1291,24 +1293,86 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// FP-75: level-up gains are already in the base score (as Java).
   int getEffectiveScore(PCStat stat) {
     final key = stat.getKeyName().toUpperCase();
-    final accBonus = _bonusAcc.totalIntWithAll('STAT', key);
-    return _finalStat(key, getScoreBase(stat) + accBonus);
+    if (_nonAbilityStats.contains(key)) return 10;
+    // Java getTotalStatFor: a locked stat is its lock plus LOCKEDSTAT
+    // bonuses; otherwise the bounded base plus the STAT bonuses; both
+    // bounded again.
+    final lock = _statLock(key);
+    if (lock != null) {
+      return _bound(key, lock + _bonusAcc.totalIntWithAll('LOCKEDSTAT', key));
+    }
+    return _bound(key, getBaseStatFor(stat) + _bonusAcc.totalIntWithAll('STAT', key));
   }
 
-  /// FP-75: DEFINESTAT of the race, templates, abilities and items, from
-  /// the last rebuild. NONSTAT (not undone by a DEFINESTAT:STAT) makes the
-  /// stat a non-ability; MINVALUE / MAXVALUE bound the total.
+  /// FP-75/FP-94: DEFINESTAT of the race, templates, abilities, items and
+  /// companion mods, from the last rebuild. NONSTAT (not undone by a
+  /// DEFINESTAT:STAT) makes the stat a non-ability; LOCK (not undone by
+  /// UNLOCK) sets the base; MINVALUE / MAXVALUE bound base and total. The
+  /// values are formulas, worked out when asked (Java FormulaResolvingFacet).
   Set<String> _nonAbilityStats = {};
-  Map<String, int> _statMinValue = {}, _statMaxValue = {};
+  Set<String> _unlockedStats = {};
+  Map<String, List<String>> _statMinF = {}, _statMaxF = {}, _statLockF = {};
 
-  /// Java StatCalcFacet.getTotalStatFor: a non-ability is 10; otherwise
-  /// the total, at most the lowest MAXVALUE and at least the highest MINVALUE.
-  int _finalStat(String key, int y) {
-    if (_nonAbilityStats.contains(key)) return 10;
-    final max = _statMaxValue[key], min = _statMinValue[key];
+  /// A DEFINESTAT value: a number, a variable or a formula (FP-94 D2).
+  int? _statFormula(String f) {
+    final t = f.trim();
+    final n = num.tryParse(t);
+    if (n != null) return n.toInt();
+    try {
+      if (RegExp(r'^[A-Za-z_][A-Za-z0-9_.]*$').hasMatch(t)) return getVariable(t).toInt();
+      return FormulaEvaluator.evaluate(t, _buildFormulaCtx()).toInt();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// The highest ([highest]) or lowest value of [fs], or null.
+  int? _pick(List<String>? fs, {required bool highest}) {
+    int? out;
+    for (final f in fs ?? const <String>[]) {
+      final v = _statFormula(f);
+      if (v == null) continue;
+      if (out == null || (highest ? v > out : v < out)) out = v;
+    }
+    return out;
+  }
+
+  /// Java StatLockFacet.getLockedStat (the highest lock), unless unlocked.
+  int? _statLock(String key) =>
+      _unlockedStats.contains(key) ? null : _pick(_statLockF[key], highest: true);
+
+  /// At most the lowest MAXVALUE, at least the highest MINVALUE (Java
+  /// StatMaxValueFacet / StatMinValueFacet; min wins when they cross).
+  int _bound(String key, int y) {
+    final max = _pick(_statMaxF[key], highest: false);
+    final min = _pick(_statMinF[key], highest: true);
     if (max != null && y > max) y = max;
     if (min != null && y < min) y = min;
     return y;
+  }
+
+  /// Java StatCalcFacet.getBaseStatFor (FP-94 F1): 10 for a non-ability;
+  /// else the lock, or the BASE.x variable when not 0, or the stored score;
+  /// bounded by MINVALUE / MAXVALUE. Totals, partial scores, BASE,
+  /// BASEMOD and the Summary use it.
+  int getBaseStatFor(PCStat stat) {
+    final key = stat.getKeyName().toUpperCase();
+    if (_nonAbilityStats.contains(key)) return 10;
+    final lock = _statLock(key);
+    if (lock != null) return _bound(key, lock);
+    try {
+      final z = getVariable('BASE.$key').toInt();
+      if (z != 0) return _bound(key, z);
+    } catch (_) {}
+    return _bound(key, getScoreBase(stat));
+  }
+
+  /// Java getPartialStatFor(id, stat, bonus): the bounded base plus
+  /// [bonus], bounded again (a non-ability is 10).
+  int _partialStat(PCStat stat, int bonus) {
+    final key = stat.getKeyName().toUpperCase();
+    if (_nonAbilityStats.contains(key)) return 10;
+    return _bound(key, getBaseStatFor(stat) + bonus);
   }
 
   /// Whether [stat] is a non-ability (Java isNonAbility; FP-75).
@@ -1326,7 +1390,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   int getScoreNoTemp(PCStat stat) {
     final key = stat.getKeyName().toUpperCase();
     final bonus = _statBonusNoTemp[key] ?? _bonusAcc.totalIntWithAll('STAT', key);
-    return _finalStat(key, getScoreBase(stat) + bonus);
+    return _partialStat(stat, bonus);
   }
 
   /// The stat bonuses before temporary bonuses and without the equipment's,
@@ -1345,7 +1409,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final all = _bonusAcc.totalIntWithAll('STAT', key);
     final noTemp = _statBonusNoTemp[key] ?? all;
     final noEquip = _statBonusNoTempNoEquip[key] ?? noTemp;
-    return _finalStat(key, getScoreBase(stat) + noEquip + (useTemp ? all - noTemp : 0));
+    return _partialStat(stat, noEquip + (useTemp ? all - noTemp : 0));
   }
 
   // ---- Class levels ---------------------------------------------------------
@@ -2639,8 +2703,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // Helper: collect ParsedBonus from any CDOMObject
     // FP-75: DEFINESTAT of everything collected (Java's NonStatStatFacet,
     // NonStatToStatFacet, StatMinValueFacet, StatMaxValueFacet).
-    final nonStat = <String>{}, statAgain = <String>{};
-    final minValue = <String, int>{}, maxValue = <String, int>{};
+    final nonStat = <String>{}, statAgain = <String>{}, unlocked = <String>{};
+    final minF = <String, List<String>>{}, maxF = <String, List<String>>{}, lockF = <String, List<String>>{};
     void defineStats(dynamic obj) {
       try {
         final list = (obj as dynamic)
@@ -2652,10 +2716,14 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           final stat = parts[1].trim().toUpperCase();
           if (kind == 'NONSTAT') nonStat.add(stat);
           if (kind == 'STAT') statAgain.add(stat);
-          final v = parts.length > 2 ? int.tryParse(parts[2].trim()) : null;
-          if (v == null) continue;
-          if (kind == 'MINVALUE' && (minValue[stat] == null || v > minValue[stat]!)) minValue[stat] = v;
-          if (kind == 'MAXVALUE' && (maxValue[stat] == null || v < maxValue[stat]!)) maxValue[stat] = v;
+          if (kind == 'UNLOCK') unlocked.add(stat);
+          if (parts.length < 3) continue;
+          // FP-94 D2: the value is kept as a formula (StatCap, familiars'
+          // INT); the rest of the line after the stat is the formula.
+          final f = parts.sublist(2).join('|').trim();
+          if (f.isEmpty) continue;
+          final into = kind == 'MINVALUE' ? minF : kind == 'MAXVALUE' ? maxF : kind == 'LOCK' ? lockF : null;
+          (into?[stat] ??= <String>[])?.add(f);
         }
       } catch (_) {}
     }
@@ -2933,8 +3001,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // FP-75: left out of the NOTEMP stat columns (Java getPartialStatFor).
     final tempBonusSet = Set<ParsedBonus>.identity()..addAll(allBonuses.sublist(tempStart));
     _nonAbilityStats = nonStat.difference(statAgain);
-    _statMinValue = minValue;
-    _statMaxValue = maxValue;
+    _unlockedStats = unlocked;
+    _statMinF = minF;
+    _statMaxF = maxF;
+    _statLockF = lockF;
 
     // ---- Pass 1: Collect DEFINE variables from all active objects ----
     final charVars = <String, double>{};

@@ -575,7 +575,7 @@ class PcgenTokenContext extends FtlContext {
         if (dataset != null) {
           try {
             final stat = (dataset.stats as List).firstWhere((s) => s.getKeyName() == abb);
-            return _signed(((_pc.getScoreBase(stat) - 10) / 2).floor());
+            return _signed(((_pc.getBaseStatFor(stat) - 10) / 2).floor());
           } catch (_) {}
         }
         return '+0';
@@ -603,7 +603,7 @@ class PcgenTokenContext extends FtlContext {
         if (dataset != null) {
           try {
             final stat = (dataset.stats as List).firstWhere((s) => s.getKeyName() == abb);
-            return _pc.getScoreBase(stat).toString();
+            return _pc.getBaseStatFor(stat).toString();
           } catch (_) {}
         }
         return '10';
@@ -648,7 +648,7 @@ class PcgenTokenContext extends FtlContext {
         if (dataset != null) {
           try {
             final stat = (dataset.stats as List).firstWhere((s) => s.getKeyName() == abb);
-            return _pc.getScoreBase(stat).toString();
+            return _pc.getBaseStatFor(stat).toString();
           } catch (_) {}
         }
         // Approximate base = total score minus item/temp bonuses

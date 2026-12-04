@@ -15,6 +15,9 @@ import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/app_state.dart';
+import 'package:flutter_pcgen/src/gui2/tabs/summary_info_tab.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -46,6 +49,10 @@ Spirit (One)\tVISIBLE:NO
 Spectre\tDEFINESTAT:NONSTAT|CON
 Living\tDEFINESTAT:STAT|CON
 Sturdy\tDEFINESTAT:MINVALUE|STR|3
+Wee\tDEFINESTAT:MINVALUE|INT|6\tBONUS:STAT|INT|2
+Capped\tDEFINESTAT:MAXVALUE|STR|max(12,TL)
+Golem\tDEFINESTAT:LOCK|DEX|18
+Free\tDEFINESTAT:UNLOCK|DEX
 ''',
   'FILE_EQUIP': '''
 Circlet\tTYPE:Headgear\tCOST:10\tWT:1
@@ -305,6 +312,82 @@ void main() {
       'TEMPBONUS:TEMPLATE=Ability Damaged (Strength)|TBTARGET:PC|TBBONUS:STAT&pipe;STR&pipe;-9',
     ]);
     expect(t.pcstring('STAT.0'), '3'); // 10 - 9 = 1, at least 3
+  });
+
+  // FP-94 F1: MINVALUE / MAXVALUE bound the base first (Java
+  // getBaseStatFor), then the total. A familiar with INT 2, MINVALUE 6 and
+  // +2 is 8 in Java; bounding only the total gave 6.
+  test('MINVALUE bounds the base first, then the bonus is added', () {
+    final c = load(const ['STAT:INT|SCORE:2', 'TEMPLATESAPPLIED:[NAME:Wee]']);
+    final intStat = ds.stats.firstWhere((s) => s.getKeyName() == 'INT');
+    expect(c.getBaseStatFor(intStat), 6);
+    expect(c.getEffectiveScore(intStat), 8);
+    final t = PcgenTokenContext(c, ds);
+    expect(t.pcstring('STAT.3'), '8');
+    expect(t.pcstring('STAT.3.BASE'), '6');
+    expect(t.pcstring('STAT.3.BASEMOD'), '-2');
+    expect(t.pcstring('STAT.3.NOTEMP.NOEQUIP'), '8');
+    expect(c.getScoreOtherBonus(intStat), 2);
+  });
+
+  // FP-94 D2: a DEFINESTAT value is a formula (here max(12,TL), TL 4).
+  test('a DEFINESTAT formula is worked out', () {
+    final c = load(const ['STAT:STR|SCORE:15', 'TEMPLATESAPPLIED:[NAME:Capped]']);
+    final str = ds.stats.firstWhere((s) => s.getKeyName() == 'STR');
+    expect(c.getBaseStatFor(str), 12);
+    expect(c.getEffectiveScore(str), 12);
+  });
+
+  // FP-94: DEFINESTAT:LOCK sets the base (Java getBaseStatFor); UNLOCK
+  // undoes it.
+  test('DEFINESTAT:LOCK sets the base; UNLOCK undoes it', () {
+    final dex = ds.stats.firstWhere((s) => s.getKeyName() == 'DEX');
+    final locked = load(const ['TEMPLATESAPPLIED:[NAME:Golem]']);
+    expect(locked.getBaseStatFor(dex), 18);
+    expect(locked.getEffectiveScore(dex), 18);
+    final free = load(const ['TEMPLATESAPPLIED:[NAME:Golem]', 'TEMPLATESAPPLIED:[NAME:Free]']);
+    expect(free.getEffectiveScore(dex), 12);
+  });
+
+  // FP-94 D1: for a non-ability, Race and Other are 0 (Java).
+  test('a non-ability has Race and Other 0', () {
+    final c = load(const ['STAT:CON|SCORE:16', 'TEMPLATESAPPLIED:[NAME:Spectre]']);
+    final con = ds.stats.firstWhere((s) => s.getKeyName() == 'CON');
+    expect(c.getScoreRaceBonus(con), 0);
+    expect(c.getScoreOtherBonus(con), 0);
+    expect(c.getBaseStatFor(con), 10);
+  });
+
+  // FP-94 D1: the Summary takes base, total and modifier from the facade
+  // (Java StatTableModel); a non-ability shows "*" (it added base + race +
+  // other itself and showed 10). INT with MINVALUE 6 and +2: base 6, 8.
+  testWidgets("the Summary shows the facade's base and total (non-ability *)", (tester) async {
+    final c = load(const [
+      'STAT:CON|SCORE:16',
+      'STAT:INT|SCORE:2',
+      'TEMPLATESAPPLIED:[NAME:Spectre]',
+      'TEMPLATESAPPLIED:[NAME:Wee]',
+    ]);
+    loadedDataSet.value = ds;
+    currentCharacter.value = c;
+    addTearDown(() {
+      currentCharacter.value = null;
+      loadedDataSet.value = null;
+    });
+    tester.view.physicalSize = const Size(1600, 4000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: SummaryInfoTabWidget())));
+    await tester.pump();
+    final texts = [
+      for (final t in tester.widgetList<Text>(find.byType(Text))) t.data ?? '',
+    ];
+    expect(texts, contains('*'));
+    expect(texts, contains('8'));
+    final boxes = [
+      for (final t in tester.widgetList<TextField>(find.byType(TextField))) t.controller?.text ?? '',
+    ];
+    expect(boxes, contains('6')); // INT's base: bounded by MINVALUE
   });
 
   test('unequipped from "Equipped", the bonus goes', () {
