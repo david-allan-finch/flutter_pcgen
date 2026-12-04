@@ -69,6 +69,7 @@ void main() {
       final pf = await load('Pathfinder RPG Core Supplements', 'Pathfinder');
       make('PF Elf', pf, 'Elf');
       make('PF Dwarf', pf, 'Dwarf');
+      make('PF Halfling', pf, 'Halfling');
       final srd3 = await load('3.0 SRD Basics', '3e');
       make('3e Halfling', srd3, 'Halfling');
     });
@@ -89,6 +90,7 @@ void main() {
     expect(seen['PF Elf'], {'DEX': 2, 'INT': 2, 'CON': -2});
     expect(chains['PF Elf'], contains('Elf ~ Ability Scores'));
     expect(seen['PF Dwarf'], {'CON': 2, 'WIS': 2, 'CHA': -2});
+    expect(seen['PF Halfling'], {'DEX': 2, 'CHA': 2, 'STR': -2});
     expect(seen['3e Halfling'], {'STR': -2, 'DEX': 2});
 
     // FP-4: languages, and the racial traits granted.
