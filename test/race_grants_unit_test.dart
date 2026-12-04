@@ -1,0 +1,223 @@
+// FP-64 (review F1, F2, F3, N2; ac-check points 3 and 4): the race and
+// grant rules on a tiny data set made from LST text in a temp folder, with
+// no game mode and no real data. The same rules on the real 3.5 RSRD and
+// Pathfinder data are in test/compat/race_leftovers_compat_test.dart.
+//
+// The data set: three stats, a Dwarf-like race (size, speed, vision, a
+// racial stat change, languages, granted abilities), a Halfling-like race,
+// a stat that grants an Internal `Default` chain (as the RSRD stats do),
+// a subrace chosen as an Internal ability, a Wizard class, and feats whose
+// BONUS:VAR carry the PRE kinds the review named.
+import 'dart:io';
+
+import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/core/ability.dart';
+import 'package:flutter_pcgen/src/core/campaign.dart';
+import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/pc_class.dart';
+import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
+import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
+import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
+import 'package:flutter_pcgen/src/system/character_manager.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+
+const _mode = 'FP64U';
+
+class _QuietDelegate implements UIDelegate {
+  @override
+  dynamic noSuchMethod(Invocation i) => null;
+}
+
+const _files = <String, String>{
+  'FILE_STAT': '''
+Strength\tSORTKEY:1\tABB:STR\tKEY:STR\tSTATMOD:floor(SCORE/2)-5
+Constitution\tSORTKEY:2\tABB:CON\tKEY:CON\tSTATMOD:floor(SCORE/2)-5\tABILITY:Internal|AUTOMATIC|Default
+Charisma\tSORTKEY:3\tABB:CHA\tKEY:CHA\tSTATMOD:floor(SCORE/2)-5
+''',
+  'FILE_LANGUAGE': '''
+Common\tTYPE:Spoken
+Dwarven\tTYPE:Spoken
+Halfling\tTYPE:Spoken
+''',
+  'FILE_RACE': '''
+Stoutling\tSIZE:M\tMOVE:Walk,20\tVISION:Darkvision (60')\tBONUS:STAT|CON|2\tBONUS:STAT|CHA|-2\tAUTO:LANG|Common|Dwarven\tABILITY:Internal|AUTOMATIC|Stout Traits\tABILITY:Special Ability|AUTOMATIC|Stonesense\tABILITY:Special Ability|AUTOMATIC|Deep Sight|PREVARGTEQ:DeepSightOn,1
+Smallfolk\tSIZE:S\tMOVE:Walk,20\tAUTO:LANG|Common|Halfling
+Plainfolk\tSIZE:M\tMOVE:Walk,30\tAUTO:LANG|Common
+''',
+  'FILE_CLASS': '''
+CLASS:Wizard\tHD:4\tTYPE:Base.PC\tSPELLTYPE:Arcane
+''',
+  // No game mode is loaded, so the categories are defined here.
+  'FILE_ABILITY_CATEGORY': '''
+ABILITYCATEGORY:FEAT	VISIBLE:YES	EDITABLE:YES	EDITPOOL:YES	CATEGORY:FEAT
+ABILITYCATEGORY:Internal	VISIBLE:NO	EDITABLE:NO	EDITPOOL:NO	CATEGORY:Internal
+ABILITYCATEGORY:Special Ability	VISIBLE:NO	EDITABLE:NO	EDITPOOL:NO	CATEGORY:Special Ability
+''',
+  'FILE_ABILITY': '''
+Default\tCATEGORY:Internal\tVISIBLE:NO\tABILITY:Special Ability|AUTOMATIC|Keen Eyes\tBONUS:VAR|DefaultSeen|1
+Keen Eyes\tCATEGORY:Special Ability\tBONUS:VAR|KeenEyes|1
+Stout Traits\tCATEGORY:Internal\tBONUS:VAR|StoutTraits|1
+Stonesense\tCATEGORY:Special Ability\tBONUS:VAR|Stonesense|1
+Deep Sight\tCATEGORY:Special Ability\tBONUS:VAR|DeepSight|1
+Stoutling ~ Hill\tCATEGORY:Internal\tABILITY:Special Ability|AUTOMATIC|Hill Hardiness
+Hill Hardiness\tCATEGORY:Special Ability\tVISION:Low-Light\tBONUS:VAR|HillHardiness|1
+''',
+  'FILE_FEAT': '''
+Arcane Knack\tCATEGORY:FEAT\tBONUS:VAR|ArcaneKnack|1|PRECLASS:1,Wizard=1
+Stout Echo\tCATEGORY:FEAT\tBONUS:VAR|StoutEcho|1|PREABILITY:1,CATEGORY=Internal,Stout Traits
+Stone Echo\tCATEGORY:FEAT\tBONUS:VAR|StoneEcho|1|PREABILITY:1,CATEGORY=Special Ability,Stonesense
+''',
+};
+
+void main() {
+  late Directory tmp;
+  late DataSet ds;
+
+  setUpAll(() async {
+    tmp = Directory.systemTemp.createTempSync('fp64_unit_');
+    final c = Campaign()
+      ..setName('FP64 Unit')
+      ..setKeyName('FP64 Unit');
+    c.addToListFor(ListKey.getConstant<String>('GAMEMODES'), _mode);
+    var n = 0;
+    for (final e in _files.entries) {
+      final f = File(p.join(tmp.path, 'f${n++}.lst'))..writeAsStringSync(e.value);
+      c.addToListFor(ListKey.getConstant<CampaignSourceEntry>(e.key),
+          CampaignSourceEntry(c, f.uri.toString()));
+    }
+    final l = SourceFileLoader(_QuietDelegate(), [c], _mode);
+    await l.run();
+    ds = l.getDataSetFacade() as DataSet;
+  });
+  tearDownAll(() {
+    try {
+      tmp.deleteSync(recursive: true);
+    } on FileSystemException {/* a load may still hold a file */}
+  });
+
+  CharacterFacadeImpl make(String race,
+      {List<(String, String)> chosen = const [], int wizardLevels = 0}) {
+    final c = CharacterManager.createNewCharacter(null, ds) as CharacterFacadeImpl
+      ..restoreFromDataset(ds);
+    addTearDown(() => CharacterManager.closeCharacter(c));
+    for (final (cat, key) in chosen) {
+      c.addSelectedAbility(cat, key);
+    }
+    if (wizardLevels > 0) {
+      final wiz = ds.classes.firstWhere((x) => x.getKeyName() == 'Wizard');
+      c.addCharacterLevels(List<PCClass>.filled(wizardLevels, wiz));
+    }
+    c.setRace(ds.findRace(race)!);
+    c.rebuildBonuses(ds);
+    return c;
+  }
+
+  double v(CharacterFacadeImpl c, String name) =>
+      ((c.toJson()['charVariables'] as Map?)?[name] as num?)?.toDouble() ?? 0;
+  Set<String> keys(Iterable<Ability> l) => {for (final a in l) '${a.getCategory()}|${a.getKeyName()}'};
+
+  test('the data set loaded', () {
+    expect(ds.stats.map((s) => s.getAbb()), ['STR', 'CON', 'CHA']);
+    expect(ds.findRace('Stoutling'), isNotNull);
+    expect(ds.classes.map((x) => x.getKeyName()), contains('Wizard'));
+  });
+
+  group('review F1: BONUS:VAR PREs judged only where the context knows them', () {
+    test('a level-1 Wizard keeps a PRECLASS-gated VAR', () {
+      expect(v(make('Plainfolk', chosen: [('FEAT', 'Arcane Knack')], wizardLevels: 1), 'ArcaneKnack'), 1);
+    });
+    test('PREABILITY on an ability the race grants applies (Internal and shown)', () {
+      final c = make('Stoutling', chosen: [('FEAT', 'Stout Echo'), ('FEAT', 'Stone Echo')]);
+      expect(v(c, 'StoutEcho'), 1);
+      expect(v(c, 'StoneEcho'), 1);
+    });
+    test('PREABILITY still fails without the ability', () {
+      final c = make('Plainfolk', chosen: [('FEAT', 'Stout Echo')]);
+      expect(v(c, 'StoutEcho'), 0);
+    });
+  });
+
+  group('review F2: one walk for the bonuses and every reader', () {
+    test('the list the bonuses came from is the shown list', () {
+      final c = make('Stoutling', chosen: [('Internal', 'Stoutling ~ Hill')]);
+      expect(keys(c.bonusGrantedAbilitiesForTest), keys(c.getShownGrantedAbilities()));
+      expect(keys(c.getShownGrantedAbilities()),
+          containsAll(['Internal|Default', 'Special Ability|Keen Eyes', 'Internal|Stout Traits',
+              'Special Ability|Stonesense', 'Special Ability|Hill Hardiness']));
+    });
+    test("a stat's Default chain gives its bonuses (the RSRD stats grant Default)", () {
+      final c = make('Plainfolk');
+      expect(v(c, 'DefaultSeen'), 1);
+      expect(v(c, 'KeenEyes'), 1);
+    });
+    test('a grant its PREVAR hides is neither shown nor bonusing', () {
+      final c = make('Stoutling');
+      expect(keys(c.getShownGrantedAbilities()), isNot(contains('Special Ability|Deep Sight')));
+      expect(v(c, 'DeepSight'), 0);
+    });
+  });
+
+  test("ac-check 3: a chosen ability's grants give their bonuses (subrace)", () {
+    final c = make('Stoutling', chosen: [('Internal', 'Stoutling ~ Hill')]);
+    expect(v(c, 'HillHardiness'), 1);
+    expect(make('Stoutling').getShownGrantedAbilities().map((a) => a.getKeyName()),
+        isNot(contains('Hill Hardiness')));
+  });
+
+  test('review N2: no Internal ability among the AUTOMATIC export rows', () {
+    final c = make('Stoutling');
+    final tok = PcgenTokenContext(c, ds);
+    final names = <String>[];
+    for (var i = 0; i < 40; i++) {
+      final s = tok.pcstring('ABILITYALL.ANY.ALL.$i');
+      if (s.isEmpty) break;
+      names.add(s);
+    }
+    expect(names, containsAll(['Stonesense', 'Keen Eyes']));
+    expect(names, isNot(contains('Stout Traits')));
+    expect(names, isNot(contains('Default')));
+  });
+
+  group('ac-check 4: size, speed, vision, NOTEMP, languages', () {
+    test('size and speed come from the race', () {
+      final j = make('Smallfolk').toJson();
+      expect(j['raceSize'], 'S');
+      expect(j['raceSpeeds'], {'Walk': 20});
+      expect(make('Plainfolk').toJson()['raceSpeeds'], {'Walk': 30});
+    });
+    test("vision: the race's and a granted ability's", () {
+      expect(make('Stoutling').getVisionTypes(), contains("Darkvision (60')"));
+      expect(make('Stoutling', chosen: [('Internal', 'Stoutling ~ Hill')]).getVisionTypes(),
+          containsAll(["Darkvision (60')", 'Low-Light']));
+      expect(make('Plainfolk').getVisionTypes(), isEmpty);
+    });
+    test('NOTEMP carries the racial stat change', () {
+      final c = make('Stoutling');
+      final tok = PcgenTokenContext(c, ds);
+      String stat(String abb, String suffix) {
+        for (var i = 0; i < 8; i++) {
+          if (tok.pcstring('STAT.$i.NAME') == abb) return tok.pcstring('STAT.$i$suffix');
+        }
+        return '?';
+      }
+      // Base 10 each: the race gives CON +2 and CHA -2, and no temporary
+      // bonus, so NOTEMP is the total.
+      expect(stat('CON', '.NOTEMP'), '12');
+      expect(stat('CON', ''), '12');
+      expect(stat('CHA', '.NOTEMP'), '8');
+      expect(stat('STR', '.NOTEMP'), '10');
+    });
+    test("a new race drops the old race's languages", () {
+      final c = make('Stoutling');
+      expect(c.toJson()['languageKeys'], containsAll(['Common', 'Dwarven']));
+      c.setRace(ds.findRace('Smallfolk')!);
+      c.rebuildBonuses(ds);
+      final after = c.toJson()['languageKeys'] as List;
+      expect(after, isNot(contains('Dwarven')));
+      expect(after, containsAll(['Common', 'Halfling']));
+    });
+  });
+}

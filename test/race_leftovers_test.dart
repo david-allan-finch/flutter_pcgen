@@ -18,6 +18,22 @@ class _Vars implements PrereqContext {
 bool judge(String pre, Map<String, double> vars) =>
     ParsedPrereq.parse(pre)!.evaluate(_Vars(vars));
 
+/// Base size and age set only (FP-64 rework).
+class _Body implements PrereqContext {
+  _Body({this.baseSizeKey = 'M', this.ageSetIndex = 0, this.names = const {}});
+  @override
+  final String baseSizeKey;
+  @override
+  final int ageSetIndex;
+  final Map<String, int> names;
+  @override
+  int ageSetNamed(String name) => names[name] ?? -1;
+  @override
+  dynamic noSuchMethod(Invocation i) => null;
+}
+
+bool judgeBody(String pre, _Body ctx) => ParsedPrereq.parse(pre)!.evaluate(ctx);
+
 void main() {
   group('PREMULT parts that hold commas (3.5e Default: Low-Light Vision)', () {
     const lowLight = 'PREMULT:1,[PREVARGTEQ:LowLightRange,1],[PREVARGTEQ:HasLowlightVision,1]';
@@ -56,6 +72,39 @@ void main() {
     test('a number value as before', () {
       expect(judge('PREVARGTEQ:DarkvisionRange,1', {'DarkvisionRange': 60}), isTrue);
       expect(judge('PREVARGTEQ:DarkvisionRange,1', {}), isFalse);
+    });
+    test('review F3: a comma inside () or [] does not split a pair (Java ParsingSeparator)', () {
+      expect(ParsedPrereq.splitTopLevel('count("ABILITIES","CATEGORY=Special Ability","NAME=X"),3'),
+          ['count("ABILITIES","CATEGORY=Special Ability","NAME=X")', '3']);
+      expect(ParsedPrereq.splitTopLevel('A,[B,C],max(D,E),1'), ['A', '[B,C]', 'max(D,E)', '1']);
+      // One pair: the formula's value (looked up whole here) against 3.
+      const pre = 'PREVARLT:count("ABILITIES","NAME=X"),3';
+      expect(judge(pre, {'count("ABILITIES","NAME=X")': 1}), isTrue);
+      expect(judge(pre, {'count("ABILITIES","NAME=X")': 5}), isFalse);
+    });
+    test('review F3: an odd count passes (a STUB says so) rather than judging half', () {
+      expect(judge('PREVARGTEQ:A,1,B', {}), isTrue);
+    });
+  });
+
+  group('PREBASESIZE and PREAGESET (rework: Pathfinder Size Tracker and Age)', () {
+    test('base size by size order', () {
+      expect(judgeBody('PREBASESIZEEQ:M', _Body()), isTrue);
+      expect(judgeBody('PREBASESIZEEQ:S', _Body()), isFalse);
+      expect(judgeBody('PREBASESIZEEQ:S', _Body(baseSizeKey: 'S')), isTrue);
+      expect(judgeBody('PREBASESIZEGTEQ:M', _Body(baseSizeKey: 'L')), isTrue);
+      expect(judgeBody('PREBASESIZELT:M', _Body(baseSizeKey: 'L')), isFalse);
+    });
+    test('age set: PREAGESET is index >= the named set', () {
+      final names = {'Youth': 1, 'Adult': 2, 'Venerable': 5};
+      expect(judgeBody('PREAGESET:1,Adult', _Body(ageSetIndex: 2, names: names)), isTrue);
+      expect(judgeBody('PREAGESET:1,Venerable', _Body(ageSetIndex: 2, names: names)), isFalse);
+      expect(judgeBody('!PREAGESET:1,Venerable', _Body(ageSetIndex: 2, names: names)), isTrue);
+      expect(judgeBody('PREAGESETEQ:1,Youth', _Body(ageSetIndex: 1, names: names)), isTrue);
+    });
+    test('an age set name the bio set does not know fails, as Java (no bio set yet: FP-34)', () {
+      expect(judgeBody('PREAGESET:1,Youth', _Body()), isFalse);
+      expect(judgeBody('!PREAGESET:1,Old', _Body()), isTrue);
     });
   });
 
