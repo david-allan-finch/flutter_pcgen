@@ -2062,16 +2062,42 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   }
 
   /// Vision types from race (and eventually templates).
+  /// The character's senses, as Java's VISION output (FP-64): the VISION of
+  /// its race and of every ability it has from race and stats
+  /// ([getShownGrantedAbilities]), each range worked out ("Darkvision
+  /// (DarkvisionRange)" gives "Darkvision (60')"), the longest range kept per
+  /// kind, and a kind with no range by its name alone (Java Vision.toString).
   List<String> getVisionTypes() {
-    final result = <String>{};
+    final raw = <String>[];
     try {
       final race = _raceRef.get();
-      if (race != null) {
-        final visions = (race as dynamic).getVisionTypes() as List<String>? ?? [];
-        result.addAll(visions);
-      }
+      if (race != null) raw.addAll((race as dynamic).getVisionTypes() as List<String>? ?? []);
     } catch (_) {}
-    return result.toList();
+    for (final a in getShownGrantedAbilities()) {
+      raw.addAll(a.getSafeListFor<String>(ListKey.getConstant<String>('VISION_TYPES')));
+    }
+    final best = <String, int>{};
+    for (final v in raw) {
+      final m = RegExp(r"^(.*?)\s*\((.*)\)\s*$").firstMatch(v.trim());
+      final type = (m == null ? v : m.group(1)!).trim();
+      if (type.isEmpty) continue;
+      final dist = m == null ? 0 : _visionDistance(m.group(2)!);
+      best[type] = best.containsKey(type) ? (dist > best[type]! ? dist : best[type]!) : dist;
+    }
+    return [for (final e in best.entries) e.value > 0 ? "${e.key} (${e.value}')" : e.key];
+  }
+
+  /// A VISION range: a number ("60'"), a variable or a formula.
+  int _visionDistance(String formula) {
+    final f = formula.replaceAll("'", '').trim();
+    final n = num.tryParse(f);
+    if (n != null) return n.toInt();
+    if (RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$').hasMatch(f)) return getVariable(f).toInt();
+    try {
+      return FormulaEvaluator.evaluate(f, _buildFormulaCtx()).toInt();
+    } catch (_) {
+      return 0;
+    }
   }
 
   /// BAB as a plain integer (first attack only).
@@ -2825,19 +2851,86 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   /// One grant of [ability] counts when the PREs on its ABILITY: token pass,
   /// then the ability's own, each judged as [_judgeGrantPre] says.
-  static bool _grantQualifies(List<String> grantPres, Ability ability, PrereqContext ctx) {
+  static bool _grantQualifies(List<String> grantPres, Ability ability, PrereqContext ctx,
+      [bool Function(ParsedPrereq, PrereqContext) judge = _judgeGrantPre]) {
     for (final t in grantPres) {
       final pre = ParsedPrereq.parse(t);
-      if (pre != null && !_judgeGrantPre(pre, ctx)) return false;
+      if (pre != null && !judge(pre, ctx)) return false;
     }
     try {
       final own = ability.getSafeListFor(
           ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ'));
       for (final pre in own) {
-        if (!_judgeGrantPre(pre, ctx)) return false;
+        if (!judge(pre, ctx)) return false;
       }
     } catch (_) {}
     return true;
+  }
+
+  /// The PRE kinds judged when listing what a character has (FP-64): those
+  /// of a grant, and the variable ones, against the character's variables as
+  /// the bonus pass worked them out. The grant walk itself cannot judge
+  /// these: it feeds the bonus pass that computes the variables. So the 3.5e
+  /// `Default` ability's `Darkvision|PREVARGTEQ:DarkvisionRange,1` is shown
+  /// for a Dwarf (60) and not for a Human (0).
+  static const shownJudgedPreTypes = {
+    ...grantJudgedPreTypes,
+    'PREVAREQ', 'PREVARNE', 'PREVARNEQ', 'PREVARGTEQ', 'PREVARGT', 'PREVARLTEQ', 'PREVARLT',
+  };
+
+  static bool _judgeShownPre(ParsedPrereq pre, PrereqContext ctx) {
+    if (pre.type == 'PREMULT') {
+      // Judged only when every part is a judged kind; otherwise it passes,
+      // as an unjudged kind does.
+      final parts = RegExp(r'\[([^\]]*)\]').allMatches(pre.raw).map((m) => m.group(1)!).toList();
+      final subs = [for (final t in parts) ParsedPrereq.parse(t.trim())];
+      if (subs.isEmpty || subs.any((s) => s == null || !shownJudgedPreTypes.contains(s.type))) {
+        return true;
+      }
+      return pre.evaluate(ctx);
+    }
+    return !shownJudgedPreTypes.contains(pre.type) || pre.evaluate(ctx);
+  }
+
+  /// The character's variables, upper-case names (from the bonus pass).
+  Map<String, double> _variablesUpper() {
+    final vars = _data['charVariables'];
+    if (vars is! Map) return const {};
+    return {
+      for (final e in vars.entries)
+        if (e.value is num) e.key.toString().toUpperCase(): (e.value as num).toDouble()
+    };
+  }
+
+  /// The abilities the character has from its race and its stats (FP-64;
+  /// the RSRD's stats grant the Internal `Default`, which grants senses such
+  /// as Darkvision), each grant judged with [shownJudgedPreTypes], in walk
+  /// order, each ability once. For the abilities tab, the sheet's special
+  /// abilities and VISION. Chosen abilities are not in it.
+  List<Ability> getShownGrantedAbilities() {
+    final ds = _dataset;
+    if (ds is! DataSet) return const [];
+    final raceChain = getRaceGrantedAbilities();
+    final granted = <String, Set<String>>{};
+    for (final a in raceChain) {
+      (granted[a.getCategory()] ??= <String>{}).add(a.getKeyName());
+    }
+    final ctx = _grantCtxWith(ds, granted, variables: _variablesUpper());
+    final out = <Ability>[];
+    final seen = <String>{};
+    void walk(dynamic obj) {
+      for (final a in ds.autoGrantedAbilities(
+          obj, seen, (g, ab) => _grantQualifies(g, ab, ctx, _judgeShownPre))) {
+        out.add(a);
+        walk(a);
+      }
+    }
+    final race = _raceRef.get();
+    if (race != null) walk(race);
+    for (final s in ds.stats) {
+      walk(s);
+    }
+    return out;
   }
 
   /// FP-56: whether [skill]'s own PREs pass for this character (Java
@@ -2901,7 +2994,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return ctx;
   }
 
-  PrereqContext _grantCtxWith(DataSet dataset, Map<String, Set<String>> granted) {
+  PrereqContext _grantCtxWith(DataSet dataset, Map<String, Set<String>> granted,
+      {Map<String, double> variables = const {}}) {
     final selected = _data['selectedAbilities'] as Map? ?? {};
     final abilities = <String, List<String>>{
       for (final e in selected.entries)
@@ -2925,6 +3019,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           e.key.toString().toLowerCase(): (e.value as num?)?.toDouble() ?? 0.0
       },
       dataset: dataset,
+      variables: variables,
     );
   }
 
@@ -3039,6 +3134,7 @@ class _SimplePrereqCtxFacade implements PrereqContext {
     Map<String, String>? spellSubSchools,
     Map<String, String>? spellDescriptors,
     this.dataset,
+    this.variables = const {},
   })  : _statMods = statMods,
         _statScores = statScores,
         _selectedAbilities = selectedAbilities,
@@ -3054,9 +3150,15 @@ class _SimplePrereqCtxFacade implements PrereqContext {
     return _selectedAbilities[category] ?? [];
   }
 
+  /// The character's variables (upper-case names), for the PREVAR kinds a
+  /// shown-abilities walk judges (FP-64). Empty for the grant walk.
+  final Map<String, double> variables;
+
   @override
   double getVariable(String name) {
     final upper = name.toUpperCase();
+    final v = variables[upper];
+    if (v != null) return v;
     if (_statMods.containsKey(upper)) return _statMods[upper]!.toDouble();
     if (upper.endsWith('SCORE')) {
       final abb = upper.substring(0, upper.length - 5);
