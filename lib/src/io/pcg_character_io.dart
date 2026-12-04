@@ -382,26 +382,9 @@ class PCGCharacterIO {
     buf.writeln();
 
     // Spells
-    final knownSpells = data['knownSpells'] as List? ?? [];
     buf.writeln('# Character Spells Information');
-    if (knownSpells.isNotEmpty) {
-      // Group by class
-      final byClass = <String, List<Map>>{};
-      for (final spell in knownSpells) {
-        if (spell is! Map) continue;
-        final cls = spell['class'] as String? ?? primaryClass;
-        (byClass[cls] ??= []).add(spell);
-      }
-      for (final entry in byClass.entries) {
-        final cls = entry.key;
-        buf.writeln('SPELLBOOK:Known Spells|TYPE:0');
-        for (final spell in entry.value) {
-          final sName  = spell['name']  as String? ?? '';
-          final sLevel = spell['level'] as int?    ?? 0;
-          buf.writeln('SPELLNAME:$sName|TIMES:1|CLASS:$cls|BOOK:Known Spells'
-              '|SPELLLEVEL:$sLevel|SOURCE:[TYPE:CLASS|NAME:$cls]');
-        }
-      }
+    for (final l in spellLines(data, primaryClass)) {
+      buf.writeln(l);
     }
     raw('SPELLLIST');
     buf.writeln();
@@ -687,7 +670,10 @@ class PCGCharacterIO {
         case 'PORTRAIT':          data['portraitPath']      = EntityEncoder.decode(value); break;
         case 'PORTRAITTHUMBNAILRECT': data['portraitThumbnailRect'] = value; break;
         case 'SPELLBOOK':
-          break; // explicitly ignored
+          // FP-68: `SPELLBOOK:<name>|TYPE:<n>[|AUTOADDKNOWN:Y]`, kept as read
+          // (Java PCGVer2Creator.appendSpellBookLines).
+          ((data['spellBooks'] ??= <dynamic>[]) as List).add(value.trim());
+          break;
 
         case 'CHARACTERNAME':
         case 'NAME':
@@ -1367,37 +1353,127 @@ class PCGCharacterIO {
   }
 
   static void _readSpell(Map<String, dynamic> data, String value) {
-    // SPELLNAME:Fireball|TIMES:1|CLASS:Wizard|BOOK:Known Spells|SPELLLEVEL:3|SOURCE:[...]
-    final parts = value.split('|');
+    // SPELLNAME:Fireball|TIMES:1|CLASS:Wizard|BOOK:Known Spells|SPELLLEVEL:3
+    //   [|SPELLNUMPAGES:n][|FEATLIST:[FEAT:x|FEAT:y]]|SOURCE:[TYPE:CLASS|NAME:Wizard]
+    // FP-68: every field is kept, so the line is written back as Java wrote
+    // it (TIMES, the source, pages, metamagic feats).
+    var head = value;
+    var source = '';
+    final si = value.indexOf('|SOURCE:');
+    if (si >= 0) {
+      head = value.substring(0, si);
+      source = value.substring(si + 8);
+    }
+    var featList = '';
+    final fi = head.indexOf('|FEATLIST:');
+    if (fi >= 0) {
+      featList = head.substring(fi + 10);
+      head = head.substring(0, fi);
+    }
+    final parts = head.split('|');
     if (parts.isEmpty) return;
-    final spellName = parts[0].trim();
-    int level = 0;
-    String book = 'Class';
+    final spellName = EntityEncoder.decode(parts[0].trim());
+    int level = 0, times = 1, pages = 0;
+    String book = 'Known Spells';
     String spellClass = '';
     for (final p in parts.skip(1)) {
       final up = p.toUpperCase();
       if (up.startsWith('SPELLLEVEL:')) {
         level = int.tryParse(p.substring(11).trim()) ?? 0;
       } else if (up.startsWith('BOOK:')) {
-        book = p.substring(5).trim();
+        book = EntityEncoder.decode(p.substring(5).trim());
       } else if (up.startsWith('CLASS:')) {
-        spellClass = p.substring(6).trim();
+        spellClass = EntityEncoder.decode(p.substring(6).trim());
+      } else if (up.startsWith('TIMES:')) {
+        times = int.tryParse(p.substring(6).trim()) ?? 1;
+      } else if (up.startsWith('SPELLNUMPAGES:')) {
+        pages = int.tryParse(p.substring(14).trim()) ?? 0;
       }
     }
-    // "Prepared Spells" book → prepared list; anything else → known list.
-    final isPrepared = book.toLowerCase().contains('prepared');
-    final spell = {
+    final spell = <String, dynamic>{
       'name': spellName,
       'key': spellName.toLowerCase().replaceAll(' ', '_'),
       'level': level,
       if (spellClass.isNotEmpty) 'class': spellClass,
       'book': book,
+      'times': times,
+      if (pages > 0) 'pages': pages,
+      if (featList.isNotEmpty) 'featList': featList,
+      if (source.isNotEmpty) 'source': source,
     };
-    if (isPrepared) {
-      (data['preparedSpells'] as List).add(spell);
-    } else {
+    // The default book (Known Spells) is the known list; any other book
+    // (a Wizard's spellbook, a Cleric's "Prepared") is a prepared list.
+    if (book == defaultSpellBook) {
       (data['knownSpells'] as List).add(spell);
+    } else {
+      (data['preparedSpells'] as List).add(spell);
     }
+  }
+
+  /// Java's default spell book (Globals.getDefaultSpellBook, the game
+  /// mode's; "Known Spells" in every shipped mode).
+  static const defaultSpellBook = 'Known Spells';
+
+  /// The "# Character Spells Information" lines (FP-68, Java
+  /// PCGVer2Creator.appendSpellBookLines and appendSpellLines): the
+  /// SPELLBOOK lines as read (a prepared book used and not listed is added
+  /// as TYPE:2, Java's prepared list), then per class (in the order the
+  /// classes were taken) each spell in name order, its known line before
+  /// its book lines, with TIMES, SPELLLEVEL, pages, metamagic and SOURCE.
+  static List<String> spellLines(Map<String, dynamic> data, String primaryClass) {
+    final out = <String>[];
+    final books = [for (final b in (data['spellBooks'] as List? ?? const [])) b.toString()];
+    String bookName(String line) => line.contains('|') ? line.substring(0, line.indexOf('|')) : line;
+    final named = {for (final b in books) bookName(b)};
+    final spells = <Map>[
+      for (final s in (data['knownSpells'] as List? ?? const [])) if (s is Map) s,
+      for (final s in (data['preparedSpells'] as List? ?? const [])) if (s is Map) s,
+    ];
+    for (final s in spells) {
+      final b = s['book'] as String? ?? defaultSpellBook;
+      if (b != defaultSpellBook && b != 'Innate' && named.add(b)) books.add('$b|TYPE:2');
+    }
+    for (final b in books) {
+      out.add('SPELLBOOK:$b');
+    }
+    final classOrder = <String>[];
+    for (final l in (data['classLevels'] as List? ?? const [])) {
+      final k = l is Map ? l['classKey'] as String? ?? '' : '';
+      if (k.isNotEmpty && !classOrder.contains(k)) classOrder.add(k);
+    }
+    final byClass = <String, List<Map>>{};
+    for (final s in spells) {
+      final cls = s['class'] as String? ?? primaryClass;
+      (byClass[cls] ??= []).add(s);
+      if (!classOrder.contains(cls)) classOrder.add(cls);
+    }
+    for (final cls in classOrder) {
+      final list = byClass[cls];
+      if (list == null) continue;
+      final idx = [for (var i = 0; i < list.length; i++) i]
+        ..sort((a, b) {
+          final c = (list[a]['name'] as String? ?? '').toLowerCase()
+              .compareTo((list[b]['name'] as String? ?? '').toLowerCase());
+          if (c != 0) return c;
+          final ka = (list[a]['book'] ?? defaultSpellBook) == defaultSpellBook ? 0 : 1;
+          final kb = (list[b]['book'] ?? defaultSpellBook) == defaultSpellBook ? 0 : 1;
+          return ka != kb ? ka - kb : a - b;
+        });
+      for (final i in idx) {
+        final s = list[i];
+        final b = StringBuffer('SPELLNAME:${EntityEncoder.encode(s['name'] as String? ?? '')}'
+            '|TIMES:${s['times'] ?? 1}|CLASS:${EntityEncoder.encode(cls)}'
+            '|BOOK:${EntityEncoder.encode(s['book'] as String? ?? defaultSpellBook)}'
+            '|SPELLLEVEL:${s['level'] ?? 0}');
+        final pages = s['pages'] as int? ?? 0;
+        if (pages > 0) b.write('|SPELLNUMPAGES:$pages');
+        final feats = s['featList'] as String? ?? '';
+        if (feats.isNotEmpty) b.write('|FEATLIST:$feats');
+        b.write('|SOURCE:${s['source'] as String? ?? '[TYPE:CLASS|NAME:$cls]'}');
+        out.add(b.toString());
+      }
+    }
+    return out;
   }
 
   static void _readDomain(Map<String, dynamic> data, String value) {

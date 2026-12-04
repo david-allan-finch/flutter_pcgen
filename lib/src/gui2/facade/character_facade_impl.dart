@@ -2172,6 +2172,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   }
 
   /// The character's speeds (FP-68, Java MovementResultFacet):
+  /// 0. none at all when the race has no MOVE (Java's base movement);
   /// 1. the MOVE of the race, applied templates, classes taken and the
   ///    character's abilities (chosen and granted), the fastest per kind;
   /// 2. MOVECLONE (`Walk,Fly,*2`, `/2`, `+5`, `-10`) from the same objects;
@@ -2184,6 +2185,15 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   ///    HeavyArmor) of the race, a template, class or ability ignores it.
   /// The load from weight carried does not slow them yet (light).
   Map<String, int> getMovementValues() {
+    // Java adjustMoveRates: no race, or a race with no MOVE (its base
+    // movement), gives no movement at all, whatever else adds to it.
+    final race = _raceRef.get();
+    if (race == null) return {};
+    try {
+      if (((race as dynamic).getSafeListFor(ListKey.getConstant<String>('MOVE_SPEEDS')) as List).isEmpty) return {};
+    } catch (_) {
+      return {};
+    }
     final objs = _movementSources();
     final rates = <String, double>{};
     for (final o in objs) {

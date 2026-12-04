@@ -51,6 +51,7 @@ Halfling\tTYPE:Spoken
 Stoutling\tSIZE:M\tMOVE:Walk,20\tVISION:Darkvision (60')\tBONUS:STAT|CON|2\tBONUS:STAT|CHA|-2\tAUTO:LANG|Common|Dwarven\tABILITY:Internal|AUTOMATIC|Stout Traits\tABILITY:Special Ability|AUTOMATIC|Stonesense\tABILITY:Special Ability|AUTOMATIC|Deep Sight|PREVARGTEQ:DeepSightOn,1\tABILITY:FEAT|AUTOMATIC|Stout Endurance
 Smallfolk\tSIZE:S\tMOVE:Walk,20\tAUTO:LANG|Common|Halfling
 Plainfolk\tSIZE:M\tMOVE:Walk,30\tAUTO:LANG|Common
+Stillfolk\tSIZE:M\tAUTO:LANG|Common
 ''',
   'FILE_CLASS': '''
 CLASS:Wizard\tHD:4\tTYPE:Base.PC\tSPELLTYPE:Arcane\tBONUS:VAR|WizLvl|CL	DEFINE:WizLvl|0
@@ -209,6 +210,9 @@ void main() {
       final c = make('Plainfolk', chosen: [('FEAT', 'Crawl Add'), ('FEAT', 'Swim Pack')]);
       expect(c.getMovementValues().keys.toList(), ['Walk', 'Crawl', 'Swim']);
       expect(c.getMovementValues()['Crawl'], 5);
+    });
+    test('a race with no MOVE has no movement, even with a MOVEADD (Java base movement)', () {
+      expect(make('Stillfolk', chosen: [('FEAT', 'Crawl Add')]).getMovementValues(), isEmpty);
     });
     test('an ABILITY:...|TYPE=x grant gives every ability of that TYPE', () {
       final c = make('Plainfolk', chosen: [('FEAT', 'Swim Pack')]);
