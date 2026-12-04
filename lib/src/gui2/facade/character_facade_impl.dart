@@ -2147,7 +2147,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     if (dataset == null) return;
     _rebuildBonusesFrom(dataset, null);
     if (dataset is DataSet) {
-      final last = walkGrantedAbilities(dataset, judgeVariables: true);
+      final last = walkGrantedAbilities(dataset,
+          judgeVariables: true, stage1: _bonusGrantedAbilities);
       if (!_sameAbilities(last, _bonusGrantedAbilities)) _rebuildBonusesFrom(dataset, last);
       _shownGrantedCache = List.unmodifiable(last);
     }
@@ -2941,6 +2942,14 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// FP-65 gives the context the real values; this list then goes.
   static const grantJudgedPreTypes = {
     'PREABILITY', 'PREFEAT', 'PREFACT', 'PRERACE', 'PREALIGN', 'PRESKILL',
+    // FP-64: the race's size (Pathfinder's Size Tracker grants one
+    // `Base Size ~ X`) and the age set (Pathfinder's `Age` sets
+    // AgeProgression with BONUS:VAR on PREAGESET; unjudged, a new character
+    // was Venerable: INT, WIS, CHA +3, STR, DEX, CON -6).
+    'PREBASESIZEEQ', 'PREBASESIZENEQ', 'PREBASESIZELT', 'PREBASESIZELTEQ',
+    'PREBASESIZEGT', 'PREBASESIZEGTEQ',
+    'PREAGESET', 'PREAGESETEQ', 'PREAGESETNEQ', 'PREAGESETGT', 'PREAGESETGTEQ',
+    'PREAGESETLT', 'PREAGESETLTEQ',
   };
 
   static bool _judgeGrantPre(ParsedPrereq pre, PrereqContext ctx) =>
@@ -3075,12 +3084,16 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// [rebuildBonuses] takes its bonuses from this list and the readers read
   /// it through [getShownGrantedAbilities]. FP-74 adds the class grants here,
   /// in [_grantRoots] and this walk, not in another list.
-  List<Ability> walkGrantedAbilities(DataSet ds, {required bool judgeVariables}) {
+  ///
+  /// [stage1], when given, is stage 1's list (the bonus pass has just walked
+  /// it), so stage 2 does not walk it again.
+  List<Ability> walkGrantedAbilities(DataSet ds,
+      {required bool judgeVariables, List<Ability>? stage1}) {
     final PrereqContext ctx;
     final bool Function(ParsedPrereq, PrereqContext) judge;
     if (judgeVariables) {
       final granted = <String, Set<String>>{};
-      for (final a in walkGrantedAbilities(ds, judgeVariables: false)) {
+      for (final a in stage1 ?? walkGrantedAbilities(ds, judgeVariables: false)) {
         (granted[a.getCategory()] ??= <String>{}).add(a.getKeyName());
       }
       ctx = _grantCtxWith(ds, granted,
@@ -3224,7 +3237,14 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       dataset: dataset,
       variables: variables,
       knownSpellNamesLower: knownSpellNamesLower,
+      baseSizeKey: _raceBaseSize(),
     );
+  }
+
+  /// The race's size letter (FP-64), 'M' if none.
+  String _raceBaseSize() {
+    final s = _str('raceSize');
+    return s.isEmpty ? 'M' : s;
   }
 
   void _collectChainLanguages(
@@ -3283,19 +3303,26 @@ class _SimplePrereqCtxFacade implements PrereqContext {
   int countAbilitiesWithFact(String field, String value) {
     final ds = dataset;
     if (ds == null) return 0;
-    final want = '${field.toUpperCase()}|${value.toLowerCase()}';
-    var n = 0;
-    for (final e in _selectedAbilities.entries) {
-      for (final stored in e.value) {
-        final key = stored.contains('|') ? stored.substring(0, stored.indexOf('|')) : stored;
-        final a = ds.findAbility(e.key, key);
-        if (a == null) continue;
-        final facts = a.getSafeListFor<String>(ListKey.getConstant<String>('FACT_PAIRS'));
-        if (facts.any((f) => f.toLowerCase() == want.toLowerCase())) n++;
+    // FP-64: counted once per context (a walk asks for every racial trait).
+    final counts = _factCounts ??= () {
+      final m = <String, int>{};
+      for (final e in _selectedAbilities.entries) {
+        for (final stored in e.value) {
+          final key = stored.contains('|') ? stored.substring(0, stored.indexOf('|')) : stored;
+          final a = ds.findAbility(e.key, key);
+          if (a == null) continue;
+          final facts = a.getSafeListFor<String>(ListKey.getConstant<String>('FACT_PAIRS'));
+          for (final f in {for (final f in facts) f.toLowerCase()}) {
+            m[f] = (m[f] ?? 0) + 1;
+          }
+        }
       }
-    }
-    return n;
+      return m;
+    }();
+    return counts['${field.toUpperCase()}|${value.toLowerCase()}'.toLowerCase()] ?? 0;
   }
+
+  Map<String, int>? _factCounts;
 
   _SimplePrereqCtxFacade({
     required this.alignmentKey,
@@ -3311,6 +3338,7 @@ class _SimplePrereqCtxFacade implements PrereqContext {
     Map<String, String>? spellDescriptors,
     this.dataset,
     this.variables = const {},
+    this.baseSizeKey = 'M',
   })  : _statMods = statMods,
         _statScores = statScores,
         _selectedAbilities = selectedAbilities,
@@ -3359,6 +3387,16 @@ class _SimplePrereqCtxFacade implements PrereqContext {
   @override List<String> get templateKeys => const [];
   @override List<String> get weaponProficiencies => const [];
   @override String get sizeKey => 'M';
+  /// The race's size (FP-64), for the Size Tracker's PREBASESIZEEQ grants.
+  /// Java adds a template's SIZE; templates are not in this context yet.
+  @override final String baseSizeKey;
+  /// No bio set is loaded yet (FP-34), so, as Java does when the bio set
+  /// has no BASEAGE for the race, the age set index is 0 and no age set
+  /// name is known: PREAGESET:1,Youth fails, !PREAGESET passes. For a
+  /// character of age 0 (a new one) this is Java's answer with the bio set
+  /// too (the first set starts at age 0).
+  @override int get ageSetIndex => 0;
+  @override int ageSetNamed(String name) => -1;
 
   @override String spellSchoolFor(String spellName) =>
       _spellSchools[spellName.toLowerCase()] ?? '';

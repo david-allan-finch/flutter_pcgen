@@ -88,11 +88,21 @@ class ParsedPrereq {
       case 'PRERACETYPE':     result = _evalPreRaceType(ctx); break;
       case 'PRECHECK':
       case 'PRECHECKBASE':    result = _evalPreCheck(ctx); break;
-      case 'PREBASESIZEEQ':
-      case 'PREBASESIZELT':
-      case 'PREBASESIZELTEQ':
-      case 'PREBASESIZEGT':
-      case 'PREBASESIZEGTEQ': result = true; break;
+      // FP-64: base size as Java's PreBaseSizeTester (the race's size).
+      case 'PREBASESIZEEQ':   result = _evalPreBaseSize(ctx, (a, b) => a == b); break;
+      case 'PREBASESIZENEQ':  result = _evalPreBaseSize(ctx, (a, b) => a != b); break;
+      case 'PREBASESIZELT':   result = _evalPreBaseSize(ctx, (a, b) => a < b);  break;
+      case 'PREBASESIZELTEQ': result = _evalPreBaseSize(ctx, (a, b) => a <= b); break;
+      case 'PREBASESIZEGT':   result = _evalPreBaseSize(ctx, (a, b) => a > b);  break;
+      case 'PREBASESIZEGTEQ': result = _evalPreBaseSize(ctx, (a, b) => a >= b); break;
+      // FP-64: age set as Java's PreAgeSetTester (PREAGESET is GTEQ).
+      case 'PREAGESET':
+      case 'PREAGESETGTEQ':   result = _evalPreAgeSet(ctx, (a, b) => a >= b); break;
+      case 'PREAGESETEQ':     result = _evalPreAgeSet(ctx, (a, b) => a == b); break;
+      case 'PREAGESETNEQ':    result = _evalPreAgeSet(ctx, (a, b) => a != b); break;
+      case 'PREAGESETGT':     result = _evalPreAgeSet(ctx, (a, b) => a > b);  break;
+      case 'PREAGESETLT':     result = _evalPreAgeSet(ctx, (a, b) => a < b);  break;
+      case 'PREAGESETLTEQ':   result = _evalPreAgeSet(ctx, (a, b) => a <= b); break;
       case 'PRERULE':         result = _evalPreRule(ctx); break;
       case 'PREHD':           result = _evalPreHD(ctx);          break;
       case 'PREHP':           result = _evalPreHP(ctx);          break;
@@ -128,7 +138,6 @@ class ParsedPrereq {
       case 'PREEQUIP':
       case 'PREREGION':
       case 'PRESUBCLASS':
-      case 'PREAGESET':
       case 'PRETEXT':         result = true; break;
       default:                result = true; break;
     }
@@ -473,6 +482,22 @@ class ParsedPrereq {
   bool _evalPreSize(PrereqContext ctx, bool Function(String, String) op) =>
       op(ctx.sizeKey, raw.trim());
 
+  /// PREBASESIZEx:S (FP-64): the character's base size against S, by size
+  /// order (Java PreBaseSizeTester).
+  bool _evalPreBaseSize(PrereqContext ctx, bool Function(int, int) op) =>
+      op(_sizeOrdinal(ctx.baseSizeKey), _sizeOrdinal(raw.trim()));
+
+  /// PREAGESETx:N,Name (FP-64, Java PreAgeSetTester): the character's age
+  /// set index against the named set's index. A name the bio set does not
+  /// know fails, as Java's PrerequisiteException does.
+  bool _evalPreAgeSet(PrereqContext ctx, bool Function(int, int) op) {
+    final parts = raw.split(',');
+    final key = (parts.length >= 2 ? parts.sublist(1).join(',') : raw).trim();
+    final want = int.tryParse(key) ?? ctx.ageSetNamed(key);
+    if (want < 0) return false;
+    return op(ctx.ageSetIndex, want);
+  }
+
   bool _evalPreRaceType(PrereqContext ctx) {
     final parts = raw.split(',');
     if (parts.length < 2) return true;
@@ -707,6 +732,13 @@ abstract class PrereqContext {
   List<String> get templateKeys;
   List<String> get weaponProficiencies;
   String get sizeKey; // e.g. 'M', 'S', 'L'
+  /// The base size (the race's, before size bonuses), for PREBASESIZE*.
+  String get baseSizeKey;
+  /// The index of the character's age set, for PREAGESET (Java
+  /// AgeSetFacet.getAgeSetIndex); 0 when the bio set does not say.
+  int get ageSetIndex;
+  /// The index of the age set called [name], or -1 if unknown.
+  int ageSetNamed(String name);
 
   /// The TYPEs of ability [key] (in [category] if given), for PREABILITY's
   /// TYPE.x entries (FP-21). Empty when unknown.

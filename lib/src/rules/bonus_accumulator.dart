@@ -298,6 +298,9 @@ class _PrereqCtx implements PrereqContext {
   @override List<String> get templateKeys => const [];
   @override List<String> get weaponProficiencies => const [];
   @override String get sizeKey => 'M';
+  @override String get baseSizeKey => sizeKey;
+  @override int get ageSetIndex => 0;
+  @override int ageSetNamed(String name) => -1;
   @override Set<String> get knownSpellNamesLower => const {};
   @override String spellSchoolFor(String spellName) => '';
   @override String spellSubSchoolFor(String spellName) => '';
