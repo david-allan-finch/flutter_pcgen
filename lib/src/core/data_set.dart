@@ -174,24 +174,55 @@ class DataSet {
   /// each looked up in its own category (`<category>|<key>` entries of
   /// AUTO_ABILITY_REFS, generic_loader). Missing ones are skipped.
   /// [seen] (of those entries) stops a chain that loops.
-  List<Ability> autoGrantedAbilities(dynamic obj, [Set<String>? seen]) {
+  ///
+  /// FP-21: with [qualifies], a grant is taken only when it returns true for
+  /// the grant's own PRE tokens (from the ABILITY: line) and the ability, as
+  /// Java applies a grant only when its prerequisites pass. A grant that does
+  /// not qualify is not marked as [seen], so another path may still grant it.
+  List<Ability> autoGrantedAbilities(dynamic obj, [Set<String>? seen,
+      bool Function(List<String> grantPres, Ability ability)? qualifies]) {
     final out = <Ability>[];
     List? refs;
+    List? presList;
     try {
       refs = (obj as dynamic).getSafeListFor(
           ListKey.getConstant<String>('AUTO_ABILITY_REFS')) as List?;
+      presList = (obj as dynamic).getSafeListFor(
+          ListKey.getConstant<String>('AUTO_ABILITY_REF_PRES')) as List?;
     } catch (_) {
       return out;
     }
+    final presOf = <String, List<String>>{};
+    for (final e in presList ?? const []) {
+      if (e is! String) continue;
+      final parts = e.split('\t');
+      presOf[parts.first] = parts.skip(1).toList();
+    }
     for (final ref in refs ?? const []) {
       if (ref is! String) continue;
-      if (seen != null && !seen.add(ref)) continue;
+      if (seen != null && seen.contains(ref)) continue;
       final sep = ref.indexOf('|');
       if (sep < 0) continue;
       final a = findAbility(ref.substring(0, sep), ref.substring(sep + 1));
-      if (a != null) out.add(a);
+      if (a == null) continue;
+      if (qualifies != null && !qualifies(presOf[ref] ?? const [], a)) continue;
+      seen?.add(ref);
+      out.add(a);
     }
     return out;
+  }
+
+  /// The TYPEs of ability [key] (in [category], else in any category), for
+  /// PREABILITY's TYPE.x entries (FP-21).
+  List<String> abilityTypes(String key, [String? category]) {
+    Ability? a;
+    if (category != null) {
+      a = findAbility(category, key);
+    } else {
+      final lower = key.toLowerCase();
+      a = getAllAbilities().where((x) => x.getKeyName().toLowerCase() == lower).firstOrNull;
+    }
+    return a?.getTypes() ?? const [];
   }
 
   // Lookup helpers

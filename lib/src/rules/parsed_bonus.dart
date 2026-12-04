@@ -187,11 +187,15 @@ class ParsedPrereq {
     final needed = int.tryParse(parts[0].trim()) ?? 1;
     String? category;
     final names = <String>[];
+    final types = <String>[];
     for (int i = 1; i < parts.length; i++) {
       final p = parts[i].trim();
       if (p.toUpperCase().startsWith('CATEGORY=')) {
         category = p.substring(9);
-      } else if (!p.toUpperCase().startsWith('TYPE.')) {
+      } else if (p.toUpperCase().startsWith('TYPE.') || p.toUpperCase().startsWith('TYPE=')) {
+        // FP-21: an ability of this TYPE counts (Java's PREABILITY TYPE.x).
+        types.add(p.substring(5).toLowerCase());
+      } else {
         names.add(p.toLowerCase());
       }
     }
@@ -206,6 +210,12 @@ class ParsedPrereq {
           baseKey.startsWith(n) ||
           n.startsWith(baseKey))) {
         matched++;
+      } else if (types.isNotEmpty) {
+        final base = storedKey.contains('|')
+            ? storedKey.substring(0, storedKey.indexOf('|'))
+            : storedKey;
+        final have = ctx.abilityTypes(base, category).map((t) => t.toLowerCase());
+        if (have.any(types.contains)) matched++;
       }
     }
     return matched >= needed;
@@ -612,6 +622,10 @@ abstract class PrereqContext {
   List<String> get templateKeys;
   List<String> get weaponProficiencies;
   String get sizeKey; // e.g. 'M', 'S', 'L'
+
+  /// The TYPEs of ability [key] (in [category] if given), for PREABILITY's
+  /// TYPE.x entries (FP-21). Empty when unknown.
+  List<String> abilityTypes(String key, [String? category]) => const [];
 
   /// Character type for PRECHARACTERTYPE evaluation (e.g. 'PC', 'NPC', 'Monster').
   String get characterType => 'PC';

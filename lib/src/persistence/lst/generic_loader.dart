@@ -488,18 +488,36 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           final abParts = value.split('|');
           if (abParts.length >= 3 &&
               abParts[1].trim().toUpperCase() == 'AUTOMATIC') {
-            final rawName = abParts[2].trim();
-            // Strip any leading conditional prefix (e.g. name starts with '!')
-            if (rawName.isNotEmpty && !rawName.startsWith('!') &&
-                !rawName.startsWith('PRE')) {
+            // FP-21: as Java's ABILITY token, every name on the line is
+            // granted, and the PRE tokens at its end are the grant's
+            // condition (e.g. "Elf ~ High|!PREABILITY:1,...,TYPE.AltSubraceChoice").
+            final names = <String>[];
+            final pres = <String>[];
+            for (final part in abParts.skip(2)) {
+              final t = part.trim();
+              if (t.isEmpty) continue;
+              if (t.startsWith('PRE') || t.startsWith('!PRE')) {
+                pres.add(t);
+              } else if (!t.startsWith('!') && !t.startsWith('%') &&
+                  t.toUpperCase() != 'CLEAR') {
+                names.add(t);
+              }
+            }
+            for (final rawName in names) {
               try {
                 obj.addToListFor(
                   ListKey.getConstant<String>('AUTO_ABILITIES'), rawName);
                 // The same grant with its category ("<category>|<key>"), so
                 // it is looked up in that category (DataSet.autoGrantedAbilities).
+                final ref = '${abParts[0].trim()}|$rawName';
                 obj.addToListFor(
-                  ListKey.getConstant<String>('AUTO_ABILITY_REFS'),
-                  '${abParts[0].trim()}|$rawName');
+                  ListKey.getConstant<String>('AUTO_ABILITY_REFS'), ref);
+                // Its PREs: "<category>|<key>" then each PRE, tab-separated.
+                if (pres.isNotEmpty) {
+                  obj.addToListFor(
+                    ListKey.getConstant<String>('AUTO_ABILITY_REF_PRES'),
+                    [ref, ...pres].join('\t'));
+                }
               } catch (_) {}
             }
           }

@@ -202,14 +202,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   @override
   void setRace(Object race) {
     _data['raceKey'] = (race as dynamic).getKeyName() as String? ?? '';
-    _data.remove('racialStatBonuses'); // invalidate cache
     _raceRef.set(race);
     _applyRaceTraits(race);
-    // Cache racial bonuses immediately so stat display updates even before the
-    // first full rebuildBonuses (e.g. when _dataset is already set).
-    if (_dataset != null) {
-      _cacheRacialBonuses(race, _dataset);
-    }
     _rebuild();
     notifyListeners();
   }
@@ -1619,7 +1613,6 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         final race = (dataset as dynamic).findRace(raceKey);
         if (race != null) {
           _raceRef.set(race);
-          _cacheRacialBonuses(race, dataset);
           // Restore size/speed/language data without re-adding duplicate languages
           // (they're already in _data from the saved PCG file)
           try {
@@ -1801,42 +1794,6 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     equipmentChanged();
   }
 
-  /// Walk the automatic-ability chain of [obj] (race or ability) and accumulate
-  /// all STAT_BONUS values into [_data]['racialStatBonuses'].
-  void _cacheRacialBonuses(dynamic obj, dynamic dataset, [Set<String>? seen]) {
-    seen ??= {};
-
-    // Collect direct STAT_BONUS entries on this object.
-    try {
-      final bonusList = (obj as dynamic)
-          .getSafeListFor(ListKey.getConstant<String>('STAT_BONUS')) as List?;
-      if (bonusList != null) {
-        final cache = (_data['racialStatBonuses'] ??= <String, int>{}) as Map;
-        for (final b in bonusList) {
-          if (b is String) {
-            final idx = b.indexOf(':');
-            if (idx > 0) {
-              final stat  = b.substring(0, idx).toUpperCase();
-              final bonus = int.tryParse(b.substring(idx + 1)) ?? 0;
-              cache[stat] = (cache[stat] as int? ?? 0) + bonus;
-            }
-          }
-        }
-      }
-    } catch (_) {}
-
-    // Recurse into AUTO_ABILITIES.
-    try {
-      if (dataset is DataSet) {
-        for (final ability in dataset.autoGrantedAbilities(obj, seen)) {
-          try {
-            _cacheRacialBonuses(ability, dataset, seen);
-          } catch (_) {}
-        }
-      }
-    } catch (_) {}
-  }
-
   /// Whether the named variable is defined (DEFINE or BONUS:VAR), whatever
   /// its value; Java PlayerCharacter.hasVariable (FP-9 review).
   bool hasVariable(String name) {
@@ -1940,7 +1897,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     } catch (_) {}
     try {
       if (dataset is DataSet) {
-        for (final ability in dataset.autoGrantedAbilities(obj, seen)) {
+        for (final ability in _grantedAbilities(obj, dataset, seen)) {
           _collectChainWeaponProfs(ability, dataset, out, seen);
         }
       }
@@ -2062,7 +2019,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     } catch (_) {}
     try {
       if (dataset is DataSet) {
-        for (final ability in dataset.autoGrantedAbilities(obj, seen)) {
+        for (final ability in _grantedAbilities(obj, dataset, seen)) {
           _collectChainInnateSpells(ability, dataset, out, seen);
         }
       }
@@ -2095,7 +2052,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     } catch (_) {}
     try {
       if (dataset is DataSet) {
-        for (final ability in dataset.autoGrantedAbilities(obj, seen)) {
+        for (final ability in _grantedAbilities(obj, dataset, seen)) {
           _collectChainNaturalAttacks(ability, dataset, out, seen);
         }
       }
@@ -2163,7 +2120,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     }
 
     // Also walk AUTO_ABILITIES chain for race (racial abilities with bonuses)
-    _collectAbilityChainBonuses(raceObj, dataset, allBonuses, {});
+    final chainAbilities = <Ability>{};
+    _collectAbilityChainBonuses(raceObj, dataset, allBonuses, {}, chainAbilities);
 
     // Class objects — evaluated per-class so classlevel() returns the right value.
     // We don't collect class bonuses into allBonuses (which uses a single context);
@@ -2214,7 +2172,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         for (final key in keys) {
           // Exact stored key, as before ("Key|Choice" entries do not match).
           final ab = dataset is DataSet ? dataset.findAbility(cat as String, key) : null;
-          if (ab != null) collect(ab);
+          // FP-21: one the race's chain already granted is not counted twice.
+          if (ab != null && !chainAbilities.contains(ab)) collect(ab);
         }
       }
     } catch (_) {}
@@ -2814,39 +2773,75 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     }
   }
 
+  /// The abilities [obj] grants to this character (FP-21): each grant only
+  /// when the PRE tokens on its ABILITY: line pass, and the ability's own
+  /// prerequisites, as Java applies a grant. [seen] stops loops.
+  List<Ability> _grantedAbilities(dynamic obj, dynamic dataset, Set<String> seen) {
+    if (dataset is! DataSet) return const [];
+    final ctx = _grantPrereqCtx(dataset);
+    return dataset.autoGrantedAbilities(obj, seen, (grantPres, ability) {
+      for (final t in grantPres) {
+        final pre = ParsedPrereq.parse(t);
+        if (pre != null && !pre.evaluate(ctx)) return false;
+      }
+      try {
+        final own = ability.getSafeListFor(
+            ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ'));
+        for (final pre in own) {
+          if (!pre.evaluate(ctx)) return false;
+        }
+      } catch (_) {}
+      return true;
+    });
+  }
+
+  /// What a granted ability's PREs are checked against: the character's
+  /// race, alignment, level, chosen abilities (with their TYPEs) and skill
+  /// ranks. Stats are not known yet while the bonuses are collected.
+  PrereqContext _grantPrereqCtx(DataSet dataset) {
+    final selected = _data['selectedAbilities'] as Map? ?? {};
+    return _SimplePrereqCtxFacade(
+      alignmentKey: _str('alignmentKey'),
+      raceKey: _str('raceKey'),
+      totalLevel: (_data['classLevels'] as List?)?.length ?? 0,
+      statMods: const {},
+      statScores: const {},
+      selectedAbilities: {
+        for (final e in selected.entries)
+          e.key.toString(): (e.value as List?)?.cast<String>() ?? []
+      },
+      skillRanks: {
+        for (final e in ((_data['skillRanks'] as Map?) ?? {}).entries)
+          e.key.toString().toLowerCase(): (e.value as num?)?.toDouble() ?? 0.0
+      },
+      dataset: dataset,
+    );
+  }
+
   void _collectAbilityChainBonuses(
     dynamic obj,
     dynamic dataset,
     List<ParsedBonus> out,
-    Set<String> seen,
-  ) {
+    Set<String> seen, [
+    Set<Ability>? walked,
+  ]) {
     if (obj == null) return;
     try {
-      final autoAbilities = dataset is DataSet
-          ? dataset.autoGrantedAbilities(obj, seen)
-          : const <Ability>[];
-      {
-        for (final ability in autoAbilities) {
-          {
-            {
-              try {
-                final list = (ability as dynamic)
-                    .getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS')) as List?;
-                if (list != null) {
-                  for (final b in list) {
-                    // Don't collect BONUS:STAT from the ability chain — racial stat
-                    // bonuses flow in via the race object directly and via selectedAbilities
-                    // (the character's subrace ability). Walking the chain also picks up
-                    // wrong-subrace abilities (e.g. Elf ~ High for a Wood Elf) because
-                    // auto-ability prereqs aren't evaluated here.
-                    if (b is ParsedBonus && b.category != 'STAT') out.add(b);
-                  }
-                }
-              } catch (_) {}
-              _collectAbilityChainBonuses(ability, dataset, out, seen);
+      for (final ability in _grantedAbilities(obj, dataset, seen)) {
+        walked?.add(ability);
+        try {
+          final list = (ability as dynamic)
+              .getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS')) as List?;
+          if (list != null) {
+            // FP-21: every bonus, STAT included (Dwarf ~ Hill's CON +2,
+            // CHA -2). The grants are checked now, so a Wood Elf no longer
+            // gets Elf ~ High. Each bonus's own PREs are checked by the engine.
+            for (final b in list) {
+              if (b is ParsedBonus) out.add(b);
             }
           }
-        }
+        } catch (_) {}
+        _collectAbilityChainBonuses(ability, dataset, out, seen, walked);
       }
     } catch (_) {}
   }
@@ -2864,7 +2859,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     } catch (_) {}
     try {
       if (dataset is DataSet) {
-        for (final ability in dataset.autoGrantedAbilities(obj, seen)) {
+        for (final ability in _grantedAbilities(obj, dataset, seen)) {
           _collectChainLanguages(ability, dataset, autoOut, bonusOut, seen);
         }
       }
@@ -2896,6 +2891,12 @@ class _SimplePrereqCtxFacade implements PrereqContext {
   final Map<String, String> _spellSchools;      // lower name → school
   final Map<String, String> _spellSubSchools;   // lower name → subschool
   final Map<String, String> _spellDescriptors;  // lower name → descriptor
+  /// For PREABILITY's TYPE.x (FP-21); null where no data set is at hand.
+  final DataSet? dataset;
+
+  @override
+  List<String> abilityTypes(String key, [String? category]) =>
+      dataset?.abilityTypes(key, category) ?? const [];
 
   _SimplePrereqCtxFacade({
     required this.alignmentKey,
@@ -2909,6 +2910,7 @@ class _SimplePrereqCtxFacade implements PrereqContext {
     Map<String, String>? spellSchools,
     Map<String, String>? spellSubSchools,
     Map<String, String>? spellDescriptors,
+    this.dataset,
   })  : _statMods = statMods,
         _statScores = statScores,
         _selectedAbilities = selectedAbilities,
