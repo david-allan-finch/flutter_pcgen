@@ -54,6 +54,7 @@ import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
 import 'package:flutter_pcgen/src/system/character_manager.dart';
 import 'package:flutter_pcgen/src/core/globals.dart';
 import 'package:flutter_pcgen/src/system/campaign_match.dart';
+import 'package:flutter_pcgen/src/io/migration/migration_utils.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/version.dart';
 
@@ -142,7 +143,8 @@ class PCGenFrameState extends State<PCGenFrame> {
     // Java does: by KEY (FP-53; a display name only for the port's older
     // saves, and only when unique within the game mode).
     final allCampaigns = Globals.getCampaignList();
-    final match = matchFileCampaigns(campaignNames, gameModeName, allCampaigns);
+    final match = matchFileCampaigns(campaignNames, gameModeName, allCampaigns,
+        pcgVersion: MigrationUtils.convertVersionToNumber(header['pcgenVersion']));
     final matched = match.found;
     Campaign? usedFallback;
 

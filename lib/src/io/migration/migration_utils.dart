@@ -27,6 +27,33 @@ class MigrationUtils {
     return parts.map((p) => int.tryParse(p) ?? 0).toList();
   }
 
+  /// Java's CoreUtility.convertVersionToNumber: the first three numbers of
+  /// [version] (split on space, '.' or '-'); a part that is not a number, or
+  /// missing, is 0.
+  static List<int> convertVersionToNumber(String? version) {
+    final out = [0, 0, 0];
+    if (version == null) return out;
+    final tokens = version.trim().split(RegExp(r'[ .\-]'));
+    for (var i = 0; i < 3 && i < tokens.length; i++) {
+      out[i] = int.tryParse(tokens[i]) ?? 0;
+    }
+    return out;
+  }
+
+  /// Java's CoreUtility.compareVersions on major, minor, patch.
+  static int compareVersions(List<int> ver, List<int> compVer) {
+    for (var i = 0; i < 3; i++) {
+      final a = i < ver.length ? ver[i] : 0;
+      final b = i < compVer.length ? compVer[i] : 0;
+      if (a != b) return a.compareTo(b);
+    }
+    return 0;
+  }
+
+  /// Java's CoreUtility.sameMajorMinorVer.
+  static bool sameMajorMinorVer(List<int> a, List<int> b) =>
+      compareVersions([a[0], a[1], 0], [b[0], b[1], 0]) == 0;
+
   static bool isVersionLessThan(List<int> version, List<int> compareTo) {
     for (int i = 0; i < compareTo.length; i++) {
       final v = i < version.length ? version[i] : 0;

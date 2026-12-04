@@ -11,6 +11,8 @@
 
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
+import 'package:flutter_pcgen/src/core/system_collections.dart';
+import 'package:flutter_pcgen/src/io/migration/source_migration.dart';
 
 /// The result of matching a file's CAMPAIGN names: [found] in file order
 /// (each campaign once), and the names [missing] here, as the file has them.
@@ -29,18 +31,30 @@ List<String> campaignGameModes(Campaign c) {
   }
 }
 
+/// A game mode's key, from its name or key (a file's GAMEMODE line is the
+/// key, e.g. Pathfinder_RPG; a campaign's GAMEMODE is the name, e.g.
+/// Pathfinder), as DataSet.pcgGameMode: the key, else the name. Lower case.
+String gameModeKeyOf(String nameOrKey) =>
+    (SystemCollections.getGameModeNamed(nameOrKey)?.getGameModeKey() ?? nameOrKey)
+        .toLowerCase();
+
 /// Match [names] (a file's CAMPAIGN lines) of game mode [gameMode] against
-/// the installed campaigns [all].
+/// the installed campaigns [all]. Each name is first passed through the
+/// game mode's SOURCE migration rules for the file's PCGen version
+/// [pcgVersion], as Java does (PCGVer2Parser.getCampaignList); a file with
+/// no VERSION line is 0.0.0, as in Java. Missing names are reported as the
+/// file has them.
 CampaignMatch matchFileCampaigns(
-    Iterable<String> names, String gameMode, List<Campaign> all) {
+    Iterable<String> names, String gameMode, List<Campaign> all,
+    {List<int> pcgVersion = const [0, 0, 0]}) {
   final found = <Campaign>[];
   final missing = <String>[];
-  final mode = gameMode.toLowerCase();
-  bool inMode(Campaign c) => campaignGameModes(c).any((m) => m.toLowerCase() == mode);
+  final mode = gameModeKeyOf(gameMode);
+  bool inMode(Campaign c) => campaignGameModes(c).any((m) => gameModeKeyOf(m) == mode);
   for (final raw in names) {
     final name = raw.trim();
     if (name.isEmpty) continue;
-    final lower = name.toLowerCase();
+    final lower = SourceMigration.getNewSourceKey(name, pcgVersion, gameMode).toLowerCase();
     // 1. By KEY, as Java.
     Campaign? hit = all.where((c) => c.getKeyName().toLowerCase() == lower).firstOrNull;
     // 2. The port's older saves: a display name, unique within the game mode.

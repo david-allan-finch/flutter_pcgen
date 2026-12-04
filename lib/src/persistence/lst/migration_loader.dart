@@ -18,6 +18,7 @@
 // Translation of pcgen.persistence.lst.MigrationLoader
 
 import 'package:flutter_pcgen/src/core/system/migration_rule.dart';
+import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/rules/context/load_context.dart';
 import 'package:flutter_pcgen/src/persistence/lst/lst_line_file_loader.dart';
 
@@ -53,7 +54,10 @@ class MigrationLoader extends LstLineFileLoader {
       _applyToken(rule, key, value);
     }
 
-    // Register rule in context (TODO: full registry)
+    // As Java's MigrationLoader: the game mode's rules (FP-53: SOURCE rules
+    // are used to find a character file's campaigns).
+    if (rule.newKey == null || rule.newKey!.isEmpty) return;
+    SystemCollections.addToMigrationRulesList(rule, _gameModeName ?? '*');
   }
 
   MigrationRule? _parseFirstToken(String token, Uri sourceUri) {
@@ -93,6 +97,10 @@ class MigrationLoader extends LstLineFileLoader {
         rule.maxVer = value;
       case 'MINVER':
         rule.minVer = value;
+      case 'MAXDEVVER':
+        rule.maxDevVer = value;
+      case 'MINDEVVER':
+        rule.minDevVer = value;
       case 'NEWCATEGORY':
         rule.newCategory = value;
       default:
