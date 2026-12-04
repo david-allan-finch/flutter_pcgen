@@ -23,6 +23,7 @@ import 'package:flutter_pcgen/src/core/ability_category.dart';
 import 'package:flutter_pcgen/src/rules/context/load_context.dart';
 import 'package:flutter_pcgen/src/persistence/lst/generic_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/load_drop_report.dart';
+import 'package:flutter_pcgen/src/persistence/lst/lst_object_file_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/source_entry.dart';
 
 /// Loads Ability objects from LST files.
@@ -75,6 +76,7 @@ class AbilityLoader extends GenericLoader<Ability> {
     final anAbility = Ability();
     anAbility.setName(name);
     anAbility.setSourceURI(source.getURI());
+    addStatefulInformation(anAbility); // Java: the file's SOURCE information
     if (category != null) anAbility.setCDOMCategory(category);
     for (final token in remaining) {
       processToken(context, anAbility, source, token);
@@ -86,10 +88,17 @@ class AbilityLoader extends GenericLoader<Ability> {
     // storeObject does for an object with no later SOURCEDATE (the port does
     // not read SOURCEDATE).
     final ref = context.getReferenceContext();
-    if (ref.getConstructedAbility(category, anAbility.getKeyName()) != null) {
-      // Java forgets it too, so it is counted apart from the drops (FP-54).
-      LoadDropReport.made('Duplicate key forgotten', 'Ability');
-      return null;
+    final existing = ref.getConstructedAbility(category, anAbility.getKeyName());
+    if (existing != null) {
+      if (LstObjectFileLoader.isNewerSource(anAbility, existing)) {
+        // Java storeObject: a later SOURCEDATE replaces the first (FP-50).
+        ref.forgetLoadable(existing);
+        LoadDropReport.made('Duplicate key forgotten (later SOURCEDATE kept)', 'Ability');
+      } else {
+        // Java forgets it too, so it is counted apart from the drops (FP-54).
+        LoadDropReport.made('Duplicate key forgotten', 'Ability');
+        return null;
+      }
     }
     ref.register(anAbility);
 

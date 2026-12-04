@@ -19,6 +19,7 @@
 import 'package:flutter_pcgen/src/base/logging/pcgen_logging.dart';
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/cdom/base/loadable.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/rules/context/load_context.dart' hide Campaign, CampaignSourceEntry;
 import 'package:flutter_pcgen/src/persistence/persistence_layer_exception.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
@@ -53,6 +54,46 @@ abstract class LstObjectFileLoader<T extends CDOMObject> {
   /// Java's loaders (silentlyGetConstructedCDOMObject): the active object
   /// of this type under [key], letter case ignored, as Java's KeyMap. Only
   /// the ability loader has its own form (`CATEGORY=<cat>|<key>`).
+  /// The SOURCEDATE of the file's SOURCE line(s) (Java: the load context's
+  /// stateful information, which SourceLoader fills). The port's stateful
+  /// token support is a stub, so the loader keeps the date itself.
+  DateTime? _statefulSourceDate;
+
+  /// Java context.addStatefulInformation: a new object takes the file's
+  /// SOURCE information (here its SOURCEDATE).
+  void addStatefulInformation(CDOMObject obj) {
+    final d = _statefulSourceDate;
+    if (d != null) obj.putObject(CDOMObjectKey.sourceDate, d);
+  }
+
+  /// Java context.clearStatefulInformation (a new file; a kit REGION line).
+  void clearStatefulInformation() => _statefulSourceDate = null;
+
+  /// Java SourcedateLst.getDate: the first format, `yyyy-MM`, parsed
+  /// leniently as SimpleDateFormat does (`2005-3` is March 2005, `05-2009`
+  /// is year 5 + 2009 months, text after the month is ignored). Null if the
+  /// value does not start with numbers. Java's two fallbacks (the locale's
+  /// date and `E MMM dd HH:mm:ss Z yyyy`) are not used by the data.
+  static DateTime? parseSourceDate(String value) {
+    final m = RegExp(r'^\s*([+-]?\d+)-(\d+)').firstMatch(value);
+    if (m == null) return null;
+    return DateTime(int.parse(m.group(1)!), int.parse(m.group(2)!));
+  }
+
+  /// Java SourceLoader.parseLine for the tokens the port keeps: SOURCEDATE.
+  void _parseSourceLine(String line, String uri) {
+    for (final col in line.split(fieldSeparator)) {
+      final t = col.trim();
+      if (!t.startsWith('SOURCEDATE:')) continue;
+      final d = parseSourceDate(t.substring(11));
+      if (d == null) {
+        PCGenLogging.lstError('Error parsing date: ${t.substring(11)} in $uri');
+      } else {
+        _statefulSourceDate = d;
+      }
+    }
+  }
+
   T? getObjectKeyed(LoadContext context, String key) =>
       context.getReferenceContext().getConstructed<T>(T, key);
 
@@ -78,6 +119,7 @@ abstract class LstObjectFileLoader<T extends CDOMObject> {
     if (content == null) return;
 
     context.setSourceURI(uri);
+    clearStatefulInformation(); // Java: setSourceURI clears it
     T? target;
     List<_ModEntry<T>>? classModLines;
 
@@ -100,7 +142,9 @@ abstract class LstObjectFileLoader<T extends CDOMObject> {
       }
 
       if (line.startsWith('SOURCE')) {
-        // SOURCE lines are processed by SourceLoader — skip here
+        // Java SourceLoader.parseLine: the tokens go to the stateful
+        // information that each new object of the file takes.
+        _parseSourceLine(line, uri.toString());
       } else if (firstToken.contains(copySuffix)) {
         _copyLineList.add(_ModEntry(sourceEntry, line, i + 1));
       } else if (firstToken.contains(modSuffix)) {
@@ -148,6 +192,15 @@ abstract class LstObjectFileLoader<T extends CDOMObject> {
     return true;
   }
 
+  /// Java storeObject's test: [obj] has a SOURCEDATE, and [current] has
+  /// none or an earlier one.
+  static bool isNewerSource(Object obj, Object current) {
+    final d = obj is CDOMObject ? obj.getObject(CDOMObjectKey.sourceDate) : null;
+    if (d is! DateTime) return false;
+    final c = current is CDOMObject ? current.getObject(CDOMObjectKey.sourceDate) : null;
+    return c is! DateTime || d.isAfter(c);
+  }
+
   void _storeObject(LoadContext context, T obj) {
     final ref = context.getReferenceContext();
     if (ref is RuntimeReferenceContext) {
@@ -155,12 +208,18 @@ abstract class LstObjectFileLoader<T extends CDOMObject> {
       ref.reassociateKey(obj);
       // Java storeObject: with another object already active under the same
       // key (PObject.equals compares keys, case ignored), the new one is
-      // forgotten and the first stays. Java keeps the newer one only when its
-      // SOURCEDATE is later; the port does not read SOURCEDATE (FP-50).
+      // forgotten and the first stays, unless the new one has a SOURCEDATE
+      // and the first has none or an earlier one: then the first is
+      // forgotten (performForget) and the new one is active (FP-50).
       final current = ref.getConstructed<Loadable>(obj.runtimeType, registryKeyOf(obj));
       if (current != null && !identical(current, obj)) {
-        ref.forgetLoadable(obj);
-        LoadDropReport.made('Duplicate key forgotten', '${obj.runtimeType}');
+        if (isNewerSource(obj, current)) {
+          ref.forgetLoadable(current); // Java performForget
+          LoadDropReport.made('Duplicate key forgotten (later SOURCEDATE kept)', '${obj.runtimeType}');
+        } else {
+          ref.forgetLoadable(obj);
+          LoadDropReport.made('Duplicate key forgotten', '${obj.runtimeType}');
+        }
       }
       return;
     }

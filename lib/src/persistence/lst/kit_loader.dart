@@ -132,6 +132,7 @@ class KitLoader extends LstObjectFileLoader<Kit> {
     kit.setName(first.substring(first.indexOf(':') + 1));
     kit.putObject(CDOMObjectKey.sourceCampaign, source.getCampaign());
     kit.setSourceURI(source.getURI());
+    addStatefulInformation(kit); // Java: the file's SOURCE information
     context.getReferenceContext().register(kit);
     for (final token in _stateful) {
       _startpackToken(context, kit, token, line, source);
@@ -213,6 +214,7 @@ class KitLoader extends LstObjectFileLoader<Kit> {
 
   void _parseRegion(String value, String line, String uri) {
     _stateful.clear();
+    clearStatefulInformation(); // Java: REGION clears the file's SOURCE information too
     final parts = value.split('\t').where((p) => p.isNotEmpty).toList();
     if (parts.isEmpty) return;
     if (parts.first.toUpperCase() != 'NONE') _stateful.add('PREREGION:${parts.first}');

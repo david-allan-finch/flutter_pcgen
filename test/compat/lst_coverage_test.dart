@@ -116,6 +116,11 @@ class SourceRow {
   /// not drops; LoadDropReport.made 'Duplicate key forgotten').
   final Map<String, int> duplicatesForgotten = {};
 
+  /// First objects replaced by a later duplicate with a later SOURCEDATE,
+  /// per type (FP-50; Java storeObject; LoadDropReport.made
+  /// 'Duplicate key forgotten (later SOURCEDATE kept)').
+  final Map<String, int> replacedBySourceDate = {};
+
   /// Class-file lines whose first field is SUBCLASS:, SUBCLASSLEVEL:,
   /// SUBSTITUTIONCLASS: or SUBSTITUTIONLEVEL:. Read as Java reads them since
   /// FP-17; counted for information.
@@ -148,6 +153,7 @@ class SourceRow {
         'stubPrints': stubPrints, 'subclassLines': subclassLines, 'wrongClasses': wrongClasses,
         'copiesMade': copiesMade, 'forgetsMade': forgetsMade,
         'duplicatesForgotten': duplicatesForgotten,
+        'replacedBySourceDate': replacedBySourceDate,
       };
 }
 
@@ -322,6 +328,9 @@ void main() {
           if (kind == 'Duplicate key forgotten') {
             row.duplicatesForgotten[detail] = (row.duplicatesForgotten[detail] ?? 0) + 1;
           }
+          if (kind == 'Duplicate key forgotten (later SOURCEDATE kept)') {
+            row.replacedBySourceDate[detail] = (row.replacedBySourceDate[detail] ?? 0) + 1;
+          }
         };
         try {
           final loader = SourceFileLoader(delegate, [c], mode);
@@ -442,6 +451,10 @@ void main() {
     final dupTotals = <String, int>{};
     for (final r in loadedRows) {
       r.duplicatesForgotten.forEach((k, v) => dupTotals[k] = (dupTotals[k] ?? 0) + v);
+    }
+    final replacedTotals = <String, int>{};
+    for (final r in loadedRows) {
+      r.replacedBySourceDate.forEach((k, v) => replacedTotals[k] = (replacedTotals[k] ?? 0) + v);
     }
     // Drops by kind and by kind+detail, over loaded sources.
     final dropKindSources = <String, int>{}, dropKindCount = <String, int>{};
@@ -646,6 +659,8 @@ void main() {
         'forgetsMade': loadedRows.fold<int>(0, (a, r) => a + r.forgetsMade),
         'duplicatesForgotten': dupTotals.values.fold<int>(0, (a, b) => a + b),
         'duplicatesForgottenByType': dupTotals,
+        'replacedBySourceDate': replacedTotals.values.fold<int>(0, (a, b) => a + b),
+        'replacedBySourceDateByType': replacedTotals,
         'distinctGenericTokens': tokenSources.length,
         'loadedWithErrors': withErrors,
         'stubMessages': stubs.length,

@@ -23,6 +23,7 @@ import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/skill.dart';
+import 'package:flutter_pcgen/src/base/logging/pcgen_logging.dart';
 import 'package:flutter_pcgen/src/persistence/lst/lst_utils.dart';
 import 'package:flutter_pcgen/src/rules/context/load_context.dart';
 import 'package:flutter_pcgen/src/persistence/lst/lst_object_file_loader.dart';
@@ -54,6 +55,7 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
     po.setSourceURI(source.getURI());
 
     if (isNew) {
+      addStatefulInformation(po); // Java: the file's SOURCE information
       context.getReferenceContext().register(po);
     }
 
@@ -139,6 +141,15 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           return;
         case 'SOURCEWEB':
           try { obj.putString(StringKey.sourceWeb, value); } catch (_) {}
+          return;
+        case 'SOURCEDATE':
+          // Java SourcedateLst (FP-50): kept as a date, used by storeObject.
+          final date = LstObjectFileLoader.parseSourceDate(value);
+          if (date == null) {
+            PCGenLogging.lstError('Error parsing date: $value');
+          } else {
+            obj.putObject(CDOMObjectKey.sourceDate, date);
+          }
           return;
         case 'KEY':
           try { obj.setKeyName(value); } catch (_) {}

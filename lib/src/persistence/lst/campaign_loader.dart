@@ -21,6 +21,8 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
+import 'package:flutter_pcgen/src/persistence/lst/lst_object_file_loader.dart';
+import 'package:flutter_pcgen/src/base/logging/pcgen_logging.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/globals.dart';
@@ -213,7 +215,14 @@ class CampaignLoader {
         campaign.putString(StringKey.sourcePage, value);
 
       case 'SOURCEDATE':
-        campaign.putObject(CDOMObjectKey.getConstant<String>('SOURCE_DATE'), value);
+        // Java SourcedateLst: a date (FP-50). It was a String under the same
+        // key, which made the key String-typed for every object.
+        final date = LstObjectFileLoader.parseSourceDate(value);
+        if (date == null) {
+          PCGenLogging.lstError('Error parsing date: $value');
+        } else {
+          campaign.putObject(CDOMObjectKey.sourceDate, date);
+        }
 
       case 'SOURCELINK':
         campaign.putString(StringKey.sourceLink, value);

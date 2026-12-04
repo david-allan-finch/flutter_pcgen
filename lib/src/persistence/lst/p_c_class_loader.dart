@@ -175,6 +175,7 @@ class PCClassLoader extends GenericLoader<PCClass> {
         ..setName(className)
         ..setSourceURI(source.getURI().toString())
         ..putObject(CDOMObjectKey.sourceCampaign, source.getCampaign());
+      addStatefulInformation(pcClass); // Java: the file's SOURCE information
       context.getReferenceContext().register(pcClass);
     }
 
