@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/facade/core/character_facade.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
@@ -409,15 +410,18 @@ class _CharacterSheetView extends StatelessWidget {
     final names = <String>{};
     if (dataset == null) return names;
     final classLevels = data['classLevels'] as List? ?? [];
-    final counts = <String>{};
+    final counts = <String, int>{};
     for (final l in classLevels) {
-      if (l is Map) { final k = l['classKey'] as String?; if (k != null) counts.add(k); }
+      if (l is Map) { final k = l['classKey'] as String?; if (k != null) counts[k] = (counts[k] ?? 0) + 1; }
     }
     try {
       for (final cls in (dataset as dynamic).classes as List) {
-        if (!counts.contains((cls as dynamic).getKeyName())) continue;
-        final cskills = (cls as dynamic)
-            .getSafeListFor(ListKey.getConstant<String>('CLASS_SKILLS')) as List?;
+        final lvl = counts[(cls as dynamic).getKeyName()] ?? 0;
+        if (lvl == 0) continue;
+        // FP-40: with the levels' up to the character's level.
+        final cskills = cls is PCClass
+            ? cls.listUpTo(ListKey.getConstant<String>('CLASS_SKILLS'), lvl)
+            : (cls as dynamic).getSafeListFor(ListKey.getConstant<String>('CLASS_SKILLS')) as List?;
         if (cskills != null) {
           for (final s in cskills) { if (s is String) names.add(s.toLowerCase()); }
         }

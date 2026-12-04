@@ -425,8 +425,9 @@ class SkillInfoTabState extends State<SkillInfoTab> {
 
             // Prefer the structured CLASS_SKILLS list (populated from CSKILL token)
             try {
-              final skillList = cls.getSafeListFor(
-                  ListKey.getConstant<String>('CLASS_SKILLS')) as List?;
+              // FP-40: with the levels' up to the character's level.
+              final skillList = cls.listUpTo(ListKey.getConstant<String>('CLASS_SKILLS'),
+                  levels.where((x) => x is Map && x['classKey'] == key).length);
               if (skillList != null && skillList.isNotEmpty) {
                 for (final s in skillList) {
                   if (s is String && s.isNotEmpty) result.add(s);

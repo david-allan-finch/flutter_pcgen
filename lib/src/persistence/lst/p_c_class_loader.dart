@@ -400,13 +400,9 @@ class PCClassLoader extends GenericLoader<PCClass> {
           break;
         }
         case 'BONUS':
-          final parsed = ParsedBonus.parse(value);
-          if (parsed != null) {
-            try { pcClass.addToListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'), parsed); } catch (_) {}
-            // Interim until FP-40: marks the bonus as a level line's, so the
-            // facade can keep the old per-class max for its .REPLACE bonuses.
-            try { pcClass.addToListFor(ListKey.getConstant<ParsedBonus>('LEVEL_LINE_BONUS'), parsed); } catch (_) {}
-          }
+          // FP-40: only on the level object (above); the character counts it
+          // from this level (PCClass.listUpTo). Before, it was also on the
+          // class, so it counted from level 1.
           break;
         case 'DEFINE':
           // FP-65: a level line's DEFINE counts from that level (Java puts it
@@ -419,30 +415,11 @@ class PCClassLoader extends GenericLoader<PCClass> {
             } catch (_) {}
           }
           break;
-        case 'AUTO': {
-          // AUTO:ARMORPROF|... / AUTO:WEAPONPROF|... / AUTO:SHIELDPROF|... at level lines
-          final pipeIdx = value.indexOf('|');
-          final autoType = pipeIdx > 0 ? value.substring(0, pipeIdx).toUpperCase() : value.toUpperCase();
-          final autoVal  = pipeIdx > 0 ? value.substring(pipeIdx + 1) : '';
-          final listKeyName = switch (autoType) {
-            'ARMORPROF'  => 'AUTO_ARMORPROF',
-            'WEAPONPROF' => 'AUTO_WEAPONPROF',
-            'SHIELDPROF' => 'AUTO_SHIELDPROF',
-            'EQUIP'      => 'AUTO_EQUIP',
-            'LANG'       => 'AUTO_LANG',
-            _            => null,
-          };
-          if (listKeyName != null) {
-            for (final item in autoVal.split('|')) {
-              final i = item.trim();
-              if (i.isNotEmpty && !i.startsWith('%')) {
-                try { pcClass.addToListFor(ListKey.getConstant<String>(listKeyName), i); } catch (_) {}
-              }
-            }
-          }
-          // FP-39: every AUTO is on the level object as well.
+        case 'AUTO':
+          // FP-40: only on the level object (the generic AUTO), so the
+          // character has it from this level (PCClass.levelsUpTo). Before,
+          // it was also copied onto the class and counted from level 1.
           break;
-        }
         case 'DONOTADD':
           break; // monster classes that skip HD/skill points — no effect needed
         case 'SPELLLEVEL':

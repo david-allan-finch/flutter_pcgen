@@ -54,6 +54,20 @@ class PCClass extends PObject {
 
   bool hasOriginalClassLevel(int lvl) => _levelMap.containsKey(lvl);
 
+  /// FP-40: the level objects a character with [lvl] levels in this class
+  /// has (Java: the PCClassLevels 1..lvl on the PlayerCharacter). Creates
+  /// none.
+  Iterable<PCClassLevel> levelsUpTo(int lvl) => [
+        for (final e in _levelMap.entries)
+          if (e.key <= lvl) e.value,
+      ];
+
+  /// FP-40: [key]'s list on the class line, then on each level up to [lvl].
+  List<T> listUpTo<T>(ListKey<T> key, int lvl) => [
+        ...getSafeListFor(key),
+        for (final l in levelsUpTo(lvl)) ...l.getSafeListFor(key),
+      ];
+
   Iterable<PCClassLevel> getOriginalClassLevelCollection() =>
       UnmodifiableListView(_levelMap.values.toList());
 

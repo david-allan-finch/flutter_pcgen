@@ -3070,6 +3070,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           for (final cls in classes) {
             if ((cls as dynamic).getKeyName() != key) continue;
             _collectChainWeaponProfs(cls, dataset, profs, {});
+            // FP-40: a level line's AUTO:WEAPONPROF, from that level.
+            if (cls is PCClass) {
+              final lvl = classLevels.where((x) => x is Map && x['classKey'] == key).length;
+              for (final l in cls.levelsUpTo(lvl)) {
+                profs.addAll(l.getSafeListFor(ListKey.getConstant<String>('AUTO_WEAPONPROF')));
+              }
+            }
             // PROFICIENCY:WEAPON|Simple etc stored in targetArea
             try {
               final p = (cls as dynamic).getString(StringKey.targetArea) as String?;
@@ -3860,31 +3867,17 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     }
     // Collect class-specific bonuses separately — to be applied below with
     // per-class level context.
+    // FP-40: the class line's and the levels' up to the character's level.
     final classBonuses = <String, List<ParsedBonus>>{}; // classKey → bonuses
-    // Interim until FP-40: the level-line bonuses of each class (identity).
-    final levelLineBonuses = <String, Set<ParsedBonus>>{};
     try {
       final classes = (dataset as dynamic).classes as List? ?? [];
       for (final cls in classes) {
         final key = (cls as dynamic).getKeyName() as String? ?? '';
         final lvl = counts[key] ?? 0;
         if (lvl == 0) continue;
-        final bonuses = <ParsedBonus>[];
-        try {
-          final list = (cls as dynamic)
-              .getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS')) as List?;
-          if (list != null) {
-            for (final b in list) { if (b is ParsedBonus) bonuses.add(b); }
-          }
-        } catch (_) {}
+        if (cls is! PCClass) continue;
+        final bonuses = cls.listUpTo(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'), lvl);
         if (bonuses.isNotEmpty) classBonuses[key] = bonuses;
-        try {
-          final lines = (cls as dynamic)
-              .getSafeListFor(ListKey.getConstant<ParsedBonus>('LEVEL_LINE_BONUS')) as List?;
-          if (lines != null && lines.isNotEmpty) {
-            levelLineBonuses[key] = Set<ParsedBonus>.identity()..addAll(lines.whereType<ParsedBonus>());
-          }
-        } catch (_) {}
       }
     } catch (_) {}
 
@@ -4316,11 +4309,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         final clsKey = (cls as dynamic).getKeyName() as String? ?? '';
         final clsLvl = counts[clsKey] ?? 0;
         if (clsLvl == 0) continue;
-        final bonusList = (cls as dynamic)
-            .getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS')) as List?;
-        if (bonusList == null) continue;
-        for (final b in bonusList) {
-          if (b is ParsedBonus && b.category == 'VAR') classVarBonuses.add((bonus: b, classLevel: clsLvl));
+        if (cls is! PCClass) continue;
+        // FP-40: with the levels' up to the character's level.
+        for (final b in cls.listUpTo(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'), clsLvl)) {
+          if (b.category == 'VAR') classVarBonuses.add((bonus: b, classLevel: clsLvl));
         }
       }
     } catch (_) {}
@@ -4491,9 +4483,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       for (final cls in classes) {
         final key = (cls as dynamic).getKeyName() as String? ?? '';
         if ((counts[key] ?? 0) == 0) continue;
-        // From CSKILL token → CLASS_SKILLS list
-        final skillList = (cls as dynamic)
-            .getSafeListFor(ListKey.getConstant<String>('CLASS_SKILLS')) as List?;
+        // From CSKILL token → CLASS_SKILLS list; FP-40: with the levels'
+        // up to the character's level (before, a level line's was dropped).
+        final skillList = cls is PCClass
+            ? cls.listUpTo(ListKey.getConstant<String>('CLASS_SKILLS'), counts[key] ?? 0)
+            : (cls as dynamic).getSafeListFor(ListKey.getConstant<String>('CLASS_SKILLS')) as List?;
         if (skillList != null) {
           for (final s in skillList) { if (s is String) classSkillSet.add(s.toLowerCase()); }
         }
@@ -4658,19 +4652,18 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         raceTypes: dataset is DataSet ? _raceTypes(dataset) : const [],
       );
 
-      final levelLines = levelLineBonuses[clsKey] ?? const <ParsedBonus>{};
-      final classAdds = [
-        for (final bonus in entry.value)
-          if (bonus.checkPrereqs(prereqCtx))
-            (bonus: bonus, value: bonus.evaluate(clsFormulaCtx), levelLine: levelLines.contains(bonus)),
-      ];
-      _bonusAcc.addClassBonuses(classAdds);
-      final classStat = [
-        for (final a in classAdds)
-          if (a.bonus.category == 'STAT') a,
-      ];
-      noEquipAcc?.addClassBonuses(classStat);
-      noTempAcc?.addClassBonuses(classStat);
+      // FP-40: each bonus by Java's stacking rule (BonusAccumulator.add); the
+      // FP-20 interim max for level-line .REPLACE bonuses is gone, as each
+      // level line now counts only from its level.
+      for (final bonus in entry.value) {
+        if (!bonus.checkPrereqs(prereqCtx)) continue;
+        final v = bonus.evaluate(clsFormulaCtx);
+        _bonusAcc.add(bonus, v);
+        if (bonus.category == 'STAT') {
+          noEquipAcc?.add(bonus, v);
+          noTempAcc?.add(bonus, v);
+        }
+      }
     }
 
     // FP-64: each stat's bonus before the temporary ones, for Java's
@@ -5802,7 +5795,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         totalLevel: counts.values.fold(0, (a, b) => a + b),
         currentClassLevel: lvl,
       );
-      for (final b in cls.getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'))) {
+      // FP-40: with the levels' up to the character's level.
+      for (final b in cls.listUpTo(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'), lvl)) {
         if (b.category.toUpperCase() != category) continue;
         if (!b.targets.any((t) => t.toUpperCase() == classKey.toUpperCase())) continue;
         if (!b.checkPrereqs(ctx)) continue;

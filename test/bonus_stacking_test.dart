@@ -91,41 +91,14 @@ void main() {
     expect(plain.total('COMBAT', 'AC'), 1);
   });
 
-  group('interim until FP-40: level-line .REPLACE bonuses of one class', () {
-    ({ParsedBonus bonus, double value, bool levelLine}) item(String b, double v, bool line) =>
-        (bonus: ParsedBonus.parse(b)!, value: v, levelLine: line);
-
-    test('take the highest of the class, as the old per-class bucket did '
-        '(Bull Lord: five +1 lines give +1, not +5)', () {
-      acc.addClassBonuses([
-        for (var i = 0; i < 5; i++) item('COMBAT|BASEAB|1|TYPE=Base.REPLACE', 1, true),
-      ]);
-      expect(acc.totalInt('COMBAT', 'BASEAB'), 1);
-      // A second class's own BAB still adds (FP-20's rule across classes).
-      acc.addClassBonuses([item('COMBAT|BASEAB|classlevel()|TYPE=Base.REPLACE', 5, false)]);
-      expect(acc.totalInt('COMBAT', 'BASEAB'), 6);
-    });
-
-    test('class-line .REPLACE bonuses and other types keep the FP-20 rule', () {
-      acc.addClassBonuses([
-        item('COMBAT|BASEAB|x|TYPE=Base.REPLACE', 2, false),
-        item('COMBAT|BASEAB|x|TYPE=Base.REPLACE', 3, false),
-        item('COMBAT|AC|1|TYPE=Dodge', 1, true),
-        item('COMBAT|AC|1|TYPE=Dodge', 1, true),
-      ]);
-      expect(acc.totalInt('COMBAT', 'BASEAB'), 5);
-      expect(acc.totalInt('COMBAT', 'AC'), 2);
-    });
-
-    test('class-line .REPLACE bonuses add even beside level-line ones; only '
-        'the level lines take their highest (Ruffian/Vigilante class line)', () {
-      acc.addClassBonuses([
-        item('COMBAT|BASEAB|x|TYPE=Base.REPLACE', 2, false),
-        item('COMBAT|BASEAB|y|TYPE=Base.REPLACE', 1, false),
-        item('COMBAT|BASEAB|1|TYPE=Base.REPLACE', 1, true),
-        item('COMBAT|BASEAB|1|TYPE=Base.REPLACE', 1, true),
-      ]);
-      expect(acc.totalInt('COMBAT', 'BASEAB'), 4, reason: '2 + 1 + max(1, 1)');
-    });
+  // FP-40: the FP-20 interim (a class's level-line .REPLACE bonuses took
+  // their highest) is gone with addClassBonuses; level lines now count from
+  // their level, so every .REPLACE bonus a character has adds, as in Java.
+  test('.REPLACE bonuses of one type add, class line or level line (FP-40)', () {
+    for (var i = 0; i < 2; i++) {
+      acc.add(ParsedBonus.parse('COMBAT|BASEAB|1|TYPE=Base.REPLACE')!, 1);
+    }
+    acc.add(ParsedBonus.parse('COMBAT|BASEAB|x|TYPE=Base.REPLACE')!, 2);
+    expect(acc.totalInt('COMBAT', 'BASEAB'), 4);
   });
 }

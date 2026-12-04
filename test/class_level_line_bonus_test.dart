@@ -1,7 +1,8 @@
-// FP-20 follow-ups from review:
-// - F1 interim (until FP-40): a class whose level lines carry .REPLACE
-//   bonuses (as Bull Lord in mazeminotaur_classes.lst:74-78) keeps the old
-//   per-class max, loaded from real LST text through the class loader.
+// FP-20 follow-ups from review, and FP-40:
+// - A class whose level lines carry .REPLACE bonuses (as Bull Lord in
+//   mazeminotaur_classes.lst:74-78), loaded from real LST text through the
+//   class loader. FP-20 kept an interim per-class max; since FP-40 each
+//   level line counts from its level and they add, as in Java.
 // - N1: the game-mode STUB line is printed, once per character.
 import 'dart:async';
 import 'dart:io';
@@ -53,19 +54,23 @@ void main() {
       });
   CharacterFacadeImpl bullLord(int levels) => character('Bull Lord Test', levels);
 
-  test('class-line .REPLACE bonuses are untouched by the interim: they add, '
-      'and the level line adds its highest (Ruffian-like class)', () async {
+  test('class-line .REPLACE bonuses add; the level-3 line adds from level 3 '
+      '(Ruffian-like class)', () async {
     final ds = await bullLordData();
-    final c = character('Ruffian Test', 1)..restoreFromDataset(ds);
-    expect(c.getBABInt(), 4, reason: 'class line 1 + 2, level line 1');
+    expect((character('Ruffian Test', 1)..restoreFromDataset(ds)).getBABInt(), 3,
+        reason: 'class line 1 + 2; the level-3 line not yet');
+    expect((character('Ruffian Test', 3)..restoreFromDataset(ds)).getBABInt(), 4,
+        reason: 'class line 1 + 2, level line 1');
   });
 
-  test('level-line .REPLACE BAB of one class is its highest line, as before '
-      'FP-20 (interim until FP-40), not the sum of every line', () async {
+  // FP-40: Java's values. Bull Lord has +1 Base.REPLACE on levels 2, 3, 5, 6
+  // and 8; a character has the levels up to its own, and they add.
+  test('level-line .REPLACE BAB counts each line from its level, as Java', () async {
     final ds = await bullLordData();
-    for (final lvl in [1, 2, 8]) {
-      final c = bullLord(lvl)..restoreFromDataset(ds);
-      expect(c.getBABInt(), 1, reason: 'Bull Lord $lvl');
+    const java = {1: 0, 2: 1, 3: 2, 4: 2, 5: 3, 6: 4, 7: 4, 8: 5};
+    for (final e in java.entries) {
+      final c = bullLord(e.key)..restoreFromDataset(ds);
+      expect(c.getBABInt(), e.value, reason: 'Bull Lord ${e.key}');
     }
   });
 
