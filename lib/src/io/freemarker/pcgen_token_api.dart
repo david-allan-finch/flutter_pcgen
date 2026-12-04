@@ -12,6 +12,8 @@
 
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/equipment.dart';
+import 'package:flutter_pcgen/src/io/equip_sets.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
@@ -1727,6 +1729,8 @@ class PcgenTokenContext extends FtlContext {
 
   // EQ.Not.Coin.NOT.Gem.N.* — all non-coin non-gem gear
   String _equipItem(List<String> parts) {
+    final fromSet = _eqRowToken(parts);
+    if (fromSet != null) return fromSet;
     // Detect format: EQUIP.N.FIELD  or  EQ.Not.Coin.NOT.Gem.N.FIELD
     // We normalise both to gear[idx].field
     final gear = (_data('gear') as List? ?? []).whereType<Map>().toList();
@@ -1749,6 +1753,371 @@ class PcgenTokenContext extends FtlContext {
     if (idx == null || idx >= gear.length) return '';
     final item = gear[idx];
     return _gearField(item, field);
+  }
+
+  // ─── FP-70: equipment rows as Java's export ─────────────────────────────
+  // Java EqToken: EQ[.MERGEx](.NOT|.IS|.ADD.type)*.n.FIELD over
+  // pc.getEquipmentListInOutputOrder(merge): the active equipment set's
+  // items (PlayerCharacter.setCalcEquipmentList, one per set line, located by
+  // EquipSet.equipItem), sorted by output index (unset or 0 last), then name
+  // ignoring case, merged (CoreUtility.mergeEquipmentList: MERGELOC joins the
+  // same item in the same place), without those at output index -1. Before
+  // FP-70 the port listed the PCG's EQUIPNAME lines, once each, by key name.
+
+  final Map<String, List<Map<String, dynamic>>> _eqRowCache = {};
+
+  static String _trimZeros(num n) {
+    // Six places first, so a sum such as 0.02 + 6 * 0.02 is 0.14.
+    final s = double.parse(n.toDouble().toStringAsFixed(6)).toString();
+    if (!s.contains('.')) return s;
+    final t = s.replaceFirst(RegExp(r'0+$'), '');
+    return t.endsWith('.') ? t.substring(0, t.length - 1) : t;
+  }
+
+  Equipment? _eqByKey(String key) {
+    final ds = _dataset;
+    if (ds is! DataSet || key.isEmpty) return null;
+    final lower = key.toLowerCase();
+    for (final e in ds.equipment) {
+      if (e.getKeyName().toLowerCase() == lower) return e;
+    }
+    for (final e in ds.equipment) {
+      if (e.getPlainName().toLowerCase() == lower) return e;
+    }
+    return null;
+  }
+
+  /// The item a set line's VALUE names, as Java PCGVer2Parser
+  /// parseEquipmentSetLine: the character's own item of that name (ignoring
+  /// case, getEquipmentNamed), else a copy of the data item with that key.
+  /// A data item's output order is that of the character's item with the
+  /// data item's name, else 0 (setCalcEquipmentList); so an item a set line
+  /// names by a key that is not the character's item's name sorts last.
+  Map? _gearFor(List<Map> gear, String value) {
+    final v = value.toLowerCase();
+    Map? named(String n) {
+      final l = n.toLowerCase();
+      for (final g in gear) {
+        if (_eqPlainName(g).toLowerCase() == l) return g;
+      }
+      return null;
+    }
+    final own = named(value);
+    if (own != null) return own;
+    final d = _eqByKeyOnly(v);
+    if (d == null) return null;
+    final plain = d.getPlainName();
+    return {
+      'name': plain,
+      'key': d.getKeyName(),
+      'cost': double.tryParse(d.getString(StringKey.cost) ?? '') ?? 0,
+      'weight': d.getSafeObject(CDOMObjectKey.getConstant<double>('WEIGHT')) ?? 0,
+      'outputOrder': named(plain)?['outputOrder'] ?? 0,
+      'fromData': true,
+    };
+  }
+
+  Equipment? _eqByKeyOnly(String lowerKey) {
+    final ds = _dataset;
+    if (ds is! DataSet) return null;
+    for (final e in ds.equipment) {
+      if (e.getKeyName().toLowerCase() == lowerKey) return e;
+    }
+    return null;
+  }
+
+  /// Java Equipment.getName: a customized item's own name (DATA:NAME), else
+  /// the data item's name (the PCG's EQUIPNAME is read as a key, so "Blanket
+  /// (Winter)" is the item "Blanket, Winter"), else the PCG's name.
+  String _eqPlainName(Map g) {
+    if (g['fromData'] == true) return g['name'] as String? ?? '';
+    final custom = g['customName'] as String? ?? '';
+    if (custom.isNotEmpty) return custom;
+    final e = _eqByKey(g['key'] as String? ?? '') ?? _eqByKey(g['name'] as String? ?? '') ??
+        _eqByKey(g['baseItem'] as String? ?? '');
+    return e?.getPlainName() ?? g['name'] as String? ?? '';
+  }
+
+  /// Java Equipment.getOutputName (OutputNameFormatting): a customized item
+  /// with its own name (DATA:NAME) is written by that name; else the data
+  /// item's OUTPUTNAME ([NAME] and [BASE] as Java), else its name.
+  String _eqOutputName(Map g) {
+    final base = _eqByKey(g['baseItem'] as String? ?? '') ?? _eqByKey(g['key'] as String? ?? '') ??
+        _eqByKey(g['name'] as String? ?? '');
+    final custom = g['customName'] as String? ?? '';
+    if (custom.isNotEmpty && (base == null || custom.toLowerCase() != base.getPlainName().toLowerCase())) {
+      return custom;
+    }
+    if (base == null) return g['name'] as String? ?? '';
+    final out = base.getString(StringKey.outputName);
+    final display = base.getPlainName();
+    if (out == null || out.isEmpty) return display;
+    if (out.toLowerCase() == '[base]' && display.contains('(')) {
+      return display.substring(0, display.indexOf('(')).trim();
+    }
+    return out.replaceAll('[NAME]', _preFormattedOutputName(display));
+  }
+
+  /// Java OutputNameFormatting.getPreFormattedOutputName: the parts in the
+  /// name's parentheses, last first ("Clothing Outfit (Formal)" -> "Formal").
+  static String _preFormattedOutputName(String name) {
+    final open = name.indexOf('('), close = name.lastIndexOf(')');
+    if (open < 0 || close < open) return name;
+    return name.substring(open + 1, close).split('/').where((p) => p.isNotEmpty).toList().reversed.join(' ');
+  }
+
+  /// A container's name as its contents' LOCATION (Java getParentName:
+  /// Equipment.toString, the output name).
+  String _containerName(Map g) => _eqOutputName(g);
+
+  /// The rows, or null when the character has no equipment set lines (the
+  /// old one-row-per-EQUIPNAME list then stands).
+  List<Map<String, dynamic>>? _eqRows(String merge) {
+    final cached = _eqRowCache[merge];
+    if (cached != null) return cached;
+    final data = _pc.toJson();
+    final gear = (data['gear'] as List? ?? []).whereType<Map>().toList();
+    final lines = EquipSets.activeLines(data);
+    if (lines.isEmpty) return null;
+    final byId = {for (final l in lines) l['id'] as String? ?? '': l};
+    final ids = byId.keys.toList()..sort(_compareIdPath);
+    final hasChildren = {for (final id in ids) EquipSets.parentOf(id)};
+    final childrenOf = <String, List<String>>{};
+    for (final id in ids) {
+      (childrenOf[EquipSets.parentOf(id)] ??= []).add(id);
+    }
+    // Java getContentWeightTokenDouble: what a line holds, each at its unit
+    // weight times its quantity, with what that holds in turn.
+    double contentWeight(String id) {
+      var w = 0.0;
+      for (final c in childrenOf[id] ?? const <String>[]) {
+        final cg = _gearFor(gear, byId[c]!['value'] as String? ?? '');
+        final q = double.tryParse('${byId[c]!['qty'] ?? '1'}') ?? 1;
+        if (cg != null) w += _eqUnitWeight(cg) * q;
+        w += contentWeight(c);
+      }
+      return w;
+    }
+    final rows = <Map<String, dynamic>>[];
+    for (final id in ids) {
+      final line = byId[id]!;
+      final value = line['value'] as String? ?? '';
+      if (value.isEmpty) continue;
+      final g = _gearFor(gear, value);
+      if (g == null) continue;
+      final qty = double.tryParse('${line['qty'] ?? '1'}') ?? 1;
+      final path = id.split('.');
+      String place; // equipped, carried, notCarried, contained
+      Map? parent;
+      if (path.length > 3) {
+        final root = byId[path.take(3).join('.')]?['slot'] as String? ?? '';
+        place = root.startsWith('Carried')
+            ? 'carried'
+            : root.startsWith('Not Carried')
+                ? 'notCarried'
+                : root.startsWith('Equipped')
+                    ? 'carriedEquippedRoot'
+                    : 'contained';
+        final p = byId[EquipSets.parentOf(id)];
+        if (p != null) parent = _gearFor(gear, p['value'] as String? ?? '');
+      } else {
+        final slot = line['slot'] as String? ?? '';
+        place = slot.startsWith('Carried')
+            ? 'carried'
+            : slot.startsWith('Not Carried')
+                ? 'notCarried'
+                : 'equipped';
+      }
+      final equipped = place == 'equipped';
+      final carried = place == 'notCarried' ? 0.0 : qty;
+      final parentName = parent == null ? null : _containerName(parent);
+      rows.add({
+        'gear': g,
+        'name': _eqPlainName(g),
+        'out': _eqOutputName(g),
+        'parent': parentName,
+        // Java Equipment.getParentName.
+        'location': parentName ?? (equipped ? 'Equipped' : carried > 0 ? 'Carried' : ''),
+        'place': place,
+        'qty': qty,
+        'carried': carried,
+        'equipped': equipped,
+        'container': hasChildren.contains(id) || (_eqByKey(g['baseItem'] as String? ?? '') ??
+                _eqByKey(g['key'] as String? ?? ''))?.isContainer() == true,
+        'order': (g['outputOrder'] as int?) ?? 0,
+        'contents': [
+          for (final c in childrenOf[id] ?? const <String>[])
+            if (_gearFor(gear, byId[c]!['value'] as String? ?? '') case final cg?)
+              '${_trimZeros(double.tryParse('${byId[c]!['qty'] ?? '1'}') ?? 1)} ${_eqOutputName(cg)}'
+        ],
+        'contentWeight': contentWeight(id),
+      });
+    }
+    // Java setCalcEquipmentList with temporary bonuses (the set's
+    // USETEMPMODS): an equipped weapon a bonus is on gets a temporary copy,
+    // weighing nothing, after the set's items; it is never merged. (For any
+    // other item the copy takes the item's place: still one row.)
+    final top = (EquipSets.entries(data)).where((e) => e['id'] == EquipSets.activeId(data)).firstOrNull;
+    if (top?['useTempMods'] == true) {
+      for (final t in (data['tempBonusTargets'] as List? ?? const []).cast<String>()) {
+        final r = rows.where((r) => r['equipped'] == true && (r['name'] as String).toLowerCase() == t.toLowerCase())
+            .firstOrNull;
+        final g = r?['gear'] as Map?;
+        if (r == null || g == null) continue;
+        final e = _eqByKey(g['baseItem'] as String? ?? '') ?? _eqByKey(g['key'] as String? ?? '');
+        if (e == null || !e.isType('Weapon')) continue;
+        rows.add({...r, 'temporary': true});
+      }
+    }
+    // CoreUtility.EQUIPMENT_COMPARATOR (stable, as Java's List.sort).
+    int ord(Map r) => (r['order'] as int) == 0 ? 999 : r['order'] as int;
+    final indexed = rows.asMap().entries.toList()
+      ..sort((a, b) {
+        var c = ord(a.value).compareTo(ord(b.value));
+        if (c == 0) c = (a.value['name'] as String).toLowerCase().compareTo((b.value['name'] as String).toLowerCase());
+        if (c == 0) {
+          c = (a.value['location'] as String).toLowerCase().compareTo((b.value['location'] as String).toLowerCase());
+        }
+        return c != 0 ? c : a.key.compareTo(b.key);
+      });
+    final sorted = [for (final e in indexed) e.value];
+    final out = <Map<String, dynamic>>[];
+    for (final r in sorted) {
+      if (merge != 'MERGENONE' && r['container'] != true && r['temporary'] != true) {
+        final same = out.where((o) =>
+            o['container'] != true &&
+            o['temporary'] != true &&
+            o['name'] == r['name'] &&
+            (merge == 'MERGEALL' || (o['place'] == r['place'] && o['parent'] == r['parent'])));
+        if (same.isNotEmpty) {
+          final o = same.first;
+          o['qty'] = (o['qty'] as double) + (r['qty'] as double);
+          o['carried'] = (o['carried'] as double) + (r['carried'] as double);
+          continue;
+        }
+      }
+      out.add(r);
+    }
+    out.removeWhere((r) => r['order'] == -1);
+    return _eqRowCache[merge] = out;
+  }
+
+  static const _sizeNames = {
+    'F': 'Fine', 'D': 'Diminutive', 'T': 'Tiny', 'S': 'Small', 'M': 'Medium',
+    'L': 'Large', 'H': 'Huge', 'G': 'Gargantuan', 'C': 'Colossal',
+  };
+
+  /// The item's size: its customization's SIZE, else the data item's, else M.
+  String _eqSize(Map g) {
+    final custom = g['customSize'] as String? ?? '';
+    if (custom.isNotEmpty) return custom.toUpperCase();
+    final e = _eqByKey(g['baseItem'] as String? ?? '') ?? _eqByKey(g['key'] as String? ?? '');
+    final s = e?.getSafeObject(CDOMObjectKey.getConstant<String>('RACE_SIZE'));
+    return s is String && s.isNotEmpty ? s.substring(0, 1).toUpperCase() : 'M';
+  }
+
+  /// One unit's weight as Java's WT: the data item's WT for an item as the
+  /// data has it; a customized item's own (the PCG's WT).
+  double _eqUnitWeight(Map g) {
+    if ((g['customName'] as String? ?? '').isEmpty && (g['baseItem'] as String? ?? '').isEmpty) {
+      final e = _eqByKey(g['key'] as String? ?? '') ?? _eqByKey(g['name'] as String? ?? '');
+      final Object? w = e?.getSafeObject(CDOMObjectKey.getConstant<double>('WEIGHT'));
+      if (w is num) return w.toDouble();
+    }
+    return (g['weight'] as num?)?.toDouble() ?? 0;
+  }
+
+  /// EquipSet order: the id path compared part by part as numbers.
+  static int _compareIdPath(String a, String b) {
+    final x = a.split('.'), y = b.split('.');
+    for (var i = 0; i < x.length && i < y.length; i++) {
+      final c = (int.tryParse(x[i]) ?? 0).compareTo(int.tryParse(y[i]) ?? 0);
+      if (c != 0) return c;
+    }
+    return x.length.compareTo(y.length);
+  }
+
+  /// EQ token over the rows; null when the character has no set lines.
+  String? _eqRowToken(List<String> parts) {
+    var i = 1;
+    var merge = 'MERGEALL';
+    if (i < parts.length && parts[i].toUpperCase().contains('MERGE')) {
+      final m = parts[i].toUpperCase();
+      merge = m.contains('LOC') ? 'MERGELOC' : m.contains('NONE') ? 'MERGENONE' : 'MERGEALL';
+      i++;
+    }
+    final all = _eqRows(merge);
+    if (all == null) return null;
+    var rows = all;
+    int? idx;
+    while (i < parts.length) {
+      final t = parts[i].toUpperCase();
+      if ((t == 'NOT' || t == 'IS' || t == 'ADD') && i + 1 < parts.length) {
+        final type = parts[i + 1];
+        bool isType(Map r) {
+          final g = r['gear'] as Map;
+          final e = _eqByKey(g['baseItem'] as String? ?? '') ?? _eqByKey(g['key'] as String? ?? '');
+          return e != null && e.isType(type);
+        }
+        if (t == 'NOT') rows = rows.where((r) => !isType(r)).toList();
+        if (t == 'IS') rows = rows.where(isType).toList();
+        i += 2;
+        continue;
+      }
+      idx = int.tryParse(parts[i]);
+      i++;
+      break;
+    }
+    if (idx == null) return rows.length.toString();
+    if (idx < 0 || idx >= rows.length || i >= parts.length) return '';
+    final r = rows[idx];
+    final g = r['gear'] as Map;
+    switch (parts[i].toUpperCase()) {
+      case 'NAME':
+        return r['out'] as String;
+      case 'LONGNAME':
+        return r['name'] as String;
+      case 'LOCATION':
+        return r['location'] as String;
+      case 'EQUIPPED':
+        return r['equipped'] == true ? 'Y' : 'N';
+      case 'CARRIED':
+        return (r['carried'] as double).toString();
+      case 'QTY':
+        return _trimZeros(r['qty'] as double);
+      case 'CHECKBOXES':
+        final e = _eqByKey(g['baseItem'] as String? ?? '') ?? _eqByKey(g['key'] as String? ?? '');
+        final base = e?.getSafeObject(CDOMObjectKey.getConstant<int>('BASE_QTY')) ?? 1;
+        return _trimZeros((r['qty'] as double) * base);
+      case 'COST':
+        return _trimZeros((g['cost'] as num?) ?? 0);
+      case 'WT':
+        return r['temporary'] == true ? '0' : _trimZeros(_eqUnitWeight(g));
+      case 'CONTENTSNUM':
+        return (r['contents'] as List).length.toString();
+      case 'CONTENTWEIGHT':
+        return _trimZeros(r['contentWeight'] as double);
+      case 'CONTENTS':
+        // Java Equipment.getContainerContentsString: "W lbs., 1 A, 2 B".
+        if (r['container'] != true) return '';
+        return ['${_trimZeros(r['contentWeight'] as double)} lbs.', ...(r['contents'] as List).cast<String>()]
+            .join(', ');
+      case 'CHARGES':
+        // Java: the remaining charges, '' when the item has none.
+        final ch = g['charges'] as num?;
+        return ch == null || ch < 0 ? '' : ch.toString();
+      case 'MAXCHARGES':
+        return '0';
+      case 'SIZE':
+        return _eqSize(g);
+      case 'SIZELONG':
+        return _sizeNames[_eqSize(g)] ?? _eqSize(g);
+      case 'TYPE':
+        final e = _eqByKey(g['baseItem'] as String? ?? '') ?? _eqByKey(g['key'] as String? ?? '');
+        return e == null ? '' : e.getType().toUpperCase();
+      default:
+        return _gearField({...g, 'qty': r['qty']}, parts[i]);
+    }
   }
 
   // ARMOR.N.* and ARMOR.EQUIPPED.N.* both use the equipped armor list.
@@ -2034,7 +2403,12 @@ class PcgenTokenContext extends FtlContext {
     if (w == 'GEAR' || w == 'EQUIP') {
       return (_data('gear') as List? ?? []).length;
     }
-    if (w.startsWith('EQUIPMENT.')) return (_data('gear') as List? ?? []).length;
+    if (w.startsWith('EQUIPMENT.')) {
+      // Java PCCountEquipmentTermEvaluator: the same list as EQ (FP-70).
+      final n = _eqRowToken(['EQ', ...what.substring(10).split('.')]);
+      if (n != null) return int.tryParse(n) ?? 0;
+      return (_data('gear') as List? ?? []).length;
+    }
     if (w == 'WEAPONPROFS') return _pc.getWeaponProficiencies().length;
     if (w == 'SAVES') return _saveNames.length;
     if (w == 'SPELLBOOKS') return _countSpellbooks();

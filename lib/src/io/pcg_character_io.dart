@@ -1119,6 +1119,17 @@ class PCGCharacterIO {
     final parts = value.split('|');
     if (parts.isEmpty) return;
     final rawSource = parts[0].trim(); // e.g. "SPELL=Barkskin"
+    // An item a bonus is on (TBTARGET other than PC): Java makes a temporary
+    // copy of it for the export (FP-70).
+    for (final p in parts.skip(1)) {
+      if (p.toUpperCase().startsWith('TBTARGET:')) {
+        final t = p.substring(9).trim();
+        if (t.isNotEmpty && t.toUpperCase() != 'PC') {
+          final targets = (data['tempBonusTargets'] ??= <String>[]) as List;
+          if (!targets.contains(t)) targets.add(t);
+        }
+      }
+    }
     final name = _formatTempBonusSource(rawSource);
     final tempBonuses = (data['tempBonuses'] ??= <dynamic>[]) as List;
 
@@ -1188,6 +1199,9 @@ class PCGCharacterIO {
     double weight = 0;
     String location = '';
     String baseItem = ''; // from CUSTOMIZATION:[BASEITEM:X|...]
+    String customName = ''; // from CUSTOMIZATION DATA:NAME=...
+    String customSize = ''; // from CUSTOMIZATION DATA:...$SIZE=S
+    int? outputOrder;
     List<String> eqmods = []; // from CUSTOMIZATION DATA:EQMOD=... (key names only)
     final Map<String, String> eqmodArgs = {}; // key → arg (e.g. BOWSTR → "7", PLUS2W → "")
     // Extract CUSTOMIZATION:[...] block BEFORE splitting on | because the block
@@ -1197,6 +1211,12 @@ class PCGCharacterIO {
       final custContent = custMatch.group(1)!;
       final bm = RegExp(r'BASEITEM:([^|$]+)', caseSensitive: false).firstMatch(custContent);
       if (bm != null) baseItem = bm.group(1)!.trim();
+      // DATA:NAME=x, the customized item's own name (Java
+      // Equipment.load: setName and OUTPUT_NAME). FP-70.
+      final nm = RegExp(r'(?:DATA:|\$)NAME=([^$\]|]*)').firstMatch(custContent);
+      if (nm != null) customName = nm.group(1)!.trim();
+      final sz = RegExp(r'\$SIZE=([A-Za-z]+)').firstMatch(custContent);
+      if (sz != null) customSize = sz.group(1)!;
       final em = RegExp(r'\$EQMOD=([^\$\]]+)').firstMatch(custContent);
       if (em != null) {
         final raw = em.group(1)!.replaceAll('&pipe;', '|');
@@ -1225,6 +1245,8 @@ class PCGCharacterIO {
         weight = double.tryParse(p.substring(3).trim()) ?? 0;
       } else if (up.startsWith('LOCATION:')) {
         location = p.substring(9).trim();
+      } else if (up.startsWith('OUTPUTORDER:')) {
+        outputOrder = int.tryParse(p.substring(12).trim());
       }
     }
     // Use the item name as a temporary key; restoreFromDataset() will replace
@@ -1238,6 +1260,9 @@ class PCGCharacterIO {
       'weight': weight,
     };
     if (baseItem.isNotEmpty) entry['baseItem']  = baseItem;
+    if (customName.isNotEmpty) entry['customName'] = customName;
+    if (customSize.isNotEmpty) entry['customSize'] = customSize;
+    if (outputOrder != null) entry['outputOrder'] = outputOrder;
     if (eqmods.isNotEmpty)   entry['eqmods']   = eqmods;
     if (eqmodArgs.isNotEmpty) entry['eqmodArgs'] = eqmodArgs;
     (data['gear'] as List).add(entry);

@@ -130,6 +130,13 @@ class Equipment extends PObject {
     return getKeyName();
   }
 
+  /// The item's own name, as Java's getDisplayName (the port's
+  /// getDisplayName above gives OUTPUTNAME first). FP-70.
+  String getPlainName() {
+    final dn = super.getDisplayName();
+    return dn.isNotEmpty ? dn : getKeyName();
+  }
+
   /// Java Equipment.setName: super.setName (PObject: display and KEY name,
   /// but not for a `.MOD` line's `X.MOD`, which would rename the item).
   @override
