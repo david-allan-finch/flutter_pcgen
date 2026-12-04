@@ -72,17 +72,23 @@ class MigrationLoader extends LstLineFileLoader {
     final ObjectType? objectType = _mapCategory(category);
     if (objectType == null) return null;
 
-    return objectType.isCategorized
-        ? MigrationRule.categorized(objectType, null, oldKey)
-        : MigrationRule.uncategorized(objectType, oldKey);
+    // As Java: a categorized rule (ABILITY) is "<category>|<key>", exactly
+    // two non-blank parts (FP-70: before, the port kept the whole as the
+    // key, with no category, so no ability rule could match).
+    if (objectType.isCategorized) {
+      if (oldKey.endsWith('|')) return null;
+      final keyParts = oldKey.split('|');
+      if (keyParts.length != 2 || keyParts.any((p) => p.trim().isEmpty)) return null;
+      return MigrationRule.categorized(objectType, keyParts[0], keyParts[1]);
+    }
+    return MigrationRule.uncategorized(objectType, oldKey);
   }
 
   ObjectType? _mapCategory(String category) {
     switch (category) {
       case 'RACE': return ObjectType.race;
       case 'EQUIPMENT': return ObjectType.equipment;
-      case 'ABILITY':
-      case 'FEAT': return ObjectType.ability;
+      case 'ABILITY': return ObjectType.ability; // Java has no FEAT type
       case 'SPELL': return ObjectType.spell;
       case 'SOURCE': return ObjectType.source;
       default: return null;

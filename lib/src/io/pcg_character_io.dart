@@ -293,6 +293,7 @@ class PCGCharacterIO {
     // its own category, and its pool in abilityPools when the two differ
     // (FP-50; before, the pool was written as the category).
     final abilityPools = data['abilityPools'] as Map? ?? const {};
+    final abilityNatures = data['abilityNatures'] as Map? ?? const {};
     final byPool = <String, List<(String, String)>>{};
     for (final catEntry in selectedAbilities.entries) {
       final category = catEntry.key as String;
@@ -313,7 +314,8 @@ class PCGCharacterIO {
         final abilType = abilityTypes[abilKey] as String? ?? '';
         final abilDesc = abilityDescs[abilKey] as String? ?? '';
         final typePart = abilType.isNotEmpty ? '|TYPE:$abilType' : '|TYPE:';
-        buf.writeln('ABILITY:$pool|TYPE:NORMAL|CATEGORY:$category'
+        final nature = abilityNatures['$category|$s'] as String? ?? 'NORMAL';
+        buf.writeln('ABILITY:$pool|TYPE:$nature|CATEGORY:$category'
             '|KEY:$abilKey$appliedToPart$typePart|DESC:$abilDesc');
       }
       buf.writeln('USERPOOL:$pool|POOLPOINTS:0.0');
@@ -1090,7 +1092,9 @@ class PCGCharacterIO {
       if (up.startsWith('DESC:'))      abilDesc   = p.substring(5);
       // The first TYPE: after CATEGORY is the ability type (General, Fighter, etc.)
       // TYPE:NORMAL is the selection type, not the ability category type — skip it.
-      if (up.startsWith('TYPE:') && !typeFound && p.substring(5).trim() != 'NORMAL') {
+      // FP-70: so are AUTOMATIC and VIRTUAL, the line's nature.
+      if (up.startsWith('TYPE:') && !typeFound &&
+          !const {'NORMAL', 'AUTOMATIC', 'VIRTUAL'}.contains(p.substring(5).trim())) {
         abilType = p.substring(5).trim();
         typeFound = true;
       }
@@ -1101,6 +1105,13 @@ class PCGCharacterIO {
     final abilities = data['selectedAbilities'] as Map;
     final list = (abilities[category] ??= <String>[]) as List;
     if (!list.contains(storeKey)) list.add(storeKey);
+    // The line's nature (its first TYPE:), when not NORMAL: Java's sheet
+    // lists NORMAL and VIRTUAL abilities apart (FP-70).
+    final natureMatch = RegExp(r'\|TYPE:(NORMAL|AUTOMATIC|VIRTUAL)(?:\||$)').firstMatch(value);
+    final nature = natureMatch?.group(1) ?? 'NORMAL';
+    if (nature != 'NORMAL') {
+      ((data['abilityNatures'] ??= <String, String>{}) as Map)['$category|$storeKey'] = nature;
+    }
     // The pool, when it is not the ability's own category, so it is written
     // back (FP-50: `ABILITY:Combat Feat|...|CATEGORY:FEAT` came back as FEAT).
     if (pool != category) {

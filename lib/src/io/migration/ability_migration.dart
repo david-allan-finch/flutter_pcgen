@@ -17,11 +17,33 @@
 //
 // Translation of pcgen.io.migration.AbilityMigration
 
-import 'package:flutter_pcgen/src/io/migration/migration_utils.dart';
+import 'package:flutter_pcgen/src/core/system/migration_rule.dart';
+import 'package:flutter_pcgen/src/core/system_collections.dart';
 
 /// Handles migration of ability data between PCG file versions.
 class AbilityMigration {
   AbilityMigration._();
+
+  /// Java's AbilityMigration.getNewAbilityKey (PCGVer2Parser, ABILITY
+  /// lines): the category and key an ability of [category] / [key] has now,
+  /// for a file written by PCGen [pcgVer], by the first ABILITY rule of the
+  /// game mode's migration.lst that applies to that version, old key and old
+  /// category (case ignored). Unchanged when none does. FP-70; before, the
+  /// port kept every key as the file had it ("Crippling Strike" for "Rogue
+  /// Talent ~ Crippling Strike").
+  static ({String category, String key}) getNewAbilityKey(
+      String category, String key, List<int> pcgVer, String gameModeName) {
+    final mode = SystemCollections.getGameModeNamed(gameModeName)?.getName() ?? gameModeName;
+    for (final rule in SystemCollections.getUnmodifiableMigrationRuleList(mode)) {
+      if (rule.objectType != ObjectType.ability) continue;
+      if (!rule.changeAppliesToVer(pcgVer)) continue;
+      if ((rule.oldKey ?? '').toLowerCase() == key.toLowerCase() &&
+          (rule.oldCategory ?? '').toLowerCase() == category.toLowerCase()) {
+        return (category: rule.newCategory ?? category, key: rule.newKey ?? key);
+      }
+    }
+    return (category: category, key: key);
+  }
 
   static String migrateAbilityKey(
       String oldKey, List<int> fileVersion) {

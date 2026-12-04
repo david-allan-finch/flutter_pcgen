@@ -18,6 +18,9 @@ import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/skill.dart';
+import 'package:flutter_pcgen/src/rules/parsed_choose.dart';
+import 'package:flutter_pcgen/src/io/migration/ability_migration.dart';
+import 'package:flutter_pcgen/src/io/migration/migration_utils.dart';
 import 'package:flutter_pcgen/src/io/filters/export_pattern_filter.dart';
 import 'package:flutter_pcgen/src/io/freemarker/ftl_context.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
@@ -183,6 +186,11 @@ class PcgenTokenContext extends FtlContext {
       if (tl.contains('"feats"')) {
         return _applyCountSuffix(_abilitiesForCat('FEAT').length).toString();
       }
+      // FP-70: Java's count of the character's abilities, by category,
+      // nature, visibility, type, key, name and aspect.
+      if (tl.contains('"abilities"') && _dataset is DataSet) {
+        return _applyCountSuffix(_countAbilities(token)).toString();
+      }
       // General abilities counting: count("ABILITIES","CATEGORY=X","TYPE=Y","ASPECT=Z",...)
       if (tl.contains('"abilities"') || tl.contains("'abilities'") ||
           tl.contains('category=')) {
@@ -343,8 +351,15 @@ class PcgenTokenContext extends FtlContext {
       case 'WEAPON':      return _weapon(parts);
 
       case 'ABILITY':
-      case 'ABILITYALL':  return _ability(parts);
-      case 'FEAT':        return _feat(parts);
+      case 'ABILITYALL':
+      case 'ABILITYAUTO':
+      case 'VABILITY':
+      case 'FEAT':
+      case 'FEATALL':
+      case 'FEATAUTO':
+      case 'VFEAT':       return _dataset is DataSet ? _abilityTok(parts)
+                              : parts[0].startsWith('ABILITY') ? _ability(parts)
+                              : parts[0] == 'FEAT' ? _feat(parts) : '';
 
       case 'DOMAIN':      return _domain(parts);
       case 'TEMPLATE':    return _template(parts);
@@ -1344,15 +1359,295 @@ class PcgenTokenContext extends FtlContext {
     return out;
   }
 
+  // ─── FP-70: Java's ability lists (AbilityToken and its kin) ────────────────
+
+  /// The character's abilities as Java's AbilityToken.getAbilityList: those
+  /// of [category] (its pools, e.g. "Rogue Talent" under "Special Ability";
+  /// every category for null), of the given [natures], one row per ability
+  /// (Java's MapToList<Ability, CNAbility>), its PCG lines together. An
+  /// ability the data set lacks is left out, as Java's PCG reader drops it.
+  /// The PCG has NORMAL and VIRTUAL lines; AUTOMATIC abilities (granted by
+  /// class, race and the game mode) the port does not work out yet, so they
+  /// are none here.
+  List<_AbRow> _abRowsFor(String? category, Set<String> natures) {
+    final selected = _data('selectedAbilities') as Map? ?? const {};
+    final natureOf = _data('abilityNatures') as Map? ?? const {};
+    final ds = _dataset;
+    final rows = <String, _AbRow>{};
+    final catUp = category?.toUpperCase();
+    for (final e in selected.entries) {
+      final cat = e.key as String;
+      if (catUp != null && cat.toUpperCase() != catUp) continue;
+      for (final store in (e.value as List?)?.cast<String>() ?? const <String>[]) {
+        final nature = natureOf['$cat|$store'] as String? ?? 'NORMAL';
+        if (!natures.contains(nature)) continue;
+        final sep = store.indexOf('|');
+        final key = sep >= 0 ? store.substring(0, sep) : store;
+        final ab = _findAbilityInDataset((category: cat, key: store));
+        if (ab == null && ds is DataSet) continue;
+        final id = '${cat.toUpperCase()}|${(ab?.getKeyName() ?? key).toLowerCase()}';
+        (rows[id] ??= _AbRow(cat, key, ab)).stores.add(store);
+      }
+    }
+    // Globals.sortPObjectListByName: SORTKEY, else the name, by Collator
+    // (stable here; Java's order of equal names is its hash map's).
+    final list = rows.values.toList();
+    final idx = [for (var i = 0; i < list.length; i++) i]
+      ..sort((x, y) {
+        final c = _collate(list[x].sortName, list[y].sortName);
+        return c != 0 ? c : x - y;
+      });
+    return [for (final i in idx) list[i]];
+  }
+
+  /// Java's Collator (tertiary) for these names, near enough: case ignored
+  /// first, then lower case before upper.
+  static int _collate(String a, String b) {
+    final c = a.toLowerCase().compareTo(b.toLowerCase());
+    if (c != 0) return c;
+    return b.compareTo(a);
+  }
+
+  /// Java Visibility of an ability (VISIBLE: YES, NO, DISPLAY, EXPORT).
+  static String _abVisibility(Ability? a) {
+    if (a == null) return 'DEFAULT';
+    final v = a.getObject(CDOMObjectKey.getConstant<String>('VISIBLE'));
+    switch (v) {
+      case 'NO':      return 'HIDDEN';
+      case 'DISPLAY': return 'DISPLAY_ONLY';
+      case 'EXPORT':  return 'OUTPUT_ONLY';
+      default:        return 'DEFAULT';
+    }
+  }
+
+  /// Visibility.isVisibleTo for the export views VISIBLE, HIDDEN and ALL.
+  static bool _abVisibleTo(String visibility, String view) => switch (view) {
+        'HIDDEN' => visibility == 'HIDDEN' || visibility == 'DISPLAY_ONLY',
+        'VISIBLE' => visibility == 'DEFAULT' || visibility == 'OUTPUT_ONLY',
+        _ => true,
+      };
+
+  static bool _abIsType(Ability? a, String type) =>
+      a != null && a.getTypes().any((t) => t.toLowerCase() == type.toLowerCase());
+
+  /// ABILITY / ABILITYALL / ABILITYAUTO / VABILITY . category, and FEAT /
+  /// FEATALL / FEATAUTO / VFEAT (category FEAT): [VISIBLE|HIDDEN|ALL]
+  /// [type] index [TYPE=x] [EXCLUDETYPE=x] [KEY=x] [ASPECT=x] [.field], as
+  /// Java's AbilityToken.getTokenForCategory and getRetString.
+  String _abilityTok(List<String> parts) {
+    final tok = parts[0];
+    final isFeat = tok.startsWith('FEAT') || tok == 'VFEAT';
+    final natures = switch (tok) {
+      'ABILITYAUTO' || 'FEATAUTO' => const {'AUTOMATIC'},
+      'VABILITY' || 'VFEAT' => const {'VIRTUAL'},
+      'ABILITYALL' || 'FEATALL' => const {'NORMAL', 'AUTOMATIC', 'VIRTUAL'},
+      _ => const {'NORMAL'},
+    };
+    var i = 1;
+    String? category = 'FEAT';
+    if (!isFeat) {
+      if (parts.length < 2) return '';
+      category = parts[1].toUpperCase() == 'ANY' ? null : parts[1];
+      i = 2;
+    }
+    var view = (tok == 'ABILITYALL' || tok == 'FEATALL' || tok == 'VFEAT') ? 'ALL' : 'VISIBLE';
+    String? abilityType;
+    int? index;
+    for (; i < parts.length; i++) {
+      final n = int.tryParse(parts[i]);
+      if (n != null) {
+        index = n;
+        i++;
+        break;
+      }
+      switch (parts[i]) {
+        case 'VISIBLE' || 'HIDDEN' || 'ALL': view = parts[i];
+        default: abilityType = parts[i];
+      }
+    }
+    if (index == null) return '';
+    final types = <String>[], negate = <String>[];
+    String? key, aspect;
+    for (; i < parts.length; i++) {
+      final p = parts[i];
+      final ti = p.indexOf('TYPE='), xi = p.indexOf('EXCLUDETYPE=');
+      if (ti >= 0 && xi < 0 && p.length > 5) {
+        (p.startsWith('!') ? negate : types).addAll(p.substring(ti + 5).split(';').where((s) => s.isNotEmpty));
+      } else if (xi >= 0 && p.length > 12) {
+        negate.addAll(p.substring(xi + 12).split(';').where((s) => s.isNotEmpty));
+      } else if (p.startsWith('KEY=')) {
+        key = p.substring(4);
+      } else if (p.startsWith('ASPECT=')) {
+        aspect = p.substring(7);
+      } else {
+        break;
+      }
+    }
+    final field = parts.sublist(i).join('.');
+    final rows = _abRowsFor(category, natures).where((r) {
+      if (!_abVisibleTo(_abVisibility(r.ability), view)) return false;
+      if (key != null) return r.ability?.getKeyName() == key || r.key == key;
+      if (abilityType != null && !_abIsType(r.ability, abilityType)) return false;
+      if (types.isNotEmpty && !types.any((t) => _abIsType(r.ability, t))) return false;
+      if (negate.any((t) => _abIsType(r.ability, t))) return false;
+      if (aspect != null && (r.ability == null || _getAspectValue(r.ability, aspect).isEmpty)) return false;
+      return true;
+    }).toList();
+    if (index < 0 || index >= rows.length) return '';
+    return _abField(rows[index], field);
+  }
+
+  String _abField(_AbRow r, String field) {
+    final a = r.ability;
+    final ref = (category: r.category, key: r.stores.first);
+    if (field.startsWith('HASASPECT.')) {
+      return a != null && _getAspectValue(a, field.substring(10)).isNotEmpty ? 'Y' : 'N';
+    }
+    if (field.startsWith('ASPECT.')) return a == null ? '' : _getAspectValue(a, field.substring(7));
+    switch (field) {
+      case '': return _abQualifiedName(r);
+      case 'NAME': return a?.getDisplayName() ?? r.key;
+      case 'KEY': return a?.getKeyName() ?? r.key;
+      case 'TYPE': return (a?.getTypes() ?? const <String>[]).join('.').toUpperCase();
+      case 'ASSOCIATED': return (r.associations.toList()..sort()).join(',');
+      case 'ASSOCIATEDCOUNT': return r.associations.length.toString();
+      case 'ASPECTCOUNT': return '0';
+      case 'SOURCE' || 'SOURCESHORT': return '';
+      case 'DESC': {
+        if (a != null) {
+          final d = a.getString(StringKey.description);
+          if (d != null && d.isNotEmpty) return d;
+        }
+        return (_data('abilityDescs') as Map?)?[r.key] as String? ?? '';
+      }
+      case 'BENEFIT': {
+        final b = _findAbilityInDataset(ref)?.getString(StringKey.benefit);
+        return b ?? '';
+      }
+    }
+    return _abQualifiedName(r);
+  }
+
+  /// Java QualifiedName.qualifiedName: the output name (OUTPUTNAME, [NAME],
+  /// [BASE]), then " (choices)" as the CHOOSE composes them: sorted, ", ";
+  /// NOCHOICE gives "Nx" for more than one.
+  String _abQualifiedName(_AbRow r) {
+    final a = r.ability;
+    if (a == null) return r.key;
+    final display = a.getDisplayName();
+    var out = a.getString(StringKey.outputName);
+    if (out == null) {
+      out = display;
+    } else {
+      if (out.toUpperCase() == '[BASE]') {
+        if (!display.contains('(')) return display;
+        out = display.substring(0, display.indexOf('(')).trim();
+      }
+      if (out.contains('[NAME]')) out = out.replaceAll('[NAME]', _preFormattedOutputName(display));
+    }
+    final choose = a.getObject(CDOMObjectKey.getConstant<ParsedChoose>('PARSED_CHOOSE'));
+    if (choose == null) return out;
+    final assoc = r.associations;
+    final String choice;
+    if (choose.type == ChooseType.noChoice) {
+      choice = assoc.length > 1 ? '${assoc.length}x' : '';
+    } else {
+      choice = (assoc.toList()..sort()).join(', ');
+    }
+    return choice.isEmpty ? out : '$out ($choice)';
+  }
+
+  /// Java's COUNT[FEATS|FEATSAUTO|VFEATS|FEATSALL(.VISIBLE|.HIDDEN|.ALL)]
+  /// (BasePCCountAbilitiesTermEvaluator): each PCG line once; hidden means
+  /// VISIBLE NO or DISPLAY, the rest count as visible.
+  int? _countFeatsNature(String what) {
+    final m = RegExp(r'^(FEATS|FEATSAUTO|VFEATS|FEATSALL)(?:\.(ALL|HIDDEN|VISIBLE))?$').firstMatch(what);
+    if (m == null) return null;
+    final natures = switch (m[1]) {
+      'FEATSAUTO' => const {'AUTOMATIC'},
+      'VFEATS' => const {'VIRTUAL'},
+      'FEATSALL' => const {'NORMAL', 'AUTOMATIC', 'VIRTUAL'},
+      _ => const {'NORMAL'},
+    };
+    final visible = m[2] != 'HIDDEN', hidden = m[2] == 'HIDDEN' || m[2] == 'ALL';
+    var n = 0;
+    for (final r in _abRowsFor('FEAT', natures)) {
+      final h = _abVisibleTo(_abVisibility(r.ability), 'HIDDEN');
+      if (h ? hidden : visible) n += r.stores.length;
+    }
+    return n;
+  }
+
+  /// Java's count / countdistinct("ABILITIES", "KEY=v[or]KEY=v", ...): each
+  /// argument a test (any of its [or] parts), all must pass; CATEGORY,
+  /// NATURE, VISIBILITY, TYPE, KEY, NAME, ASPECT. countdistinct counts each
+  /// ability once, count each PCG line.
+  int _countAbilities(String token) {
+    final distinct = token.toLowerCase().startsWith('countdistinct(');
+    final args = [for (final m in RegExp(r'"([^"]*)"').allMatches(token)) m[1]!].skip(1);
+    final tests = <List<(String, String)>>[];
+    String? category;
+    for (final arg in args) {
+      final alts = <(String, String)>[];
+      for (final p in arg.split('[or]')) {
+        final eq = p.indexOf('=');
+        if (eq < 0) continue;
+        final k = p.substring(0, eq).trim().toUpperCase(), v = p.substring(eq + 1).trim();
+        if (k == 'CATEGORY' && arg.split('[or]').length == 1) {
+          category = v;
+          continue;
+        }
+        alts.add((k, v));
+      }
+      if (alts.isNotEmpty) tests.add(alts);
+    }
+    var n = 0;
+    final rows = _abRowsFor(category, const {'NORMAL', 'AUTOMATIC', 'VIRTUAL'});
+    final natureOf = _data('abilityNatures') as Map? ?? const {};
+    for (final r in rows) {
+      final nature = natureOf['${r.category}|${r.stores.first}'] as String? ?? 'NORMAL';
+      final vis = _abVisibility(r.ability);
+      bool pass((String, String) t) {
+        final (k, v) = t;
+        return switch (k) {
+          'NATURE' => nature == v.toUpperCase(),
+          'VISIBILITY' => vis == v.toUpperCase(),
+          'TYPE' => _abIsType(r.ability, v),
+          'KEY' => (r.ability?.getKeyName() ?? r.key) == v,
+          'NAME' => (r.ability?.getDisplayName() ?? r.key) == v,
+          'ASPECT' => r.ability != null && _getAspectValue(r.ability, v).isNotEmpty,
+          'CATEGORY' => r.category.toUpperCase() == v.toUpperCase(),
+          _ => true,
+        };
+      }
+      if (tests.every((alts) => alts.any(pass))) n += distinct ? 1 : r.stores.length;
+    }
+    return n;
+  }
+
   /// The ability a selected entry names: in its own category, by key
   /// (FP-46; Java keeps abilities per category, so "Eschew Materials" the
   /// feat and the sorcerer's special ability of that key are two
   /// abilities). Without a loaded DataSet there is nothing to find. Before
   /// FP-50 a dataset that was not a DataSet fell back to a search by key or
   /// display name across every category; no caller passes one.
+  ///
+  /// FP-70: a key the data set lacks goes through the game mode's ability
+  /// migration rules for the file's VERSION, as Java's PCG reader does
+  /// (AbilityMigration.getNewAbilityKey).
   Ability? _findAbilityInDataset(({String category, String key}) ref) {
     final dataset = _dataset;
-    return dataset is DataSet ? dataset.findSelectedAbility(ref.category, ref.key) : null;
+    if (dataset is! DataSet) return null;
+    final found = dataset.findSelectedAbility(ref.category, ref.key);
+    if (found != null) return found;
+    final sep = ref.key.indexOf('|');
+    final key = sep >= 0 ? ref.key.substring(0, sep) : ref.key;
+    final version = MigrationUtils.convertVersionToNumber(
+        (_data('pcgSettings') as Map?)?['VERSION'] as String?);
+    final now = AbilityMigration.getNewAbilityKey(
+        ref.category, key, version, _data('gameMode') as String? ?? '');
+    if (now.key == key && now.category == ref.category) return null;
+    return dataset.findAbility(now.category, now.key);
   }
 
   /// Return the value of the named ASPECT stored on [obj] ('ASPECT:Key|Value').
@@ -2371,6 +2666,10 @@ class PcgenTokenContext extends FtlContext {
     if (w == 'MOVE') {
       return (_data('moveSpeeds') as Map? ?? {}).length;
     }
+    if (_dataset is DataSet) {
+      final n = _countFeatsNature(w);
+      if (n != null) return n;
+    }
     if (w.startsWith('ABILITY.FEAT') || w == 'FEATS') {
       return _abilitiesForCat('FEAT').length;
     }
@@ -2707,4 +3006,22 @@ class _SpellCls {
   final bool    memorizes;     // true = prepared, false = spontaneous
   const _SpellCls(this.key, this.cls, this.effectiveLevel,
       this.spellStat, this.spellType, this.memorizes);
+}
+
+/// FP-70: one ability in Java's export lists, with its PCG lines
+/// ("key" or "key|choice,choice").
+class _AbRow {
+  final String category;
+  final String key;
+  final Ability? ability;
+  final List<String> stores = [];
+  _AbRow(this.category, this.key, this.ability);
+
+  String get sortName => ability?.getString(StringKey.sortKey) ?? ability?.getDisplayName() ?? key;
+
+  /// The choices of all its lines (APPLIEDTO), as Java's associations.
+  List<String> get associations => [
+        for (final s in stores)
+          if (s.contains('|')) ...s.substring(s.indexOf('|') + 1).split(','),
+      ];
 }
