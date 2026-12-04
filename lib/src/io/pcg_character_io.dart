@@ -183,12 +183,15 @@ class PCGCharacterIO {
       }
       final classSpellBase = data['classSpellBase'] as Map? ?? {};
       final classSkillPool = data['classSkillPool'] as Map? ?? {};
+      final classSubClass = data['classSubClass'] as Map? ?? {};
       for (final entry in counts.entries) {
         final spellBase = classSpellBase[entry.key] as String? ?? 'None';
         // SKILLPOOL: the class's unspent skill points as read (Java
         // thePC.getSkillPool(pcClass)); 0 for a class the port added.
         final pool = classSkillPool[entry.key] ?? 0;
-        buf.writeln('CLASS:${entry.key}|LEVEL:${entry.value}'
+        // Java PCGVer2Creator: |SUBCLASS:<key> when the class has one.
+        final sub = classSubClass[entry.key] as String? ?? '';
+        buf.writeln('CLASS:${entry.key}${sub.isEmpty ? '' : '|SUBCLASS:$sub'}|LEVEL:${entry.value}'
             '|SKILLPOOL:$pool|SPELLBASE:$spellBase|CANCASTPERDAY:');
       }
       final levelNums = <String, int>{};
@@ -908,6 +911,10 @@ class PCGCharacterIO {
       final up = p.toUpperCase();
       if (up.startsWith('LEVEL:')) {
         level = int.tryParse(p.substring(6).trim()) ?? 0;
+      } else if (up.startsWith('SUBCLASS:')) {
+        // FP-74: the subclass taken (Java PCGVer2Parser), kept as written
+        // and written back; before, it was dropped.
+        ((data['classSubClass'] ??= <String, String>{}) as Map)[className] = p.substring(9);
       } else if (up.startsWith('SKILLPOOL:')) {
         final pool = int.tryParse(p.substring(10).trim());
         if (pool != null) {

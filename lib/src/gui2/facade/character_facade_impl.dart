@@ -29,6 +29,7 @@ import 'package:flutter_pcgen/src/core/domain.dart';
 import 'package:flutter_pcgen/src/core/language.dart';
 import 'package:flutter_pcgen/src/core/pc_stat.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
+import 'package:flutter_pcgen/src/core/sub_class.dart';
 import 'package:flutter_pcgen/src/core/special_ability.dart';
 import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 import 'package:flutter_pcgen/src/rules/bonus_accumulator.dart';
@@ -3049,14 +3050,32 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return out;
   }
 
-  /// [obj]'s SABs; for a class, its level lines' too up to [level].
-  static List<SpecialAbility> _sabsOf(Object obj, [int level = 0]) {
+  /// The subclass the character took in [cls] (PCG `SUBCLASS:`), or null
+  /// for none (absent, '' or "None", as Java's ClassToken).
+  SubClass? getSubClassOf(PCClass cls) {
+    final subs = _data['classSubClass'];
+    if (subs is! Map) return null;
+    String? key;
+    for (final e in subs.entries) {
+      if (e.key.toString().toLowerCase() == cls.getKeyName().toLowerCase()) key = e.value?.toString();
+    }
+    if (key == null || key.isEmpty || key == 'None') return null;
+    return cls.getSubClassKeyed(key);
+  }
+
+  /// [obj]'s SABs; for a class, its level lines' too up to [level], and its
+  /// subclass's (Java: the subclass's levels are the class's levels plus
+  /// its SUBCLASSLEVEL lines).
+  List<SpecialAbility> _sabsOf(Object obj, [int level = 0]) {
     final out = <SpecialAbility>[];
     try {
       out.addAll((obj as dynamic).getSafeListFor(ListKey.getConstant<SpecialAbility>('SAB')) as List<SpecialAbility>);
       if (obj is PCClass) {
-        for (final sa in obj.getSafeListFor(ListKey.getConstant<SpecialAbility>('LEVEL_SAB'))) {
-          if ((sa.classLevel ?? 0) <= level) out.add(sa);
+        final sub = getSubClassOf(obj);
+        for (final c in [obj, ?sub]) {
+          for (final sa in c.getSafeListFor(ListKey.getConstant<SpecialAbility>('LEVEL_SAB'))) {
+            if ((sa.classLevel ?? 0) <= level) out.add(sa);
+          }
         }
       }
     } catch (_) {}

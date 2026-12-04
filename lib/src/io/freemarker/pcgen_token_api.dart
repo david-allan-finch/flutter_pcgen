@@ -13,6 +13,8 @@
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/system_collections.dart';
+import 'package:flutter_pcgen/src/core/pc_class.dart';
+import 'package:flutter_pcgen/src/core/pcobject.dart';
 import 'package:flutter_pcgen/src/core/equipment.dart';
 import 'package:flutter_pcgen/src/io/equip_sets.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
@@ -705,7 +707,7 @@ class PcgenTokenContext extends FtlContext {
 
   String _cls(List<String> parts) {
     final classLevels = _data('classLevels') as List? ?? [];
-    if (parts.length < 3) return '';
+    if (parts.length < 2) return '';
     final idx = int.tryParse(parts[1]);
     if (idx == null) return '';
 
@@ -725,8 +727,18 @@ class PcgenTokenContext extends FtlContext {
     final clsObj = _classObj(key);
     final clsLvl = counts[key] ?? 0;
 
+    // Java ClassToken.getClassToken (CLASS.n, and any sub-token it does not
+    // know): the subclass's name when one is taken, else the class's output
+    // name. FP-74: CLASS.n was '' and CLASS.n.NAME the key.
+    String className() {
+      if (clsObj is! PCClass) return key;
+      final sub = _pc.getSubClassOf(clsObj);
+      return sub != null ? sub.getDisplayName() : _templateOutputName(clsObj);
+    }
+    if (parts.length == 2) return className();
+
     switch (parts[2]) {
-      case 'NAME':      return key;
+      case 'NAME':      return className();
       case 'ABB':       return key.length > 3 ? key.substring(0, 3) : key;
       case 'LEVEL':     return clsLvl.toString();
       case 'TYPE':      return _classType(key);
@@ -1776,8 +1788,8 @@ class PcgenTokenContext extends FtlContext {
     return byKey.values.toList()..sort((a, b) => a.getKeyName().compareTo(b.getKeyName()));
   }
 
-  /// Java OutputNameFormatting.getOutputName for a template.
-  String _templateOutputName(PCTemplate t) {
+  /// Java OutputNameFormatting.getOutputName (templates, classes).
+  String _templateOutputName(PObject t) {
     final display = t.getDisplayName();
     var out = t.getString(StringKey.outputName);
     if (out == null) return display;
