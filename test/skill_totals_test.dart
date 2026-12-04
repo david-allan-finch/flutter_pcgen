@@ -50,13 +50,20 @@ Swim\tKEYSTAT:STR\tUSEUNTRAINED:YES\tACHECK:DOUBLE
 Jump\tKEYSTAT:STR\tUSEUNTRAINED:YES\tACHECK:YES\tBONUS:SKILL|Jump|max(floor((var("MOVE[Walk]")-30)/10)*4,0)|TYPE=Speed.STACK
 Tumble\tKEYSTAT:DEX\tUSEUNTRAINED:NO\tBONUS:SKILL|Balance|SynergyBonus
 Balance\tKEYSTAT:DEX\tUSEUNTRAINED:YES
+Lore\tKEYSTAT:INT\tUSEUNTRAINED:YES\tEXCLUSIVE:YES\tBONUS:SKILL|Climb|1
 ''',
   'FILE_RACE': '''
 Swiftling\tSIZE:M\tMOVE:Walk,40\tBONUS:SKILL|Listen,Spot|2|TYPE=Racial\tBONUS:STAT|DEX|2
+Human\tSIZE:M\tMOVE:Walk,30\tXTRASKILLPTSPERLVL:1
+''',
+  'FILE_TEMPLATE': '''
+Clever\tBONUSSKILLPOINTS:1
+Studious\tBONUS:SKILLPOINTS|NUMBER|2
 ''',
   'FILE_CLASS': '''
 CLASS:Bard\tHD:6\tTYPE:Base.PC\tSTARTSKILLPTS:6\tCSKILL:Listen|Tumble
 CLASS:Rogue\tHD:6\tTYPE:Base.PC\tSTARTSKILLPTS:8\tCSKILL:Listen|Spot|Tumble
+CLASS:Fighter\tHD:10\tTYPE:Base.PC\tSTARTSKILLPTS:2\tCSKILL:Climb|Jump|Swim|Lore
 ''',
   'FILE_EQUIP': '''
 Chain Shirt\tTYPE:Armor.Light.Suit\tACCHECK:-4\tCOST:100\tWT:25
@@ -190,6 +197,65 @@ void main() {
     // Bard (6 + 1) x 4, Bard 7, Rogue (8 + 1) x 1. The PCG's CLASS lines give the
     // levels in the file order: Bard, Bard, Rogue.
     expect(c.getSkillPointsGained(), 28 + 7 + 9);
+  });
+
+  // Review F1: a level added in the app, as Java's recalcSkillPointMod.
+  CharacterFacadeImpl fighter([List<String> extra = const []]) => PCGCharacterIO.read([
+        'PCGVERSION:2.0', 'GAMEMODE:$_mode', 'CHARACTERNAME:New Fighter',
+        'STAT:STR|SCORE:14', 'STAT:INT|SCORE:10', 'RACE:Human', 'CLASS:Fighter|LEVEL:1',
+        ...extra,
+      ].join('\n'), dataset: ds)
+        ..restoreFromDataset(ds);
+
+  test("a new Human Fighter 1 with INT 10 gets 12: (2 + race's 1) x 4, as 3.5e", () {
+    final c = fighter();
+    expect(c.skillPointsForNewLevel('Fighter', 1, 1), 12);
+    expect(c.getSkillPointsGained(), 12);
+    expect(c.skillPointsForNewLevel('Fighter', 2, 2), 3); // x1 after level 1
+  });
+
+  test("a template's BONUSSKILLPOINTS and BONUS:SKILLPOINTS count", () {
+    expect(fighter(['TEMPLATESAPPLIED:[NAME:Clever]']).getSkillPointsGained(), 16); // (2+1+1) x 4
+    expect(fighter(['TEMPLATESAPPLIED:[NAME:Studious]']).getSkillPointsGained(), 20); // (2+2+1) x 4
+  });
+
+  test("an exclusive skill usable untrained counts with no ranks when it is a class skill", () {
+    // Java UsableSkillsFacet: untrained and (not exclusive, or a class skill).
+    expect(fighter().getSkillTotal('Climb'), 2 + 1); // STR 14, Lore's +1
+    final rogue = PCGCharacterIO.read([
+      'PCGVERSION:2.0', 'GAMEMODE:$_mode', 'CHARACTERNAME:R',
+      'STAT:STR|SCORE:14', 'RACE:Human', 'CLASS:Rogue|LEVEL:1',
+    ].join('\n'), dataset: ds)..restoreFromDataset(ds);
+    expect(rogue.getSkillTotal('Climb'), 2); // Lore exclusive, not a Rogue skill
+  });
+
+  test('review F2: a cross-class skill changed in the app is saved at its cost, and reloads so', () {
+    final c = fighter();
+    c.setSkillRanks('Spot', 2); // cross-class for a Fighter: 2 points a rank
+    expect(c.getSkillPointsSpent(), 4);
+    final text = PCGCharacterIO.write(c);
+    expect(text.split(RegExp(r'\r?\n')).firstWhere((l) => l.startsWith('SKILL:Spot|')),
+        contains('COST:2|CLASSSKILL:N]'));
+    final back = PCGCharacterIO.read(text, dataset: ds)..restoreFromDataset(ds);
+    expect(back.getSkillPointsSpent(), 4);
+    expect(back.getSkillPointsRemaining(), c.getSkillPointsRemaining());
+  });
+
+  test('review N2: the facade skill total is the export TOTAL', () {
+    final c = load(_armour);
+    final t = PcgenTokenContext(c, ds);
+    expect(c.getSkillTotal(skill('Listen')), 7 + 2); // 7 ranks, WIS 10, racial +2
+    expect(c.getSkillTotal(skill('Swim')), -6);
+    var n = 0;
+    for (var i = 0; i < 12; i++) {
+      final name = t.pcstring('SKILLSIT.$i');
+      if (name.isEmpty) break;
+      final sk = ds.skills.where((s) => s.getKeyName() == name || s.getDisplayName() == name).firstOrNull;
+      if (sk == null) continue;
+      n++;
+      expect(t.pcstring('SKILLSIT.$i.TOTAL'), '${c.getSkillTotal(sk)}', reason: name);
+    }
+    expect(n, greaterThan(3));
   });
 
   test('the rank caps are the game mode CSKILLMAX / CCSKILLMAX at the character level', () {

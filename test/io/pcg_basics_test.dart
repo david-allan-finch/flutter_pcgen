@@ -369,12 +369,20 @@ void main() {
            'SKILLSGAINED:8|SKILLSREMAINING:0']);
     });
 
-    test('a level or class with no value read gets 0', () {
+    test('a class with no value read gets SKILLPOOL 0; a level added in the app its own points', () {
       final c = PCGCharacterIO.read(pcg);
       (c.toJson()['classLevels'] as List).add({'classKey': 'Wizard', 'className': 'Wizard', 'hp': 4, 'skillsGained': 4});
       final out = PCGCharacterIO.write(c);
       expect(linesFor(out, ['CLASS']).singleWhere((l) => l.startsWith('CLASS:Wizard')), contains('|SKILLPOOL:0|'));
-      expect(linesFor(out, ['CLASSABILITIESLEVEL']).singleWhere((l) => l.startsWith('CLASSABILITIESLEVEL:Wizard')), endsWith('SKILLSREMAINING:0'));
+      // FP-84 (review F2): the added level's points as Java's
+      // recalcSkillPointMod (no data loaded here: the minimum, 1), unspent.
+      // The levels read keep their values.
+      expect(linesFor(out, ['CLASSABILITIESLEVEL']).singleWhere((l) => l.startsWith('CLASSABILITIESLEVEL:Wizard')),
+          endsWith('SKILLSGAINED:1|SKILLSREMAINING:1'));
+      expect(linesFor(out, ['CLASSABILITIESLEVEL']).where((l) => !l.contains('Wizard'))
+          .map((l) => RegExp(r'SKILLSGAINED:\d+\|SKILLSREMAINING:\d+').stringMatch(l)),
+          ['SKILLSGAINED:8|SKILLSREMAINING:1', 'SKILLSGAINED:2|SKILLSREMAINING:2',
+           'SKILLSGAINED:8|SKILLSREMAINING:0']);
     });
   });
 

@@ -1206,10 +1206,14 @@ class PcgenTokenContext extends FtlContext {
 
   /// FP-84: Java SkillModifier.modifier: the key stat's modifier, the
   /// skill's bonuses and its armour check penalty.
-  int _skillModifier(Map<String, dynamic> sk, String skName, String skKey) =>
-      _pc.getStatModByAbb(_skillAbility(sk)) +
-      _pc.getSkillBonus(skName, skKey) +
-      _pc.getSkillArmorCheck(sk['skill']);
+  int _skillModifier(Map<String, dynamic> sk, String skName, String skKey) {
+    final s = sk['skill'];
+    // FP-84 (review N2): the facade's, the one the Skills tab shows.
+    if (s is Skill) return _pc.getSkillModifier(s);
+    return _pc.getStatModByAbb(_skillAbility(sk)) +
+        _pc.getSkillBonus(skName, skKey) +
+        _pc.getSkillArmorCheck(s);
+  }
 
   String _skillSit(List<String> parts) {
     if (parts.length < 2) return '';

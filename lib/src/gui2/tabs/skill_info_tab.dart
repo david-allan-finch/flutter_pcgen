@@ -62,16 +62,11 @@ class SkillInfoTabState extends State<SkillInfoTab> {
           classSkillNames.contains(s.getKeyName())).toList();
     }
 
-    final intMod = _statMod(character, 'INT', stats);
-    final totalLevels = _totalLevels(character);
-    final modSkillBonus = _getSkillPointBonus(character);
-    var pool = totalLevels > 0
-        ? (_computeSkillPool(character, classes, intMod, totalLevels) + modSkillBonus)
-        : 0;
-    // Cross-class costs: class skills cost 1pt/rank, cross-class cost 2pt/rank
-    var remaining = pool - _totalPointsSpent(character, skills, classSkillNames);
-    // FP-84: the facade's points, as Java (each level's gain as read, the
-    // ranks at the cost they were bought at); the above when it has none.
+    // FP-84: the facade's points, as Java (each level's gain as read or as
+    // recalcSkillPointMod, the ranks at their cost). Review N1: the tab's own
+    // pool and cost rules are gone.
+    var pool = 0;
+    var remaining = 0;
     try {
       pool = (character as dynamic).getSkillPointsGained() as int;
       remaining = (character as dynamic).getSkillPointsRemaining() as int;
@@ -247,9 +242,8 @@ class SkillInfoTabState extends State<SkillInfoTab> {
     final keyStatAbb = _safeKeyStatAbb(skill);
     final statMod = _statMod(character, keyStatAbb, stats);
     final ranks = _getRanks(character, skill);
-    final skillBonus = _getSkillBonus(character, skill.getDisplayName(), skill.getKeyName());
-    final acp = _getACP(character, skill); // FP-84: getSkillArmorCheck (DOUBLE, masterwork)
-    final total = ranks + statMod + skillBonus + acp;
+    // FP-84 (review N2): the facade's total, the one the export writes.
+    final total = _getSkillTotal(character, skill);
 
     return Container(
       color: shaded ? Colors.black.withOpacity(0.03) : null,
@@ -373,80 +367,19 @@ class SkillInfoTabState extends State<SkillInfoTab> {
       return 0;
     }
   }
-
-  int _totalLevels(dynamic character) {
-    if (character == null) return 0;
-    try {
-      return (character as dynamic).getTotalCharacterLevel() as int? ?? 0;
-    } catch (_) {
-      return 0;
-    }
-  }
-
-  // Cross-class skills cost 2 points per rank; class skills cost 1.
-  int _totalPointsSpent(dynamic character, List<Skill> skills, Set<String> classSkillNames) {
-    if (character == null) return 0;
-    int total = 0;
-    for (final skill in skills) {
-      final ranks = _getRanks(character, skill);
-      if (ranks == 0) continue;
-      final isClass = classSkillNames.contains(skill.getDisplayName()) ||
-          classSkillNames.contains(skill.getKeyName());
-      total += isClass ? ranks : ranks * 2;
-    }
-    return total;
-  }
-
-  int _getSkillPointBonus(dynamic character) {
-    if (character == null) return 0;
-    try { return (character as dynamic).getSkillPointBonus() as int? ?? 0; } catch (_) { return 0; }
-  }
-
+
   String _safeKeyStatAbb(Skill skill) {
     try { return skill.getKeyStatAbb(); } catch (_) { return ''; }
   }
 
-  int _getSkillBonus(dynamic character, String displayName, String keyName) {
+  int _getSkillTotal(dynamic character, Skill skill) {
     if (character == null) return 0;
     try {
-      return (character as dynamic).getSkillBonus(displayName, keyName) as int? ?? 0;
-    } catch (_) { return 0; }
-  }
-
-  int _getACP(dynamic character, Skill skill) {
-    if (character == null) return 0;
-    try {
-      return (character as dynamic).getSkillArmorCheck(skill) as int? ?? 0;
+      return (character as dynamic).getSkillTotal(skill) as int? ?? 0;
     } catch (_) { return 0; }
   }
 
   String _fmtMod(int mod) => mod >= 0 ? '+$mod' : '$mod';
-
-  int _computeSkillPool(dynamic character, List<PCClass> classes, int intMod, int totalLevels) {
-    try {
-      final levels = (character as dynamic).toJson()['classLevels'];
-      if (levels is! List || levels.isEmpty) {
-        return ((4 + intMod).clamp(1, 99)) * totalLevels;
-      }
-      // Sum skill points per class level: (classSPL + INT mod) min 1
-      int total = 0;
-      final counts = <String, int>{};
-      for (final l in levels) {
-        if (l is Map) {
-          final key = l['classKey'] as String? ?? '';
-          counts[key] = (counts[key] ?? 0) + 1;
-        }
-      }
-      for (final entry in counts.entries) {
-        final cls = classes.where((c) => c.getKeyName() == entry.key).firstOrNull;
-        final spl = cls?.getSkillPtsPerLevel() ?? 4;
-        total += ((spl + intMod).clamp(1, 99)) * entry.value;
-      }
-      return total;
-    } catch (_) {
-      return ((4 + intMod).clamp(1, 99)) * totalLevels;
-    }
-  }
 
   Set<String> _buildClassSkillNames(dynamic character, List<PCClass> classes) {
     final result = <String>{};

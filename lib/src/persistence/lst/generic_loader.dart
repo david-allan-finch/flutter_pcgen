@@ -503,6 +503,13 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
         case 'GROUP':
           // GROUP:UNSELECTED etc. — ignore for now
           return;
+        case 'BONUSSKILLPOINTS':
+          // FP-84: a template's skill points per class level (Java
+          // BonusskillpointsToken, BONUS_CLASS_SKILL_POINTS).
+          try {
+            obj.putObject(CDOMObjectKey.getConstant<int>('BONUS_CLASS_SKILL_POINTS'), int.tryParse(value.trim()) ?? 0);
+          } catch (_) {}
+          return;
         case 'XTRASKILLPTSPERLVL':
           // Extra skill points per level (bonus, e.g. Human gets +1)
           try {

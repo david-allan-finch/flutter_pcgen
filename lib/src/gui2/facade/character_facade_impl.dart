@@ -1005,13 +1005,22 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   // ---- Skills -------------------------------------------------------------
 
+  /// FP-84 (review N2): Java's skill TOTAL: the ranks (whole) plus
+  /// [getSkillModifier], for a Skill, or a skill named by key or name. The
+  /// Skills tab and the export use it. Before, a stored map nothing filled.
   @override
   int getSkillTotal(Object skill) {
-    if (_data['skills'] is Map) {
-      final key = skill is Map ? skill['name'] as String? : skill.toString();
-      return (_data['skills'][key] as num?)?.toInt() ?? 0;
+    Skill? sk = skill is Skill ? skill : null;
+    final ds = _dataset;
+    if (sk == null && ds is DataSet) {
+      final name = (skill is Map ? skill['name'] : skill).toString().toLowerCase();
+      sk = ds.skills.where((s) =>
+          s.getKeyName().toLowerCase() == name || s.getDisplayName().toLowerCase() == name).firstOrNull;
     }
-    return 0;
+    if (sk == null) return 0;
+    final ranks = _data['skillRanks'];
+    final r = ranks is Map ? (ranks[sk.getKeyName()] ?? ranks[sk.getDisplayName()]) as num? : null;
+    return (r ?? 0).toInt() + getSkillModifier(sk);
   }
 
   @override
@@ -1353,35 +1362,135 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   int getSkillPointsRemaining() => getSkillPointsGained() - getSkillPointsSpent();
 
   /// FP-84: the skill points the levels gave, as Java's sum of
-  /// PCLevelInfo.getSkillPointsGained: each level's SKILLSGAINED as read; for
-  /// a level with none (one the port added), the class's points + INT
-  /// modifier (+ BONUS:MODSKILLPOINTS), at least 1, times the game mode's
-  /// SKILLMULTIPLIER for that character level. Before, the Skills tab worked
-  /// every level as the second case and never multiplied the first.
+  /// PCLevelInfo.getSkillPointsGained: each level's SKILLSGAINED as read;
+  /// for a level with none (one the port added), [skillPointsForNewLevel].
+  /// Before, the Skills tab worked every level as the class's points + INT
+  /// and never multiplied the first.
   int getSkillPointsGained() {
     final levels = _data['classLevels'];
     if (levels is! List) return 0;
-    final gm = SystemCollections.getGameModeNamed(_str('gameMode'));
-    final ds = _dataset;
     var total = 0;
     var n = 0;
+    final classLevel = <String, int>{};
     for (final l in levels) {
       n++;
       if (l is! Map) continue;
+      final key = l['classKey']?.toString() ?? '';
+      final k = classLevel[key] = (classLevel[key] ?? 0) + 1;
       final read = (l['skillsGained'] as num?)?.toInt();
       if (read != null && l.containsKey('skillsRemaining')) {
         total += read;
         continue;
       }
-      var spl = 0;
-      if (ds is DataSet) {
-        final cls = ds.classes.where((c) => c.getKeyName() == l['classKey']).firstOrNull;
-        spl = cls?.getSkillPtsPerLevel() ?? 0;
-      }
-      final perLevel = max(spl > 0 ? 1 : 0, spl + _statModByAbb('INT') + getSkillPointBonus());
-      total += perLevel * (gm?.getSkillMultiplierForLevel(n) ?? 1);
+      total += skillPointsForNewLevel(key, n, k);
     }
     return total;
+  }
+
+  /// FP-84 (review F1): the points a level gives, as Java's
+  /// PlayerCharacter.recalcSkillPointMod with updateBaseSkillMod, plus
+  /// PCLevelInfo's SKILLPOOL bonuses:
+  /// - the class's STARTSKILLPTS, plus BONUS:SKILLPOINTS|NUMBER;
+  /// - a monster class: BONUS:MONSKILLPTS|LOCKNUMBER, else at level 1
+  ///   MONSKILLPTS|NUMBER; 0 up to BONUS:MONNONSKILLHD|NUMBER after level 1;
+  /// - with MODTOSKILLS (the default) the INT modifier and
+  ///   BONUS:MODSKILLPOINTS, at least 1. Step D (FP-65) will take INT from
+  ///   the stat line's own BONUS:MODSKILLPOINTS: then the INT term here goes,
+  ///   or INT counts twice;
+  /// - the race's XTRASKILLPTSPERLVL; at least 1 (0 for a class with none);
+  /// - each template's BONUSSKILLPOINTS; BONUS:MINCLASSSKILLPOINTS|NUMBER;
+  /// - times the race's SKILLMULT at level 1 (the game mode's first
+  ///   multiplier when it has none), the game mode's for later levels;
+  /// - plus BONUS:SKILLPOOL|CLASS.x (class level 1), CLASS.x;LEVEL.n and
+  ///   LEVEL.n. Not done: a class's own SKILLPOOL by level and the point-buy
+  ///   method's.
+  /// A 3.5e Human Fighter 1 with INT 10: (2 + 0 + 1) x 4 = 12.
+  int skillPointsForNewLevel(String classKey, int characterLevel, int classLevel) {
+    final ds = _dataset;
+    final gm = SystemCollections.getGameModeNamed(_str('gameMode'));
+    PCClass? cls;
+    if (ds is DataSet) cls = ds.classes.where((c) => c.getKeyName() == classKey).firstOrNull;
+    int bonus(String cat, String target) => _bonusAcc.totalInt(cat, target);
+    var sp = cls?.getSkillPtsPerLevel() ?? 0;
+    final classSp = sp;
+    sp += bonus('SKILLPOINTS', 'NUMBER');
+    final raceSp = sp - classSp;
+    if (cls != null && cls.isMonster()) {
+      final locked = bonus('MONSKILLPTS', 'LOCKNUMBER');
+      if (locked > 0) {
+        sp = locked;
+      } else if (characterLevel == 1) {
+        final mon = bonus('MONSKILLPTS', 'NUMBER');
+        if (mon != 0) sp = mon;
+      }
+      if (characterLevel != 1 && characterLevel <= bonus('MONNONSKILLHD', 'NUMBER')) sp = 0;
+    }
+    // updateBaseSkillMod
+    final skillMin = sp > 0 ? 1 : 0;
+    final modToSkills = cls?.getSafeObject(CDOMObjectKey.getConstant<bool>('MOD_TO_SKILLS')) ?? true;
+    if (modToSkills) {
+      sp += _statModByAbb('INT') + getSkillPointBonus();
+      if (sp < 1) sp = 1;
+    }
+    final raceRef = _raceRef.get();
+    final race = raceRef is CDOMObject ? raceRef : null;
+    if (race != null) {
+      sp += race.getSafeObject(CDOMObjectKey.getConstant<int>('XTRA_SKILL_PTS')) ?? 0;
+    }
+    sp = max(skillMin, sp);
+    if (ds is DataSet) {
+      final byKey = {for (final t in ds.templates) t.getKeyName(): t};
+      final templates = _walkedTemplates ??
+          [for (final k in getAppliedTemplateKeys()) if (byKey[k] case final PCTemplate t) t];
+      for (final t in templates) {
+        sp += t.getSafeObject(CDOMObjectKey.getConstant<int>('BONUS_CLASS_SKILL_POINTS')) ?? 0;
+      }
+    }
+    final otherSp = sp - classSp - raceSp;
+    final classSpMin = bonus('MINCLASSSKILLPOINTS', 'NUMBER');
+    if (classSpMin > 0 && classSp + otherSp < classSpMin) {
+      sp = max(classSpMin, classSp + otherSp) + raceSp;
+    }
+    if (characterLevel == 1) {
+      final raceMult = race?.getSafeObject(CDOMObjectKey.getConstant<int>('SKILL_MULT'));
+      sp *= raceMult ?? gm?.getSkillMultiplierForLevel(1) ?? 1;
+    } else {
+      sp *= gm?.getSkillMultiplierForLevel(characterLevel) ?? 1;
+    }
+    // PCLevelInfo.getBonusSkillPool
+    if (classLevel == 1) sp += bonus('SKILLPOOL', 'CLASS.$classKey');
+    sp += bonus('SKILLPOOL', 'CLASS.$classKey;LEVEL.$classLevel');
+    sp += bonus('SKILLPOOL', 'LEVEL.$characterLevel');
+    return sp;
+  }
+
+  /// FP-84 (review N2): Java SkillModifier.modifier for [skill]: its key
+  /// stat's modifier (0 with none, as SkillModifier.getStatMod), its
+  /// bonuses and its armour check penalty. The Skills tab and the export
+  /// both use it.
+  int getSkillModifier(Skill skill) {
+    final abb = skill.getKeyStatAbb().toUpperCase();
+    return (abb.isEmpty ? 0 : _statModByAbb(abb)) +
+        getSkillBonus(skill.getDisplayName(), skill.getKeyName()) +
+        getSkillArmorCheck(skill);
+  }
+
+  /// FP-84 (review F2): what a rank of [skillName] costs, as Java's
+  /// SkillCostFacet: a class skill the game mode's class cost, a cross-class
+  /// one its cross-class cost, an exclusive skill that is not a class skill
+  /// its exclusive cost. The save writes these for ranks changed in the app.
+  ({int cost, bool classSkill}) skillCostFor(String skillName) {
+    final gm = SystemCollections.getGameModeNamed(_str('gameMode'));
+    if (isClassSkill(skillName)) return (cost: gm?.skillCostClass ?? 1, classSkill: true);
+    final ds = _dataset;
+    final exclusive = ds is DataSet &&
+        ds.skills.any((s) =>
+            (s.getKeyName().toLowerCase() == skillName.toLowerCase() ||
+                s.getDisplayName().toLowerCase() == skillName.toLowerCase()) &&
+            s.isExclusive());
+    return exclusive
+        ? (cost: gm?.skillCostExclusive ?? 0, classSkill: false)
+        : (cost: gm?.skillCostCrossClass ?? 2, classSkill: false);
   }
 
   /// FP-84: the points the ranks cost, as Java: each CLASSBOUGHT group's
@@ -1391,7 +1500,6 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final ranks = _data['skillRanks'];
     if (ranks is! Map) return 0;
     final groups = _data['skillClassGroups'] as Map? ?? const {};
-    final gm = SystemCollections.getGameModeNamed(_str('gameMode'));
     var spent = 0.0;
     ranks.forEach((k, v) {
       final rank = (v as num?)?.toDouble() ?? 0;
@@ -1411,10 +1519,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           return;
         }
       }
-      final cost = isClassSkill(k.toString())
-          ? (gm?.skillCostClass ?? 1)
-          : (gm?.skillCostCrossClass ?? 2);
-      spent += rank * cost;
+      spent += rank * skillCostFor(k.toString()).cost;
     });
     return spent.round();
   }
@@ -2950,7 +3055,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   Map<String, int> _movesForPass = const {};
 
   /// FP-84: the skills Java's SkillFacet holds: those usable untrained and
-  /// not exclusive, and those with ranks (name or key, case ignored).
+  /// not exclusive, or exclusive and a class skill (UsableSkillsFacet, review
+  /// note), and those with ranks (name or key, case ignored).
   List<Skill> _skillsForBonuses(DataSet dataset) {
     final ranked = <String>{};
     final ranks = _data['skillRanks'];
@@ -2961,7 +3067,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     }
     return [
       for (final s in dataset.skills)
-        if ((s.isUntrained() && !s.isExclusive()) ||
+        if ((s.isUntrained() && (!s.isExclusive() || isClassSkill(s.getKeyName()))) ||
             ranked.contains(s.getKeyName().toLowerCase()) ||
             ranked.contains(s.getDisplayName().toLowerCase()))
           s,

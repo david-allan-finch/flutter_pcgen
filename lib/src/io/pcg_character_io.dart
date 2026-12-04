@@ -196,14 +196,54 @@ class PCGCharacterIO {
         buf.writeln('CLASS:${entry.key}${sub.isEmpty ? '' : '|SUBCLASS:$sub'}|LEVEL:${entry.value}'
             '|SKILLPOOL:$pool|SPELLBASE:$spellBase|CANCASTPERDAY:');
       }
+      // FP-84 (review F2): each level's skill points. A level read from a
+      // file keeps its SKILLSGAINED; one the app added gets the points it
+      // gave (skillPointsForNewLevel), as Java writes pcl.getSkillPointsGained.
+      // SKILLSREMAINING: a level read keeps its value as read. The levels
+      // added in the app share what remains beyond those, from the first,
+      // each up to its gain; an overspend goes on the last of them.
+      // Before, a new level was written 0 and 0, so it lost its points on a
+      // reload.
+      final gainedOf = <int>[];
+      final readRemaining = <int?>[];
+      {
+        final nums = <String, int>{};
+        var charLevel = 0;
+        for (final l in classLevels) {
+          if (l is! Map) continue;
+          charLevel++;
+          final k = l['classKey'] as String? ?? '';
+          final n = nums[k] = (nums[k] ?? 0) + 1;
+          final read = (l['skillsGained'] as num?)?.toInt();
+          final isRead = read != null && l.containsKey('skillsRemaining');
+          gainedOf.add(isRead ? read : character.skillPointsForNewLevel(k, charLevel, n));
+          readRemaining.add(isRead ? (l['skillsRemaining'] as num?)?.toInt() : null);
+        }
+      }
+      final remainingOf = <int>[for (final r in readRemaining) r ?? 0];
+      final added = [for (var i = 0; i < readRemaining.length; i++) if (readRemaining[i] == null) i];
+      if (added.isNotEmpty) {
+        var left = character.getSkillPointsRemaining() -
+            readRemaining.fold<int>(0, (a, r) => a + (r ?? 0));
+        for (final i in added) {
+          final g = gainedOf[i];
+          final r = left.clamp(0, g < 0 ? 0 : g);
+          remainingOf[i] = r;
+          left -= r;
+        }
+        if (left < 0) remainingOf[added.last] += left;
+      }
       final levelNums = <String, int>{};
+      var levelIndex = 0;
       for (final l in classLevels) {
         if (l is Map) {
           final k = l['classKey'] as String? ?? '';
           levelNums[k] = (levelNums[k] ?? 0) + 1;
           final n = levelNums[k]!;
           final hp = (l['hp'] as num?)?.toInt() ?? 0;
-          final skillsGained = (l['skillsGained'] as num?)?.toInt() ?? 0;
+          final skillsGained = gainedOf[levelIndex];
+          final skillsRemaining = remainingOf[levelIndex];
+          levelIndex++;
           final statGains = l['statGains'] as Map? ?? {};
           final b2 = StringBuffer('CLASSABILITIESLEVEL:$k=$n|HITPOINTS:$hp');
           final gainLines = l['statGainLines'] as List?;
@@ -216,9 +256,6 @@ class PCGCharacterIO {
               b2.write('|PRESTAT:${sg.key}=${sg.value}');
             }
           }
-          // SKILLSREMAINING: the level's unspent points as read (Java
-          // pcl.getSkillPointsRemaining()); 0 for a level the port added.
-          final skillsRemaining = (l['skillsRemaining'] as num?)?.toInt() ?? 0;
           b2.write('|SKILLSGAINED:$skillsGained|SKILLSREMAINING:$skillsRemaining');
           buf.writeln(b2);
         }
@@ -263,7 +300,7 @@ class PCGCharacterIO {
       writtenSkills.add(skillName);
       final rank = (skillRanks[skillName] as num?)?.toDouble() ?? 0.0;
       if (rank > 0) {
-        final cb = _classBoughtText(data, skillName, rank, skillClassBought, primaryClass);
+        final cb = _classBoughtText(data, skillName, rank, skillClassBought, primaryClass, character);
         buf.writeln('SKILL:$skillName|OUTPUTORDER:${skillOrder++}$cb');
       } else {
         buf.writeln('SKILL:$skillName|OUTPUTORDER:${skillOrder++}|');
@@ -275,7 +312,7 @@ class PCGCharacterIO {
       if (writtenSkills.contains(skillName)) continue;
       final rank = (entry.value as num?)?.toDouble() ?? 0.0;
       if (rank > 0) {
-        final cb = _classBoughtText(data, skillName, rank, skillClassBought, primaryClass);
+        final cb = _classBoughtText(data, skillName, rank, skillClassBought, primaryClass, character);
         buf.writeln('SKILL:$skillName|OUTPUTORDER:${skillOrder++}$cb');
       }
     }
@@ -532,7 +569,7 @@ class PCGCharacterIO {
   /// written (Java PCGVer2Creator writes one group per class), while their
   /// ranks still add up to the skill's; else one group, as before.
   static String _classBoughtText(Map<String, dynamic> data, String skillName, double rank,
-      Map skillClassBought, String primaryClass) {
+      Map skillClassBought, String primaryClass, CharacterFacadeImpl character) {
     final read = (data['skillClassGroups'] as Map?)?[skillName] as List?;
     if (read != null && read.isNotEmpty) {
       var sum = 0.0;
@@ -543,9 +580,13 @@ class PCGCharacterIO {
     }
     final cls = skillClassBought[skillName] as String?
         ?? (primaryClass.isNotEmpty ? primaryClass : '');
+    // FP-84 (review F2): the skill's cost and class-skill flag, as Java
+    // writes them (SkillCostFacet). Before, always COST:1|CLASSSKILL:Y, so a
+    // cross-class skill reloaded at half its cost.
+    final c = character.skillCostFor(skillName);
     return cls.isNotEmpty
         ? '|CLASSBOUGHT:[CLASS:$cls|RANKS:${rank.toStringAsFixed(1)}'
-          '|COST:1|CLASSSKILL:Y]'
+          '|COST:${c.cost}|CLASSSKILL:${c.classSkill ? 'Y' : 'N'}]'
         : '';
   }
 
