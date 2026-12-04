@@ -2773,6 +2773,25 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     }
   }
 
+  /// The abilities this character's race grants it, the whole chain, each
+  /// grant checked as for its bonuses (FP-21): e.g. a Dwarf's "Dwarf ~ Hill",
+  /// and not "Elf ~ High" for a Wood Elf. For racial trait lists.
+  List<Ability> getRaceGrantedAbilities() {
+    final race = _raceRef.get();
+    final ds = _dataset;
+    if (race == null || ds is! DataSet) return const [];
+    final out = <Ability>[];
+    final seen = <String>{};
+    void walk(dynamic obj) {
+      for (final a in _grantedAbilities(obj, ds, seen)) {
+        out.add(a);
+        walk(a);
+      }
+    }
+    walk(race);
+    return out;
+  }
+
   /// The abilities [obj] grants to this character (FP-21): each grant only
   /// when the PRE tokens on its ABILITY: line pass, and the ability's own
   /// prerequisites, as Java applies a grant. [seen] stops loops.
