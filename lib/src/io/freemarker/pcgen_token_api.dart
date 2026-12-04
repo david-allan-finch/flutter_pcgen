@@ -1138,7 +1138,12 @@ class PcgenTokenContext extends FtlContext {
     // Attack = BAB + stat mod (STR melee / DEX ranged) + TOHIT bonus accumulator.
     final bab     = _pc.getBABAsInt();
     final statMod = _pc.getStatModByAbb(isRanged ? 'DEX' : 'STR');
-    final tohitBonus = isRanged ? _pc.getTohitBonusRanged() : _pc.getTohitBonusMelee();
+    // FP-75 rework: plus this weapon's own BONUS:WEAPON (Java
+    // Equipment.bonusTo), which no other line gets. The facade keeps it by the
+    // gear key the slot holds.
+    final ownKey = ((_data('equippedSlots') as Map?)?[slot] ?? item['key'] ?? '').toString();
+    final tohitBonus = (isRanged ? _pc.getTohitBonusRanged() : _pc.getTohitBonusMelee()) +
+        _pc.getItemWeaponBonus(ownKey, 'TOHIT');
     final tohit = bab + statMod + tohitBonus;
 
     final attacks = <String>[];
@@ -1160,6 +1165,7 @@ class PcgenTokenContext extends FtlContext {
     } else {
       dmgMod = statMod + _pc.getDamageBonusMelee();
     }
+    dmgMod += _pc.getItemWeaponBonus(ownKey, 'DAMAGE'); // FP-75 rework
     final dmgStr = dmg.isNotEmpty
         ? (dmgMod > 0 ? '$dmg+$dmgMod' : dmgMod < 0 ? '$dmg$dmgMod' : dmg)
         : (dmgMod != 0 ? _signed(dmgMod) : '—');

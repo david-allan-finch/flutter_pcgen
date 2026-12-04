@@ -792,8 +792,18 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// Universal to-hit bonus (BONUS:COMBAT|TOHIT — applies to all attacks).
   int getTohitBonus() => _bonusAcc.totalInt('COMBAT', 'TOHIT');
 
+  /// Each equipped item's own BONUS:WEAPON (FP-75 rework), by gear key.
+  Map<String, BonusAccumulator> _itemWeaponAcc = {};
+
+  /// The weapon [gearKey]'s own BONUS:WEAPON|[target] (TOHIT, DAMAGE), from
+  /// the item and its EQMODs: Java Equipment.bonusTo(pc, "WEAPON", target).
+  /// Only that weapon's lines add it.
+  int getItemWeaponBonus(String gearKey, String target) =>
+      _itemWeaponAcc[gearKey]?.totalInt('WEAPON', target.toUpperCase()) ?? 0;
+
   /// Melee-specific to-hit. Includes COMBAT|TOHIT, COMBAT|TOHIT.MELEE, and
-  /// WEAPON|TOHIT (Enhancement bonuses granted by EQMODs like PLUS1W/PLUS2W).
+  /// WEAPON|TOHIT from abilities and templates. An item's own WEAPON bonus is
+  /// not here (FP-75 rework): see [getItemWeaponBonus].
   int getTohitBonusMelee() =>
       _bonusAcc.totalInt('COMBAT', 'TOHIT') +
       _bonusAcc.totalInt('COMBAT', 'TOHIT.MELEE') +
@@ -2623,6 +2633,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // FP-75: the bonuses from equipped items and their EQMODs, left out of
     // the NOEQUIP stat columns (Java BonusManager.getPartialStatBonusFor).
     final equipBonuses = Set<ParsedBonus>.identity();
+    // FP-75 rework: each equipped item's own BONUS:WEAPON, by gear key.
+    final itemWeapon = <String, List<ParsedBonus>>{};
 
     // Helper: collect ParsedBonus from any CDOMObject
     // FP-75: DEFINESTAT of everything collected (Java's NonStatStatFacet,
@@ -2821,6 +2833,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         final g = gearByKey[v];
         final item = itemByKey[(g?['dsKey'] as String?) ?? v];
         if (item == null) continue;
+        final itemStart = allBonuses.length; // FP-75 rework
         collect(item);
         try {
           if (g != null && g.containsKey('baseItem')) {
@@ -2858,6 +2871,17 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
             }
           }
         } catch (_) {}
+        // FP-75 rework: an item's own BONUS:WEAPON (its EQMODs' +1 to hit and
+        // damage, ...) belongs to that weapon only (Java Equipment.bonusTo
+        // "WEAPON"); Java's attack totals (AttackInfo) never read WEAPON. So
+        // they leave the character's list and are kept per item.
+        final own = <ParsedBonus>[];
+        for (var i = allBonuses.length - 1; i >= itemStart; i--) {
+          if (allBonuses[i].category.toUpperCase() == 'WEAPON') {
+            own.insert(0, allBonuses.removeAt(i));
+          }
+        }
+        if (own.isNotEmpty) itemWeapon[v] = own;
       }
     } catch (_) {}
     equipBonuses.addAll(allBonuses.sublist(equipStart));
@@ -3272,6 +3296,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           'BONUSSTACKS unknown, so no typed bonus stacks by type');
     }
     _bonusAcc = CharacterBonusEngine.compute(state, allBonuses, bonusStacks: bonusStacks);
+    _itemWeaponAcc = {
+      for (final e in itemWeapon.entries)
+        e.key: CharacterBonusEngine.compute(state, e.value, bonusStacks: bonusStacks),
+    };
     // FP-75: the race's own stat bonuses (Java getRaceBonusTo).
     final raceAcc = CharacterBonusEngine.compute(state, [
       for (final b in raceBonuses)

@@ -50,9 +50,12 @@ Sturdy\tDEFINESTAT:MINVALUE|STR|3
   'FILE_EQUIP': '''
 Circlet\tTYPE:Headgear\tCOST:10\tWT:1
 Pink Stone\tTYPE:Magic.Wondrous\tCOST:10\tWT:0\tBONUS:STAT|CON|2|TYPE=Enhancement
+Flail\tTYPE:Weapon.Melee.Martial\tCOST:8\tWT:5\tDAMAGE:1d8\tCRITRANGE:1\tCRITMULT:x2
+Sling\tTYPE:Weapon.Ranged.Simple\tCOST:1\tWT:0\tDAMAGE:1d4\tRANGE:50\tCRITRANGE:1\tCRITMULT:x2
 ''',
   'FILE_EQUIP_MOD': '''
 Ability Bonus (Enhancement)\tKEY:BNS_ENHC_AB\tTYPE:Headgear\tBONUS:STAT|%CHOICE|TYPE=Enhancement\tCHOOSE:STATBONUS|MIN=-6|MAX=6
+Enhancement (+1)\tKEY:PLUS1W\tTYPE:Weapon\tBONUS:WEAPON|TOHIT,DAMAGE|1|TYPE=Enhancement
 ''',
 };
 
@@ -140,6 +143,39 @@ void main() {
     expect(t.pcstring('STAT.5.MOD'), '+2');
     expect(t.pcstring('STAT.5.MOD.NOTEMP.NOEQUIP'), '+1');
     expect(t.pcstring('STAT.1'), '12'); // only the chosen stat
+  });
+
+  // pf_Paladin's Flail +1 (FP-75 ac-check): a customised item's own EQMOD
+  // BONUS:WEAPON|TOHIT,DAMAGE|1 belongs to that weapon only (Java
+  // Equipment.bonusTo "WEAPON"); Java's attack totals (AttackInfo) never
+  // read WEAPON. The port added it to every attack (+11/+6 for +10/+5).
+  const flail = [
+    r'EQUIPNAME:Flail +1|OUTPUTORDER:1|COST:2308.0|WT:5.0|QUANTITY:1.0|NOTE:|CUSTOMIZATION:[BASEITEM:Flail|DATA:NAME=Flail +1$EQMOD=PLUS1W]',
+    'EQUIPNAME:Sling|OUTPUTORDER:2|COST:0.0|WT:0.0|QUANTITY:1.0|NOTE:',
+    'EQUIPSET:Main|ID:0.1|USETEMPMODS:Y',
+    'EQUIPSET:Primary Hand|ID:0.1.1|VALUE:Flail +1|QUANTITY:1.0|USETEMPMODS:Y',
+    'EQUIPSET:Secondary Hand|ID:0.1.2|VALUE:Sling|QUANTITY:1.0|USETEMPMODS:Y',
+  ];
+
+  test("a magic weapon's own +1 counts on its own line, not on the attack totals", () {
+    final c = load(flail);
+    final t = PcgenTokenContext(c, ds);
+    final bab = c.getBABAsInt(); // Bard 4
+    final dex = c.getStatModByAbb('DEX');
+    expect(c.getTohitBonusMelee(), 0);
+    expect(c.getTohitBonusRanged(), 0);
+    expect(c.getDamageBonusMelee(), 0);
+    expect(t.pcstring('ATTACK.MELEE.TOTAL'), '+$bab');
+    expect(t.pcstring('ATTACK.RANGED.TOTAL'), '+${bab + dex}');
+    expect(c.getItemWeaponBonus('Flail +1', 'TOHIT'), 1);
+    expect(c.getItemWeaponBonus('Sling', 'TOHIT'), 0);
+    final lines = {
+      for (var i = 0; i < 2; i++) t.pcstring('WEAPON.$i.NAME').replaceFirst('*', ''): i,
+    };
+    final f = lines['Flail +1']!, s = lines['Sling']!;
+    expect(t.pcstring('WEAPON.$f.TOTALHIT'), startsWith('+${bab + 1}'));
+    expect(t.pcstring('WEAPON.$f.DAMAGE'), '1d8+1');
+    expect(t.pcstring('WEAPON.$s.TOTALHIT'), startsWith('+${bab + dex}'));
   });
 
   // Java getBaseModToken: STAT.x.BASEMOD is the stored base score's
