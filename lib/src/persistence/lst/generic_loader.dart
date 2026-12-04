@@ -20,7 +20,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_pcgen/src/core/special_ability.dart';
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/core/pc_template.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/skill.dart';
@@ -98,6 +100,16 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
     // AUTO → _parseAutoToken
     if (tagUp == 'AUTO') {
       _parseAutoToken(obj, value);
+      return;
+    }
+
+    // FP-74 review F1: a template's HD:, LEVEL: and REPEATLEVEL: make
+    // conditional templates (Java plugin.lsttokens.template HdToken,
+    // LevelToken, RepeatlevelToken). Before, HD: was read as a hit die and
+    // the other two were dropped, so no template had conditional templates.
+    if (obj is PCTemplate && (tagUp == 'HD' || tagUp == 'LEVEL' || tagUp == 'REPEATLEVEL') &&
+        value.contains(':')) {
+      _parseTemplateConditional(context, obj as PCTemplate, source, tagUp, value);
       return;
     }
 
@@ -1136,6 +1148,83 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
   ///   → stores 'Level:SpellName' in DOMAIN_SPELLS list
   /// On spell objects: SPELLLEVEL:Wizard=3|Cleric=5|...
   ///   → stores 'ClassName=Level' pairs in SPELL_CLASS_LEVELS list (for class spell lists)
+  /// A derivative template with [tok] applied to it (Java processToken on
+  /// the derivative).
+  PCTemplate _templateDerivative(LoadContext context, SourceEntry source, String tok,
+      {bool hidden = true}) {
+    final d = PCTemplate();
+    if (hidden) d.putObject(CDOMObjectKey.getConstant<String>('VISIBLE'), 'NO');
+    GenericLoader<PCTemplate>(() => d).processToken(context, d, source, tok);
+    return d;
+  }
+
+  /// Java HdToken / LevelToken / RepeatlevelToken. HD and LEVEL split the
+  /// value on ':' as a StringTokenizer does (the third part ends at the next
+  /// ':'); REPEATLEVEL keeps everything after its third ':'. A malformed
+  /// value is dropped, as Java fails the token.
+  void _parseTemplateConditional(
+      LoadContext context, PCTemplate t, SourceEntry source, String tag, String value) {
+    if (tag == 'REPEATLEVEL') {
+      final endRepeat = value.indexOf(':');
+      final endLevel = value.indexOf(':', endRepeat + 1);
+      final endType = endLevel < 0 ? -1 : value.indexOf(':', endLevel + 1);
+      if (endRepeat < 0 || endLevel < 0 || endType < 0) return;
+      final rep = value.substring(0, endRepeat).split('|');
+      if (rep.length != 3) return;
+      final inc = int.tryParse(rep[0]), consecutive = int.tryParse(rep[1]), max = int.tryParse(rep[2]);
+      var lvl = int.tryParse(value.substring(endRepeat + 1, endLevel));
+      if (inc == null || inc <= 0 || consecutive == null || consecutive < 0 ||
+          max == null || max <= 0 || lvl == null || lvl <= 0 || lvl > max) {
+        return;
+      }
+      final tok = '${value.substring(endLevel + 1, endType)}:${value.substring(endType + 1)}';
+      final consolidator = PCTemplate()
+        ..putInt(IntegerKey.consecutive, consecutive)
+        ..putInt(IntegerKey.startLevel, lvl);
+      // Java gives each derivative LEVEL = count (the countdown of the skip
+      // interval), not the level it repeats at; kept as Java has it.
+      for (var count = consecutive; lvl! <= max; lvl += inc) {
+        if (consecutive == 0 || count != 0) {
+          final d = _templateDerivative(context, source, tok, hidden: false)..putInt(IntegerKey.level, count);
+          consolidator.addToListFor(ListKey.getConstant<PCTemplate>('LEVEL_TEMPLATES'), d);
+        }
+        if (consecutive != 0) count = count == 0 ? consecutive : count - 1;
+      }
+      t.addToListFor(ListKey.getConstant<PCTemplate>('REPEATLEVEL_TEMPLATES'), consolidator);
+      return;
+    }
+    final parts = value.split(':').where((p) => p.isNotEmpty).toList();
+    if (parts.length < 3) return;
+    final tok = '${parts[1]}:${parts[2]}';
+    if (tag == 'LEVEL') {
+      final lvl = parts[0].startsWith('+') ? null : int.tryParse(parts[0]);
+      if (lvl == null || lvl <= 0) return;
+      t.addToListFor(ListKey.getConstant<PCTemplate>('LEVEL_TEMPLATES'),
+          _templateDerivative(context, source, tok)..putInt(IntegerKey.level, lvl));
+      return;
+    }
+    final hd = parts[0];
+    int? min, max;
+    final minus = hd.indexOf('-');
+    if (minus < 0) {
+      if (hd.startsWith('+')) return;
+      if (hd.endsWith('+')) {
+        min = int.tryParse(hd.substring(0, hd.length - 1));
+        max = 0x7fffffff;
+      } else {
+        min = max = int.tryParse(hd);
+      }
+    } else {
+      min = int.tryParse(hd.substring(0, minus));
+      max = int.tryParse(hd.substring(minus + 1));
+    }
+    if (min == null || max == null || max < min) return;
+    t.addToListFor(ListKey.getConstant<PCTemplate>('HD_TEMPLATES'),
+        _templateDerivative(context, source, tok)
+          ..putInt(IntegerKey.hdMin, min)
+          ..putInt(IntegerKey.hdMax, max));
+  }
+
   void _parseSpellLevel(T obj, String value) {
     final parts = value.split('|');
     if (parts.isEmpty) return;

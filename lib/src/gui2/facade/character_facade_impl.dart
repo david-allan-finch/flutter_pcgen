@@ -3179,9 +3179,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     }
     getRaceGrantedAbilities().forEach(add);
     // FP-74 point 6: the templates those grant (TEMPLATE:), and theirs.
+    // Review F1: and each template's HD:, LEVEL: and REPEATLEVEL: templates
+    // at the character's level (Java ConditionalTemplateFacet, which feeds
+    // TemplateFacet), so their SABs count.
     for (var i = 0; i < out.length; i++) {
       final o = out[i];
       if (o is! CDOMObject) continue;
+      if (o is PCTemplate) _templateConditionals(o).forEach(add);
       final keys = [
         ...o.getSafeListFor(ListKey.getConstant<String>('AUTO_TEMPLATES')),
         if (o is PCClass)
@@ -3206,9 +3210,14 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     if (ds is! DataSet) return const [];
     String bare(String k) => (k.contains('|') ? k.substring(0, k.indexOf('|')) : k).trim().toLowerCase();
     final applied = {for (final k in getAppliedTemplateKeys()) bare(k)};
+    final sources = _saSources(ds);
+    // The HD:/LEVEL: templates are listed with the template they come from
+    // (TEMPLATE.n.SA, CR and SR read them), not as templates of their own.
+    final conditional = Set<PCTemplate>.identity()
+      ..addAll([for (final o in sources) if (o is PCTemplate) ..._templateConditionals(o)]);
     return [
-      for (final o in _saSources(ds))
-        if (o is PCTemplate && !applied.contains(o.getKeyName().toLowerCase())) o,
+      for (final o in sources)
+        if (o is PCTemplate && !conditional.contains(o) && !applied.contains(o.getKeyName().toLowerCase())) o,
     ];
   }
 
