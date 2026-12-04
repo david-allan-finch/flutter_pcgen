@@ -52,6 +52,11 @@ class _PCGenRoot extends StatefulWidget {
   State<_PCGenRoot> createState() => _PCGenRootState();
 }
 
+/// FP-68 (ac-check 1): called as the start-up begins, with the root's
+/// context; true stops the start-up there. Tests only.
+@visibleForTesting
+bool Function(BuildContext context)? debugOnStartUp;
+
 class _PCGenRootState extends State<_PCGenRoot> {
   bool _ready = false;
   bool _needsDownload = false;
@@ -72,6 +77,7 @@ class _PCGenRootState extends State<_PCGenRoot> {
   }
 
   Future<void> _checkData() async {
+    if (debugOnStartUp?.call(context) ?? false) return;
     // Only mobile platforms need the download gate.
     if (Platform.isAndroid || Platform.isIOS) {
       final ready = await _dataMgr.isDataReady();

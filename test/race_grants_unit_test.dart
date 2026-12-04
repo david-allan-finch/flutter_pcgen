@@ -71,6 +71,11 @@ Deep Sight\tCATEGORY:Special Ability\tBONUS:VAR|DeepSight|1	DEFINE:DeepSight|0
 Stoutling ~ Hill\tCATEGORY:Internal\tABILITY:Special Ability|AUTOMATIC|Hill Hardiness
 Hill Hardiness\tCATEGORY:Special Ability\tVISION:Low-Light|Blindsense (30')|Darkvision (30')\tBONUS:VAR|HillHardiness|1	DEFINE:HillHardiness|0
 ''',
+  'FILE_EQUIP': '''
+Test Shirt\tTYPE:Armor.Medium
+Test Plate\tTYPE:Armor.Heavy
+Test Buckler\tTYPE:Shield.Armor.Medium
+''',
   'FILE_FEAT': '''
 Stout Endurance\tCATEGORY:FEAT
 Night Eyes\tCATEGORY:FEAT\tVISION:Darkvision (120')
@@ -197,6 +202,27 @@ void main() {
   });
 
   group('FP-68 point 9: movement as Java (MovementResultFacet)', () {
+    test('ac-check 2: medium and heavy armour slow movement as Java '
+        'Load.calcEncumberedMove (30 → 20, 20 → 15); a shield does not', () {
+      Map<String, int> wearing(String race, String item) {
+        final c = make(race);
+        c.toJson()['equippedSlots'] = {'body': item};
+        return c.getMovementValues();
+      }
+      expect(wearing('Plainfolk', 'Test Shirt'), {'Walk': 20});
+      expect(wearing('Plainfolk', 'Test Plate'), {'Walk': 20});
+      expect(wearing('Smallfolk', 'Test Shirt'), {'Walk': 15});
+      expect(wearing('Plainfolk', 'Test Buckler'), {'Walk': 30});
+      expect(make('Plainfolk').getMovementValues(), {'Walk': 30});
+    });
+    test('ac-check 3: a character with no race has no movement (Java base movement)', () {
+      final c = CharacterManager.createNewCharacter(null, ds) as CharacterFacadeImpl
+        ..restoreFromDataset(ds);
+      addTearDown(() => CharacterManager.closeCharacter(c));
+      c.toJson()['raceSpeeds'] = {'Walk': 30};
+      c.rebuildBonuses(ds);
+      expect(c.getMovementValues(), isEmpty);
+    });
     test('BONUS:MOVEADD is added to the race speed', () {
       expect(make('Stoutling').getMovementValues(), {'Walk': 20});
       expect(make('Stoutling', chosen: [('FEAT', 'Fleet Foot')]).getMovementValues(), {'Walk': 30});
