@@ -946,6 +946,7 @@ class _SimplePrereqCtx implements PrereqContext {
   @override List<String> get weaponProficiencies => const [];
   @override String get sizeKey => 'M';
   @override String get baseSizeKey => sizeKey;
+  @override List<String> get raceTypes => const [];
   @override int get ageSetIndex => 0;
   @override int ageSetNamed(String name) => -1;
   @override Set<String> get knownSpellNamesLower => const {};

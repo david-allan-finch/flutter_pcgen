@@ -188,6 +188,25 @@ void main() {
       expect(j['raceSpeeds'], {'Walk': 20});
       expect(make('Plainfolk').toJson()['raceSpeeds'], {'Walk': 30});
     });
+    test('export: MOVE, MOVEMENT and COUNT[MOVE] as Java (Walk 20 ft.)', () {
+      final tok = PcgenTokenContext(make('Stoutling'), ds);
+      expect(tok.pcvar('COUNT[MOVE]').toInt(), 1);
+      expect(tok.pcstring('MOVE.0.NAME'), 'Walk');
+      expect(tok.pcstring('MOVE.0.RATE'), '20 ft.');
+      expect(tok.pcstring('MOVE.0.SQUARES'), '4');
+      expect(tok.pcstring('MOVE.0'), 'Walk 20 ft.');
+      expect(tok.pcstring('MOVEMENT'), 'Walk 20 ft.');
+      expect(tok.pcstring('MOVE.1.NAME'), '');
+    });
+    test('export: VISION and VISION.N as Java (sorted, "60 ft.")', () {
+      final tok = PcgenTokenContext(make('Stoutling', chosen: [('Internal', 'Stoutling ~ Hill')]), ds);
+      expect(tok.pcvar('COUNT[VISION]').toInt(), 2);
+      expect(tok.pcstring('VISION.0'), 'Darkvision (60 ft.)');
+      expect(tok.pcstring('VISION.1'), 'Low-Light');
+      expect(tok.pcstring('VISION'), 'Darkvision (60 ft.), Low-Light');
+      expect(tok.pcstring('VISION.2'), '');
+      expect(PcgenTokenContext(make('Plainfolk'), ds).pcstring('VISION'), '');
+    });
     test("vision: the race's and a granted ability's", () {
       expect(make('Stoutling').getVisionTypes(), contains("Darkvision (60')"));
       expect(make('Stoutling', chosen: [('Internal', 'Stoutling ~ Hill')]).getVisionTypes(),

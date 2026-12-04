@@ -144,7 +144,8 @@ void main() {
 
     // 5. VISION: the 3.5e Dwarf's Darkvision from Default, worked out to 60'.
     expect(seen['35e Dwarf']!.vision, contains("Darkvision (60')"));
-    expect(seen['35e Dwarf']!.visionToken, contains("Darkvision (60')"));
+    // The export writes Java's VisionToken form, in the game mode's unit.
+    expect(seen['35e Dwarf']!.visionToken, contains('Darkvision (60 ft.)'));
     expect(seen['35e Dwarf']!.visionCount, isNot('0'));
     expect(seen['35e Human']!.vision.where((v) => v.startsWith('Darkvision')), isEmpty);
     expect(seen['PF Dwarf']!.vision, contains("Darkvision (60')"));

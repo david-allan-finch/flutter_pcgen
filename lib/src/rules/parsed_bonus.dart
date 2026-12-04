@@ -220,16 +220,49 @@ class ParsedPrereq {
   }
 
   bool _evalRace(PrereqContext ctx) {
-    // raw: 'N,RaceName1,RaceName2'
+    // raw: 'N,Race1,Race2'. FP-64: each entry as Java's PreRaceTester: a key
+    // (exact, case ignored), `Name%` (key starts with Name), `%` (any race),
+    // RACETYPE=x, RACESUBTYPE=x, TYPE=a.b (all of the race's TYPEs). The
+    // 3.5e Default grants `Creature Type` on PRERACE:1,%, and that grants
+    // each creature type's traits (Darkvision...) on PRERACE:1,RACETYPE=x.
     final parts = raw.split(',');
     if (parts.isEmpty) return false;
     final needed = int.tryParse(parts[0].trim()) ?? 1;
+    final key = ctx.raceKey.trim().toLowerCase();
+    final selected = key.isNotEmpty && key != 'none' && key != '<none selected>';
+    final types = ctx.raceTypes;
+    String? tagged(String tag) {
+      for (final t in types) {
+        if (t.toUpperCase().startsWith('$tag:')) return t.substring(tag.length + 1).trim().toLowerCase();
+      }
+      return null;
+    }
     int matched = 0;
     for (int i = 1; i < parts.length; i++) {
-      final rn = parts[i].trim().toLowerCase();
-      if (ctx.raceKey.toLowerCase() == rn || ctx.raceKey.toLowerCase().contains(rn)) {
-        matched++;
+      final req = parts[i].trim();
+      final up = req.toUpperCase();
+      bool ok;
+      if (up.startsWith('TYPE=') || up.startsWith('TYPE.')) {
+        final plain = {for (final t in types) if (!t.contains(':')) t.toLowerCase()};
+        ok = req.substring(5).split('.').where((t) => t.isNotEmpty)
+            .every((t) => plain.contains(t.toLowerCase()));
+      } else if (up.startsWith('RACETYPE=') || up.startsWith('RACETYPE.')) {
+        ok = (tagged('RACETYPE') ?? 'none') == req.substring(9).trim().toLowerCase();
+      } else if (up.startsWith('RACESUBTYPE=') || up.startsWith('RACESUBTYPE.')) {
+        final want = req.substring(12).trim().toLowerCase();
+        ok = types.any((t) => t.toUpperCase().startsWith('RACESUBTYPE:') &&
+            t.substring(12).trim().toLowerCase() == want);
+      } else {
+        final wild = req.indexOf('%');
+        if (wild == 0) {
+          ok = selected;
+        } else if (wild > 0) {
+          ok = selected && key.startsWith(req.substring(0, wild).toLowerCase());
+        } else {
+          ok = selected && key == req.toLowerCase();
+        }
       }
+      if (ok) matched++;
     }
     return matched >= needed;
   }
@@ -734,6 +767,10 @@ abstract class PrereqContext {
   String get sizeKey; // e.g. 'M', 'S', 'L'
   /// The base size (the race's, before size bonuses), for PREBASESIZE*.
   String get baseSizeKey;
+  /// The race's TYPEs, with `RACETYPE:x` and `RACESUBTYPE:x` entries (as the
+  /// loader stores them; a template's RACETYPE replaces the race's), for
+  /// PRERACE's TYPE=, RACETYPE= and RACESUBTYPE= (FP-64).
+  List<String> get raceTypes;
   /// The index of the character's age set, for PREAGESET (Java
   /// AgeSetFacet.getAgeSetIndex); 0 when the bio set does not say.
   int get ageSetIndex;

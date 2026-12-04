@@ -2091,14 +2091,38 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// ([getShownGrantedAbilities]), each range worked out ("Darkvision
   /// (DarkvisionRange)" gives "Darkvision (60')"), the longest range kept per
   /// kind, and a kind with no range by its name alone (Java Vision.toString).
-  List<String> getVisionTypes() {
+  List<String> getVisionTypes() => [for (final v in getVisionList()) _visionText(v)];
+
+  static String _visionText(({String type, int distance}) v) =>
+      v.distance > 0 ? "${v.type} (${v.distance}')" : v.type;
+
+  /// The character's senses as Java's VisionFacet.getActiveVision (FP-64):
+  /// the VISION of its race, its applied templates and the abilities it has
+  /// ([getShownGrantedAbilities]), the longest range per kind, sorted as
+  /// Java's TreeSet<Vision> (by Vision.toString). BONUS:VISION is not added
+  /// yet. The export's VISION token writes these with the game mode's unit.
+  List<({String type, int distance})> getVisionList() {
     final raw = <String>[];
-    try {
-      final race = _raceRef.get();
-      if (race != null) raw.addAll((race as dynamic).getVisionTypes() as List<String>? ?? []);
-    } catch (_) {}
+    List<String> visionOf(Object o) {
+      try {
+        return (o as dynamic).getSafeListFor(ListKey.getConstant<String>('VISION_TYPES')).cast<String>().toList()
+            as List<String>;
+      } catch (_) {
+        return const [];
+      }
+    }
+    final race = _raceRef.get();
+    if (race != null) raw.addAll(visionOf(race as Object));
+    final ds = _dataset;
+    if (ds is DataSet) {
+      String bare(String k) => (k.contains('|') ? k.substring(0, k.indexOf('|')) : k).trim().toLowerCase();
+      final applied = {for (final k in getAppliedTemplateKeys()) bare(k)};
+      for (final t in ds.templates) {
+        if (applied.contains(t.getKeyName().toLowerCase())) raw.addAll(visionOf(t));
+      }
+    }
     for (final a in getShownGrantedAbilities()) {
-      raw.addAll(a.getSafeListFor<String>(ListKey.getConstant<String>('VISION_TYPES')));
+      raw.addAll(visionOf(a));
     }
     final best = <String, int>{};
     for (final v in raw) {
@@ -2108,7 +2132,27 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       final dist = m == null ? 0 : _visionDistance(m.group(2)!);
       best[type] = best.containsKey(type) ? (dist > best[type]! ? dist : best[type]!) : dist;
     }
-    return [for (final e in best.entries) e.value > 0 ? "${e.key} (${e.value}')" : e.key];
+    final out = [for (final e in best.entries) (type: e.key, distance: e.value)];
+    out.sort((a, b) => _visionText(a).compareTo(_visionText(b)));
+    return out;
+  }
+
+  /// The character's speeds (FP-64, Java CharacterDisplay.getMovementValues):
+  /// the race's MOVE with BONUS:MOVEADD added, in the race's order; a kind
+  /// the race lacks only when a bonus gives it. Encumbrance and armour do not
+  /// reduce them yet.
+  Map<String, int> getMovementValues() {
+    final m = _data['raceSpeeds'];
+    final out = <String, int>{
+      if (m is Map)
+        for (final e in m.entries)
+          if (e.value is num) e.key.toString(): (e.value as num).toInt()
+    };
+    for (final e in getMovementBonuses().entries) {
+      final cur = out[e.key] ?? 0;
+      if (cur > 0 || e.value != 0) out[e.key] = cur + e.value;
+    }
+    return out;
   }
 
   /// A VISION range: a number ("60'"), a variable or a formula.
@@ -2668,6 +2712,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         spellSchools:    spellSchoolMap,
         spellSubSchools: spellSubSchoolMap,
         spellDescriptors:spellDescriptorMap,
+        baseSizeKey: _raceBaseSize(),
+        raceTypes: dataset is DataSet ? _raceTypes(dataset) : const [],
       );
 
       final levelLines = levelLineBonuses[clsKey] ?? const <ParsedBonus>{};
@@ -3179,7 +3225,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   PrereqContext _grantPrereqCtx(DataSet dataset) {
     final sig = '${identityHashCode(dataset)}|${_str('raceKey')}|${_str('alignmentKey')}'
         '|${(_data['classLevels'] as List?)?.length}|${_data['selectedAbilities']}'
-        '|${_data['skillRanks']}';
+        '|${_data['skillRanks']}|${getAppliedTemplateKeys()}';
     final cached = _grantCtx;
     if (cached != null && sig == _grantCtxSig) return cached;
     var ctx = _grantCtxWith(dataset, const {});
@@ -3238,7 +3284,40 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       variables: variables,
       knownSpellNamesLower: knownSpellNamesLower,
       baseSizeKey: _raceBaseSize(),
+      raceTypes: _raceTypes(dataset),
     );
+  }
+
+  /// The race's TYPE list (FP-64, for PRERACE), with each applied template's
+  /// RACETYPE replacing the race's and its RACESUBTYPEs added, as Java's
+  /// RaceTypeFacet and RacialSubTypesFacet.
+  List<String> _raceTypes(DataSet ds) {
+    final out = <String>[];
+    List<String> typesOf(Object o) {
+      try {
+        return (o as dynamic).getSafeListFor(ListKey.getConstant<String>('TYPE')).cast<String>().toList()
+            as List<String>;
+      } catch (_) {
+        return const [];
+      }
+    }
+    final race = _raceRef.get();
+    if (race != null) out.addAll(typesOf(race as Object));
+    String bare(String k) => (k.contains('|') ? k.substring(0, k.indexOf('|')) : k).trim().toLowerCase();
+    final applied = {for (final k in getAppliedTemplateKeys()) bare(k)};
+    for (final t in ds.templates) {
+      if (!applied.contains(t.getKeyName().toLowerCase())) continue;
+      for (final ty in typesOf(t)) {
+        final up = ty.toUpperCase();
+        if (up.startsWith('RACETYPE:')) {
+          out.removeWhere((x) => x.toUpperCase().startsWith('RACETYPE:'));
+          out.add(ty);
+        } else if (up.startsWith('RACESUBTYPE:')) {
+          out.add(ty);
+        }
+      }
+    }
+    return out;
   }
 
   /// The race's size letter (FP-64), 'M' if none.
@@ -3339,6 +3418,7 @@ class _SimplePrereqCtxFacade implements PrereqContext {
     this.dataset,
     this.variables = const {},
     this.baseSizeKey = 'M',
+    this.raceTypes = const [],
   })  : _statMods = statMods,
         _statScores = statScores,
         _selectedAbilities = selectedAbilities,
@@ -3390,6 +3470,7 @@ class _SimplePrereqCtxFacade implements PrereqContext {
   /// The race's size (FP-64), for the Size Tracker's PREBASESIZEEQ grants.
   /// Java adds a template's SIZE; templates are not in this context yet.
   @override final String baseSizeKey;
+  @override final List<String> raceTypes;
   /// No bio set is loaded yet (FP-34), so, as Java does when the bio set
   /// has no BASEAGE for the race, the age set index is 0 and no age set
   /// name is known: PREAGESET:1,Youth fails, !PREAGESET passes. For a

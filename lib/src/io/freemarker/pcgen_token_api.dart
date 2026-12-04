@@ -12,6 +12,7 @@
 
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/core/equipment.dart';
 import 'package:flutter_pcgen/src/io/equip_sets.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
@@ -315,7 +316,7 @@ class PcgenTokenContext extends FtlContext {
       case 'REACH':       return '5 ft.';
       // FP-64: the character's senses, as Java's VISION (nothing stored a
       // 'vision' entry, so the sheet always said "Normal").
-      case 'VISION':      return _pc.getVisionTypes().join(', ');
+      case 'VISION':      return _vision(parts);
       case 'COLOR':       return _color(parts);
       case 'LENGTH':      return _length(parts);
       case 'MOVE':        return _move(parts);
@@ -2659,28 +2660,69 @@ class PcgenTokenContext extends FtlContext {
     return _stub('LENGTH field: ${parts.join(".")}');
   }
 
+  /// MOVE.N / MOVE.N.NAME / .RATE / .SQUARES (FP-64, Java MoveToken): the
+  /// character's speeds (CharacterFacadeImpl.getMovementValues), a rate in
+  /// the game mode's distance unit ("20 ft.").
   String _move(List<String> parts) {
-    // MOVE.N.NAME / MOVE.N.RATE
-    if (parts.length < 3) return '';
-    final idx = int.tryParse(parts[1]) ?? 0;
-    final speeds = (_data('moveSpeeds') as Map? ?? {});
-    final keys = speeds.keys.toList();
-    if (idx >= keys.length) return '';
-    final key = keys[idx];
+    if (parts.length < 2) return '';
+    final idx = int.tryParse(parts[1]);
+    final moves = _pc.getMovementValues().entries.toList();
+    if (idx == null || idx < 0 || idx >= moves.length) return '';
+    final m = moves[idx];
+    if (parts.length < 3) return '${m.key} ${_distanceText(m.value)}';
     switch (parts[2]) {
-      case 'NAME': return key.toString();
-      case 'RATE': return speeds[key].toString();
+      case 'NAME': return m.key;
+      case 'RATE': return _distanceText(m.value);
+      case 'SQUARES': return '${m.value ~/ 5}';
     }
-    return _stub('MOVE field: ${parts.join(".")}');
+    return _movementSummary();
   }
 
-  /// MOVEMENT — full movement summary string e.g. "Walk 30 ft., Fly 60 ft."
-  String _movementSummary() {
-    final speeds = _data('moveSpeeds') as Map? ?? {};
-    if (speeds.isEmpty) return '30 ft.';
-    return speeds.entries
-        .map((e) => speeds.length == 1 ? '${e.value} ft.' : '${e.key} ${e.value} ft.')
-        .join(', ');
+  /// MOVEMENT (Java MovementToken): "Walk 20 ft., Fly 40 ft.", empty when
+  /// the character has no speed.
+  String _movementSummary() => _pc.getMovementValues().entries
+      .map((e) => '${e.key} ${_distanceText(e.value)}')
+      .join(', ');
+
+  /// VISION / VISION.N (FP-64, Java VisionToken): all senses, or the Nth,
+  /// as "Darkvision (60 ft.)", a kind without a range by its name.
+  String _vision(List<String> parts) {
+    final list = _pc.getVisionList();
+    var from = 0, to = list.length;
+    if (parts.length > 1) {
+      final i = int.tryParse(parts[1]);
+      if (i != null) {
+        from = i < 0 ? 0 : i;
+        to = i + 1;
+      }
+    }
+    if (list.isEmpty || from >= list.length) return '';
+    return [
+      for (final v in list.sublist(from, to > list.length ? list.length : to))
+        v.distance > 0 ? '${v.type} (${_distanceText(v.distance)})' : v.type
+    ].join(', ');
+  }
+
+  /// A distance in feet in the game mode's unit set, as Java's
+  /// displayDistanceInUnitSet + getDistanceUnit ("60 ft."); feet if the game
+  /// mode has none.
+  String _distanceText(num feet) {
+    var factor = 1.0, unit = 'ft.';
+    try {
+      final us = SystemCollections.getGameModeNamed(_pc.getGameMode())?.getUnitSet();
+      if (us != null) {
+        factor = us.distanceFactor;
+        unit = us.distanceUnit;
+      }
+    } catch (_) {}
+    final v = feet * factor;
+    final n = v == v.roundToDouble()
+        ? v.round().toString()
+        : v.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
+    // Java UnitSet.getDistanceUnit: a space before the unit, unless it
+    // starts with '~' (then none) or is 'ftin'.
+    final shown = unit == 'ftin' ? unit : unit.startsWith('~') ? unit.substring(1) : ' $unit';
+    return '$n$shown';
   }
 
   /// FAVOREDLIST — comma-separated list of favored classes.
@@ -2738,10 +2780,10 @@ class PcgenTokenContext extends FtlContext {
     }
     if (w == 'SKILLS') return _countSkills();
     if (w == 'VISION') {
-      return _pc.getVisionTypes().length;
+      return _pc.getVisionList().length;
     }
     if (w == 'MOVE') {
-      return (_data('moveSpeeds') as Map? ?? {}).length;
+      return _pc.getMovementValues().length;
     }
     if (_dataset is DataSet) {
       final n = _countFeatsNature(w);
