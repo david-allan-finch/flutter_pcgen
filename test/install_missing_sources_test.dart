@@ -18,20 +18,33 @@ import 'package:flutter_pcgen/src/core/globals.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/gui2/pc_gen_frame.dart';
+import 'package:flutter_pcgen/src/gui2/startup/data_manager.dart';
 import 'package:flutter_pcgen/src/gui2/ui_context.dart';
 import 'package:flutter_pcgen/src/io/character_file_io.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/system/character_manager.dart';
+import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+
+import 'installed_packs_found_test.dart' show buildPack;
 
 const _mode = 'FP58';
 
 void main() {
   late Directory tmp;
+  final settings = ConfigurationSettings.getInstance();
+  late String? pccBefore;
   setUp(() {
     tmp = Directory.systemTemp.createTempSync('fp58_');
+    // The rescan after Install sources... is the real one (FP-69): it reads
+    // an empty temp @data and a temp packs folder, never the real ones.
+    pccBefore = settings.getProperty(ConfigurationSettings.pccFilesDir);
+    settings.setProperty(ConfigurationSettings.pccFilesDir,
+        (Directory(p.join(tmp.path, 'app_data'))..createSync()).path);
+    DataManager.baseDirForTest = p.join(tmp.path, 'documents', 'pcgen');
+    ConfigurationSettings.setPackRoot(null);
     CharacterFileIO.charDirForTest = (Directory(p.join(tmp.path, 'characters'))
       ..createSync()).path;
     datasetRegistry.clear();
@@ -42,6 +55,9 @@ void main() {
   });
   tearDown(() {
     PCGenFrameState.installSourcesForTest = null;
+    DataManager.baseDirForTest = null;
+    ConfigurationSettings.setPackRoot(null);
+    settings.setProperty(ConfigurationSettings.pccFilesDir, pccBefore ?? '@data');
     CharacterFileIO.charDirForTest = null;
     currentCharacter.value = null;
     loadedDataSet.value = null;
@@ -222,6 +238,28 @@ void main() {
     expect(c.dataSet?.campaigns.map((x) => x.getKeyName()), ['Install A', 'Install Later']);
     expect(campaignLines(CharacterFileIO.saveText(c)), ['Install A', 'Install Later']);
     expect(find.byType(AlertDialog), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Install sources... with a real pack file (FP-69): Install Data '
+      'extracts it into the packs folder, the rescan finds it, and the '
+      'character opens with it, with no restart', (tester) async {
+    Globals.addCampaign(campaign('Pack A'));
+    final pack = buildPack(tmp, 'fp69w', 'FP69 Pack Book');
+    PCGenFrameState.installSourcesForTest =
+        (_) => DataManager().installFromFile(pack.path, onProgress: (_, __) {});
+    final file = characterFile('Hal', ['Pack A', 'FP69 Pack Book']);
+    final frame = await pumpFrame(tester);
+
+    final open = await startOpen(tester, frame, file);
+    expect(find.descendant(of: question, matching: find.textContaining('FP69 Pack Book')), findsOneWidget);
+    await answer(tester, open, 'Install sources...');
+    expect(question, findsNothing, reason: 'found by the rescan: not asked again');
+    expect(File(p.join(tmp.path, 'documents', 'pcgen', 'data', 'fp69', 'fp69w.pcc')).existsSync(), isTrue);
+    final c = currentCharacter.value as CharacterFacadeImpl;
+    expect(c.getNameRef().get(), 'Hal');
+    expect(c.dataSet?.campaigns.map((x) => x.getKeyName()), ['Pack A', 'FP69 Pack Book']);
+    expect(campaignLines(CharacterFileIO.saveText(c)), ['Pack A', 'FP69 Pack Book']);
     await tester.pumpWidget(const SizedBox());
   });
 

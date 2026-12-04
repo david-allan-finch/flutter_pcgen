@@ -19,6 +19,7 @@
 
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/globals.dart';
 import 'package:flutter_pcgen/src/system/p_c_gen_task.dart';
@@ -59,6 +60,16 @@ class CampaignFileLoader extends PCGenTask {
       if (homebrewPath.isNotEmpty) {
         final homebrewDir = Directory(homebrewPath);
         if (homebrewDir.existsSync()) finder.findFiles(homebrewDir, campaignFiles);
+      }
+
+      // FP-69: the data packs Install Data extracted, last, so a campaign
+      // also shipped in the folders above keeps that copy (the first key
+      // wins in Globals.addCampaign). Skipped when it is @data itself, as on
+      // Android and iOS.
+      final packPath = ConfigurationSettings.getPackDataDir();
+      if (packPath != null && !p.equals(p.absolute(packPath), p.absolute(pccDir.path))) {
+        final packDir = Directory(packPath);
+        if (packDir.existsSync()) finder.findFiles(packDir, campaignFiles);
       }
     }
 

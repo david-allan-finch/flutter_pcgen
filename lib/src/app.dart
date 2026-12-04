@@ -73,6 +73,14 @@ class _PCGenRootState extends State<_PCGenRoot> {
         return;
       }
       await _dataMgr.configureDataRoot();
+    } else {
+      // FP-69: data packs installed on desktop are found by the campaign scan.
+      try {
+        await _dataMgr.configurePackRoot();
+      } catch (e) {
+        // ignore: avoid_print
+        print('PCGen: no data packs folder ($e); installed packs are not scanned');
+      }
     }
     _initialise();
   }

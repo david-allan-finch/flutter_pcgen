@@ -52,9 +52,15 @@ class DataManager {
 
   // ── Paths ─────────────────────────────────────────────────────────────────
 
+  /// FP-69: tests set this to a temp folder, so no test installs into, or
+  /// reads, the user's real documents folder.
+  static String? baseDirForTest;
+
   static Future<Directory> get baseDir async {
-    final appDir = await getApplicationDocumentsDirectory();
-    final dir = Directory('${appDir.path}/pcgen');
+    final forTest = baseDirForTest;
+    final dir = forTest != null
+        ? Directory(forTest)
+        : Directory('${(await getApplicationDocumentsDirectory()).path}/pcgen');
     if (!dir.existsSync()) await dir.create(recursive: true);
     return dir;
   }
@@ -111,6 +117,14 @@ class DataManager {
   Future<void> configureDataRoot() async {
     final base = await baseDir;
     ConfigurationSettings.setDataRoot(base.path);
+    ConfigurationSettings.setPackRoot(base.path);
+  }
+
+  /// FP-69: on desktop the data root stays the app's own folder; the packs
+  /// folder is scanned as well (CampaignFileLoader), as Java scans the
+  /// folder its Install Data wrote to.
+  Future<void> configurePackRoot() async {
+    ConfigurationSettings.setPackRoot((await baseDir).path);
   }
 
   // ── Download + install from URL ───────────────────────────────────────────
@@ -162,6 +176,8 @@ class DataManager {
 
     onProgress(null, 'Installing ${meta.name}…');
     await _extractZip(File(filePath), base);
+    // FP-69: the campaign scan reads this folder from now on.
+    ConfigurationSettings.setPackRoot(base.path);
 
     // Update manifest
     final packs = await getInstalledPacks();

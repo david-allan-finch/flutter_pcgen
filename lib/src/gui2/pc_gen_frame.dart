@@ -141,9 +141,10 @@ class PCGenFrameState extends State<PCGenFrame> {
   Future<bool> openCharacterForTest(String path, Map<String, String> header) =>
       _loadCharacterWithSources(path, header);
 
-  /// FP-58: what "Install sources..." does in place of Install Data and the
-  /// rescan of the campaign folders, for tests (Install Data needs the
-  /// platform's documents folder and the network).
+  /// FP-58: what "Install sources..." does in place of the Install Data
+  /// screen, for tests (it needs the platform's documents folder and the
+  /// network). The rescan of the campaign folders after it is the real one
+  /// (FP-69), so a pack a test installs is found as in the app.
   @visibleForTesting
   static Future<void> Function(BuildContext context)? installSourcesForTest;
 
@@ -154,11 +155,11 @@ class PCGenFrameState extends State<PCGenFrame> {
     final forTest = installSourcesForTest;
     if (forTest != null) {
       await forTest(context);
-      return;
+    } else {
+      await Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const DataPacksScreen()),
+      );
     }
-    await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const DataPacksScreen()),
-    );
     await CampaignFileLoader().run();
   }
 

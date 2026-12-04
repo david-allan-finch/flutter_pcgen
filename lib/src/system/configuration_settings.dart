@@ -46,6 +46,22 @@ class ConfigurationSettings extends PropertyContext {
 
   static String? get dataRoot => _dataRoot;
 
+  /// FP-69: the folder Install Data extracts data packs into
+  /// (DataManager.baseDir, `<documents>/pcgen`), set at start-up and by each
+  /// install. Its `data` folder is scanned for campaigns as Java scans the
+  /// folder its Install Data wrote to (data, vendor data or homebrew), so a
+  /// pack just installed is found with no restart. On Android and iOS it is
+  /// also the data root, so its `data` folder is `@data` itself.
+  static String? _packRoot;
+
+  static void setPackRoot(String? path) => _packRoot = path;
+
+  static String? get packRoot => _packRoot;
+
+  /// The `data` folder of [packRoot], or null when no pack folder is set.
+  static String? getPackDataDir() =>
+      _packRoot == null ? null : '$_packRoot${Platform.pathSeparator}data';
+
   ConfigurationSettings._(String configFileName) : super(configFileName) {
     setProperty(systemsDir, '@system');
     setProperty(outputSheetsDir, '@outputsheets');
