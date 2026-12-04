@@ -58,8 +58,18 @@ void main() {
         ..restoreFromDataset(ds); // as the app does when a character is shown
       try {
         c.addCharacterLevels([fighterClass]);
+        // FP-79 (review F1): the level grants it AUTOMATIC through the walk;
+        // it is no longer copied into the chosen abilities.
         final selected = c.toJson()['selectedAbilities'] as Map;
-        expect(selected['Class'], contains('Fighter'));
+        expect(selected['Class'] ?? const [], isNot(contains('Fighter')));
+        // The proficiencies are gated on PREVARGTEQ:Fighter_CFP_Level,1, and
+        // Fighter_CFP_Level = FighterLVL (a chain the bonus rounds settle).
+        expect(c.getVariable('Fighter_CFP_Level'), 1);
+        final granted = c.getShownGrantedAbilities()
+            .map((a) => '${a.getCategory()}|${a.getKeyName()}')
+            .toList();
+        expect(granted, containsAll(
+            ['Class|Fighter', 'Internal|Armor Prof ~ Heavy', 'Internal|Weapon Prof ~ Martial']));
         // The character's Class Fighter (as the facade finds it) grants the
         // two proficiency abilities. (Their AUTO:WEAPONPROF|TYPE=Martial is
         // not modelled by the port's AUTO token yet, so the weapon list itself

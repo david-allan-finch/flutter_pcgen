@@ -10,6 +10,9 @@
 // undefined name adds nothing either; a skill with ranks DEFINEs too (D1,
 // Java SkillFacet); initiative reads INITCOMP as a variable, so its bonus
 // counts only when defined (D3).
+// FP-79 ac-check (the 3.5e Monk's AC): a BONUS:VAR whose formula names
+// another variable sees that variable's full value, so a chain settles
+// (MonkACLVL = MonkLVL, MonkACBonus = MonkStatBonus + MonkACLVL/5).
 // In memory and a temp folder only: nothing is saved.
 
 import 'dart:io';
@@ -28,6 +31,7 @@ import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/lst/generic_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/p_c_class_loader.dart';
 import 'package:flutter_pcgen/src/rules/context/runtime_load_context.dart';
+import 'package:flutter_pcgen/src/rules/formula_evaluator.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 late Directory tmp;
@@ -50,7 +54,7 @@ Future<CharacterFacadeImpl> character({int swimRanks = 0, bool quick = false}) a
   final ctx = RuntimeLoadContext();
   final loader = PCClassLoader();
   await loader.loadLstFiles(ctx, [
-    entry('CLASS:Barb\tHD:12\tBONUS:VAR|RageTimes|3\tBONUS:VAR|ClassOnly|4\n'
+    entry('CLASS:Barb\tHD:12\tBONUS:VAR|RageTimes|3\tBONUS:VAR|ClassOnly|4\tBONUS:VAR|ChainA|CL\n'
         '1\tABILITY:Special Ability|AUTOMATIC|Rage Thing\n'),
   ]);
   loader.loadSubLines(ctx);
@@ -66,6 +70,11 @@ Future<CharacterFacadeImpl> character({int swimRanks = 0, bool quick = false}) a
   ds.addSkill(withTokens(Skill()..setName('Swim'), ['KEY:SKILL_Swim', 'DEFINE:SwimBonus|0']));
   ds.addRace(withTokens(Race()..setName('Kin'), [
     'DEFINE:Defined|0',
+    'DEFINE:ChainA|0',
+    'DEFINE:ChainB|0',
+    'DEFINE:ChainC|0',
+    'BONUS:VAR|ChainB|ChainA*2',
+    'BONUS:VAR|ChainC|ChainB+1',
     'BONUS:VAR|Defined|2',
     'BONUS:VAR|Undefined|5',
     'BONUS:VAR|SwimBonus|2',
@@ -118,5 +127,19 @@ void main() {
     final plain = await character();
     final quick = await character(quick: true);
     expect(quick.getInitiative() - plain.getInitiative(), 3);
+  });
+
+  test('a chain of variables settles: a formula sees the full value of the variables it names', () async {
+    final c = await character();
+    expect(c.getVariable('ChainA'), 1, reason: "the class's BONUS:VAR|ChainA|CL");
+    expect(c.getVariable('ChainB'), 2, reason: 'ChainA*2');
+    expect(c.getVariable('ChainC'), 3, reason: 'ChainB+1');
+  });
+
+  test("a bare CL in a class's formula is that class's level, not the total", () {
+    // A Sorcerer 19 / Rogue 4: the Rogue's BONUS:VAR|RogueLVL|CL is 4.
+    expect(FormulaEvaluator.evaluate('CL', const FormulaContext(totalLevel: 23, currentClassLevel: 4)), 4);
+    expect(FormulaEvaluator.evaluate('(1+CL)/2', const FormulaContext(totalLevel: 23, currentClassLevel: 4)), 2.5);
+    expect(FormulaEvaluator.evaluate('TL', const FormulaContext(totalLevel: 23, currentClassLevel: 4)), 23);
   });
 }

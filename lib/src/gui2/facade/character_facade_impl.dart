@@ -2773,11 +2773,6 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     }
     bool isDefined(String target) => definedVars.contains(target.toUpperCase());
 
-    // Quick formula context with current stats + initial vars for VAR resolution
-    final varFormulaCtx = FormulaContext(
-      statMods: statMods, statScores: statScores,
-      totalLevel: classLevels.length, variables: charVars,
-    );
     // FP-64: a BONUS:VAR applies only when its PREs pass, as in Java. Before,
     // every one applied, so Pathfinder's `BONUS:VAR|Dwarf_ReplaceVision|1|
     // PREFACT:1,ABILITIES,Dwarf_ReplaceVision=True` set the variable for
@@ -2803,7 +2798,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // chosen-ability BONUS:VAR gated by PREVAR on a class-set variable
     // (Pathfinder's Dual Strike, PREVARGTEQ:StalkerLVL,10) sees the class's
     // value. Before, they were added after the loop and such a PREVAR failed.
-    void addClassVars() {
+    void addClassVars(Map<String, double> formulaVars) {
       // Also evaluate VAR bonuses from class objects (per-class level context)
       try {
         final classes = (dataset as dynamic).classes as List? ?? [];
@@ -2813,7 +2808,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           if (clsLvl == 0) continue;
           final clsVarCtx = FormulaContext(
             statMods: statMods, statScores: statScores,
-            totalLevel: classLevels.length, variables: charVars,
+            totalLevel: classLevels.length, variables: formulaVars,
             currentClassLevel: clsLvl,
           );
           final bonusList = (cls as dynamic)
@@ -2856,10 +2851,21 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
     final varBase = Map<String, double>.of(charVars);
     var lastRound = Map<String, double>.of(charVars);
-    for (var round = 0; round < 4; round++) {
+    // FP-79 (ac-check, the Monk's AC): each round evaluates the formulas
+    // against the last round's values, as Java's getVariable resolves a
+    // variable a formula names to its full value. Before, a round read
+    // [charVars] just after its reset to the DEFINE values, so a chain such
+    // as the 3.5e Monk's `MonkACLVL = MonkLVL`, `MonkACBonus = MonkStatBonus
+    // + MonkACLVL/5` (or Pathfinder's `Fighter_CFP_Level = FighterLVL`)
+    // always ended at 0. A chain of n variables settles in n rounds.
+    for (var round = 0; round < 10; round++) {
       charVars
         ..clear()
         ..addAll(varBase);
+      final roundFormulaCtx = FormulaContext(
+        statMods: statMods, statScores: statScores,
+        totalLevel: classLevels.length, variables: lastRound,
+      );
       final varPreCtx = dataset is DataSet
           ? _grantCtxWith(dataset, grantedByCat,
               variables: {
@@ -2873,13 +2879,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
             !bonus.prereqs.every((p) => _judgeVarGatePre(p, varPreCtx, judgeVariables: true))) {
           continue;
         }
-        final val = bonus.evaluate(varFormulaCtx);
+        final val = bonus.evaluate(roundFormulaCtx);
         for (final target in bonus.targets) {
           if (!isDefined(target)) continue;
           charVars[target] = (charVars[target] ?? 0.0) + val;
         }
       }
-      addClassVars();
+      addClassVars(lastRound);
       final same = charVars.length == lastRound.length &&
           charVars.entries.every((e) => lastRound[e.key] == e.value);
       lastRound = Map<String, double>.of(charVars);
@@ -3806,6 +3812,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     'PREBASESIZEGT', 'PREBASESIZEGTEQ',
     'PREAGESET', 'PREAGESETEQ', 'PREAGESETNEQ', 'PREAGESETGT', 'PREAGESETGTEQ',
     'PREAGESETLT', 'PREAGESETLTEQ',
+    // FP-79: the current size, taken as the race's size (the size tracker's
+    // `Current Size ~ X|PRESIZEEQ:X` grants). Unjudged, every one passed, so
+    // once a formula saw the full value of the variables it names, 3.5e's
+    // CurrentSize summed 1 to 9 and SizeIncrease (CurrentSize - BaseSize)
+    // made a Medium character Colossal-plus. Templates and BONUS:SIZEMOD
+    // that change the size come with FP-90.
+    'PRESIZEEQ', 'PRESIZENEQ', 'PRESIZELT', 'PRESIZELTEQ', 'PRESIZEGT', 'PRESIZEGTEQ',
   };
 
   static bool _judgeGrantPre(ParsedPrereq pre, PrereqContext ctx) =>
@@ -4465,7 +4478,9 @@ class _SimplePrereqCtxFacade implements PrereqContext {
   @override List<String> get visionTypes => const [];
   @override List<String> get templateKeys => const [];
   @override List<String> get weaponProficiencies => const [];
-  @override String get sizeKey => 'M';
+  /// FP-79: the current size, as the base size until FP-90 adds what
+  /// changes it (templates, BONUS:SIZEMOD). Was always 'M'.
+  @override String get sizeKey => baseSizeKey;
   /// The race's size (FP-64), for the Size Tracker's PREBASESIZEEQ grants.
   /// Java adds a template's SIZE; templates are not in this context yet.
   @override final String baseSizeKey;

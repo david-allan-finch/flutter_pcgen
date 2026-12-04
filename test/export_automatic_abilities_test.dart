@@ -58,6 +58,13 @@ const abilities = [
   'Rogue Core\tCATEGORY:Special Ability',
   'Creature Type\tCATEGORY:Internal\tVISIBLE:NO\tTEMPLATE:Base Race Type',
   'Type Gift\tCATEGORY:Special Ability',
+  'Virtual Gift\tCATEGORY:Special Ability',
+  'Normal Gift\tCATEGORY:Special Ability',
+  'Gated Gift\tCATEGORY:Special Ability',
+  'Night Gift\tCATEGORY:Special Ability',
+  'Current Size ~ Small\tCATEGORY:Internal',
+  'Current Size ~ Medium\tCATEGORY:Internal',
+  'Current Size ~ Large\tCATEGORY:Internal',
 ];
 
 Future<DataSet> load() async {
@@ -198,5 +205,61 @@ void main() {
     expect(t.pcvar(autoSA), greaterThanOrEqualTo(1));
     expect(t.pcstring('ABILITY.Special Ability.ALL.0'), 'Sneak Attack');
     expect(PCGCharacterIO.write(c), contains('KEY:Sneak Attack'), reason: 'written back as it was read');
+  });
+
+  test("PRESIZE is judged against the character's size (3.5e's Current Size ~ X)", () async {
+    final ds = await load();
+    final race = ds.findRace('Kin')!; // no SIZE: Medium
+    for (final t in [
+      'ABILITY:Internal|AUTOMATIC|Current Size ~ Small|PRESIZEEQ:S',
+      'ABILITY:Internal|AUTOMATIC|Current Size ~ Medium|PRESIZEEQ:M',
+      'ABILITY:Internal|AUTOMATIC|Current Size ~ Large|PRESIZEGT:Medium',
+    ]) {
+      GenericLoader<CDOMObject>(() => race).processToken(RuntimeLoadContext(), race, entry(''), t);
+    }
+    final c = PCGCharacterIO.read(['PCGVERSION:2.0', 'CHARACTERNAME:Size', 'RACE:Kin'].join('\n'), dataset: ds)
+      ..restoreFromDataset(ds);
+    final names = c.getShownGrantedAbilities().map((a) => a.getKeyName()).toList();
+    expect(names, contains('Current Size ~ Medium'));
+    expect(names, isNot(contains('Current Size ~ Small')), reason: 'PRESIZEEQ:S fails for a Medium character');
+    expect(names, isNot(contains('Current Size ~ Large')), reason: 'PRESIZEGT:Medium fails');
+  });
+
+  // FP-79 ac-check: three breakages no test caught.
+  test("a class's level lines: only AUTOMATIC grants, their PREs judged, a LEVEL template from its level", () async {
+    Future<List<String>> autoAt(int levels) async {
+      final ds = await load();
+      final rogue = ds.findClass('Rogue')!;
+      for (final e in [
+        '1|Special Ability|VIRTUAL|Virtual Gift',
+        '1|Special Ability|NORMAL|Normal Gift',
+        '1|Special Ability|AUTOMATIC|Gated Gift|PREVAREQ:Nothing,5',
+      ]) {
+        rogue.addToListFor(ListKey.getConstant<String>('LEVEL_ABILITY_TOKEN_ENTRIES'), e);
+      }
+      final night = PCTemplate()..setName('Night Kin');
+      GenericLoader<CDOMObject>(() => night).processToken(
+          RuntimeLoadContext(), night, entry(''), 'ABILITY:Special Ability|AUTOMATIC|Night Gift');
+      ds.addTemplate(night);
+      rogue.addToListFor(ListKey.getConstant<String>('LEVEL_TEMPLATES'), '3:Night Kin');
+      final c = PCGCharacterIO.read([
+        'PCGVERSION:2.0',
+        'CHARACTERNAME:Level Lines',
+        'RACE:Kin',
+        for (var i = 1; i <= levels; i++) 'CLASSABILITIESLEVEL:Rogue=$i|HITPOINTS:6',
+        'CLASS:Rogue|LEVEL:$levels',
+      ].join('\n'), dataset: ds)
+        ..restoreFromDataset(ds);
+      final t = PcgenTokenContext(c, ds);
+      return [for (var i = 0; i < t.pcvar(autoSA).toInt(); i++) t.pcstring('ABILITYAUTO.Special Ability.ALL.$i')];
+    }
+
+    final at2 = await autoAt(2);
+    expect(at2, contains('Sneak Attack'));
+    expect(at2, isNot(contains('Virtual Gift')), reason: 'a VIRTUAL level grant is not AUTOMATIC');
+    expect(at2, isNot(contains('Normal Gift')), reason: 'a NORMAL level grant is not AUTOMATIC');
+    expect(at2, isNot(contains('Gated Gift')), reason: "the level grant's PREVAREQ fails");
+    expect(at2, isNot(contains('Night Gift')), reason: 'the LEVEL template comes at Rogue 3');
+    expect(await autoAt(3), contains('Night Gift'), reason: 'Rogue 3 grants the Night Kin template, which grants');
   });
 }

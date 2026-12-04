@@ -73,6 +73,12 @@ class FormulaContext {
       if (statScores.containsKey(abb)) return statScores[abb]!.toDouble();
     }
 
+    // FP-79: a bare CL is the level of the class the formula is in (Java
+    // TermEvaluatorBuilderPCVar START_PC_CL: "may only be used in a
+    // Class"). Before, it was the total level, so a Sorcerer 19 / Rogue 4's
+    // `BONUS:VAR|RogueLVL|CL` gave RogueLVL 23; hidden while a formula read
+    // other variables as 0.
+    if (upper == 'CL' && currentClassLevel > 0) return currentClassLevel.toDouble();
     // Total level aliases
     // FP-68: CL in a class's own bonus is that class's level (Java's CL
     // term); before it was the total level, so a Wizard 2 / Cleric 1 had
