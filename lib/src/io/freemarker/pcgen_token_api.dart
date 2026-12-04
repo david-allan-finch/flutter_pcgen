@@ -790,7 +790,7 @@ class PcgenTokenContext extends FtlContext {
     try {
       final dataset = _dataset;
       if (dataset == null) return null;
-      return (dataset.classes as List).firstWhere((c) => c.getKeyName() == key);
+      return (dataset.classes as List).firstWhere((c) => (c.getKeyName() as String).toLowerCase() == key.toLowerCase());
     } catch (_) { return null; }
   }
 
@@ -798,7 +798,7 @@ class PcgenTokenContext extends FtlContext {
     try {
       final dataset = _dataset;
       if (dataset == null) return '';
-      final cls = (dataset.classes as List).firstWhere((c) => c.getKeyName() == key);
+      final cls = (dataset.classes as List).firstWhere((c) => (c.getKeyName() as String).toLowerCase() == key.toLowerCase());
       return cls.get(null)?.toString() ?? '';
     } catch (_) { return ''; }
   }

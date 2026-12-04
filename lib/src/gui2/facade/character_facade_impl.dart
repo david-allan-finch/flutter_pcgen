@@ -28,6 +28,7 @@ import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/domain.dart';
 import 'package:flutter_pcgen/src/core/language.dart';
 import 'package:flutter_pcgen/src/core/pc_stat.dart';
+import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/core/sub_class.dart';
 import 'package:flutter_pcgen/src/core/special_ability.dart';
@@ -3068,17 +3069,16 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// its SUBCLASSLEVEL lines).
   List<SpecialAbility> _sabsOf(Object obj, [int level = 0]) {
     final out = <SpecialAbility>[];
-    try {
-      out.addAll((obj as dynamic).getSafeListFor(ListKey.getConstant<SpecialAbility>('SAB')) as List<SpecialAbility>);
-      if (obj is PCClass) {
-        final sub = getSubClassOf(obj);
-        for (final c in [obj, ?sub]) {
-          for (final sa in c.getSafeListFor(ListKey.getConstant<SpecialAbility>('LEVEL_SAB'))) {
-            if ((sa.classLevel ?? 0) <= level) out.add(sa);
-          }
+    if (obj is! CDOMObject) return out;
+    out.addAll(obj.getSafeListFor(ListKey.getConstant<SpecialAbility>('SAB')));
+    if (obj is PCClass) {
+      final sub = getSubClassOf(obj);
+      for (final c in [obj, ?sub]) {
+        for (final sa in c.getSafeListFor(ListKey.getConstant<SpecialAbility>('LEVEL_SAB'))) {
+          if ((sa.classLevel ?? 0) <= level) out.add(sa);
         }
       }
-    } catch (_) {}
+    }
     return out;
   }
 
