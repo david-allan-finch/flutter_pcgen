@@ -3184,20 +3184,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
     }
 
-    // FP-84: the stats' variables (3.5e's WIS line: DEFINE:SynergyBonus|0
-    // and BONUS:VAR|SynergyBonus|2, which every synergy bonus reads). Java
-    // takes all of a stat's bonuses (getCDOMObjectList, statFacet); the
-    // port still works the stats' AC, attack, damage and HP parts itself,
-    // so only their VAR bonuses are taken here.
-    // And the current size's skill bonuses (3.5e S.MOD BONUS:SKILL|Hide|4|
+    // FP-84: the current size's skill bonuses (3.5e S.MOD BONUS:SKILL|Hide|4|
     // TYPE=SIZE; Java takes the size from getSizeAdjustment). The size's AC
-    // and attack parts are still _applySizeModifiers' (FP-105).
+    // and attack parts are still _applySizeModifiers' (FP-105). (The stats'
+    // VAR bonuses, 3.5e's SynergyBonus, are FP-65 B's, above.)
     if (dataset is DataSet) {
-      for (final st in dataset.stats) {
-        for (final b in st.getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'))) {
-          if (b.category.toUpperCase() == 'VAR') allBonuses.add(b);
-        }
-      }
       final sizeNow = getRaceSize().toUpperCase();
       for (final z in dataset.sizeAdjustments) {
         if (z.getKeyName().toUpperCase() != sizeNow) continue;

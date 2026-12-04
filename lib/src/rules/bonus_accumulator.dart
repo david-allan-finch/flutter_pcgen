@@ -358,6 +358,19 @@ class CharacterBonusEngine {
     return acc.total(category, target);
   }
 
+  /// FP-84: Java's MOVE[x] term (the speed of kind x, 0 for one the
+  /// character lacks), as 3.5e Jump's var("MOVE[Walk]") reads it; null for
+  /// any other term, or when the speeds are not known.
+  static double? moveTerm(Map<String, int>? moves, String term) {
+    final m = RegExp(r'^MOVE\[(\w+)\]$', caseSensitive: false).firstMatch(term.trim());
+    if (m == null || moves == null) return null;
+    final kind = m.group(1)!.toLowerCase();
+    for (final e in moves.entries) {
+      if (e.key.toLowerCase() == kind) return e.value.toDouble();
+    }
+    return 0;
+  }
+
   /// Build and return a fully-evaluated [BonusAccumulator] for [state].
   ///
   /// [allBonuses] is every ParsedBonus from every active source object
@@ -373,13 +386,7 @@ class CharacterBonusEngine {
       statScores:  state.statScores,
       totalLevel:  state.totalLevel,
       classLevels: state.classLevelCounts.map((k, v) => MapEntry(k, v)),
-      // FP-84: MOVE[Walk] etc. (Java's MOVE[x] term), as 3.5e Jump's
-      // var("MOVE[Walk]") reads it.
-      variables:   {
-        ...state.definedVars,
-        for (final e in (state.moves ?? const <String, int>{}).entries)
-          'MOVE[${e.key.toUpperCase()}]': e.value.toDouble(),
-      },
+      variables:   state.definedVars,
     );
 
     final formulaCtxWithCallbacks = FormulaContext(
@@ -399,6 +406,7 @@ class CharacterBonusEngine {
       },
       skillinfo: (skillName) =>
           state.skillRanks[skillName.toLowerCase()] ?? 0.0,
+      termFn: (term) => moveTerm(state.moves, term),
     );
 
     final prereqCtx = _PrereqCtx(state);
