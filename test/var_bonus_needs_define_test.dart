@@ -94,6 +94,13 @@ Future<CharacterFacadeImpl> character({int swimRanks = 0, bool quick = false}) a
     'BONUS:VAR|Sight|5',
     'BONUS:VAR|Sight|-30|TYPE=Base',
     'DEFINE:Half|0',
+    // FP-65 C part 2: PREVAR operands that are formulas (Sight is 105).
+    'DEFINE:GateOn|0',
+    'BONUS:VAR|GateOn|5|PREVARGTEQ:Sight+0,100',
+    'BONUS:VAR|GateOn|7|PREVARLT:Sight*1,100',
+    'BONUS:VAR|GateOn|11|PREVARGT:200,max(Sight,50)',
+    'DEFINE:GateUnknown|0',
+    'BONUS:VAR|GateUnknown|3|PREVARGT:nosuchfn(Sight),500',
     'BONUS:VAR|Half|7/2',
     'BONUS:VAR|Defined|2',
     'BONUS:VAR|Undefined|5',
@@ -171,6 +178,14 @@ void main() {
     // 120 (highest Base) + 10 + 5 (untyped) - 30 (negative, always added).
     expect(c.getVariable('Sight'), 105);
     expect(c.getVariable('Half'), 3, reason: 'Java truncates a VAR bonus: 7/2 = 3');
+  });
+
+  test('FP-65 C part 2: a PREVAR operand that is a formula is worked out, as Java PreVariableTester', () async {
+    CharacterFacadeImpl.varGateUnjudged.clear();
+    final c = await character();
+    expect(c.getVariable('GateOn'), 16, reason: 'Sight+0 >= 100 passes (5); Sight*1 < 100 fails (7); 200 > max(Sight,50) passes (11)');
+    expect(c.getVariable('GateUnknown'), 3, reason: 'an operand the evaluator does not know still passes');
+    expect(CharacterFacadeImpl.varGateUnjudged, contains('nosuchfn(Sight)'));
   });
 
   test('count("ABILITIES", filters) as Java JepCountType: filters ANDed, [or] inside one, each ability once', () {

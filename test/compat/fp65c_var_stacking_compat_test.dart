@@ -6,6 +6,12 @@
 // (180) once FP-79 granted the racial ability.
 // Opened from a temp copy, nothing saved.
 //
+// FP-65 C part 2: sf_mechanic (a Ysoki with the Fleet feat) walks 40 ft. in
+// Java's sheet. Fleet gives `BONUS:VAR|Walk|Fleet_Speed_Base|PREVARLT:
+// ENCUMBERANCE,1,var("COUNT[EQTYPE.ARMOR.IS.HEAVY_ARMOR]"),1` and the
+// encumbered one with PREVARGTEQ; Java works out the COUNT operand, so only
+// one applies. The port let both pass (45 ft.).
+//
 // Run:  flutter test --tags compat --run-skipped test/compat/fp65c_var_stacking_compat_test.dart
 @Tags(['compat'])
 library;
@@ -67,5 +73,20 @@ void main() {
     tmp.deleteSync(recursive: true);
     expect(refused, isEmpty, reason: 'the check touched a real user folder');
     expect(c.getVariable('DarkvisionRange'), 120, reason: 'Java: Darkvision (120 ft.)');
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
+  test("sf_mechanic walks 40 ft., as Java's sheet: Fleet's PREVAR on var(\"COUNT[EQTYPE...]\") is judged", () async {
+    final tmp = Directory.systemTemp.createTempSync('fp65c_compat_');
+    expect(isForbiddenPath(tmp.path), isFalse);
+    final printed = <String>[], refused = <String>[];
+    late CharacterFacadeImpl c;
+    await guardedZone(() async {
+      await GameModeFileLoader().run();
+      await CampaignFileLoader().run();
+      c = await _open('sf_mechanic.pcg', tmp);
+    }, printed: printed, refused: refused);
+    tmp.deleteSync(recursive: true);
+    expect(refused, isEmpty, reason: 'the check touched a real user folder');
+    expect(c.getVariable('Walk'), 40, reason: "Java: Walk 40'");
   }, timeout: const Timeout(Duration(minutes: 5)));
 }

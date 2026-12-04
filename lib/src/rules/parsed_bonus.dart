@@ -166,7 +166,9 @@ class ParsedPrereq {
       return true;
     }
     for (var i = 0; i + 1 < parts.length; i += 2) {
-      final actual = ctx.getVariable(parts[i]);
+      // FP-65 C: a number on the left is that number, as Java's
+      // getVariableValue (was read as a variable name, so 0).
+      final actual = double.tryParse(parts[i]) ?? ctx.getVariable(parts[i]);
       final threshold = double.tryParse(parts[i + 1]) ?? ctx.getVariable(parts[i + 1]);
       if (!op(actual, threshold)) return false;
     }

@@ -52,6 +52,10 @@ class FormulaContext {
   /// Optional callback for skillinfo("SkillName") — returns skill total.
   final double Function(String skillName)? skillinfo;
 
+  /// Optional callback for a Java term such as `COUNT[EQTYPE.ARMOR.IS.HEAVY]`
+  /// (FP-65 C), bare or as `var("...")`; null when it does not know it.
+  final double? Function(String term)? termFn;
+
   const FormulaContext({
     this.statMods = const {},
     this.statScores = const {},
@@ -63,6 +67,7 @@ class FormulaContext {
     this.countFn,
     this.countArgs,
     this.skillinfo,
+    this.termFn,
   });
 
   /// Resolve a variable name to a numeric value.
@@ -151,6 +156,26 @@ class FormulaEvaluator {
       return 0.0;
     }
   }
+
+  /// [formula]'s value, or null when the evaluator meets anything it does
+  /// not know (FP-65 C: a PREVAR operand is judged only then): a function
+  /// it has no rule or callback for, a term [FormulaContext.termFn] does not
+  /// know, a bare string, or text left over. A variable that is not set
+  /// counts as 0, as everywhere else.
+  static double? tryEvaluate(String formula, FormulaContext context) {
+    final trimmed = formula.trim();
+    if (trimmed.isEmpty) return null;
+    final asDouble = double.tryParse(trimmed);
+    if (asDouble != null) return asDouble;
+    try {
+      final parser = _Parser(trimmed, context);
+      final v = parser.parseExpr();
+      if (parser._unknown || parser._pos < trimmed.length) return null;
+      return v;
+    } catch (_) {
+      return null;
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -161,6 +186,10 @@ class _Parser {
   final String _src;
   final FormulaContext _ctx;
   int _pos = 0;
+
+  /// Set when the formula holds something this evaluator does not know
+  /// (FormulaEvaluator.tryEvaluate).
+  bool _unknown = false;
 
   _Parser(this._src, this._ctx);
 
@@ -251,6 +280,7 @@ class _Parser {
       final str = _src.substring(start, _pos);
       if (_pos < _src.length) _pos++; // consume closing quote
       // Return class level for the named class
+      _unknown = true;
       return _ctx.classLevel(str);
     }
 
@@ -283,6 +313,20 @@ class _Parser {
     }
     final name = _src.substring(start, _pos);
 
+    // FP-65 C: a Java term with brackets, e.g. COUNT[EQTYPE.ARMOR.EQUIPPED].
+    if (_cur() == '[') {
+      var depth = 0;
+      final from = _pos;
+      while (_pos < _src.length) {
+        final ch = _src[_pos++];
+        if (ch == '[') depth++;
+        if (ch == ']' && --depth == 0) break;
+      }
+      final v = _ctx.termFn?.call(name + _src.substring(from, _pos));
+      if (v == null) _unknown = true;
+      return v ?? 0.0;
+    }
+
     _skipWs();
 
     // Function call?
@@ -311,17 +355,18 @@ class _Parser {
           _skipWs();
         }
         if (_cur() == ')') _pos++;
-        if (nameLower == 'charbonusto' && strArgs.length >= 2) {
-          return _ctx.charbonusto?.call(strArgs[0], strArgs[1]) ?? 0.0;
+        if (nameLower == 'charbonusto' && strArgs.length >= 2 && _ctx.charbonusto != null) {
+          return _ctx.charbonusto!(strArgs[0], strArgs[1]);
         }
-        if (nameLower == 'skillinfo' && strArgs.isNotEmpty) {
-          return _ctx.skillinfo?.call(strArgs[0]) ?? 0.0;
+        if (nameLower == 'skillinfo' && strArgs.isNotEmpty && _ctx.skillinfo != null) {
+          return _ctx.skillinfo!(strArgs[0]);
         }
         if (nameLower == 'count' && strArgs.isNotEmpty) {
           final withArgs = _ctx.countArgs;
           if (withArgs != null) return withArgs(strArgs);
-          return _ctx.countFn?.call(strArgs[0]) ?? 0.0;
+          if (_ctx.countFn != null) return _ctx.countFn!(strArgs[0]);
         }
+        _unknown = true;
         return 0.0;
       }
 
@@ -337,7 +382,13 @@ class _Parser {
           if (_pos < _src.length) _pos++;
           if (nameLower == 'classlevel') {
             result = _ctx.classLevel(str);
+          } else if (nameLower == 'var' && !RegExp(r'^[A-Za-z_][A-Za-z0-9_.]*$').hasMatch(str)) {
+            // FP-65 C: var("COUNT[EQTYPE...]") and other Java terms.
+            final t = _ctx.termFn?.call(str);
+            if (t == null) _unknown = true;
+            result = t ?? 0.0;
           } else {
+            if (nameLower == 'mastervar') _unknown = true;
             result = _ctx.resolve(str) ?? 0.0;
           }
         } else if (_cur() != ')') {
@@ -414,8 +465,10 @@ class _Parser {
         // var("VarName") — look up a named variable
         return args.isEmpty ? 0 : args[0]; // already resolved if name was recognised
       case 'mastervar':
+        _unknown = true;
         return args.isEmpty ? 0 : args[0];
       default:
+        _unknown = true;
         return 0.0;
     }
   }

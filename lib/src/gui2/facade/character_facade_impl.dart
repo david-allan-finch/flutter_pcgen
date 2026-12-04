@@ -38,6 +38,7 @@ import 'package:flutter_pcgen/src/core/sub_class.dart';
 import 'package:flutter_pcgen/src/core/special_ability.dart';
 import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 import 'package:flutter_pcgen/src/rules/bonus_accumulator.dart';
+import 'package:flutter_pcgen/src/core/equipment.dart';
 import 'package:flutter_pcgen/src/rules/formula_evaluator.dart';
 import 'package:flutter_pcgen/src/facade/core/character_facade.dart';
 import 'package:flutter_pcgen/src/facade/core/character_levels_facade.dart';
@@ -3242,9 +3243,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // against the last round's result (at most 4 rounds). Before, PREVAR
     // passed here, so once the single walk gave the bonus pass Pathfinder's
     // `Base Size ~ Medium`, every `BONUS:VAR|AC_Natural_Armor|n|
-    // PREVARGTEQ:SizeIncrease,k` applied (Merisiel AC +14). A PREVAR whose
-    // operands are not all variable names or numbers still passes
-    // ([_prevarJudgeable]): the context cannot work out a formula.
+    // PREVARGTEQ:SizeIncrease,k` applied (Merisiel AC +14). FP-65 C: an
+    // operand that is a formula is worked out as Java's PreVariableTester
+    // does (getVariableValue), against the last round; one the formula
+    // evaluator does not know still passes ([_judgeVarGatePre]).
     // FP-64 rework, review R1: the class objects' BONUS:VARs and CL.x go in
     // each round, before the round is compared, so a race, template or
     // chosen-ability BONUS:VAR gated by PREVAR on a class-set variable
@@ -3336,11 +3338,21 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
                 for (final e in lastRound.entries) e.key.toUpperCase(): e.value,
               })
           : null;
+      final operandCtx = FormulaContext(
+        statMods: statMods, statScores: statScores,
+        totalLevel: classLevels.length, classLevels: counts,
+        variables: {for (final e in lastRound.entries) e.key.toUpperCase(): e.value},
+        countArgs: countWith,
+        charbonusto: (category, target) => _bonusAcc.totalWithAll(category, target),
+        termFn: dataset is DataSet ? (t) => countEqTypeTerm(t, _gearForTerms(dataset)) : null,
+      );
+      double? operand(String o) => FormulaEvaluator.tryEvaluate(o, operandCtx);
       final items = <({ParsedBonus bonus, int classLevel})>[
         for (final bonus in allBonuses)
           if (bonus.category == 'VAR' &&
               (varPreCtx == null ||
-                  bonus.prereqs.every((p) => _judgeVarGatePre(p, varPreCtx, judgeVariables: true))))
+                  bonus.prereqs.every((p) =>
+                      _judgeVarGatePre(p, varPreCtx, judgeVariables: true, operand: operand))))
             (bonus: bonus, classLevel: 0),
         ...classVarBonuses,
       ];
@@ -4477,14 +4489,18 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// [grantJudgedPreTypes] are judged, every other kind passes (PREVAR among
   /// them: the variables are still being worked out); a PREMULT counts its
   /// parts judged the same way.
-  static bool _judgeVarGatePre(ParsedPrereq pre, PrereqContext ctx, {bool judgeVariables = false}) {
+  static bool _judgeVarGatePre(ParsedPrereq pre, PrereqContext ctx,
+      {bool judgeVariables = false, double? Function(String operand)? operand}) {
     if (pre.type == 'PREMULT') {
       final (needed, parts) = ParsedPrereq.multParts(pre.raw);
       if (parts.isEmpty) return true;
       var passed = 0;
       for (final t in parts) {
         final sub = ParsedPrereq.parse(t);
-        if (sub == null || _judgeVarGatePre(sub, ctx, judgeVariables: judgeVariables)) passed++;
+        if (sub == null ||
+            _judgeVarGatePre(sub, ctx, judgeVariables: judgeVariables, operand: operand)) {
+          passed++;
+        }
       }
       final ok = passed >= needed;
       return pre.negated ? !ok : ok;
@@ -4492,10 +4508,111 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     if (judgeVariables && pre.type.startsWith('PREVAR') && _prevarJudgeable(pre)) {
       return pre.evaluate(ctx);
     }
+    // FP-65 C: an operand that is a formula (`var("COUNT[EQTYPE.ARMOR.
+    // EQUIPPED.IS.HEAVY]")`, `count("ABILITIES",...)`, `classlevel("X")`,
+    // arithmetic) is worked out by [operand], as Java's PreVariableTester
+    // reads each side with getVariableValue; the PREVAR is then judged on
+    // the numbers. When the evaluator does not know an operand the PREVAR
+    // still passes, as before; [varGateUnjudged] keeps those operands.
+    if (judgeVariables && operand != null && pre.type.startsWith('PREVAR')) {
+      final parts = ParsedPrereq.splitTopLevel(pre.raw);
+      if (parts.length >= 2 && parts.length.isEven) {
+        final plain = RegExp(r'^\s*(-?\d+(\.\d+)?|[A-Za-z_][A-Za-z0-9_]*)\s*$');
+        final out = <String>[];
+        for (final p in parts) {
+          if (plain.hasMatch(p)) {
+            out.add(p);
+            continue;
+          }
+          final v = operand(p);
+          if (v == null) {
+            varGateUnjudged.add(p);
+            return _judgeGrantPre(pre, ctx);
+          }
+          out.add('$v');
+        }
+        final sub = ParsedPrereq.parse('${pre.negated ? '!' : ''}${pre.type}:${out.join(',')}');
+        if (sub != null) return sub.evaluate(ctx);
+      }
+    }
     // FP-68: PRECLASS as Java's PreClassTester, against the class levels
     // (CL.<class>, CL.ANY, CL.SPELLCASTER[.<type>]) the gate's variables hold.
     if (judgeVariables && pre.type == 'PRECLASS') return pre.evaluate(ctx);
     return _judgeGrantPre(pre, ctx);
+  }
+
+  /// The PREVAR operands the VAR gate could not work out, so passed (FP-65
+  /// C); for the report and tests.
+  @visibleForTesting
+  static final Set<String> varGateUnjudged = {};
+
+  /// The character's gear for COUNT[EQTYPE...] (FP-65 C): each entry's
+  /// data set item (null when the entry has none) and whether it is
+  /// equipped.
+  List<({Equipment? item, bool equipped})> _gearForTerms(DataSet ds) {
+    final byKey = {for (final e in ds.equipment) e.getKeyName(): e};
+    final slots = {for (final v in _equippedMap().values) if (v is String) v};
+    return [
+      for (final g in (_data['gear'] as List?) ?? const [])
+        if (g is Map)
+          (
+            item: byKey[g['dsKey'] as String? ?? g['key'] as String? ?? ''],
+            equipped: slots.contains(g['key']) || slots.contains(g['dsKey']),
+          ),
+    ];
+  }
+
+  /// Java's `COUNT[EQTYPE.<types>]` term (PCCountEqTypeTermEvaluator,
+  /// pcgen-java 798dca368e), [term] bare or from `var("...")`: the items of
+  /// the first type (WEAPON, CONTAINER; any other is a TYPE), then in order
+  /// `NOT.x` drops the items of type x, `ADD.x` adds them, `IS.x` keeps only
+  /// them, `EQUIPPED` / `NOTEQUIPPED` keep the equipped or the others. A
+  /// leading MERGENONE / MERGELOC is skipped (the port does not merge).
+  /// Null for any other term, for ACITEM, or when an item of the gear has no
+  /// data set item (its types are not known).
+  @visibleForTesting
+  static double? countEqTypeTerm(String term, List<({Equipment? item, bool equipped})> gear) {
+    final m = RegExp(r'^COUNT\[EQTYPE\.?(.*)\]$', caseSensitive: false).firstMatch(term.trim());
+    if (m == null) return null;
+    if (gear.any((g) => g.item == null)) return null;
+    var types = m.group(1)!.split('.');
+    if (types.first.toUpperCase() == 'MERGENONE' || types.first.toUpperCase() == 'MERGELOC') {
+      types = types.sublist(1);
+    }
+    if (types.isEmpty) types = [''];
+    bool isT(Equipment e, String t) => e.isType(t);
+    var cur = 0;
+    final first = types[cur].toUpperCase();
+    List<({Equipment? item, bool equipped})> list;
+    if (first == 'ACITEM') return null;
+    if (first == 'WEAPON') {
+      cur++;
+      list = gear.where((g) => g.item!.isWeapon()).toList();
+    } else if (first == 'CONTAINER') {
+      cur++;
+      list = gear.where((g) => g.item!.isContainer()).toList();
+    } else if (first.isEmpty) {
+      cur++;
+      list = [...gear];
+    } else {
+      list = gear.where((g) => isT(g.item!, types[0])).toList();
+      cur++;
+    }
+    while (cur < types.length) {
+      final tok = types[cur++].toUpperCase();
+      if ((tok == 'NOT' || tok == 'ADD' || tok == 'IS') && cur < types.length) {
+        final t = types[cur++];
+        if (tok == 'NOT') list = list.where((g) => !isT(g.item!, t)).toList();
+        if (tok == 'IS') list = list.where((g) => isT(g.item!, t)).toList();
+        if (tok == 'ADD') {
+          list = [...list, ...gear.where((g) => isT(g.item!, t) && !list.contains(g))];
+        }
+      } else if (tok == 'EQUIPPED' || tok == 'NOTEQUIPPED') {
+        final want = tok == 'EQUIPPED';
+        list = list.where((g) => g.equipped == want).toList();
+      }
+    }
+    return list.length.toDouble();
   }
 
   /// A PREVAR the variable context can judge: every operand a variable name
