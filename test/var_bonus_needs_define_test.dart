@@ -86,6 +86,15 @@ Future<CharacterFacadeImpl> character({int swimRanks = 0, bool quick = false}) a
     'BONUS:VAR|LoopB|LoopA',
     'BONUS:VAR|LoopA|LoopB',
     'BONUS:VAR|LoopA|5',
+    // FP-65 C: VAR bonuses stack by type as Java.
+    'DEFINE:Sight|0',
+    'BONUS:VAR|Sight|60|TYPE=Base',
+    'BONUS:VAR|Sight|120|TYPE=Base',
+    'BONUS:VAR|Sight|10',
+    'BONUS:VAR|Sight|5',
+    'BONUS:VAR|Sight|-30|TYPE=Base',
+    'DEFINE:Half|0',
+    'BONUS:VAR|Half|7/2',
     'BONUS:VAR|Defined|2',
     'BONUS:VAR|Undefined|5',
     'BONUS:VAR|SwimBonus|2',
@@ -155,6 +164,13 @@ void main() {
     // which skips LoopB|LoopA (on the stack) and reads LoopB 0; then LoopB = 5.
     expect(c.getVariable('LoopA'), 5);
     expect(c.getVariable('LoopB'), 5);
+  });
+
+  test('FP-65 C: VAR bonuses stack as Java: highest of a type, untyped and negative add, whole numbers', () async {
+    final c = await character();
+    // 120 (highest Base) + 10 + 5 (untyped) - 30 (negative, always added).
+    expect(c.getVariable('Sight'), 105);
+    expect(c.getVariable('Half'), 3, reason: 'Java truncates a VAR bonus: 7/2 = 3');
   });
 
   test('count("ABILITIES", filters) as Java JepCountType: filters ANDed, [or] inside one, each ability once', () {

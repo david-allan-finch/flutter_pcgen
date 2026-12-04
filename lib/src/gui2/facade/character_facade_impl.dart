@@ -3349,7 +3349,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
             totalLevel: classLevels.length, variables: charVars,
             currentClassLevel: item.classLevel,
             countArgs: countWith,
-          ), isDefined);
+          ), isDefined,
+          bonusStacks: SystemCollections.getGameModeNamed(_str('gameMode'))?.getBonusStacks() ?? '');
       final same = charVars.length == lastRound.length &&
           charVars.entries.every((e) => lastRound[e.key] == e.value);
       lastRound = Map<String, double>.of(charVars);
@@ -4320,10 +4321,18 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// totals so far. A bonus already on the stack (its own target, or a
   /// loop) is skipped there, as Java's prevProcessed. A target counts only
   /// when [isDefined] (Java getVariable, FP-74).
+  /// FP-65 C: a variable is its value in [vars] (the DEFINE) plus its
+  /// bonuses stacked as Java's BonusManager.setActiveBonusStack: untyped,
+  /// [bonusStacks] types, .STACK, .REPLACE and negative bonuses add up; for
+  /// any other type only the highest counts; each value is truncated to a
+  /// whole number. Before, every bonus was added as it was (pf_goldielocks:
+  /// DarkvisionRange 120 + 60, both TYPE=Base, where Java keeps 120).
   @visibleForTesting
   static void processVarBonuses<T extends ({ParsedBonus bonus, int classLevel})>(
       List<T> items, Map<String, double> vars, FormulaContext Function(T item) ctxFor,
-      bool Function(String target) isDefined) {
+      bool Function(String target) isDefined, {String bonusStacks = ''}) {
+    final base = Map<String, double>.of(vars);
+    final acc = BonusAccumulator()..setStackingTypes(bonusStacks);
     final byTarget = <String, List<int>>{};
     for (var i = 0; i < items.length; i++) {
       for (final t in items[i].bonus.targets) {
@@ -4341,10 +4350,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         }
       }
       if (processed.add(i)) {
-        final val = items[i].bonus.evaluate(ctxFor(items[i]));
-        for (final t in items[i].bonus.targets) {
+        final b = items[i].bonus;
+        acc.add(b, b.evaluate(ctxFor(items[i])));
+        for (final t in b.targets) {
           if (!isDefined(t)) continue;
-          vars[t] = (vars[t] ?? 0.0) + val;
+          vars[t] = (base[t] ?? 0.0) + acc.total('VAR', t);
         }
       }
       stack.remove(i);
