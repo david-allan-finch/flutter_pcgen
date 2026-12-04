@@ -2491,6 +2491,53 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     }
     final statMods = statScores.map((k, v) => MapEntry(k, ((v - 10) / 2).floor()));
 
+    // Java PlayerCharacter.getVariable adds the BONUS:VAR total to a
+    // variable only when an active object DEFINEs it; a name nothing defines
+    // gets no bonus. Before, the port added it to any name, so once FP-74
+    // migrated pf_Rogue's "Trait ~ Natural-Born Leader", its
+    // `BONUS:VAR|LeadershipScore|1` made a LeadershipScore (and a leadership
+    // block) that Java does not have; only the Leadership feat DEFINEs it.
+    // The defined names come from every object the character has, as wide as
+    // the port knows them (FP-65 builds the variables as Java does).
+    final definedVars = <String>{for (final k in charVars.keys) k.toUpperCase()};
+    void addDefined(Object? o) {
+      if (o is! CDOMObject) return;
+      for (final d in o.getSafeListFor(ListKey.getConstant<String>('VAR_DEFINES'))) {
+        final eq = d.indexOf('=');
+        if (eq > 0) definedVars.add(d.substring(0, eq).trim().toUpperCase());
+      }
+    }
+    chainAbilities.forEach(addDefined);
+    if (dataset is DataSet) {
+      _saSources(dataset).forEach(addDefined);
+      for (final e in dataset.equipment) {
+        if (equippedKeys.contains(e.getKeyName())) addDefined(e);
+      }
+      // The abilities the classes grant up to their levels, and what those
+      // grant (e.g. 3e's Barbarian grants "Rage", which DEFINEs RageTimes).
+      // The port has no list of them yet (FP-79), so here they only widen
+      // the defined names; their PREs are not judged, which can only keep a
+      // bonus Java might drop, never drop one Java keeps.
+      final seenGrant = <String>{};
+      void addChain(Ability a) {
+        if (!seenGrant.add('${a.getCategory()}|${a.getKeyName()}')) return;
+        addDefined(a);
+        for (final g in dataset.autoGrantedAbilities(a)) {
+          addChain(g);
+        }
+      }
+      for (final cls in dataset.classes) {
+        final lvl = counts[cls.getKeyName()] ?? 0;
+        for (var l = 1; l <= lvl; l++) {
+          for (final ref in cls.getAbilityRefsAtLevel(l)) {
+            final a = dataset.findAbility(ref.category, ref.key);
+            if (a != null) addChain(a);
+          }
+        }
+      }
+    }
+    bool isDefined(String target) => definedVars.contains(target.toUpperCase());
+
     // Quick formula context with current stats + initial vars for VAR resolution
     final varFormulaCtx = FormulaContext(
       statMods: statMods, statScores: statScores,
@@ -2541,6 +2588,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
             if (b is! ParsedBonus || b.category != 'VAR') continue;
             final val = b.evaluate(clsVarCtx);
             for (final t in b.targets) {
+              if (!isDefined(t)) continue;
               charVars[t] = (charVars[t] ?? 0.0) + val;
             }
           }
@@ -2583,6 +2631,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         }
         final val = bonus.evaluate(varFormulaCtx);
         for (final target in bonus.targets) {
+          if (!isDefined(target)) continue;
           charVars[target] = (charVars[target] ?? 0.0) + val;
         }
       }

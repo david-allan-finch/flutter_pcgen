@@ -1,0 +1,93 @@
+// FP-74 (ac-check, pf_Rogue leadership): as Java's PlayerCharacter.getVariable
+// (pcgen-java 798dca368e), a BONUS:VAR adds to a variable only when something
+// the character has DEFINEs it; a name nothing defines gets no bonus. Before,
+// the port added it to any name, so pf_Rogue's migrated "Trait ~ Natural-Born
+// Leader" (BONUS:VAR|LeadershipScore|1, while only the Leadership feat DEFINEs
+// LeadershipScore) gave a leadership block Java does not have.
+// The defined names include what the classes grant (3e's Barbarian grants
+// "Rage", which DEFINEs RageTimes), so such a bonus is kept.
+// In memory and a temp folder only: nothing is saved.
+
+import 'dart:io';
+
+import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
+import 'package:flutter_pcgen/src/core/ability.dart';
+import 'package:flutter_pcgen/src/core/ability_category.dart';
+import 'package:flutter_pcgen/src/core/campaign.dart';
+import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/pc_class.dart';
+import 'package:flutter_pcgen/src/core/race.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
+import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
+import 'package:flutter_pcgen/src/persistence/lst/generic_loader.dart';
+import 'package:flutter_pcgen/src/persistence/lst/p_c_class_loader.dart';
+import 'package:flutter_pcgen/src/rules/context/runtime_load_context.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+late Directory tmp;
+var fileNo = 0;
+
+CampaignSourceEntry entry(String text) {
+  final f = File('${tmp.path}/f${fileNo++}.lst')..writeAsStringSync(text);
+  return CampaignSourceEntry(Campaign(), Uri.file(f.path).toString());
+}
+
+T withTokens<T extends CDOMObject>(T obj, List<String> toks) {
+  for (final t in toks) {
+    GenericLoader<CDOMObject>(() => obj).processToken(RuntimeLoadContext(), obj, entry(''), t);
+  }
+  return obj;
+}
+
+Future<CharacterFacadeImpl> character() async {
+  final ds = DataSet()..gameModeStr = 'FP74Var';
+  final ctx = RuntimeLoadContext();
+  final loader = PCClassLoader();
+  await loader.loadLstFiles(ctx, [
+    entry('CLASS:Barb\tHD:12\tBONUS:VAR|RageTimes|3\n'
+        '1\tABILITY:Special Ability|AUTOMATIC|Rage Thing\n'),
+  ]);
+  loader.loadSubLines(ctx);
+  for (final c in ctx.getReferenceContext().getAllConstructed<PCClass>(PCClass)) {
+    ds.addClass(c);
+  }
+  ds.addAbility(AbilityCategory('Special Ability'),
+      withTokens(Ability()..setName('Rage Thing'), ['DEFINE:RageTimes|0']));
+  ds.addAbility(AbilityCategory.feat,
+      withTokens(Ability()..setName('Born Leader'), ['BONUS:VAR|LeadershipScore|1']));
+  ds.addRace(withTokens(Race()..setName('Kin'), [
+    'DEFINE:Defined|0',
+    'BONUS:VAR|Defined|2',
+    'BONUS:VAR|Undefined|5',
+  ]));
+  final c = PCGCharacterIO.read([
+    'PCGVERSION:2.0',
+    'CHARACTERNAME:Var Test',
+    'RACE:Kin',
+    'CLASS:Barb|LEVEL:1',
+    'CLASSABILITIESLEVEL:Barb=1|HITPOINTS:12',
+    'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:Born Leader|TYPE:x',
+  ].join('\n'), dataset: ds)
+    ..restoreFromDataset(ds)
+    ..rebuildBonuses(ds);
+  return c;
+}
+
+void main() {
+  setUpAll(() => tmp = Directory.systemTemp.createTempSync('fp74_var_'));
+  tearDownAll(() => tmp.deleteSync(recursive: true));
+
+  test('a BONUS:VAR to a variable nothing DEFINEs adds nothing', () async {
+    final c = await character();
+    expect(c.getVariable('Defined'), 2);
+    expect(c.getVariable('Undefined'), 0);
+    expect(c.hasVariable('Undefined'), isFalse);
+    expect(c.getVariable('LeadershipScore'), 0, reason: 'the pf_Rogue case: only a feat she lacks DEFINEs it');
+  });
+
+  test('a variable DEFINEd by an ability a class grants keeps its bonus', () async {
+    final c = await character();
+    expect(c.getVariable('RageTimes'), 3);
+  });
+}
