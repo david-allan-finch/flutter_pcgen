@@ -68,11 +68,30 @@ final class Race extends PObject {
 
   // ---- Race traits exposed to character facade ----------------------------
 
-  /// Size abbreviation: F D T S M L H G C P (Medium = 'M').
-  String getSize() => getSafeString(StringKey.sizeformula);
+  /// Size abbreviation: F D T S M L H G C P (Medium = 'M'). The loader
+  /// stores the race's SIZE: as RACE_SIZE (FP-64: this read another key, so
+  /// every race was Medium).
+  String getSize() {
+    final stored = getSafeObject(CDOMObjectKey.getConstant<String>('RACE_SIZE'));
+    if (stored is String && stored.trim().isNotEmpty) return stored.trim();
+    return getSafeString(StringKey.sizeformula);
+  }
 
   /// Movement speeds as {type: feet} map, e.g. {'Walk': 30, 'Swim': 20}.
+  /// The loader stores MOVE: as MOVE_SPEEDS entries "Walk:20" (FP-64: this
+  /// read another key, so every race moved 30 ft).
   Map<String, int> getMoveSpeeds() {
+    final listed = getSafeListFor<String>(ListKey.getConstant<String>('MOVE_SPEEDS'));
+    if (listed.isNotEmpty) {
+      final result = <String, int>{};
+      for (final e in listed) {
+        final i = e.lastIndexOf(':');
+        if (i <= 0) continue;
+        final speed = int.tryParse(e.substring(i + 1).trim());
+        if (speed != null) result[e.substring(0, i).trim()] = speed;
+      }
+      if (result.isNotEmpty) return result;
+    }
     try {
       final obj = getSafeObject(CDOMObjectKey.getConstant<Map>('MOVE_SPEEDS'));
       if (obj is Map) return Map<String, int>.from(obj);

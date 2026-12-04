@@ -1614,12 +1614,14 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         if (race != null) {
           _raceRef.set(race);
           // Restore size/speed/language data without re-adding duplicate languages
-          // (they're already in _data from the saved PCG file)
+          // (they're already in _data from the saved PCG file). Size and
+          // speed come from the race, as in Java, not from the file: older
+          // saves hold the Medium / 30 ft the port gave every race (FP-64).
           try {
             final size = (race as dynamic).getSize() as String? ?? '';
-            if (size.isNotEmpty) _data['raceSize'] ??= size;
+            if (size.isNotEmpty) _data['raceSize'] = size;
             final speeds = (race as dynamic).getMoveSpeeds() as Map<String, int>?;
-            if (speeds != null && speeds.isNotEmpty) _data['raceSpeeds'] ??= speeds;
+            if (speeds != null && speeds.isNotEmpty) _data['raceSpeeds'] = speeds;
             _data['raceBonusLanguages'] =
                 (race as dynamic).getBonusLanguageChoices() as List<String>? ?? [];
           } catch (_) {}
