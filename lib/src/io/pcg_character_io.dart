@@ -305,7 +305,7 @@ class PCGCharacterIO {
       }
     }
     for (final pool in byPool.keys.toList()..sort()) {
-      for (final (category, s) in byPool[pool]!) {
+      for (final (category, s) in sortedPoolAbilities(byPool[pool]!)) {
         final sep = s.indexOf('|');
         final abilKey   = sep > 0 ? s.substring(0, sep) : s;
         final appliedTo = sep > 0 ? s.substring(sep + 1) : '';
@@ -1031,6 +1031,26 @@ class PCGCharacterIO {
           : part.trim();
       if (lang.isNotEmpty && !langs.contains(lang)) langs.add(lang);
     }
+  }
+
+  /// The abilities of one pool in Java's order (PCGVer2Creator sorts them
+  /// with Collections.sort, CNAbility.compareTo → Ability.compareTo): the
+  /// ability's own category key, then its key ignoring case. Ties keep their
+  /// order (Java's sort is stable). Each entry is (own category, stored key
+  /// "key[|appliedTo]"). FP-50 review N1.
+  static List<(String, String)> sortedPoolAbilities(List<(String, String)> entries) {
+    String keyOf(String stored) {
+      final sep = stored.indexOf('|');
+      return (sep > 0 ? stored.substring(0, sep) : stored).toLowerCase();
+    }
+    final indexed = [for (var i = 0; i < entries.length; i++) (i, entries[i])];
+    indexed.sort((x, y) {
+      final c = x.$2.$1.compareTo(y.$2.$1);
+      if (c != 0) return c;
+      final k = keyOf(x.$2.$2).compareTo(keyOf(y.$2.$2));
+      return k != 0 ? k : x.$1.compareTo(y.$1);
+    });
+    return [for (final e in indexed) e.$2];
   }
 
   static void _readAbility(Map<String, dynamic> data, String value) {

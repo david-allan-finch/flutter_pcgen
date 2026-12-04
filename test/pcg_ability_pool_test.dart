@@ -40,4 +40,33 @@ void main() {
       'USERPOOL:Faction|POOLPOINTS:0.0',
     ]);
   });
+
+  test('inside a pool, abilities are written in Java order: own category, then key ignoring case (review N1)', () {
+    final source = [
+      'PCGVERSION:2.0',
+      'CHARACTERNAME:Order Test',
+      'ABILITY:Combat Feat|TYPE:NORMAL|CATEGORY:FEAT|KEY:power Attack|TYPE:Combat|DESC:',
+      'ABILITY:Combat Feat|TYPE:NORMAL|CATEGORY:FEAT|KEY:Cleave|TYPE:Combat|DESC:',
+      'ABILITY:Combat Feat|TYPE:NORMAL|CATEGORY:FEAT|KEY:Weapon Focus|APPLIEDTO:Longsword|TYPE:Combat|DESC:',
+      'ABILITY:Combat Feat|TYPE:NORMAL|CATEGORY:FEAT|KEY:Dodge|TYPE:Combat|DESC:',
+      'ABILITY:Combat Feat|TYPE:NORMAL|CATEGORY:FEAT|KEY:Weapon Focus|APPLIEDTO:Dagger|TYPE:Combat|DESC:',
+    ].join('\n');
+    final out = PCGCharacterIO.write(PCGCharacterIO.read(source)).split(RegExp(r'\r?\n'));
+    final keys = [
+      for (final l in out)
+        if (l.startsWith('ABILITY:')) l.split('|').where((p) => p.startsWith('KEY:') || p.startsWith('APPLIEDTO:')).join('|'),
+    ];
+    expect(keys, [
+      'KEY:Cleave',
+      'KEY:Dodge',
+      'KEY:power Attack',
+      'KEY:Weapon Focus|APPLIEDTO:Longsword',
+      'KEY:Weapon Focus|APPLIEDTO:Dagger',
+    ]);
+  });
+
+  test('the sort compares the own category first, case-sensitively', () {
+    expect(PCGCharacterIO.sortedPoolAbilities([('Internal', 'b'), ('FEAT', 'z'), ('FEAT', 'A|x')]),
+        [('FEAT', 'A|x'), ('FEAT', 'z'), ('Internal', 'b')]);
+  });
 }
