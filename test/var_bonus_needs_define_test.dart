@@ -62,7 +62,8 @@ Future<CharacterFacadeImpl> character({int swimRanks = 0, bool quick = false}) a
   ds.addAbility(AbilityCategory.feat,
       withTokens(Ability()..setName('Born Leader'), ['BONUS:VAR|LeadershipScore|1']));
   ds.addAbility(AbilityCategory.feat, withTokens(Ability()..setName('Quick'), ['DEFINE:INITCOMP|0']));
-  ds.addSkill(withTokens(Skill()..setName('Swim'), ['DEFINE:SwimBonus|0']));
+  // Review N2: a key that differs from the name; the PCG's ranks are by name.
+  ds.addSkill(withTokens(Skill()..setName('Swim'), ['KEY:SKILL_Swim', 'DEFINE:SwimBonus|0']));
   ds.addRace(withTokens(Race()..setName('Kin'), [
     'DEFINE:Defined|0',
     'BONUS:VAR|Defined|2',

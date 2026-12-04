@@ -1300,33 +1300,17 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     for (final cls in classes) {
       final hd = int.tryParse(cls.getHD()) ?? 8;
 
-      // Class level in this class after adding this level
-      final newClsLevel = levels.where(
-            (l) => l is Map && l['classKey'] == cls.getKeyName()).length + 1;
-
       levels.add({
         'className': cls.getDisplayName(),
         'classKey':  cls.getKeyName(),
         'hp': hd,
       });
 
-      // Auto-grant class abilities defined for this level
-      final abilities = cls.getAbilityRefsAtLevel(newClsLevel);
-      if (abilities.isNotEmpty) {
-        final selectedAbilities =
-            (_data['selectedAbilities'] ??= <String, dynamic>{}) as Map;
-        for (final ref in abilities) {
-          // Each ability goes into the category its ABILITY token names
-          // (FP-46). Before, all went into an invented 'Class Ability'
-          // bucket; a token with no category still does.
-          final cat = ref.category.isNotEmpty
-              ? ref.category
-              : DataSet.legacyClassAbilityBucket;
-          final list =
-              (selectedAbilities[cat] ??= <String>[]) as List;
-          if (!list.contains(ref.key)) list.add(ref.key);
-        }
-      }
+      // FP-79 review F1: the level's AUTOMATIC abilities are not copied into
+      // the chosen abilities. The granted-abilities walk grants them (up to
+      // the class level), as Java's GrantedAbilityFacet; a copy made them
+      // NORMAL too, so the export listed them twice and the PCG wrote them
+      // as TYPE:NORMAL (Java reads those as chosen, from the pool).
     }
     _rebuild();
     notifyListeners();
@@ -2771,11 +2755,19 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
       // Review D1: the skills with ranks (Java SkillFacet.rankChanged), e.g.
       // Pathfinder's Swim, which DEFINEs RacialBonus_Swim.
+      // Review N2: skillRanks is keyed by the skill's name as the PCG has
+      // it, so a skill matches on its key or its name, case ignored.
       final ranks = _data['skillRanks'];
       if (ranks is Map) {
+        final ranked = <String>{
+          for (final e in ranks.entries)
+            if (e.value is num && (e.value as num) > 0) e.key.toString().toLowerCase(),
+        };
         for (final s in dataset.skills) {
-          final r = ranks[s.getKeyName()];
-          if (r is num && r > 0) addDefined(s);
+          if (ranked.contains(s.getKeyName().toLowerCase()) ||
+              ranked.contains(s.getDisplayName().toLowerCase())) {
+            addDefined(s);
+          }
         }
       }
     }

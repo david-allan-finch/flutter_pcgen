@@ -10,6 +10,9 @@
 // passes, as in FP-64's list, until FP-65 judges every kind (the leader
 // dropped FP-74's option (b) for FP-79: it now cost more rows than it
 // saved). PREVAR is judged against the character's variables (FP-64).
+// Review F1: levelling up in the app no longer copies a level's AUTOMATIC
+// abilities into the chosen ones; the walk grants them. Before, the export
+// listed each twice and the PCG wrote it as TYPE:NORMAL.
 // In memory and a temp folder only: nothing is saved.
 
 import 'dart:io';
@@ -93,6 +96,10 @@ Future<DataSet> load() async {
   grant(rogue, ['ABILITY:Special Ability|AUTOMATIC|Rogue Core']);
   for (final e in ['1|Special Ability|AUTOMATIC|Sneak Attack', '3|Special Ability|AUTOMATIC|Trap Sense']) {
     rogue.addToListFor(ListKey.getConstant<String>('LEVEL_ABILITY_TOKEN_ENTRIES'), e);
+    // As PCClassLoader stores an AUTOMATIC level grant (the level-up copy
+    // that review F1 removed read these).
+    final p = e.split('|');
+    rogue.addLevelAbility(int.parse(p[0]), p[3], p[1]);
   }
   ds.addClass(rogue);
   return ds;
@@ -151,5 +158,45 @@ void main() {
     final names = [for (var i = 0; i < 5; i++) t.pcstring('ABILITYAUTO.Internal.ALL.$i')];
     expect(names, contains('Base Size ~ Medium'), reason: 'PRETEMPLATE is not judged yet: it passes');
     expect(names, isNot(contains('Burrow ~ 05')), reason: 'PREVAREQ judged: TotalSpeed_Burrow is 0');
+  });
+
+  const normalSA = 'countdistinct("ABILITIES","CATEGORY=Special Ability","NATURE=NORMAL")';
+  const autoSA = 'countdistinct("ABILITIES","CATEGORY=Special Ability","NATURE=AUTOMATIC")';
+
+  test('review F1: a level taken in the app grants its abilities as AUTOMATIC only', () async {
+    final ds = await load();
+    final c = PCGCharacterIO.read([
+      'PCGVERSION:2.0',
+      'CHARACTERNAME:Level Up',
+      'RACE:Kin',
+    ].join('\n'), dataset: ds)
+      ..restoreFromDataset(ds);
+    c.addCharacterLevels([ds.findClass('Rogue')!]);
+    final t = PcgenTokenContext(c, ds);
+    expect(c.getSelectedAbilityKeys('Special Ability'), isNot(contains('Sneak Attack')));
+    expect(t.pcvar(normalSA), 0, reason: 'not chosen');
+    final auto = [for (var i = 0; i < t.pcvar(autoSA).toInt(); i++) t.pcstring('ABILITYAUTO.Special Ability.ALL.$i')];
+    expect(auto.where((n) => n == 'Sneak Attack'), hasLength(1), reason: 'once, granted at Rogue 1');
+    final pcg = PCGCharacterIO.write(c);
+    expect(pcg, isNot(contains('KEY:Sneak Attack')), reason: 'no TYPE:NORMAL line for a granted ability');
+  });
+
+  test('a file saved before with a NORMAL line for a class ability reads as before: one row, both natures', () async {
+    // Described in the FP-79 report; how such a file reads is not changed.
+    final ds = await load();
+    final c = PCGCharacterIO.read([
+      'PCGVERSION:2.0',
+      'CHARACTERNAME:Old Save',
+      'RACE:Kin',
+      'CLASSABILITIESLEVEL:Rogue=1|HITPOINTS:6',
+      'CLASS:Rogue|LEVEL:1',
+      'ABILITY:Special Ability|TYPE:NORMAL|CATEGORY:Special Ability|KEY:Sneak Attack|TYPE:x',
+    ].join('\n'), dataset: ds)
+      ..restoreFromDataset(ds);
+    final t = PcgenTokenContext(c, ds);
+    expect(t.pcvar(normalSA), 1, reason: 'the old NORMAL line is still a chosen ability');
+    expect(t.pcvar(autoSA), greaterThanOrEqualTo(1));
+    expect(t.pcstring('ABILITY.Special Ability.ALL.0'), 'Sneak Attack');
+    expect(PCGCharacterIO.write(c), contains('KEY:Sneak Attack'), reason: 'written back as it was read');
   });
 }
