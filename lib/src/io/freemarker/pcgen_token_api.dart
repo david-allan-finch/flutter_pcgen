@@ -24,6 +24,9 @@ import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/pc_template.dart';
 import 'package:flutter_pcgen/src/core/skill.dart';
+import 'package:flutter_pcgen/src/core/spell/spell.dart';
+import 'package:flutter_pcgen/src/core/spell/prepared_spells.dart' show defaultPreparedBook;
+import 'package:flutter_pcgen/src/io/entity_encoder.dart';
 import 'package:flutter_pcgen/src/rules/parsed_choose.dart';
 import 'package:flutter_pcgen/src/io/migration/ability_migration.dart';
 import 'package:flutter_pcgen/src/io/migration/migration_utils.dart';
@@ -2087,7 +2090,9 @@ class PcgenTokenContext extends FtlContext {
     final level = int.tryParse(parts[2]) ?? 0;
     final sc = _spellClsByIdx(idx);
     if (sc == null) return '0';
-    if (sc.memorizes) return '∞'; // prepared casters know all spells in their list
+    // FP-86 (ac-check): Java's getKnownForLevel reads the class's KNOWN
+    // table at the class level for a prepared caster too (none: 0); the port
+    // printed an infinity sign.
     try {
       final known = (sc.cls as dynamic).getKnownSlotsAt(_pc.spellTableLevel(sc.cls)) as List?;
       if (known != null && level < known.length) return known[level].toString();
@@ -2148,85 +2153,123 @@ class PcgenTokenContext extends FtlContext {
 
   // ─── Spellbook / prepared spell data ──────────────────────────────────────
 
-  /// Returns 0 (innate/racial) + number of casting classes as spellbooks.
-  /// Template convention: books 2..COUNT[SPELLBOOKS]-1 are actual spellbooks.
-  int _countSpellbooks() {
-    final clses = _spellClasses();
-    // FP-86: Java always has its two default books (Known Spells and
-    // Innate; PlayerCharacter adds them), so a character with no spell class
-    // counts 2. With COUNT[...] arithmetic now worked out in full, the old 1
-    // made `COUNT[SPELLRACE]+COUNT[SPELLBOOKS]-2` -1 and printed an empty
-    // memorized-spells section where Java prints <memorized_spells/>.
-    if (clses.isEmpty) return 2;
-    return 2 + clses.length; // book 0=known, 1=unused, 2+N=class spellbooks
+  // FP-86 (ac-check): the spell books as Java's. PlayerCharacter always has
+  // its two default books, "Known Spells" (0) and "Innate" (1); then come
+  // the character's own books in the order read (its SPELLBOOK lines, then
+  // any book a prepared spell names, as the PCG reader adds them). Before,
+  // the port made a "<class> Spellbook" per spell class at 2 and up, so the
+  // known block (book 0) had no spell and the memorized section printed
+  // where Java prints <memorized_spells/>. The character data is not changed:
+  // the books are only numbered here.
+
+  /// Java's spell book names, by book number.
+  List<String> _spellBookNames() {
+    const known = 'Known Spells', innate = 'Innate';
+    final names = <String>[known, innate];
+    void add(String n) {
+      if (n.isNotEmpty && !names.contains(n)) names.add(n);
+    }
+    for (final l in (_data('spellBooks') as List? ?? const [])) {
+      add(EntityEncoder.decode(l.toString().split('|').first.trim()));
+    }
+    for (final sp in (_data('preparedSpells') as List? ?? const [])) {
+      if (sp is Map) add((sp['book'] ?? defaultPreparedBook).toString());
+    }
+    return names;
   }
 
-  /// Spellbook name for book index N.
+  /// COUNT[SPELLBOOKS]: the two default books and the character's own.
+  int _countSpellbooks() => _spellBookNames().length;
+
+  /// SPELLBOOKNAME.n (Java SpellBookNameToken): the book's name.
   String _spellBookName(List<String> parts) {
-    if (parts.length < 2) return 'Spellbook';
+    if (parts.length < 2) return '';
     final idx = int.tryParse(parts[1]) ?? 0;
-    if (idx < 2) return 'Known Spells';
-    final clses = _spellClasses();
-    final clsIdx = idx - 2;
-    if (clsIdx >= clses.length) return 'Spellbook';
-    return '${clses[clsIdx].key} Spellbook';
+    final names = _spellBookNames();
+    return idx >= 0 && idx < names.length ? names[idx] : '';
   }
 
-  /// Count of spells in spellbook [spellbook] for class [classGlobalIdx] at [level].
-  /// Book N-2 belongs to spell-class N-2 (by index in _spellClasses()).
-  int _countSpellsInBook(int classGlobalIdx, int spellbook, int level) {
-    if (spellbook < 2) return 0; // book 0/1 not used for prepared spells here
+  /// The spells of spell class [classGlobalIdx] in book [spellbook] at
+  /// [level], as Java's getCharacterSpells (sorted by name): book 0 holds
+  /// the known spells (the PCG's `BOOK:Known Spells` lines), any other book
+  /// the prepared spells written to it. Book 1 (Innate) holds the race's
+  /// spells, which the port does not list here.
+  List<Map> _bookSpells(int classGlobalIdx, int spellbook, int level) {
     final sc = _spellClsByIdx(classGlobalIdx);
-    if (sc == null) return 0;
-    // Check that this class owns this spellbook index.
-    final clses = _spellClasses();
-    final ownIdx = clses.indexOf(sc);
-    if (ownIdx < 0 || spellbook != ownIdx + 2) return 0;
-    // Domain spells for Cleric-type classes
-    final domainAtLevel = _pc.getDomainSpells()
-        .where((d) => d['level'] == level).toList();
-    if (domainAtLevel.isNotEmpty && sc.spellType.toLowerCase().contains('divine')) {
-      return domainAtLevel.length;
+    if (sc == null || spellbook == 1) return const [];
+    final names = _spellBookNames();
+    if (spellbook < 0 || spellbook >= names.length) return const [];
+    final book = names[spellbook];
+    final clsName = ((sc.cls as dynamic).getDisplayName() as String? ?? '').toLowerCase();
+    bool ofClass(Map s) {
+      final c = (s['class'] ?? '').toString().toLowerCase();
+      return c == sc.key.toLowerCase() || c == clsName;
     }
-    // TODO: return prepared wizard spells from character data when implemented.
-    return 0;
+    final source = spellbook == 0 ? _data('knownSpells') : _data('preparedSpells');
+    final out = [
+      for (final s in (source as List? ?? const []))
+        if (s is Map &&
+            ofClass(s) &&
+            ((s['level'] as num?)?.toInt() ?? 0) == level &&
+            (spellbook == 0 || (s['book'] ?? defaultPreparedBook).toString() == book))
+          s,
+    ];
+    out.sort((a, b) => (a['name'] ?? '').toString().toLowerCase()
+        .compareTo((b['name'] ?? '').toString().toLowerCase()));
+    return out;
   }
 
-  /// Spell at position [spellIdx] in book [spellbook] for class [classGlobalIdx] at [level].
+  /// COUNT[SPELLSINBOOK.class.book.level].
+  int _countSpellsInBook(int classGlobalIdx, int spellbook, int level) =>
+      _bookSpells(classGlobalIdx, spellbook, level).length;
+
+  /// SPELLMEM.class.book.level.n.FIELD, as Java's SpellMemToken for the
+  /// fields the port knows the spell's data for (FP-86). Range, components,
+  /// casting time, duration, effect and description are FP-89.
   Map<String, String> _spellMemData(int classGlobalIdx, int spellbook, int level, int spellIdx) {
-    final sc = _spellClsByIdx(classGlobalIdx);
-    if (sc == null) return const {};
-    final clses = _spellClasses();
-    final ownIdx = clses.indexOf(sc);
-    if (ownIdx < 0 || spellbook != ownIdx + 2) return const {};
-    // Domain spells
-    final domainAtLevel = _pc.getDomainSpells()
-        .where((d) => d['level'] == level).toList();
-    if (spellIdx < domainAtLevel.length && sc.spellType.toLowerCase().contains('divine')) {
-      final d = domainAtLevel[spellIdx];
-      final spellName = d['spell'] as String? ?? '';
-      final dc = _pc.getSpellSaveDC(level, sc.key);
-      return {
-        'NAME':        spellName,
-        'DC':          dc.toString(),
-        'TIMES':       '1',
-        'TIMEUNIT':    'Day',
-        'SAVEINFO':    'None',
-        'RANGE':       'Varies',
-        'CASTINGTIME': '1 Standard Action',
-        'DURATION':    'Varies',
-        'COMPONENTS':  'V, S',
-        'SR':          'Yes',
-        'SCHOOL':      '',
-        'EFFECT':      '',
-        'SOURCESHORT': '',
-        'SOURCEPAGE':  '',
-        'TARGET':      '',
-        'CASTERLEVEL': '${sc.effectiveLevel}',
-        'BONUSSPELL':  '*',  // domain/specialty spell marker
-      };
+    final list = _bookSpells(classGlobalIdx, spellbook, level);
+    if (spellIdx < 0 || spellIdx >= list.length) return const {};
+    final sc = _spellClsByIdx(classGlobalIdx)!;
+    final entry = list[spellIdx];
+    final name = (entry['name'] ?? '').toString();
+    Spell? spell;
+    final ds = _dataset;
+    if (ds is DataSet) {
+      final key = (entry['key'] ?? '').toString().toLowerCase();
+      final lower = name.toLowerCase();
+      for (final sp in ds.spells) {
+        if (sp.getKeyName().toLowerCase() == lower ||
+            sp.getDisplayName().toLowerCase() == lower ||
+            sp.getKeyName().toLowerCase() == key) {
+          spell = sp;
+          break;
+        }
+      }
     }
-    return const {};
+    String str(StringKey k) => spell?.getString(k) ?? '';
+    final save = str(StringKey.convertName);
+    final school = str(StringKey.genre), sub = str(StringKey.setting), desc = str(StringKey.dataFormat);
+    var full = school;
+    if (sub.isNotEmpty && sub.toUpperCase() != 'NONE') full += ' ($sub)';
+    if (desc.isNotEmpty) full += ' [$desc]';
+    final times = (entry['times'] as num?)?.toInt() ?? 1;
+    return {
+      'NAME': name,
+      'OUTPUTNAME': name,
+      'BASENAME': name,
+      'TIMES': times == -1 ? 'At Will' : '$times',
+      'CASTERLEVEL': '${_pc.getCasterLevel(sc.key)}',
+      'DC': save.isNotEmpty && save != 'None' && save != 'No'
+          ? '${_pc.getSpellSaveDC(level, sc.key)}'
+          : '',
+      'SAVEINFO': save,
+      'SCHOOL': school,
+      'SUBSCHOOL': sub,
+      'DESCRIPTOR': desc,
+      'FULLSCHOOL': full,
+      'SOURCEPAGE': str(StringKey.sourcePage),
+      'BONUSSPELL': '',
+    };
   }
 
   // ─── SPELL token dispatcher ────────────────────────────────────────────────
