@@ -950,8 +950,14 @@ class PcgenTokenContext extends FtlContext {
     final weapons = _equippedWeapons();
     if (idx >= weapons.length) return '';
     final w = weapons[idx];
+    // Java WeaponToken (FP-74 point 6): NAME and OUTPUTNAME the output name,
+    // LONGNAME the name with its modified name ("Claw (Natural/Primary)"),
+    // each after a '*' when the item is equipped (NAME.NOSTAR: none). The
+    // port lists the equipped weapons only, so each gets the '*'.
+    final fullName = w['name'] as String? ?? '';
     switch (parts[2]) {
-      case 'NAME':    return w['name'] as String? ?? '';
+      case 'NAME':    return '${parts.length > 3 && parts[3] == 'NOSTAR' ? '' : '*'}${_naturalBaseName(fullName)}';
+      case 'OUTPUTNAME': return '*${_naturalBaseName(fullName)}';
       case 'TOHIT':   return w['tohit'] as String? ?? '+0';
       case 'DAMAGE':  return w['damage'] as String? ?? '1d4';
       case 'CRIT':    return w['crit'] as String? ?? '20/×2';
@@ -977,7 +983,7 @@ class PcgenTokenContext extends FtlContext {
       case 'THDAMAGE':    return w['damage'] as String? ?? '1d6';
       case 'SPROP':       return w['sprop'] as String? ?? '';
       case 'CATEGORY':    return (w['isRanged'] as bool? ?? false) ? 'Ranged' : 'Melee';
-      case 'LONGNAME':    return w['name'] as String? ?? '';
+      case 'LONGNAME':    return '*$fullName';
       case 'PROFICIENCY': return w['name'] as String? ?? '';
       case 'REACHUNIT':   return 'ft.';
       case 'MULT': {
@@ -2301,6 +2307,12 @@ class PcgenTokenContext extends FtlContext {
   /// Java Equipment.getName: a customized item's own name (DATA:NAME), else
   /// the data item's name (the PCG's EQUIPNAME is read as a key, so "Blanket
   /// (Winter)" is the item "Blanket, Winter"), else the PCG's name.
+  /// A natural weapon's name without Java's modified name (NaturalattacksLst
+  /// setModifiedName "Natural/Primary" / "Natural/Secondary"); any other
+  /// name as it is.
+  static String _naturalBaseName(String name) =>
+      RegExp(r'^(.*) \(Natural/(?:Primary|Secondary)\)$').firstMatch(name)?.group(1) ?? name;
+
   String _eqPlainName(Map g) {
     if (g['fromData'] == true) return g['name'] as String? ?? '';
     final custom = g['customName'] as String? ?? '';
@@ -2314,6 +2326,10 @@ class PcgenTokenContext extends FtlContext {
   /// with its own name (DATA:NAME) is written by that name; else the data
   /// item's OUTPUTNAME ([NAME] and [BASE] as Java), else its name.
   String _eqOutputName(Map g) {
+    // Java NaturalattacksLst: a natural weapon is named "Claw" with the
+    // modified name "Natural/Primary"; its output name has no suffix.
+    final natural = _naturalBaseName(g['name'] as String? ?? '');
+    if (natural != (g['name'] as String? ?? '')) return natural;
     final base = _eqByKey(g['baseItem'] as String? ?? '') ?? _eqByKey(g['key'] as String? ?? '') ??
         _eqByKey(g['name'] as String? ?? '');
     final custom = g['customName'] as String? ?? '';
