@@ -18,6 +18,7 @@
 // Translation of pcgen.persistence.lst.PCClassLoader
 
 import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter_pcgen/src/core/special_ability.dart';
 import 'package:flutter_pcgen/src/base/logging/pcgen_logging.dart';
 import 'package:flutter_pcgen/src/cdom/base/constants.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
@@ -324,6 +325,23 @@ class PCClassLoader extends GenericLoader<PCClass> {
       if (tok.isEmpty) continue;
       final (tag, value) = LstUtils.splitToken(tok);
       switch (tag.toUpperCase()) {
+        case 'SAB': {
+          // FP-74: a level line's SAB counts from that level on (Java keeps
+          // it on the PCClassLevel). Before, it went on the class itself.
+          final sab = SpecialAbility.parseSab(value);
+          if (sab.error != null) break;
+          final key = ListKey.getConstant<SpecialAbility>('LEVEL_SAB');
+          if (sab.clear) {
+            final keep = pcClass.getSafeListFor(key).where((s) => s.classLevel != level).toList();
+            pcClass.removeListFor(key);
+            for (final s in keep) {
+              pcClass.addToListFor(key, s);
+            }
+          }
+          final sa = sab.sa;
+          if (sa != null) pcClass.addToListFor(key, sa..classLevel = level);
+          break;
+        }
         case 'CAST':
           // CAST:0,2,1 — slots per spell level (SL0, SL1, SL2…) at this class level
           final slots = value.split(',').map((s) => int.tryParse(s.trim()) ?? 0).toList();

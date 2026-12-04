@@ -16,7 +16,14 @@
 // Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 //
 // Translation of pcgen.core.SpecialAbility
+import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/text_property.dart';
+import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
+
+/// One SAB token, as Java's SabLst reads it (FP-74): `.CLEAR` first, then
+/// the special ability ([sa], null for a bare `.CLEAR`). [error] is set when
+/// Java's loader would refuse the token.
+typedef SabToken = ({bool clear, SpecialAbility? sa, String? error});
 
 /// Represents a Special Ability in PCGen.
 ///
@@ -35,6 +42,43 @@ final class SpecialAbility extends TextProperty implements Comparable<Object> {
   SpecialAbility.withNameAndDesc(String name, String propDesc)
       : _propDesc = propDesc,
         super.withName(name);
+
+  /// The class level line this SAB is on (FP-74; Java keeps it on that
+  /// PCClassLevel). Null elsewhere.
+  int? classLevel;
+
+  /// Java SabLst.parseTokenWithSeparator: `SAB:[.CLEAR|]text[|var...][|PRE...]`.
+  /// The name is the text and its variables joined by `|` (Java's "HACK"),
+  /// the PREs go on the special ability. Empty `|` parts are skipped, as
+  /// Java's StringTokenizer skips them. Before FP-74 the port split the
+  /// token on every `|`, so each variable and PRE became a text of its own.
+  static SabToken parseSab(String value) {
+    bool isPre(String t) => t.startsWith('PRE') || t.startsWith('!PRE');
+    final toks = value.split('|').where((t) => t.isNotEmpty).toList();
+    if (toks.isEmpty) return (clear: false, sa: null, error: 'empty SAB');
+    var i = 0;
+    if (isPre(toks[0])) return (clear: false, sa: null, error: 'only PRExxx in SAB');
+    var clear = false;
+    if (toks[0] == '.CLEAR') {
+      clear = true;
+      i++;
+      if (i == toks.length) return (clear: true, sa: null, error: null);
+      if (isPre(toks[i])) return (clear: true, sa: null, error: 'PRExxx after .CLEAR in SAB');
+      if (toks[i] == '.CLEAR') return (clear: true, sa: null, error: 'redundant .CLEAR in SAB');
+    }
+    final name = StringBuffer(toks[i++]);
+    while (i < toks.length && !isPre(toks[i])) {
+      if (toks[i] == '.CLEAR') return (clear: clear, sa: null, error: '.CLEAR in the middle of SAB');
+      name..write('|')..write(toks[i++]);
+    }
+    final sa = SpecialAbility.withName(name.toString());
+    for (; i < toks.length; i++) {
+      if (!isPre(toks[i])) return (clear: clear, sa: null, error: 'text after PRExxx in SAB');
+      final pre = ParsedPrereq.parse(toks[i]);
+      if (pre != null) sa.addToListFor(ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ'), pre);
+    }
+    return (clear: clear, sa: sa, error: null);
+  }
 
   /// Set the description of the Special Ability.
   void setSADesc(String saDesc) => setPropDesc(saDesc);

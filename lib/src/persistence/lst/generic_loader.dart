@@ -18,6 +18,7 @@
 //
 // Translation of pcgen.persistence.lst.GenericLoader
 import 'package:flutter/foundation.dart';
+import 'package:flutter_pcgen/src/core/special_ability.dart';
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
@@ -619,14 +620,25 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
         case 'QUALITY':
           return;
         // ---- Special ability text ----
-        case 'SAB':
-          for (final s in value.split('|')) {
-            final t = s.trim();
-            if (t.isNotEmpty) {
-              try { obj.addToListFor(ListKey.getConstant<String>('SAB_LIST'), t); } catch (_) {}
+        case 'SAB': {
+          // FP-74: as Java's SabLst, one special ability per token (its
+          // text, variables and PREs together); SAB_LIST keeps the texts
+          // alone for the race and abilities tabs.
+          final sab = SpecialAbility.parseSab(value);
+          if (sab.error != null) return;
+          try {
+            if (sab.clear) {
+              obj.removeListFor(ListKey.getConstant<SpecialAbility>('SAB'));
+              obj.removeListFor(ListKey.getConstant<String>('SAB_LIST'));
             }
-          }
+            final sa = sab.sa;
+            if (sa != null) {
+              obj.addToListFor(ListKey.getConstant<SpecialAbility>('SAB'), sa);
+              obj.addToListFor(ListKey.getConstant<String>('SAB_LIST'), sa.getKeyName().split('|').first);
+            }
+          } catch (_) {}
           return;
+        }
 
         case 'SPROP':
           // Special property for equipment — store for display
