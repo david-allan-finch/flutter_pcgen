@@ -17,7 +17,6 @@
 //
 // Translation of pcgen.persistence.lst.PCClassLoader
 
-import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_pcgen/src/core/special_ability.dart';
 import 'package:flutter_pcgen/src/base/logging/pcgen_logging.dart';
 import 'package:flutter_pcgen/src/cdom/base/constants.dart';
@@ -25,10 +24,10 @@ import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
+import 'package:flutter_pcgen/src/cdom/inst/pc_class_level.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/core/sub_class.dart';
 import 'package:flutter_pcgen/src/core/substitution_class.dart';
-import 'package:flutter_pcgen/src/persistence/lst/load_drop_report.dart';
 import 'package:flutter_pcgen/src/persistence/lst/lst_utils.dart';
 import 'package:flutter_pcgen/src/persistence/lst/ability_token.dart';
 import 'package:flutter_pcgen/src/persistence/lst/generic_loader.dart';
@@ -44,8 +43,6 @@ import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 /// for a sub-class header, "ClassName  <level>" for a class level definition,
 /// etc. This Dart version provides the outer parse loop and dispatches to
 /// helpers for the complex class-level logic.
-final _reportedClassLevelTags = <String>{};
-
 class PCClassLoader extends GenericLoader<PCClass> {
   PCClassLoader() : super(() => PCClass());
 
@@ -202,8 +199,8 @@ class PCClassLoader extends GenericLoader<PCClass> {
     if (iLevel == 0) {
       _parseLineIntoClass(context, pcClass, source, fields.join('\t'));
     } else if (iLevel > 0) {
-      _parseLevelLine(pcClass, iLevel, fields);
-      if (repeatTag != null) _parseRepeatClassLevel(source, pcClass, iLevel, repeatTag, fields);
+      _parseLevelLine(context, source, pcClass, iLevel, fields);
+      if (repeatTag != null) _parseRepeatClassLevel(context, source, pcClass, iLevel, repeatTag, fields);
     } else {
       PCGenLogging.errorPrint('Invalid Level Identifier: $thisLevel for ${pcClass.getDisplayName()}. '
           'Value must be greater than zero');
@@ -215,7 +212,7 @@ class PCClassLoader extends GenericLoader<PCClass> {
   /// (MAXLEVEL, else 100); with `consecutive` = n, every (n+1)th time is
   /// skipped.
   void _parseRepeatClassLevel(
-      SourceEntry source, PCClass pcClass, int iLevel, String colString, List<String> fields) {
+      LoadContext context, SourceEntry source, PCClass pcClass, int iLevel, String colString, List<String> fields) {
     final parts = colString.split('|').where((p) => p.isNotEmpty).toList();
     final tokenCount = parts.length;
     var lvlIncrement = 1000;
@@ -275,7 +272,7 @@ class PCClassLoader extends GenericLoader<PCClass> {
     if (lvlIncrement <= 0) return; // Java would loop for ever
     var count = consecutive - 1; // the first one is already applied
     for (var lvl = iLevel + lvlIncrement; lvl <= maxLevel; lvl += lvlIncrement) {
-      if (consecutive == 0 || count != 0) _parseLevelLine(pcClass, lvl, fields);
+      if (consecutive == 0 || count != 0) _parseLevelLine(context, source, pcClass, lvl, fields);
       if (consecutive != 0) {
         if (count == 0) {
           count = consecutive;
@@ -319,11 +316,21 @@ class PCClassLoader extends GenericLoader<PCClass> {
   }
 
   /// Parse a numbered class-level line (e.g. "1\tCAST:0,1\tKNOWN:4,2\tABILITY:...").
-  void _parseLevelLine(PCClass pcClass, int level, List<String> fields) {
+  /// FP-39 (Java parseClassLevelLine): every token of a level line goes onto
+  /// that level's object ([PCClass.getOriginalClassLevel], Java's
+  /// PCClassLevel) through the normal token path, as on any other object;
+  /// the level-only tokens (CAST, KNOWN, SPECIALTYKNOWN, DONOTADD) are kept
+  /// by the class. The class-wide copies below stay for what reads them
+  /// today; FP-40 moves the readers onto the levels.
+  void _parseLevelLine(LoadContext context, SourceEntry source, PCClass pcClass, int level, List<String> fields) {
+    final levelObj = pcClass.getOriginalClassLevel(level);
     for (final field in fields) {
       final tok = field.trim();
       if (tok.isEmpty) continue;
       final (tag, value) = LstUtils.splitToken(tok);
+      if (!_levelOnlyTokens.contains(tag.toUpperCase())) {
+        _levelLoader.processToken(context, levelObj, source, tok);
+      }
       switch (tag.toUpperCase()) {
         case 'SAB': {
           // FP-74: a level line's SAB counts from that level on (Java keeps
@@ -363,10 +370,8 @@ class PCClassLoader extends GenericLoader<PCClass> {
           for (final e in abilityTokenEntries(abTok)) {
             pcClass.addToListFor(ListKey.getConstant<String>('LEVEL_ABILITY_TOKEN_ENTRIES'), '$level|$e');
           }
-          final levelKeys = automaticKeys(abTok);
-          for (final key in abTok.prereqs.isEmpty ? levelKeys : levelKeys.take(1)) {
-            pcClass.addLevelAbility(level, key, abTok.category);
-          }
+          // FP-39: the first-key store (addLevelAbility, FP-50 N2) is gone;
+          // nothing read it since FP-79's walk reads every entry above.
           break;
         case 'ADD': {
           final vUp = value.toUpperCase();
@@ -390,10 +395,8 @@ class PCClassLoader extends GenericLoader<PCClass> {
             }
           } else if (vUp.startsWith('CLASSSKILLS|') || vUp.startsWith('LANGUAGE|')) {
             // Skill point grants and language choices — no sheet impact
-          } else {
-            // ignore: avoid_print
-            print('PCGen STUB: ClassLevel ADD: $value');
           }
+          // FP-39: every other ADD is on the level object (the generic ADD).
           break;
         }
         case 'BONUS':
@@ -436,10 +439,8 @@ class PCClassLoader extends GenericLoader<PCClass> {
                 try { pcClass.addToListFor(ListKey.getConstant<String>(listKeyName), i); } catch (_) {}
               }
             }
-          } else {
-            // ignore: avoid_print
-            print('PCGen STUB: ClassLevel AUTO type: $autoType');
           }
+          // FP-39: every AUTO is on the level object as well.
           break;
         }
         case 'DONOTADD':
@@ -499,36 +500,25 @@ class PCClassLoader extends GenericLoader<PCClass> {
           try { pcClass.addToListFor(ListKey.getConstant<String>('DOMAIN_GRANTS_CONDITIONAL'), '$level:$value'); } catch (_) {}
           break;
         case 'SPELLS':
-          // SPELLS=Class|TIMES=N|CASTERLEVEL=N|SpellName,DC
-          // Spell-like ability granted at this class level.
-          // TODO: wire into spell-like ability system
-          try { pcClass.addToListFor(ListKey.getConstant<String>('LEVEL_SPELL_LIKE'), '$level:$value'); } catch (_) {}
-          LoadDropReport.drop('ClassLevel token stored raw, not used', 'SPELLS');
-          if (kDebugMode && _reportedClassLevelTags.add('SPELLS')) {
-            // ignore: avoid_print
-            print('PCGen STUB: ClassLevel SPELLS (stored raw, not yet evaluated as spell-like abilities)');
-          }
-          break;
         case 'DR':
-          // DR=N/Type — damage reduction granted at this class level
-          // TODO: apply to character damage reduction pool
-          try { pcClass.addToListFor(ListKey.getConstant<String>('LEVEL_DR'), '$level:$value'); } catch (_) {}
-          LoadDropReport.drop('ClassLevel token stored raw, not used', 'DR');
-          if (kDebugMode && _reportedClassLevelTags.add('DR')) {
-            // ignore: avoid_print
-            print('PCGen STUB: ClassLevel DR (stored raw, not yet applied to character DR)');
-          }
+          // FP-39: on the level object (the generic SPELLS / DR), as they are
+          // on any other object; what they do is FP-3 item 14. Before, kept
+          // raw here and reported as "stored raw, not used".
           break;
         default:
-          LoadDropReport.drop('ClassLevel token', tag);
-          if (kDebugMode && _reportedClassLevelTags.add(tag)) {
-            // ignore: avoid_print
-            print('PCGen STUB: ClassLevel token: $tag (not implemented)');
-          }
+          // FP-39: the token is on the level object (the normal token path),
+          // so it is no longer dropped (SAB, SR, MOVE, CSKILL, KIT, ...).
           break;
       }
     }
   }
+
+  /// The tokens that belong to the class's own per-level tables, not to the
+  /// level object (Java's pcclass/level tokens kept by this loader).
+  static const _levelOnlyTokens = {'CAST', 'KNOWN', 'SPECIALTYKNOWN', 'DONOTADD'};
+
+  /// The normal token path, for a level object (FP-39).
+  static final _levelLoader = GenericLoader<PCClassLevel>(() => PCClassLevel());
 
   void _parseLineIntoClass(
       LoadContext context, PCClass pcClass, SourceEntry source, String restOfLine) {

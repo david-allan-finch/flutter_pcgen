@@ -43,6 +43,9 @@ List<SubClass> subClasses(PCClass c) => c.getSafeListFor<SubClass>(ListKey.getCo
 List<SubstitutionClass> substClasses(PCClass c) =>
     c.getSafeListFor<SubstitutionClass>(ListKey.getConstant<SubstitutionClass>('SUBSTITUTION_CLASS'));
 
+List<String> list(dynamic o, String key) =>
+    (o.getSafeListFor(ListKey.getConstant<String>(key)) as List).cast<String>();
+
 void main() {
   setUpAll(() => tmp = Directory.systemTemp.createTempSync('fp17_test_'));
   tearDownAll(() => tmp.deleteSync(recursive: true));
@@ -63,13 +66,13 @@ void main() {
     expect(wizard.hasSpells, isTrue);
     expect(wizard.getCastSlotsAt(1), [0, 1]);
     expect(wizard.getCastSlotsAt(2), [0, 2]);
-    expect(wizard.getAbilitiesAtLevel(1), isEmpty);
+    expect(list(wizard.getOriginalClassLevel(1), 'AUTO_ABILITIES'), isEmpty);
     final subs = subClasses(wizard);
     expect(subs.map((s) => s.getKeyName()), ['Abjurer', 'Conjurer']);
     // loadSubLines: each subclass has the Wizard's levels, then its own lines.
     final abjurer = subs[0], conjurer = subs[1];
     expect(abjurer.getCastSlotsAt(2), [0, 2]);
-    expect(abjurer.getAbilitiesAtLevel(1), ['Abjuration School']);
+    expect(list(abjurer.getOriginalClassLevel(1), 'AUTO_ABILITIES'), ['Abjuration School']); // FP-39: on the level
     expect(conjurer.getCastSlotsAt(1), [0, 2], reason: 'its SUBCLASSLEVEL:1 CAST replaces the Wizard\'s');
     expect(wizard.getCastSlotsAt(1), [0, 1], reason: 'the Wizard keeps its own');
     expect(r.logs, isEmpty);

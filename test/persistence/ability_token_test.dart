@@ -4,9 +4,9 @@
 // generic and the class loader kept only the first key of an AUTOMATIC
 // token, and nothing of a VIRTUAL or NORMAL one.
 // Every key of an AUTOMATIC token is granted, each with the token's PREs
-// as its condition (FP-21, judged in DataSet.autoGrantedAbilities). Class
-// levels do not judge PREs yet: there a token with PREs grants only its
-// first key, as before.
+// as its condition (FP-21, judged in DataSet.autoGrantedAbilities); on a class
+// level line too, on the level object (FP-39; before, a token with PREs
+// kept only its first key there).
 
 import 'dart:io';
 
@@ -84,21 +84,26 @@ void main() {
     final ctx = await load(PCClassLoader(),
         'CLASS:Monk\tHD:8\n1\tABILITY:Special Ability|AUTOMATIC|Flurry of Blows|Unarmed Strike\n');
     final monk = ctx.getReferenceContext().getConstructed<PCClass>(PCClass, 'Monk')!;
-    expect(monk.getAbilityRefsAtLevel(1), [
-      (category: 'Special Ability', key: 'Flurry of Blows'),
-      (category: 'Special Ability', key: 'Unarmed Strike'),
-    ]);
+    // FP-39: on the level object, as Java's PCClassLevel.
+    expect(list(monk.getOriginalClassLevel(1), 'AUTO_ABILITY_REFS'),
+        ['Special Ability|Flurry of Blows', 'Special Ability|Unarmed Strike']);
     expect(list(monk, 'LEVEL_ABILITY_TOKEN_ENTRIES'), [
       '1|Special Ability|AUTOMATIC|Flurry of Blows',
       '1|Special Ability|AUTOMATIC|Unarmed Strike',
     ]);
   });
 
-  test('a class level line with PREs grants only its first key (PREs not judged there yet)', () async {
+  // FP-39 (FP-65 point 6): every key of a level line's token with PREs, each
+  // with the PREs, as on a race. Before, only the first key was kept (in a
+  // store nothing read after FP-79, whose walk reads every entry).
+  test('a class level line with PREs grants every key, each with the PREs', () async {
     final ctx = await load(PCClassLoader(),
         'CLASS:Ranger\tHD:8\n2\tABILITY:Special Ability|AUTOMATIC|Track|Wild Empathy|PRELEVEL:MIN=3\n');
     final ranger = ctx.getReferenceContext().getConstructed<PCClass>(PCClass, 'Ranger')!;
-    expect(ranger.getAbilityRefsAtLevel(2), [(category: 'Special Ability', key: 'Track')]);
+    expect(list(ranger.getOriginalClassLevel(2), 'AUTO_ABILITY_REF_PRES'), [
+      'Special Ability|Track\tPRELEVEL:MIN=3',
+      'Special Ability|Wild Empathy\tPRELEVEL:MIN=3',
+    ]);
     expect(list(ranger, 'LEVEL_ABILITY_TOKEN_ENTRIES'), hasLength(2));
   });
 }

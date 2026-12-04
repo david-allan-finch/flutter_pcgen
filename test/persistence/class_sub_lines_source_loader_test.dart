@@ -22,6 +22,9 @@ class _QuietDelegate implements UIDelegate {
   dynamic noSuchMethod(Invocation i) => null;
 }
 
+List<String> list(dynamic o, String key) =>
+    (o.getSafeListFor(ListKey.getConstant<String>(key)) as List).cast<String>();
+
 void main() {
   late Directory tmp;
   setUp(() => tmp = Directory.systemTemp.createTempSync('fp17_sfl_'));
@@ -51,9 +54,9 @@ void main() {
 
   test('through SourceFileLoader, the SUBCLASSLEVEL line is on the subclass and the class levels are copied', () async {
     final (wizard, abjurer) = await wizardAndAbjurer();
-    expect(abjurer.getAbilitiesAtLevel(1), ['Abjuration School']);
+    expect(list(abjurer.getOriginalClassLevel(1), 'AUTO_ABILITIES'), ['Abjuration School']); // FP-39: on the level
     expect(abjurer.getCastSlotsAt(2), [0, 2]);
-    expect(wizard.getAbilitiesAtLevel(1), isEmpty);
+    expect(list(wizard.getOriginalClassLevel(1), 'AUTO_ABILITIES'), isEmpty);
   });
 
   test('a subclass gets its own copies of the per-level tables: changing one does not change the other', () async {
