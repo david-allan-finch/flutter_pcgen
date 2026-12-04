@@ -22,14 +22,23 @@ void main() {
     expect(isForbiddenPath(real), isTrue);
     expect(isForbiddenPath('C:/Users/someone/Documents/PCGen/characters/x.pcg'), isTrue);
     expect(isForbiddenPath(Uri.file(real).toString()), isTrue);
-    // A file in the profile is forbidden, unless the profile lies inside the
-    // temp folder, which the guard always allows (on Windows temp is inside
-    // the real profile). That is the case when the tests run with USERPROFILE
-    // set to a scratch folder under temp, as the team's test runs do.
-    String norm(String s) => s.replaceAll(r'\', '/').toLowerCase();
-    final profileInTemp = norm(profile).startsWith('${norm(Directory.systemTemp.path)}/');
-    expect(isForbiddenPath('$profile${Platform.pathSeparator}notes.txt'), !profileInTemp,
-        reason: profileInTemp ? 'profile under temp: temp is allowed' : 'a file in the real profile');
+  });
+
+  test('the profile rule, with a made-up profile and temp folder', () {
+    // Review N5: the team's runs set USERPROFILE to a scratch folder under
+    // temp, which the guard always allows, so the rule is checked here with
+    // made-up folders (only path strings; nothing is touched).
+    const profile = 'C:/Users/madeup', temp = 'C:/Users/madeup/AppData/Local/Temp';
+    expect(isForbiddenPathWith('C:/Users/madeup/notes.txt', profile: profile, temp: temp), isTrue);
+    expect(isForbiddenPathWith(r'C:\Users\MadeUp\Desktop\a.pcg', profile: profile, temp: temp), isTrue,
+        reason: 'either slash, any case');
+    expect(isForbiddenPathWith('C:/Users/madeup', profile: profile, temp: temp), isTrue);
+    expect(isForbiddenPathWith('C:/Users/madeup/AppData/Local/Temp/x/a.pcg', profile: profile, temp: temp), isFalse,
+        reason: 'temp inside the profile is allowed');
+    expect(isForbiddenPathWith('C:/Users/madeupother/a.pcg', profile: profile, temp: temp), isFalse,
+        reason: 'only the profile folder itself, not a name that starts the same');
+    expect(isForbiddenPathWith('P:/projects/a.pcg', profile: profile, temp: temp), isFalse);
+    expect(isForbiddenPathWith('P:/projects/a.pcg', profile: null, temp: temp), isFalse);
   });
 
   test('temp folder and the worktree are allowed', () {

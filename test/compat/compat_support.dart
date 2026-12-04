@@ -82,13 +82,18 @@ bool _isAbsolute(String p) =>
     p.startsWith('/') || RegExp(r'^[a-z]:/').hasMatch(p) || p.startsWith('//');
 
 /// True if [path] must never be touched by the check.
-bool isForbiddenPath(String path) {
+bool isForbiddenPath(String path) => isForbiddenPathWith(path, profile: _profile, temp: _temp);
+
+/// The rule of [isForbiddenPath] with the profile and temp folders given, so
+/// a test can check the profile rule with a made-up profile (FP-74 review
+/// N5: the test runs have USERPROFILE under temp, where the rule is moot).
+bool isForbiddenPathWith(String path, {required String? profile, required String temp}) {
   var abs = _norm(path);
   if (abs.startsWith('file:')) abs = _norm(Uri.parse(path).toFilePath());
   if (!_isAbsolute(abs)) abs = '$_cwd/$abs';
   if (abs.contains('/documents/pcgen')) return true;
-  final p = _profile;
-  if (p != null && (abs == p || abs.startsWith('$p/')) && !abs.startsWith(_temp)) {
+  final p = profile == null ? null : _norm(profile);
+  if (p != null && (abs == p || abs.startsWith('$p/')) && !abs.startsWith(_norm(temp))) {
     return true;
   }
   return false;
