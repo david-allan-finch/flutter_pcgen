@@ -6,6 +6,10 @@
 // LeadershipScore) gave a leadership block Java does not have.
 // The defined names include what the classes grant (3e's Barbarian grants
 // "Rage", which DEFINEs RageTimes), so such a bonus is kept.
+// FP-79 (from the FP-74 delta review): a class's own BONUS:VAR to an
+// undefined name adds nothing either; a skill with ranks DEFINEs too (D1,
+// Java SkillFacet); initiative reads INITCOMP as a variable, so its bonus
+// counts only when defined (D3).
 // In memory and a temp folder only: nothing is saved.
 
 import 'dart:io';
@@ -17,6 +21,7 @@ import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/core/race.dart';
+import 'package:flutter_pcgen/src/core/skill.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
@@ -40,12 +45,12 @@ T withTokens<T extends CDOMObject>(T obj, List<String> toks) {
   return obj;
 }
 
-Future<CharacterFacadeImpl> character() async {
+Future<CharacterFacadeImpl> character({int swimRanks = 0, bool quick = false}) async {
   final ds = DataSet()..gameModeStr = 'FP74Var';
   final ctx = RuntimeLoadContext();
   final loader = PCClassLoader();
   await loader.loadLstFiles(ctx, [
-    entry('CLASS:Barb\tHD:12\tBONUS:VAR|RageTimes|3\n'
+    entry('CLASS:Barb\tHD:12\tBONUS:VAR|RageTimes|3\tBONUS:VAR|ClassOnly|4\n'
         '1\tABILITY:Special Ability|AUTOMATIC|Rage Thing\n'),
   ]);
   loader.loadSubLines(ctx);
@@ -56,10 +61,14 @@ Future<CharacterFacadeImpl> character() async {
       withTokens(Ability()..setName('Rage Thing'), ['DEFINE:RageTimes|0']));
   ds.addAbility(AbilityCategory.feat,
       withTokens(Ability()..setName('Born Leader'), ['BONUS:VAR|LeadershipScore|1']));
+  ds.addAbility(AbilityCategory.feat, withTokens(Ability()..setName('Quick'), ['DEFINE:INITCOMP|0']));
+  ds.addSkill(withTokens(Skill()..setName('Swim'), ['DEFINE:SwimBonus|0']));
   ds.addRace(withTokens(Race()..setName('Kin'), [
     'DEFINE:Defined|0',
     'BONUS:VAR|Defined|2',
     'BONUS:VAR|Undefined|5',
+    'BONUS:VAR|SwimBonus|2',
+    'BONUS:VAR|INITCOMP|3',
   ]));
   final c = PCGCharacterIO.read([
     'PCGVERSION:2.0',
@@ -68,6 +77,8 @@ Future<CharacterFacadeImpl> character() async {
     'CLASS:Barb|LEVEL:1',
     'CLASSABILITIESLEVEL:Barb=1|HITPOINTS:12',
     'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:Born Leader|TYPE:x',
+    if (quick) 'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:Quick|TYPE:x',
+    if (swimRanks > 0) 'SKILL:Swim|OUTPUTORDER:1|CLASSBOUGHT:[CLASS:Barb|RANKS:$swimRanks.0|COST:1|CLASSSKILL:Y]',
   ].join('\n'), dataset: ds)
     ..restoreFromDataset(ds)
     ..rebuildBonuses(ds);
@@ -89,5 +100,22 @@ void main() {
   test('a variable DEFINEd by an ability a class grants keeps its bonus', () async {
     final c = await character();
     expect(c.getVariable('RageTimes'), 3);
+  });
+
+  test("a class's own BONUS:VAR to a variable nothing DEFINEs adds nothing", () async {
+    final c = await character();
+    expect(c.getVariable('ClassOnly'), 0);
+    expect(c.hasVariable('ClassOnly'), isFalse);
+  });
+
+  test('review D1: a skill with ranks DEFINEs its variables, one without does not', () async {
+    expect((await character()).getVariable('SwimBonus'), 0);
+    expect((await character(swimRanks: 1)).getVariable('SwimBonus'), 2);
+  });
+
+  test('review D3: initiative counts a BONUS:VAR to INITCOMP only when INITCOMP is defined', () async {
+    final plain = await character();
+    final quick = await character(quick: true);
+    expect(quick.getInitiative() - plain.getInitiative(), 3);
   });
 }

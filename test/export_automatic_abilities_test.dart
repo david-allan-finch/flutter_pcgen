@@ -1,0 +1,158 @@
+// FP-79 (FP-74 point 1): the character's AUTOMATIC abilities, as Java's
+// GrantedAbilityFacet: every `ABILITY:<category>|AUTOMATIC|<key>` grant of an
+// object the character has (race, templates, the game mode's stats, classes
+// on their main line and their level lines up to the character's level, the
+// abilities chosen, and the templates those grant), the grants of what is
+// granted too, once each, judged as FP-21's grants are; listed on the sheet as
+// ABILITYAUTO / FEATAUTO rows and counted by countdistinct NATURE=AUTOMATIC.
+// Before FP-79, FP-64's walk had no classes and only the applied templates.
+// Option (b): a grant behind a PRE kind the list does not judge yet
+// (PRETEMPLATE, ..., until FP-65) is left out of the list, with what it
+// grants. PREVAR is judged against the character's variables (FP-64).
+// In memory and a temp folder only: nothing is saved.
+
+import 'dart:io';
+
+import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/core/ability.dart';
+import 'package:flutter_pcgen/src/core/campaign.dart';
+import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/pc_class.dart';
+import 'package:flutter_pcgen/src/core/pc_stat.dart';
+import 'package:flutter_pcgen/src/core/pc_template.dart';
+import 'package:flutter_pcgen/src/core/race.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
+import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
+import 'package:flutter_pcgen/src/persistence/lst/ability_category_loader.dart';
+import 'package:flutter_pcgen/src/persistence/lst/ability_loader.dart';
+import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
+import 'package:flutter_pcgen/src/persistence/lst/generic_loader.dart';
+import 'package:flutter_pcgen/src/rules/context/runtime_load_context.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+late Directory tmp;
+var fileNo = 0;
+
+CampaignSourceEntry entry(String text) {
+  final f = File('${tmp.path}/f${fileNo++}.lst')..writeAsStringSync(text);
+  return CampaignSourceEntry(Campaign(), Uri.file(f.path).toString());
+}
+
+const abilities = [
+  'Racial Traits\tKEY:Racial Traits ~ Kin\tCATEGORY:Internal\tABILITY:Special Ability|AUTOMATIC|Keen Senses',
+  'Keen Senses\tCATEGORY:Special Ability',
+  'Darkvision\tCATEGORY:Special Ability',
+  'Default\tCATEGORY:Internal\tVISIBLE:NO',
+  'Sneak Attack\tCATEGORY:Special Ability',
+  'Trap Sense\tCATEGORY:Special Ability',
+  'Shadow Step\tCATEGORY:Special Ability',
+  'Chosen Feat\tCATEGORY:FEAT\tABILITY:FEAT|AUTOMATIC|Granted Feat',
+  'Granted Feat\tCATEGORY:FEAT',
+  'Burrow ~ 05\tCATEGORY:Internal',
+  'Base Size ~ Medium\tCATEGORY:Internal',
+  'Rogue Core\tCATEGORY:Special Ability',
+  'Creature Type\tCATEGORY:Internal\tVISIBLE:NO\tTEMPLATE:Base Race Type',
+  'Type Gift\tCATEGORY:Special Ability',
+];
+
+Future<DataSet> load() async {
+  final ctx = RuntimeLoadContext();
+  await AbilityLoader().loadLstFiles(ctx, [entry(abilities.join('\n'))]);
+  final ds = DataSet()..gameModeStr = 'FP74';
+  for (final a in ctx.getReferenceContext().getAllConstructed<Ability>(Ability)) {
+    ds.addAbilityFlat(a);
+  }
+  void grant(CDOMObject obj, List<String> tokens) {
+    for (final t in tokens) {
+      GenericLoader<CDOMObject>(() => obj).processToken(RuntimeLoadContext(), obj, entry(''), t);
+    }
+  }
+  final race = Race()..setName('Kin');
+  grant(race, [
+    'ABILITY:Internal|AUTOMATIC|Racial Traits ~ Kin',
+    // PREVAR, judged (FP-64): the variable is 0, so not granted.
+    'ABILITY:Internal|AUTOMATIC|Burrow ~ 05|PREVAREQ:TotalSpeed_Burrow,5',
+    // A PRE kind the list does not judge yet: left out (option b).
+    'ABILITY:Internal|AUTOMATIC|Base Size ~ Medium|PRETEMPLATE:1,Shadowy',
+    // 3.5e shape: a hidden ability that grants a template, which grants.
+    'ABILITY:Internal|AUTOMATIC|Creature Type',
+  ]);
+  ds.addRace(race);
+  final str = PCStat()..setName('Strength');
+  grant(str, ['ABILITY:Internal|AUTOMATIC|Default']);
+  ds.addStat(str);
+  final tpl = PCTemplate()..setName('Shadowy');
+  grant(tpl, ['ABILITY:Special Ability|AUTOMATIC|Shadow Step', 'ABILITY:Special Ability|AUTOMATIC|Darkvision|PRERACE:1,Nobody']);
+  ds.addTemplate(tpl);
+  final brt = PCTemplate()..setName('Base Race Type');
+  grant(brt, ['ABILITY:Special Ability|AUTOMATIC|Type Gift']);
+  ds.addTemplate(brt);
+  final rogue = PCClass()..setName('Rogue');
+  grant(rogue, ['ABILITY:Special Ability|AUTOMATIC|Rogue Core']);
+  for (final e in ['1|Special Ability|AUTOMATIC|Sneak Attack', '3|Special Ability|AUTOMATIC|Trap Sense']) {
+    rogue.addToListFor(ListKey.getConstant<String>('LEVEL_ABILITY_TOKEN_ENTRIES'), e);
+  }
+  ds.addClass(rogue);
+  return ds;
+}
+
+const visAuto = 'countdistinct("ABILITIES","CATEGORY=Special Ability","VISIBILITY=DEFAULT[or]VISIBILITY=OUTPUT_ONLY","NATURE=AUTOMATIC")';
+
+late CharacterFacadeImpl last;
+
+Future<PcgenTokenContext> sheet({int rogueLevels = 2}) async {
+  final ds = await load();
+  final c = PCGCharacterIO.read([
+    'PCGVERSION:2.0',
+    'CHARACTERNAME:Auto Test',
+    'RACE:Kin',
+    for (var i = 1; i <= rogueLevels; i++) 'CLASSABILITIESLEVEL:Rogue=$i|HITPOINTS:6',
+    'CLASS:Rogue|LEVEL:$rogueLevels',
+    'TEMPLATESAPPLIED:[NAME:Shadowy]',
+    'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:Chosen Feat|TYPE:General',
+  ].join('\n'), dataset: ds)
+    ..restoreFromDataset(ds);
+  last = c;
+  return PcgenTokenContext(c, ds);
+}
+
+void main() {
+  setUpAll(() {
+    tmp = Directory.systemTemp.createTempSync('fp74_auto_');
+    final l = AbilityCategoryLoader();
+    for (final c in ['Internal', 'Special Ability', 'FEAT']) {
+      l.parseLine(null, 'ABILITYCATEGORY:$c\tCATEGORY:$c', Uri.parse('file:///abilitycategories.lst'));
+    }
+  });
+  tearDownAll(() => tmp.deleteSync(recursive: true));
+
+  test('grants of race (with its chain), template, stat, class levels and chosen abilities', () async {
+    final t = await sheet();
+    expect([for (var i = 0; i < t.pcvar(visAuto).toInt(); i++) t.pcstring('ABILITYAUTO.Special Ability.VISIBLE.$i')],
+        ['Keen Senses', 'Rogue Core', 'Shadow Step', 'Sneak Attack', 'Type Gift'],
+        reason: 'Keen Senses through Racial Traits ~ Kin; Rogue Core on the class line; Sneak Attack at '
+            'Rogue 1, not Trap Sense (Rogue 3); Type Gift from the Base Race Type template that the '
+            'granted Creature Type grants; not Darkvision (PRERACE fails)');
+    expect(t.pcstring('ABILITYAUTO.Internal.HIDDEN.0'), 'Creature Type', reason: 'VISIBLE:NO, sorted by name');
+    expect(t.pcstring('ABILITYAUTO.Internal.HIDDEN.1'), 'Default', reason: "the stat's grant, VISIBLE:NO");
+    expect(t.pcstring('ABILITYAUTO.Internal.VISIBLE.0'), 'Racial Traits');
+    expect(t.pcstring('FEATAUTO.VISIBLE.0'), 'Granted Feat', reason: 'granted by the chosen feat');
+    expect(t.pcvar('COUNT[FEATSAUTO]'), 1);
+    expect(t.pcstring('ABILITY.FEAT.VISIBLE.0'), 'Chosen Feat', reason: 'the chosen one stays NORMAL');
+  });
+
+  test('a class level line counts from its level on', () async {
+    final t = await sheet(rogueLevels: 3);
+    expect(t.pcstring('ABILITYAUTO.Special Ability.VISIBLE.4'), 'Trap Sense');
+  });
+
+  test('option (b): a grant behind an unjudged PRE kind is left out of the list, and counted', () async {
+    final t = await sheet();
+    final names = [for (var i = 0; i < 5; i++) t.pcstring('ABILITYAUTO.Internal.ALL.$i')];
+    expect(names, isNot(contains('Base Size ~ Medium')));
+    expect(names, isNot(contains('Burrow ~ 05')), reason: 'PREVAREQ judged: TotalSpeed_Burrow is 0');
+    expect(last.automaticLeftOut, {'PRETEMPLATE': 1});
+  });
+}

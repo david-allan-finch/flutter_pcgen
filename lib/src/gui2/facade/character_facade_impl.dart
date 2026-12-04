@@ -685,8 +685,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   @override
   int getInitiative() {
     final dexMod = _statModByAbb('DEX');
+    // Review D3: INITCOMP is a variable (DEFINE plus BONUS:VAR, the bonus
+    // only when it is defined, as Java getVariable); before, the VAR bonuses
+    // were totalled whether or not anything DEFINEd it.
     final miscInit = _bonusAcc.totalInt('COMBAT', 'INITIATIVE') +
-                     _bonusAcc.totalInt('VAR', 'INITCOMP');
+                     getVariable('INITCOMP').toInt();
     return dexMod + miscInit;
   }
 
@@ -2439,10 +2442,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     if (dataset == null) return;
     _rebuildBonusesFrom(dataset, null);
     if (dataset is DataSet) {
-      final last = walkGrantedAbilities(dataset,
-          judgeVariables: true, stage1: _bonusGrantedAbilities);
-      if (!_sameAbilities(last, _bonusGrantedAbilities)) _rebuildBonusesFrom(dataset, last);
-      _shownGrantedCache = List.unmodifiable(last);
+      final last = _walkGranted(dataset, judgeVariables: true, stage1: _bonusGrantedAbilities);
+      if (!_sameAbilities(last.all, _bonusGrantedAbilities)) _rebuildBonusesFrom(dataset, last.all);
+      // FP-79, option (b): the shown list leaves out the grants the list
+      // cannot judge yet; their effects (the bonuses above) still count.
+      _shownGrantedCache = List.unmodifiable(last.listed);
     }
   }
 
@@ -2759,30 +2763,20 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     }
     chainAbilities.forEach(addDefined);
     if (dataset is DataSet) {
-      _saSources(dataset).forEach(addDefined);
+      // FP-79: the granted abilities (chainAbilities) now include what the
+      // classes grant (3e's Barbarian grants "Rage", which DEFINEs
+      // RageTimes), from the one walk; FP-74's separate class chain is gone.
+      _saSources(dataset, granted: grantedList).forEach(addDefined);
       for (final e in dataset.equipment) {
         if (equippedKeys.contains(e.getKeyName())) addDefined(e);
       }
-      // The abilities the classes grant up to their levels, and what those
-      // grant (e.g. 3e's Barbarian grants "Rage", which DEFINEs RageTimes).
-      // The port has no list of them yet (FP-79), so here they only widen
-      // the defined names; their PREs are not judged, which can only keep a
-      // bonus Java might drop, never drop one Java keeps.
-      final seenGrant = <String>{};
-      void addChain(Ability a) {
-        if (!seenGrant.add('${a.getCategory()}|${a.getKeyName()}')) return;
-        addDefined(a);
-        for (final g in dataset.autoGrantedAbilities(a)) {
-          addChain(g);
-        }
-      }
-      for (final cls in dataset.classes) {
-        final lvl = counts[cls.getKeyName()] ?? 0;
-        for (var l = 1; l <= lvl; l++) {
-          for (final ref in cls.getAbilityRefsAtLevel(l)) {
-            final a = dataset.findAbility(ref.category, ref.key);
-            if (a != null) addChain(a);
-          }
+      // Review D1: the skills with ranks (Java SkillFacet.rankChanged), e.g.
+      // Pathfinder's Swim, which DEFINEs RacialBonus_Swim.
+      final ranks = _data['skillRanks'];
+      if (ranks is Map) {
+        for (final s in dataset.skills) {
+          final r = ranks[s.getKeyName()];
+          if (r is num && r > 0) addDefined(s);
         }
       }
     }
@@ -3419,7 +3413,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// domains, the game mode's stats and checks, the classes taken, the
   /// abilities chosen and those the race grants, each once. A class's level
   /// lines are added by [_sabsOf].
-  List<Object> _saSources(DataSet ds) {
+  List<Object> _saSources(DataSet ds, {List<Ability>? granted}) {
     final out = <Object>[];
     final seen = Set<Object>.identity();
     void add(Object? o) {
@@ -3446,7 +3440,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         add(ds.findSelectedAbility(e.key.toString(), s));
       }
     }
-    getRaceGrantedAbilities().forEach(add);
+    // FP-79: every granted ability (the shown list, or [granted] from the
+    // bonus pass), not only the race's chain.
+    (granted ?? getShownGrantedAbilities()).forEach(add);
     // FP-74 point 6: the templates those grant (TEMPLATE:), and theirs.
     // Review F1: and each template's HD:, LEVEL: and REPEATLEVEL: templates
     // at the character's level (Java ConditionalTemplateFacet, which feeds
@@ -4049,7 +4045,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     if (cached != null) return cached;
     final ds = _dataset;
     return _shownGrantedCache =
-        ds is DataSet ? List.unmodifiable(walkGrantedAbilities(ds, judgeVariables: true)) : const [];
+        ds is DataSet ? List.unmodifiable(_walkGranted(ds, judgeVariables: true).listed) : const [];
   }
 
   /// [getShownGrantedAbilities], kept until the next bonus rebuild (the walk
@@ -4093,6 +4089,16 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// [stage1], when given, is stage 1's list (the bonus pass has just walked
   /// it), so stage 2 does not walk it again.
   List<Ability> walkGrantedAbilities(DataSet ds,
+          {required bool judgeVariables, List<Ability>? stage1}) =>
+      _walkGranted(ds, judgeVariables: judgeVariables, stage1: stage1).all;
+
+  /// [walkGrantedAbilities], with [listed]: the abilities the AUTOMATIC list
+  /// shows. FP-79, option (b) of the FP-74 decision: a grant with a PRE of a
+  /// kind the list does not judge ([_grantListable]) is left out of the
+  /// list, with what it grants; its effects stay ([all]), as FP-21's.
+  /// [automaticLeftOut] counts them by PRE kind. FP-65 judges every PRE with
+  /// the real state; then [listed] is [all].
+  ({List<Ability> all, List<Ability> listed}) _walkGranted(DataSet ds,
       {required bool judgeVariables, List<Ability>? stage1}) {
     final PrereqContext ctx;
     final bool Function(ParsedPrereq, PrereqContext) judge;
@@ -4109,18 +4115,110 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       judge = _judgeGrantPre;
     }
     final out = <Ability>[];
+    final listed = <Ability>[];
     final seen = <String>{};
-    void walk(Object obj) {
-      for (final a in ds.autoGrantedAbilities(obj, seen, (g, ab) => _grantQualifies(g, ab, ctx, judge))) {
+    final seenTemplates = Set<PCTemplate>.identity();
+    final classLevels = _saClassLevels(ds);
+    if (judgeVariables) automaticLeftOut.clear();
+    void walk(Object obj, bool listable) {
+      // FP-79: a template is walked once, from wherever it is granted.
+      if (obj is PCTemplate && !seenTemplates.add(obj)) return;
+      final listableOf = Map<Ability, bool>.identity();
+      bool q(List<String> g, Ability ab) {
+        if (!_grantQualifies(g, ab, ctx, judge)) return false;
+        listableOf[ab] = listable && (!judgeVariables || _grantListable(g, ab, automaticLeftOut));
+        return true;
+      }
+      for (final a in ds.autoGrantedAbilities(obj, seen, q)) {
+        final l = listableOf[a] ?? listable;
         out.add(a);
-        walk(a);
+        if (l) listed.add(a);
+        walk(a, l);
+      }
+      // FP-79: a class's level-line grants up to its level
+      // (`<level>|<category>|AUTOMATIC|<key>|PRE...`).
+      if (obj is PCClass) {
+        final lvl = classLevels[obj] ?? 0;
+        for (final entry in obj.getSafeListFor(ListKey.getConstant<String>('LEVEL_ABILITY_TOKEN_ENTRIES'))) {
+          final p = entry.split('|');
+          if (p.length < 4 || (int.tryParse(p[0]) ?? 99) > lvl) continue;
+          if (p[2].toUpperCase() != 'AUTOMATIC') continue;
+          final ref = '${p[1]}|${p[3]}';
+          if (seen.contains(ref)) continue;
+          final a = ds.findAbility(p[1], p[3]);
+          if (a == null || !q(p.sublist(4), a)) continue;
+          seen.add(ref);
+          final l = listableOf[a] ?? listable;
+          out.add(a);
+          if (l) listed.add(a);
+          walk(a, l);
+        }
+      }
+      // FP-79: the templates [obj] grants (TEMPLATE:, a class's level lines
+      // up to its level) and a template's HD:/LEVEL: templates, so what they
+      // grant counts (e.g. the 3.5e "Creature Type" ability's Base Race
+      // Type template).
+      for (final t in _templatesGrantedBy(ds, obj, classLevels)) {
+        walk(t, listable);
       }
     }
     for (final r in _grantRoots(ds)) {
-      walk(r);
+      walk(r, true);
     }
-    return out;
+    return (all: out, listed: listed);
   }
+
+  /// FP-79 (Java TemplateFacet, ConditionalTemplateFacet): the templates
+  /// [obj] grants: its TEMPLATE: entries, a class's level-line ones up to
+  /// its level, and a template's conditional templates at the character's
+  /// level.
+  List<PCTemplate> _templatesGrantedBy(DataSet ds, Object obj, Map<PCClass, int> classLevels) {
+    if (obj is! CDOMObject) return const [];
+    final keys = [
+      ...obj.getSafeListFor(ListKey.getConstant<String>('AUTO_TEMPLATES')),
+      if (obj is PCClass)
+        for (final e in obj.getSafeListFor(ListKey.getConstant<String>('LEVEL_TEMPLATES')))
+          if ((int.tryParse(e.split(':').first) ?? 99) <= (classLevels[obj] ?? 0)) e.substring(e.indexOf(':') + 1),
+    ];
+    return [
+      for (final k in keys)
+        for (final t in ds.templates)
+          if (t.getKeyName().toLowerCase() == k.trim().toLowerCase()) t,
+      if (obj is PCTemplate) ..._templateConditionals(obj),
+    ];
+  }
+
+  /// FP-79, option (b) of the FP-74 decision: whether a grant may be listed:
+  /// no PRE of a kind the list does not judge ([shownJudgedPreTypes]; a
+  /// PREMULT counts by its parts), on its ABILITY token or on the ability.
+  /// Such a grant (e.g. `Base Size ~ Large|PREBASESIZEEQ:L`) is left out of
+  /// the list rather than let through. [leftOut] counts them by PRE kind.
+  static bool _grantListable(List<String> grantPres, Ability ability, Map<String, int> leftOut) {
+    final kinds = <String>{};
+    void check(ParsedPrereq pre) {
+      if (pre.type == 'PREMULT') {
+        for (final t in ParsedPrereq.multParts(pre.raw).$2) {
+          final sub = ParsedPrereq.parse(t);
+          if (sub != null) check(sub);
+        }
+      } else if (!shownJudgedPreTypes.contains(pre.type)) {
+        kinds.add(pre.type);
+      }
+    }
+    for (final t in grantPres) {
+      final pre = ParsedPrereq.parse(t);
+      if (pre != null) check(pre);
+    }
+    ability.getSafeListFor(ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ')).forEach(check);
+    for (final k in kinds) {
+      leftOut[k] = (leftOut[k] ?? 0) + 1;
+    }
+    return kinds.isEmpty;
+  }
+
+  /// FP-79: the grants the last listing walk left out of the AUTOMATIC list,
+  /// by PRE kind (see [_grantListable]); for the compat report.
+  final Map<String, int> automaticLeftOut = {};
 
   /// The objects whose ABILITY grants count, in walk order (Java: the
   /// character's CDOM objects): race, applied templates, alignment, deity,
@@ -4145,6 +4243,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     }
     yield* ds.stats;
     yield* ds.checks;
+    // FP-79: the classes taken (their main-line ABILITY: grants; the walk
+    // adds their level lines up to the level).
+    yield* _saClassLevels(ds).keys;
     final selected = _data['selectedAbilities'] as Map? ?? const {};
     for (final e in selected.entries) {
       for (final s in (e.value as List?)?.cast<String>() ?? const <String>[]) {
