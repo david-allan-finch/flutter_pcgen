@@ -2511,6 +2511,55 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // PREVARGTEQ:SizeIncrease,k` applied (Merisiel AC +14). A PREVAR whose
     // operands are not all variable names or numbers still passes
     // ([_prevarJudgeable]): the context cannot work out a formula.
+    // FP-64 rework, review R1: the class objects' BONUS:VARs and CL.x go in
+    // each round, before the round is compared, so a race, template or
+    // chosen-ability BONUS:VAR gated by PREVAR on a class-set variable
+    // (Pathfinder's Dual Strike, PREVARGTEQ:StalkerLVL,10) sees the class's
+    // value. Before, they were added after the loop and such a PREVAR failed.
+    void addClassVars() {
+      // Also evaluate VAR bonuses from class objects (per-class level context)
+      try {
+        final classes = (dataset as dynamic).classes as List? ?? [];
+        for (final cls in classes) {
+          final clsKey = (cls as dynamic).getKeyName() as String? ?? '';
+          final clsLvl = counts[clsKey] ?? 0;
+          if (clsLvl == 0) continue;
+          final clsVarCtx = FormulaContext(
+            statMods: statMods, statScores: statScores,
+            totalLevel: classLevels.length, variables: charVars,
+            currentClassLevel: clsLvl,
+          );
+          final bonusList = (cls as dynamic)
+              .getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS')) as List?;
+          if (bonusList == null) continue;
+          for (final b in bonusList) {
+            if (b is! ParsedBonus || b.category != 'VAR') continue;
+            final val = b.evaluate(clsVarCtx);
+            for (final t in b.targets) {
+              charVars[t] = (charVars[t] ?? 0.0) + val;
+            }
+          }
+        }
+      } catch (_) {}
+
+      // Expose class levels as CL.<ClassName> variables for PRECLASS evaluation
+      for (final entry in counts.entries) {
+        charVars['CL.${entry.key}'] = entry.value.toDouble();
+      }
+      // Also expose by display name for convenience
+      try {
+        final classes = (dataset as dynamic).classes as List? ?? [];
+        for (final cls in classes) {
+          final key = (cls as dynamic).getKeyName() as String? ?? '';
+          final name = (cls as dynamic).getDisplayName() as String? ?? '';
+          final lvl = counts[key] ?? 0;
+          if (lvl > 0 && name.isNotEmpty && name != key) {
+            charVars['CL.$name'] = lvl.toDouble();
+          }
+        }
+      } catch (_) {}
+    }
+
     final varBase = Map<String, double>.of(charVars);
     var lastRound = Map<String, double>.of(charVars);
     for (var round = 0; round < 4; round++) {
@@ -2532,53 +2581,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           charVars[target] = (charVars[target] ?? 0.0) + val;
         }
       }
+      addClassVars();
       final same = charVars.length == lastRound.length &&
           charVars.entries.every((e) => lastRound[e.key] == e.value);
       lastRound = Map<String, double>.of(charVars);
       if (same) break;
     }
-    // Also evaluate VAR bonuses from class objects (per-class level context)
-    try {
-      final classes = (dataset as dynamic).classes as List? ?? [];
-      for (final cls in classes) {
-        final clsKey = (cls as dynamic).getKeyName() as String? ?? '';
-        final clsLvl = counts[clsKey] ?? 0;
-        if (clsLvl == 0) continue;
-        final clsVarCtx = FormulaContext(
-          statMods: statMods, statScores: statScores,
-          totalLevel: classLevels.length, variables: charVars,
-          currentClassLevel: clsLvl,
-        );
-        final bonusList = (cls as dynamic)
-            .getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS')) as List?;
-        if (bonusList == null) continue;
-        for (final b in bonusList) {
-          if (b is! ParsedBonus || b.category != 'VAR') continue;
-          final val = b.evaluate(clsVarCtx);
-          for (final t in b.targets) {
-            charVars[t] = (charVars[t] ?? 0.0) + val;
-          }
-        }
-      }
-    } catch (_) {}
-
-    // Expose class levels as CL.<ClassName> variables for PRECLASS evaluation
-    for (final entry in counts.entries) {
-      charVars['CL.${entry.key}'] = entry.value.toDouble();
-    }
-    // Also expose by display name for convenience
-    try {
-      final classes = (dataset as dynamic).classes as List? ?? [];
-      for (final cls in classes) {
-        final key = (cls as dynamic).getKeyName() as String? ?? '';
-        final name = (cls as dynamic).getDisplayName() as String? ?? '';
-        final lvl = counts[key] ?? 0;
-        if (lvl > 0 && name.isNotEmpty && name != key) {
-          charVars['CL.$name'] = lvl.toDouble();
-        }
-      }
-    } catch (_) {}
-
     // Compute CMB / CMD from BAB + stat mods + size
     // Size combat modifier: Fine=-8 Dim=-4 Tiny=-2 Small=-1 Med=0 Large=+1 Huge=+2 Garg=+4 Col=+8
     const _sizeCombatMods = {

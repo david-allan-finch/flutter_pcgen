@@ -508,7 +508,12 @@ class ParsedPrereq {
 
   static const _sizeOrder = ['F', 'D', 'T', 'S', 'M', 'L', 'H', 'G', 'C'];
   static int _sizeOrdinal(String s) {
-    final idx = _sizeOrder.indexOf(s.trim().toUpperCase());
+    // Review N1: a size name ("Medium", "Large") as well as its letter; the
+    // names start with the letter (Fine, Diminutive, Tiny, Small, Medium,
+    // Large, Huge, Gargantuan, Colossal).
+    final u = s.trim().toUpperCase();
+    var idx = _sizeOrder.indexOf(u);
+    if (idx < 0 && u.length > 1) idx = _sizeOrder.indexOf(u.substring(0, 1));
     return idx < 0 ? 4 : idx; // default to M=4
   }
 

@@ -51,7 +51,7 @@ Smallfolk\tSIZE:S\tMOVE:Walk,20\tAUTO:LANG|Common|Halfling
 Plainfolk\tSIZE:M\tMOVE:Walk,30\tAUTO:LANG|Common
 ''',
   'FILE_CLASS': '''
-CLASS:Wizard\tHD:4\tTYPE:Base.PC\tSPELLTYPE:Arcane
+CLASS:Wizard\tHD:4\tTYPE:Base.PC\tSPELLTYPE:Arcane\tBONUS:VAR|WizLvl|CL
 ''',
   // No game mode is loaded, so the categories are defined here.
   'FILE_ABILITY_CATEGORY': '''
@@ -71,6 +71,7 @@ Hill Hardiness\tCATEGORY:Special Ability\tVISION:Low-Light|Blindsense (30')\tBON
   'FILE_FEAT': '''
 Stout Endurance\tCATEGORY:FEAT
 Arcane Knack\tCATEGORY:FEAT\tBONUS:VAR|ArcaneKnack|1|PRECLASS:1,Wizard=1
+Wizard Focus\tCATEGORY:FEAT\tBONUS:VAR|WizFocus|1|PREVARGTEQ:WizLvl,2
 Stout Echo\tCATEGORY:FEAT\tBONUS:VAR|StoutEcho|1|PREABILITY:1,CATEGORY=Internal,Stout Traits
 Stone Echo\tCATEGORY:FEAT\tBONUS:VAR|StoneEcho|1|PREABILITY:1,CATEGORY=Special Ability,Stonesense
 ''',
@@ -130,6 +131,13 @@ void main() {
   });
 
   group('review F1: BONUS:VAR PREs judged only where the context knows them', () {
+    test('review R1: a BONUS:VAR on a chosen feat, gated by PREVAR on a class-set '
+        'variable applies at the level, not below it', () {
+      expect(v(make('Plainfolk', chosen: [('FEAT', 'Wizard Focus')], wizardLevels: 1), 'WizLvl'), 1);
+      expect(v(make('Plainfolk', chosen: [('FEAT', 'Wizard Focus')], wizardLevels: 1), 'WizFocus'), 0);
+      expect(v(make('Plainfolk', chosen: [('FEAT', 'Wizard Focus')], wizardLevels: 2), 'WizFocus'), 1);
+      expect(v(make('Plainfolk', chosen: [('FEAT', 'Wizard Focus')], wizardLevels: 3), 'WizFocus'), 1);
+    });
     test('a level-1 Wizard keeps a PRECLASS-gated VAR', () {
       expect(v(make('Plainfolk', chosen: [('FEAT', 'Arcane Knack')], wizardLevels: 1), 'ArcaneKnack'), 1);
     });

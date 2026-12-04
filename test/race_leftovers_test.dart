@@ -133,6 +133,11 @@ void main() {
       expect(_judgeBody('PREBASESIZEEQ:S', _Body(baseSizeKey: 'S')), isTrue);
       expect(_judgeBody('PREBASESIZEGTEQ:M', _Body(baseSizeKey: 'L')), isTrue);
       expect(_judgeBody('PREBASESIZELT:M', _Body(baseSizeKey: 'L')), isFalse);
+      // Review N1: size names as well as letters.
+      expect(_judgeBody('PREBASESIZEEQ:Medium', _Body()), isTrue);
+      expect(_judgeBody('PREBASESIZEGT:Medium', _Body(baseSizeKey: 'Large')), isTrue);
+      expect(_judgeBody('PREBASESIZELT:Large', _Body(baseSizeKey: 'S')), isTrue);
+      expect(_judgeBody('PREBASESIZEEQ:Colossal', _Body(baseSizeKey: 'H')), isFalse);
     });
     test('age set: PREAGESET is index >= the named set', () {
       final names = {'Youth': 1, 'Adult': 2, 'Venerable': 5};
