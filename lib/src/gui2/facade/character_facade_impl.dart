@@ -1361,8 +1361,58 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     );
   }
 
+  /// FP-84 (review N4): the points left, as Java keeps them: each level's
+  /// SKILLSREMAINING as read (Java stores a counter per level and never
+  /// works it out again from the ranks), plus the points of the levels added
+  /// in the app, less what the ranks cost now beyond what they cost as read.
+  /// For a file whose counters agree with its ranks this is gained - spent;
+  /// for one whose counters don't (Java saved them so), Java's own value.
   @override
-  int getSkillPointsRemaining() => getSkillPointsGained() - getSkillPointsSpent();
+  int getSkillPointsRemaining() {
+    final levels = _data['classLevels'];
+    var remaining = 0;
+    if (levels is List) {
+      var n = 0;
+      final classLevel = <String, int>{};
+      for (final l in levels) {
+        n++;
+        if (l is! Map) continue;
+        final key = l['classKey']?.toString() ?? '';
+        final k = classLevel[key] = (classLevel[key] ?? 0) + 1;
+        if (l['skillsGained'] is num && l.containsKey('skillsRemaining')) {
+          remaining += (l['skillsRemaining'] as num?)?.toInt() ?? 0;
+        } else {
+          remaining += skillPointsForNewLevel(key, n, k);
+        }
+      }
+    }
+    return remaining - (getSkillPointsSpent() - getSkillPointsSpentAsRead());
+  }
+
+  /// FP-84 (review N4): what the ranks cost as read: every CLASSBOUGHT
+  /// group's RANKS x COST.
+  int getSkillPointsSpentAsRead() {
+    final groups = _data['skillClassGroups'];
+    if (groups is! Map) return 0;
+    var spent = 0.0;
+    for (final raws in groups.values) {
+      if (raws is List) spent += _groupRanksAndCost(raws).cost;
+    }
+    return spent.round();
+  }
+
+  /// The ranks and the points of a skill's CLASSBOUGHT groups as read.
+  static ({double ranks, double cost}) _groupRanksAndCost(List raws) {
+    var sum = 0.0, cost = 0.0;
+    for (final raw in raws) {
+      final r = RegExp(r'RANKS:(-?[0-9.]+)').firstMatch(raw.toString());
+      final c = RegExp(r'COST:(-?[0-9.]+)').firstMatch(raw.toString());
+      final n = r == null ? 0.0 : double.tryParse(r.group(1)!) ?? 0.0;
+      sum += n;
+      cost += n * (c == null ? 1.0 : double.tryParse(c.group(1)!) ?? 1.0);
+    }
+    return (ranks: sum, cost: cost);
+  }
 
   /// FP-84: the skill points the levels gave, as Java's sum of
   /// PCLevelInfo.getSkillPointsGained: each level's SKILLSGAINED as read;
@@ -1496,35 +1546,54 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         : (cost: gm?.skillCostCrossClass ?? 2, classSkill: false);
   }
 
-  /// FP-84: the points the ranks cost, as Java: each CLASSBOUGHT group's
-  /// ranks times its COST, as read; a skill whose ranks the app changed,
-  /// its ranks at the game mode's class or cross-class cost.
+  /// FP-84: the points the ranks cost, as Java: every CLASSBOUGHT group of
+  /// [skillGroupsNow], its RANKS x COST.
   int getSkillPointsSpent() {
     final ranks = _data['skillRanks'];
     if (ranks is! Map) return 0;
-    final groups = _data['skillClassGroups'] as Map? ?? const {};
     var spent = 0.0;
-    ranks.forEach((k, v) {
-      final rank = (v as num?)?.toDouble() ?? 0;
-      if (rank == 0) return;
-      final raws = groups[k] as List?;
-      if (raws != null) {
-        var sum = 0.0, cost = 0.0;
-        for (final raw in raws) {
-          final r = RegExp(r'RANKS:(-?[0-9.]+)').firstMatch(raw.toString());
-          final c = RegExp(r'COST:(-?[0-9.]+)').firstMatch(raw.toString());
-          final n = r == null ? 0.0 : double.tryParse(r.group(1)!) ?? 0.0;
-          sum += n;
-          cost += n * (c == null ? 1.0 : double.tryParse(c.group(1)!) ?? 1.0);
-        }
-        if (sum == rank) {
-          spent += cost;
-          return;
-        }
-      }
-      spent += rank * skillCostFor(k.toString()).cost;
-    });
+    for (final k in ranks.keys) {
+      spent += _groupRanksAndCost(skillGroupsNow(k.toString())).cost;
+    }
     return spent.round();
+  }
+
+  /// FP-84 (review N4): a skill's CLASSBOUGHT groups for its ranks now, as
+  /// Java keeps them: the groups as read; ranks taken off in the app come
+  /// off the last groups; ranks added in the app are one more group at the
+  /// skill's cost now ([skillCostFor]), in the class they were bought in
+  /// (else the first class). Points spent and the save both use these, so a
+  /// saved file reloads with the same points.
+  List<String> skillGroupsNow(String skill) {
+    final rank = ((_data['skillRanks'] as Map?)?[skill] as num?)?.toDouble() ?? 0;
+    if (rank <= 0) return const [];
+    final raws = (_data['skillClassGroups'] as Map?)?[skill] as List? ?? const [];
+    final out = <String>[];
+    var left = rank;
+    for (final raw in raws) {
+      if (left <= 0) break;
+      final r = _groupRanksAndCost([raw]).ranks;
+      if (r <= 0) continue;
+      if (r <= left) {
+        out.add(raw.toString());
+        left -= r;
+      } else {
+        out.add(raw.toString().replaceFirst(
+            RegExp(r'RANKS:-?[0-9.]+'), 'RANKS:${left.toStringAsFixed(1)}'));
+        left = 0;
+      }
+    }
+    if (left > 0) {
+      final levels = _data['classLevels'];
+      final first = levels is List && levels.isNotEmpty && levels.first is Map
+          ? (levels.first as Map)['classKey']?.toString() ?? ''
+          : '';
+      final cls = ((_data['skillClassBought'] as Map?)?[skill] as String?) ?? first;
+      final c = skillCostFor(skill);
+      out.add('CLASSBOUGHT:[CLASS:$cls|RANKS:${left.toStringAsFixed(1)}'
+          '|COST:${c.cost}|CLASSSKILL:${c.classSkill ? 'Y' : 'N'}]');
+    }
+    return out;
   }
 
   /// FP-84: the most ranks a class skill and a cross-class skill can have,

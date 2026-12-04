@@ -192,6 +192,41 @@ void main() {
     expect(c.getSkillPointsRemaining(), 33);
   });
 
+  test("review N4: the points left are Java's stored counters, moved by rank changes in the app", () {
+    // Java keeps SKILLSREMAINING per level and never works it out again, so
+    // a file may save counters 2 below what its ranks cost (DD has 3).
+    final c = PCGCharacterIO.read([
+      for (final l in _pcg)
+        l.startsWith('CLASSABILITIESLEVEL:Rogue=1')
+            ? 'CLASSABILITIESLEVEL:Rogue=1|HITPOINTS:4|SKILLSGAINED:11|SKILLSREMAINING:4'
+            : l,
+    ].join('\n'), dataset: ds)
+      ..restoreFromDataset(ds);
+    expect(c.getSkillPointsSpentAsRead(), 13);
+    expect(c.getSkillPointsRemaining(), 20 + 7 + 4); // as stored, not 46 - 13
+    // Spot's 2 ranks were bought cross-class (2 each) as a Bard; it is a
+    // Rogue class skill, so a rank added now costs 1, and the 2 bought keep
+    // their 4. (Re-pricing all 3 at 1 would give back 1 point instead.)
+    c.setSkillRanks('Spot', 3);
+    expect(c.getSkillPointsRemaining(), 31 - 1);
+    c.setSkillRanks('Tumble', 0); // 2 class ranks back
+    expect(c.getSkillPointsRemaining(), 30 + 2);
+    expect(c.getSkillPointsSpent(), 13 + 1 - 2);
+    // Saved and read back: the same points; the groups bought kept, the
+    // added rank a group of its own; the counters add up to 32.
+    final text = PCGCharacterIO.write(c);
+    final lines = text.split(RegExp(r'\r?\n'));
+    expect(lines.firstWhere((l) => l.startsWith('SKILL:Spot|')),
+        allOf(contains('RANKS:2.0|COST:2|CLASSSKILL:N]'), contains('RANKS:1.0|COST:1|CLASSSKILL:Y]')));
+    expect([
+      for (final l in lines)
+        for (final m in RegExp(r'SKILLSREMAINING:(-?\d+)').allMatches(l)) int.parse(m.group(1)!)
+    ].fold<int>(0, (a, b) => a + b), 32);
+    final back = PCGCharacterIO.read(text, dataset: ds)..restoreFromDataset(ds);
+    expect(back.getSkillPointsRemaining(), 32);
+    expect(back.getSkillPointsSpent(), 12);
+  });
+
   test('a level with no SKILLSGAINED: class points + INT mod, x SKILLMULTIPLIER at level 1', () {
     final c = PCGCharacterIO.read(
         [for (final l in _pcg) if (!l.startsWith('CLASSABILITIESLEVEL') && !l.startsWith('SKILL:')) l].join('\n'),
