@@ -40,6 +40,10 @@ Stoutling\tSIZE:M\tMOVE:Walk,20\tBONUS:STAT|CHA|-2
   'FILE_CLASS': '''
 CLASS:Bard\tHD:6\tTYPE:Base.PC
 ''',
+  'FILE_TEMPLATE': '''
+Spirit\tBONUS:STAT|CHA|4
+Spirit (One)\tVISIBLE:NO
+''',
   'FILE_EQUIP': '''
 Circlet\tTYPE:Headgear\tCOST:10\tWT:1
 Pink Stone\tTYPE:Magic.Wondrous\tCOST:10\tWT:0\tBONUS:STAT|CON|2|TYPE=Enhancement
@@ -190,6 +194,24 @@ void main() {
         contains('|TBACTIVE:N|'));
     expect(out.where((l) => l.startsWith("TEMPBONUS:SPELL=Eagle's Splendor")).single,
         isNot(contains('TBACTIVE')));
+  });
+
+  // The companions' Ghost and the Half Dragon: a template saved with its
+  // chosen template, [NAME:Ghost|CHOSENTEMPLATE:[NAME:...]], is the template
+  // "Ghost" (Java parseTemplateLine: the NAME child); the port took the
+  // whole text as the key and never found the template's bonuses.
+  const spirit = [
+    'TEMPLATESAPPLIED:[NAME:Spirit|CHOSENTEMPLATE:[NAME:Spirit (One)]]',
+    'TEMPLATESAPPLIED:[NAME:Spirit (One)]',
+  ];
+
+  test('a template saved with CHOSENTEMPLATE gives its bonuses', () {
+    expect(sheet(spirit).pcstring('STAT.5'), '17'); // 15 - 2 + 4
+  });
+
+  test('a template line with CHOSENTEMPLATE is written back as read', () {
+    final out = PCGCharacterIO.write(load(spirit)).split(RegExp(r'\r?\n'));
+    expect(out.where((l) => l.startsWith('TEMPLATESAPPLIED:')).toList(), spirit);
   });
 
   test('unequipped from "Equipped", the bonus goes', () {

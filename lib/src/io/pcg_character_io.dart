@@ -235,7 +235,12 @@ class PCGCharacterIO {
     // Templates — one TEMPLATESAPPLIED line per template (Java PCGen format)
     final templates = data['appliedTemplates'] as List? ?? [];
     buf.writeln('# Character Templates');
-    for (final t in templates) buf.writeln('TEMPLATESAPPLIED:[NAME:$t]');
+    // FP-75: a line read with more than its NAME (CHOSENTEMPLATE,
+    // APPLIEDTO, ADD) is written back as read.
+    final templateLines = data['templateLines'] as Map? ?? const {};
+    for (final t in templates) {
+      buf.writeln('TEMPLATESAPPLIED:[${templateLines[t] ?? 'NAME:$t'}]');
+    }
     buf.writeln();
 
     // Region
@@ -1008,12 +1013,55 @@ class PCGCharacterIO {
   }
 
   static void _readTemplates(Map<String, dynamic> data, String value) {
-    // TEMPLATESAPPLIED:[NAME:Human][NAME:Vampire]
-    final regex = RegExp(r'\[NAME:([^\]]+)\]');
-    for (final m in regex.allMatches(value)) {
-      final name = m.group(1)?.trim() ?? '';
-      if (name.isNotEmpty) (data['appliedTemplates'] as List).add(name);
+    // TEMPLATESAPPLIED:[NAME:Human][NAME:Vampire], or with children:
+    // [NAME:Ghost|CHOSENTEMPLATE:[NAME:Ghost (1 Special Attack)]],
+    // [NAME:First Level|APPLIEDTO:...]. FP-75: as Java's PCGTokenizer, each
+    // top-level [...] is one template and its key is the NAME child; the
+    // rest is kept to be written back (the chosen template has a line of
+    // its own). Before, "Ghost|CHOSENTEMPLATE:[NAME:Ghost (1 Special
+    // Attack)" was taken as the key, so Ghost's and Half Dragon's bonuses
+    // were never found.
+    for (final inner in _topLevelBrackets(value)) {
+      final parts = _splitTopLevel(inner, '|');
+      if (parts.isEmpty || !parts.first.toUpperCase().startsWith('NAME:')) continue;
+      final name = parts.first.substring(5).trim();
+      if (name.isEmpty) continue;
+      (data['appliedTemplates'] as List).add(name);
+      if (parts.length > 1) {
+        ((data['templateLines'] ??= <String, String>{}) as Map)[name] = inner;
+      }
     }
+  }
+
+  /// The contents of each top-level [...] in [s] (nested brackets kept).
+  static List<String> _topLevelBrackets(String s) {
+    final out = <String>[];
+    var depth = 0, start = -1;
+    for (var i = 0; i < s.length; i++) {
+      if (s[i] == '[') {
+        if (depth++ == 0) start = i + 1;
+      } else if (s[i] == ']' && depth > 0) {
+        if (--depth == 0) out.add(s.substring(start, i));
+      }
+    }
+    return out;
+  }
+
+  /// [s] split at [sep] outside brackets.
+  static List<String> _splitTopLevel(String s, String sep) {
+    final out = <String>[];
+    var depth = 0, start = 0;
+    for (var i = 0; i < s.length; i++) {
+      final c = s[i];
+      if (c == '[') depth++;
+      if (c == ']' && depth > 0) depth--;
+      if (c == sep && depth == 0) {
+        out.add(s.substring(start, i));
+        start = i + 1;
+      }
+    }
+    out.add(s.substring(start));
+    return out;
   }
 
   static void _readSkill(Map<String, dynamic> data, String value) {
