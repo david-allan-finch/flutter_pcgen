@@ -188,6 +188,16 @@ void main() {
     expect(t.pcstring('STAT.5.NOTEMP'), '13');
   });
 
+  // A Fria file: ability damage, an untyped STR -7, was counted twice (in
+  // the bonus list, then added again after it). Java counts it once.
+  test('an untyped temporary bonus counts once', () {
+    final t = sheet(const [
+      'TEMPBONUS:TEMPLATE=Ability Damaged (Strength)|TBTARGET:PC|TBBONUS:STAT&pipe;STR&pipe;-1*(7)',
+    ]);
+    expect(t.pcstring('STAT.0'), '3'); // 10 - 7
+    expect(t.pcstring('STAT.0.NOTEMP'), '10');
+  });
+
   test('a switched-off temporary bonus is written back with TBACTIVE:N', () {
     final out = PCGCharacterIO.write(load(spells)).split(RegExp(r'\r?\n'));
     expect(out.where((l) => l.startsWith("TEMPBONUS:SPELL=Bull's Strength")).single,

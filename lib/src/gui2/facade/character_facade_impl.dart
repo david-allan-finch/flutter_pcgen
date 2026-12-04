@@ -1245,6 +1245,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// Java CharacterFacadeImpl.getScoreRaceBonus (the Summary's Race column):
   /// the race's own BONUS:STAT plus every stat bonus of type RACIAL. FP-75:
   /// it was every stat bonus (Fria's items showed as +6 +2 +4 +4 +6).
+  @override
   int getScoreRaceBonus(PCStat stat) {
     final key = stat.getKeyName().toUpperCase();
     return (_statRaceBonus[key] ?? 0) + _bonusAcc.totalIntOfType('STAT', key, 'RACIAL');
@@ -1252,6 +1253,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   /// Java getScoreOtherBonus (the Summary's Other column): total minus base
   /// minus the race column.
+  @override
   int getScoreOtherBonus(PCStat stat) =>
       getEffectiveScore(stat) - getScoreBase(stat) - getScoreRaceBonus(stat);
 
@@ -3314,8 +3316,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
     } catch (_) {}
 
-    // Apply active temporary bonuses (spell effects, rage, etc.)
-    _applyTempBonuses();
+    // FP-75: the active temporary bonuses are already in allBonuses (the
+    // pass above); adding them here again counted each twice (an untyped
+    // STR -7 of ability damage gave -14). Java counts each once.
 
     // Apply size modifiers (standard 3.5e/PF table).
     _applySizeModifiers();
@@ -3459,54 +3462,6 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       formula: acAttackBonus.toString(), bonusType: 'Size', stack: BonusStack.normal,
     );
     _bonusAcc.add(hitBonus, acAttackBonus);
-  }
-
-  void _applyTempBonuses() {
-    final tempBonuses = _data['tempBonuses'] as List? ?? [];
-    for (final entry in tempBonuses) {
-      if (entry is! Map) continue;
-      final active = entry['active'] as bool? ?? true;
-      if (!active) continue;
-
-      final bonusList = entry['bonuses'] as List?;
-      if (bonusList != null) {
-        // New grouped structure: one entry per source with a list of sub-bonuses.
-        for (final b in bonusList) {
-          if (b is! Map) continue;
-          final category  = (b['category']  as String? ?? '').toUpperCase();
-          final targets   = (b['targets']   as List?)?.cast<String>()
-                            ?? [(b['target'] as String? ?? '')];
-          final formula   =  b['formula']   as String? ?? '0';
-          final bonusType =  b['bonusType'] as String? ?? '';
-          final value     = _evalTempFormula(formula);
-          if (value == 0) continue;
-          for (final target in targets) {
-            _bonusAcc.add(ParsedBonus(
-              category:  category,
-              targets:   [target.toUpperCase()],
-              formula:   formula,
-              bonusType: bonusType,
-              stack:     BonusStack.normal,
-            ), value);
-          }
-        }
-      } else {
-        // Legacy flat structure (pre-grouped saves).
-        final category  = (entry['category']  as String? ?? 'COMBAT').toUpperCase();
-        final target    = (entry['target']     as String? ?? 'AC').toUpperCase();
-        final formula   = (entry['value']      as String? ?? '0').replaceAll('+', '');
-        final bonusType =  entry['bonusType']  as String? ?? '';
-        final value     = _evalTempFormula(formula);
-        if (value == 0) continue;
-        _bonusAcc.add(ParsedBonus(
-          category:  category,
-          targets:   [target],
-          formula:   formula,
-          bonusType: bonusType,
-          stack:     BonusStack.normal,
-        ), value);
-      }
-    }
   }
 
   double _evalTempFormula(String formula) {
