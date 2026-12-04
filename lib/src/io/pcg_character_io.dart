@@ -286,12 +286,26 @@ class PCGCharacterIO {
     buf.writeln('FEATPOOL:${setting('FEATPOOL')}');
     buf.writeln();
     buf.writeln('# Character Abilities');
+    // Java PCGVer2Creator.appendAbilityLines: one group per pool category
+    // (the ability category it was chosen in, e.g. "Combat Feat"), sorted
+    // by key, each followed by its USERPOOL line; CATEGORY: is the
+    // ability's own category (e.g. FEAT). The port keeps a selection under
+    // its own category, and its pool in abilityPools when the two differ
+    // (FP-50; before, the pool was written as the category).
+    final abilityPools = data['abilityPools'] as Map? ?? const {};
+    final byPool = <String, List<(String, String)>>{};
     for (final catEntry in selectedAbilities.entries) {
       final category = catEntry.key as String;
       final keys = catEntry.value;
       if (keys is! List) continue;
       for (final stored in keys) {
         final s = stored.toString();
+        final pool = abilityPools['$category|$s'] as String? ?? category;
+        byPool.putIfAbsent(pool, () => []).add((category, s));
+      }
+    }
+    for (final pool in byPool.keys.toList()..sort()) {
+      for (final (category, s) in byPool[pool]!) {
         final sep = s.indexOf('|');
         final abilKey   = sep > 0 ? s.substring(0, sep) : s;
         final appliedTo = sep > 0 ? s.substring(sep + 1) : '';
@@ -299,10 +313,10 @@ class PCGCharacterIO {
         final abilType = abilityTypes[abilKey] as String? ?? '';
         final abilDesc = abilityDescs[abilKey] as String? ?? '';
         final typePart = abilType.isNotEmpty ? '|TYPE:$abilType' : '|TYPE:';
-        buf.writeln('ABILITY:$category|TYPE:NORMAL|CATEGORY:$category'
+        buf.writeln('ABILITY:$pool|TYPE:NORMAL|CATEGORY:$category'
             '|KEY:$abilKey$appliedToPart$typePart|DESC:$abilDesc');
       }
-      buf.writeln('USERPOOL:$category|POOLPOINTS:0.0');
+      buf.writeln('USERPOOL:$pool|POOLPOINTS:0.0');
     }
     buf.writeln();
 
@@ -1024,7 +1038,10 @@ class PCGCharacterIO {
     final parts = value.split('|');
     if (parts.isEmpty) return;
 
-    String category   = parts[0].trim();
+    // The first part is the pool category (the category it was chosen in);
+    // CATEGORY: is the ability's own category, which it is kept under.
+    final pool        = parts[0].trim();
+    String category   = pool;
     String abilityKey = '';
     String appliedTo  = '';
     String abilType   = '';
@@ -1049,6 +1066,11 @@ class PCGCharacterIO {
     final abilities = data['selectedAbilities'] as Map;
     final list = (abilities[category] ??= <String>[]) as List;
     if (!list.contains(storeKey)) list.add(storeKey);
+    // The pool, when it is not the ability's own category, so it is written
+    // back (FP-50: `ABILITY:Combat Feat|...|CATEGORY:FEAT` came back as FEAT).
+    if (pool != category) {
+      ((data['abilityPools'] ??= <String, String>{}) as Map)['$category|$storeKey'] = pool;
+    }
 
     // Preserve TYPE and DESC for round-trip
     if (abilType.isNotEmpty) (data['abilityTypes'] as Map)[abilityKey] = abilType;
