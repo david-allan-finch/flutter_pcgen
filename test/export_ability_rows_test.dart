@@ -19,6 +19,7 @@ import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/ability_category.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/pc_template.dart';
 import 'package:flutter_pcgen/src/core/system/migration_rule.dart';
 import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
@@ -144,5 +145,33 @@ void main() {
         'Trap Spotter');
     expect(AbilityMigration.getNewAbilityKey('FEAT', 'Trap Spotter', [6, 1, 3], 'FP70Test').key, 'Trap Spotter');
     expect(rows(sheet(version: '6.08.00'), 'ABILITY.Special Ability.VISIBLE', visSA), isNot(contains('Trap Spotter')));
+  });
+
+  test('templates: visible on export, by key, output names; COUNT[TEMPLATES] counts them', () {
+    PCTemplate tp(String name, {String? visible, String? outputName}) {
+      final t = PCTemplate()..setName(name);
+      if (visible != null) t.putObject(CDOMObjectKey.getConstant<String>('VISIBLE'), visible);
+      if (outputName != null) t.putString(StringKey.outputName, outputName);
+      return t;
+    }
+    final ds = DataSet()
+      ..addTemplate(tp('Test-b'))
+      ..addTemplate(tp('TEST-a', outputName: '[NAME] Shown'))
+      ..addTemplate(tp('Halfling', visible: 'NO'))
+      ..addTemplate(tp('Chosen'));
+    final c = PCGCharacterIO.read([
+      'PCGVERSION:2.0', 'CHARACTERNAME:T',
+      'TEMPLATESAPPLIED:[NAME:Test-b]',
+      'TEMPLATESAPPLIED:[NAME:Halfling]',
+      'TEMPLATESAPPLIED:[NAME:Chosen|CHOSENTEMPLATE:[NAME:Test-b]]',
+      'TEMPLATESAPPLIED:[NAME:TEST-a]',
+      'TEMPLATESAPPLIED:[NAME:Missing]',
+    ].join('\n'), dataset: ds)..restoreFromDataset(ds);
+    final t = PcgenTokenContext(c, ds);
+    expect(t.pcvar('COUNT[TEMPLATES]'), 3, reason: 'not Halfling (VISIBLE NO), not Missing');
+    expect(t.pcstring('TEMPLATELIST'), 'Chosen, TEST-a Shown, Test-b', reason: 'by key, case first');
+    expect(t.pcstring('TEMPLATE.0.NAME'), 'Chosen');
+    expect(t.pcstring('TEMPLATE.1'), 'TEST-a Shown');
+    expect(t.pcstring('TEMPLATE.3.NAME'), '');
   });
 }

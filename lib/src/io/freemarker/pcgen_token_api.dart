@@ -17,6 +17,7 @@ import 'package:flutter_pcgen/src/io/equip_sets.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
+import 'package:flutter_pcgen/src/core/pc_template.dart';
 import 'package:flutter_pcgen/src/core/skill.dart';
 import 'package:flutter_pcgen/src/rules/parsed_choose.dart';
 import 'package:flutter_pcgen/src/io/migration/ability_migration.dart';
@@ -363,7 +364,9 @@ class PcgenTokenContext extends FtlContext {
 
       case 'DOMAIN':      return _domain(parts);
       case 'TEMPLATE':    return _template(parts);
-      case 'TEMPLATELIST':return _pc.getAppliedTemplateKeys().join(', ');
+      case 'TEMPLATELIST':return _dataset is DataSet
+                              ? [for (final t in _templateRows()) _templateOutputName(t)].join(', ')
+                              : _pc.getAppliedTemplateKeys().join(', ');
 
       case 'SPELLLISTCLASS':    return _spellClass(parts);
       case 'SPELLLISTCLASSTYPE':return _spellClassType(parts);
@@ -1713,7 +1716,49 @@ class PcgenTokenContext extends FtlContext {
     return domains[idx];
   }
 
+  /// FP-70: Java's CharacterDisplay.getOutputVisibleTemplateList: the
+  /// character's templates (TEMPLATESAPPLIED, by key; a chosen template's
+  /// "|CHOSENTEMPLATE:..." is not part of its key) that the data set has,
+  /// visible on export (VISIBLE YES or EXPORT), once each, sorted by key
+  /// (String.compareTo, case first). COUNT[TEMPLATES] counts them too.
+  List<PCTemplate> _templateRows() {
+    final ds = _dataset;
+    if (ds is! DataSet) return const [];
+    final byKey = <String, PCTemplate>{};
+    for (final raw in _pc.getAppliedTemplateKeys()) {
+      final sep = raw.indexOf('|');
+      final key = (sep >= 0 ? raw.substring(0, sep) : raw).trim().toLowerCase();
+      final t = ds.templates.where((t) => t.getKeyName().toLowerCase() == key).firstOrNull;
+      if (t == null) continue;
+      final v = t.getObject(CDOMObjectKey.getConstant<String>('VISIBLE'));
+      if (v == 'NO' || v == 'DISPLAY') continue;
+      byKey[t.getKeyName()] = t;
+    }
+    return byKey.values.toList()..sort((a, b) => a.getKeyName().compareTo(b.getKeyName()));
+  }
+
+  /// Java OutputNameFormatting.getOutputName for a template.
+  String _templateOutputName(PCTemplate t) {
+    final display = t.getDisplayName();
+    var out = t.getString(StringKey.outputName);
+    if (out == null) return display;
+    if (out.toUpperCase() == '[BASE]' && display.contains('(')) {
+      out = display.substring(0, display.indexOf('(')).trim();
+    }
+    return out.contains('[NAME]') ? out.replaceAll('[NAME]', _preFormattedOutputName(display)) : out;
+  }
+
   String _template(List<String> parts) {
+    if (_dataset is DataSet && parts.length >= 2) {
+      // TEMPLATE.n[.NAME|.OUTPUTNAME]: the output name (Java TemplateToken);
+      // the other fields (STRMOD, CR, DR, FEAT, SA, SR, BONUSLIST) the port
+      // does not work out yet: empty, where before they repeated the key.
+      final rows = _templateRows();
+      final idx = int.tryParse(parts[1]);
+      if (idx == null || idx < 0 || idx >= rows.length) return '';
+      final field = parts.length > 2 ? parts[2] : 'NAME';
+      return field == 'NAME' || field == 'OUTPUTNAME' ? _templateOutputName(rows[idx]) : '';
+    }
     final tmpl = _pc.getAppliedTemplateKeys();
     if (parts.length < 2) return tmpl.join(', ');
     final idx = int.tryParse(parts[1]);
@@ -2698,7 +2743,9 @@ class PcgenTokenContext extends FtlContext {
           (g['type'] as String? ?? '').toLowerCase().contains(type)).length;
     }
     if (w == 'DOMAINS') return _pc.getSelectedDomainKeys().length;
-    if (w == 'TEMPLATES') return _pc.getAppliedTemplateKeys().length;
+    if (w == 'TEMPLATES') {
+      return _dataset is DataSet ? _templateRows().length : _pc.getAppliedTemplateKeys().length;
+    }
     if (w == 'GEAR' || w == 'EQUIP') {
       return (_data('gear') as List? ?? []).length;
     }
