@@ -367,4 +367,60 @@ void main() {
     expect(identical(a, b), isTrue, reason: 'the cached set is reused, not loaded again');
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets("the frame matches with the file's own VERSION: an old key is "
+      'migrated for a file before MAXVER, and not for one after it (ac-check 3)',
+      (tester) async {
+    // A test rule: "Old Book" became "New Book" after PCGen 6.06.00.
+    addTearDown(SystemCollections.clearMigrationRuleMap);
+    MigrationLoader()
+      ..setGameMode(_mode)
+      ..parseLine(null, 'SOURCE:Old Book\tMAXVER:6.06.00\tNEWKEY:New Book',
+          Uri.parse('file:///migration.lst'));
+    final newBook = campaign('New Book');
+    Globals.addCampaign(newBook);
+    late File before, after;
+    await tester.runAsync(() async {
+      final base = CharacterFileIO.saveText(character(['X'], await load([newBook])))
+          .replaceFirst(RegExp(r'^CAMPAIGN:.*$', multiLine: true), 'CAMPAIGN:Old Book');
+      String withVersion(String v) =>
+          base.replaceFirst(RegExp(r'^VERSION:.*$', multiLine: true), 'VERSION:$v');
+      expect(RegExp(r'^VERSION:', multiLine: true).hasMatch(base), isTrue);
+      before = File(p.join(tmp.path, 'Before.pcgft'))..writeAsStringSync(withVersion('6.04.00'));
+      after = File(p.join(tmp.path, 'After.pcgft'))..writeAsStringSync(withVersion('6.08.00'));
+    });
+    CharacterManager.getCharacters().clearContents();
+    addTearDown(() => CharacterManager.getCharacters().clearContents());
+    tester.view.physicalSize = const Size(1600, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final key = GlobalKey<PCGenFrameState>();
+    await tester.pumpWidget(MaterialApp(home: PCGenFrame(UIContext(), key: key)));
+    final frame = key.currentState!;
+    await tester.pump(const Duration(milliseconds: 400));
+    tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+    await tester.pump(const Duration(milliseconds: 500));
+    final missing = find.byKey(const Key('missing_sources_dialog'));
+
+    // Written by 6.04.00: the rule applies, New Book is loaded, nothing missing.
+    final h1 = PCGCharacterIO.peekHeader(before.readAsStringSync());
+    expect(h1['pcgenVersion'], '6.04.00');
+    await tester.runAsync(() => frame.openCharacterForTest(before.path, h1));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(missing, findsNothing, reason: 'Old Book was found as New Book');
+    final c1 = currentCharacter.value as CharacterFacadeImpl;
+    expect(c1.dataSet?.campaigns.map((c) => c.getKeyName()), ['New Book']);
+
+    // Written by 6.08.00: the rule does not apply, so Old Book is missing.
+    // (Without the file's VERSION the frame would use 0.0.0 and migrate it.)
+    final h2 = PCGCharacterIO.peekHeader(after.readAsStringSync());
+    await tester.runAsync(() => frame.openCharacterForTest(after.path, h2));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(missing, findsOneWidget, reason: "a 6.08.00 file's Old Book is not migrated");
+    expect(find.descendant(of: missing, matching: find.textContaining('Old Book')), findsOneWidget);
+    await tester.tap(find.descendant(of: missing, matching: find.text('OK')));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpWidget(const SizedBox());
+  });
 }
