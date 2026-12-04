@@ -345,7 +345,12 @@ class PcgenTokenContext extends FtlContext {
         return _pc.getEquippedItems().toString();
       case 'INITIATIVEMOD':
       case 'INITIATIVE':  return _signed(_pc.getInitiative());
-      case 'INITIATIVEBONUS': return _signed(_pc.getInitiative() - _pc.getStatModByAbb('DEX'));
+      // FP-65 B: as Java's InitiativeBonusToken and InitiativeMiscToken (no
+      // INITIATIVEBONUS code control): the initiative less INITCOMP. Before,
+      // less the DEX modifier, and INITIATIVEMISC was not known.
+      case 'INITIATIVEBONUS':
+      case 'INITIATIVEMISC':
+        return _signed(_pc.getInitiative() - _pc.getVariable('INITCOMP').toInt());
       case 'BAB':         return _pc.getBAB();
 
       case 'CLASS':       return _cls(parts);

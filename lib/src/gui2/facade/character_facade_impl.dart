@@ -686,13 +686,16 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   @override
   int getInitiative() {
-    final dexMod = _statModByAbb('DEX');
+    // FP-65 B: as Java's InitiativeFacet.getInitiative, BONUS:COMBAT|
+    // Initiative plus the variable INITCOMP, and nothing else. DEX comes in
+    // through the data: the Dexterity stat has `DEFINE:INITCOMP|0` and
+    // `BONUS:VAR|INITCOMP|DEX` (3.5e, 3e, Pathfinder and others). Before,
+    // the port added the DEX modifier as well, so once the stats' bonuses
+    // counted (FP-64), DEX counted twice.
     // Review D3: INITCOMP is a variable (DEFINE plus BONUS:VAR, the bonus
-    // only when it is defined, as Java getVariable); before, the VAR bonuses
-    // were totalled whether or not anything DEFINEd it.
-    final miscInit = _bonusAcc.totalInt('COMBAT', 'INITIATIVE') +
-                     getVariable('INITCOMP').toInt();
-    return dexMod + miscInit;
+    // only when it is defined, as Java getVariable).
+    return _bonusAcc.totalInt('COMBAT', 'INITIATIVE') +
+        getVariable('INITCOMP').toInt();
   }
 
   // ---- AC -----------------------------------------------------------------
@@ -2690,17 +2693,30 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // SIZE formula reads a variable, BONUS:SIZEMOD), and the passes on the
     // size (PRESIZE grants, the AC and attack size bonus). Work the size out
     // after the passes and run them again while it changes (at most 3).
+    // FP-65 B: the same for the stat totals the formulas read.
     _sizeNow ??= _raceSizeLetter();
     _sizeBase ??= _raceSizeLetter();
     for (var sizePass = 0; sizePass < 3; sizePass++) {
       _rebuildBonusPasses(dataset);
       if (dataset is! DataSet) return;
       final size = workOutSize(dataset);
-      if (size.base == _sizeBase && size.current == _sizeNow) return;
+      final totals = {
+        for (final st in dataset.stats) st.getKeyName().toUpperCase(): getEffectiveScore(st),
+      };
+      final used = _statTotalsUsed;
+      final same = size.base == _sizeBase && size.current == _sizeNow &&
+          used != null && used.length == totals.length &&
+          totals.entries.every((e) => used[e.key] == e.value);
       _sizeBase = size.base;
       _sizeNow = size.current;
+      _statTotalsUsed = totals;
+      if (same) return;
     }
   }
+
+  /// The stat totals (by key, upper case) the last bonus pass's formulas
+  /// read (FP-65 B); null before the first pass, which reads the base scores.
+  Map<String, int>? _statTotalsUsed;
 
   void _rebuildBonusPasses(dynamic dataset) {
     _rebuildBonusesFrom(dataset, null);
@@ -2889,15 +2905,39 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // (What a chosen ability grants, e.g. a chosen subrace's traits, is in
     // the granted walk above.)
 
-    // Applied templates
+    // FP-65 step B: the other objects the character has, as Java's
+    // getBonusContainerList (CDOMObjectConsolidationFacet). Before, only the
+    // applied templates, and no alignment, deity or domain bonus counted.
+    // - Every template the character has, each once: the applied ones and
+    //   those granted by TEMPLATE: on the race, an ability, a class level or
+    //   another template, and a template's HD:/LEVEL: templates (the grant
+    //   walk's list, FP-90 F1; before the first walk, the applied list).
+    // - The alignment, the deity and the chosen domains.
+    // - The game mode's stats and checks: their BONUS:VAR only for now (the
+    //   Dexterity line's `BONUS:VAR|INITCOMP|DEX`, which initiative reads, as
+    //   Java). Their other bonuses (AC 10 and DEX, to-hit, damage, HP, skill
+    //   points) the port still builds itself; counting them too would count
+    //   those twice.
     final appliedTemplateKeys = _data['appliedTemplates'] as List? ?? [];
-    try {
-      final templates = (dataset as dynamic).templates as List? ?? [];
-      for (final tpl in templates) {
-        final key = (tpl as dynamic).getKeyName() as String? ?? '';
-        if (appliedTemplateKeys.contains(key)) collect(tpl);
+    final bonusTemplates = Set<PCTemplate>.identity();
+    if (dataset is DataSet) {
+      bonusTemplates.addAll(_walkedTemplates ?? const <PCTemplate>[]);
+      for (final tpl in dataset.templates) {
+        if (appliedTemplateKeys.contains(tpl.getKeyName())) bonusTemplates.add(tpl);
       }
-    } catch (_) {}
+      bonusTemplates.forEach(collect);
+      collect(_alignmentRef.get());
+      collect(_deityRef.get());
+      final domains = {for (final k in getSelectedDomainKeys()) k.toLowerCase()};
+      for (final d in dataset.domains) {
+        if (domains.contains(d.getKeyName().toLowerCase())) collect(d);
+      }
+      for (final o in <CDOMObject>[...dataset.stats, ...dataset.checks]) {
+        for (final b in o.getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'))) {
+          if (b.category == 'VAR') allBonuses.add(b);
+        }
+      }
+    }
 
     // Equipped items + their EQMOD bonuses. FP-75: one pass per equipped
     // item of the character (two of the same base item both count, as in
@@ -3115,6 +3155,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       final score = (scoreMap[keyN] as num?)?.toInt() ?? 10;
       statScores[abb] = score;
     }
+    // FP-65 B: a formula's STR, DEX, ... is the stat's total, as Java's
+    // (StatCalcFacet: base plus BONUS:STAT), taken from the last pass;
+    // rebuildBonuses runs the passes again while the totals change. Before,
+    // the base score, so Starfinder's `BONUS:VAR|INITCOMP|DEX` on a Ysoki
+    // gave +1 where Java's DEX is +5.
+    _statTotalsUsed?.forEach((abb, total) => statScores[abb] = total);
     final statMods = statScores.map((k, v) => MapEntry(k, ((v - 10) / 2).floor()));
 
     // Java PlayerCharacter.getVariable adds the BONUS:VAR total to a
