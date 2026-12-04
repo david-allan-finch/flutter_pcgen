@@ -2855,7 +2855,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// ([getShownGrantedAbilities]), each range worked out ("Darkvision
   /// (DarkvisionRange)" gives "Darkvision (60')"), the longest range kept per
   /// kind, and a kind with no range by its name alone (Java Vision.toString).
-  List<String> getVisionTypes() => [for (final v in getVisionList()) _visionText(v)];
+  List<String> getVisionTypes({Iterable<Ability>? granted}) =>
+      [for (final v in getVisionList(granted: granted)) _visionText(v)];
 
   static String _visionText(({String type, int distance}) v) =>
       v.distance > 0 ? "${v.type} (${v.distance}')" : v.type;
@@ -2865,7 +2866,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// ([getShownGrantedAbilities]), the longest range per kind, sorted as
   /// Java's `TreeSet<Vision>` (by Vision.toString). BONUS:VISION is not added
   /// yet. The export's VISION token writes these with the game mode's unit.
-  List<({String type, int distance})> getVisionList() {
+  List<({String type, int distance})> getVisionList({Iterable<Ability>? granted}) {
     final raw = <String>[];
     List<String> visionOf(Object o) {
       try {
@@ -2885,7 +2886,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         if (applied.contains(t.getKeyName().toLowerCase())) raw.addAll(visionOf(t));
       }
     }
-    for (final a in getShownGrantedAbilities()) {
+    // FP-65 D2 review F1: [granted] in place of the shown list when the PRE
+    // context is made inside the walk (the shown list would walk again).
+    for (final a in granted ?? getShownGrantedAbilities()) {
       raw.addAll(visionOf(a));
     }
     // FP-68: and the chosen abilities' (Java: every object the character has).
@@ -3957,7 +3960,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         ..addAll(statTerms);
       setClassLevelVars();
       final varPreCtx = dataset is DataSet
-          ? _grantCtxWith(dataset, grantedByCat, full: true,
+          ? _grantCtxWith(dataset, grantedByCat, full: true, grantedAbilities: grantedList,
               variables: {
                 ...clVars,
                 for (final e in lastRound.entries) e.key.toUpperCase(): e.value,
@@ -4471,7 +4474,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         if (t.startsWith('PRE') || t.startsWith('!PRE')) {
           final pre = ParsedPrereq.parse(t);
           if (pre == null) continue;
-          if (ctx == null || !judgePre(pre, ctx)) passes = false; // FP-65 D2: every kind
+          if (ctx == null || !judgePre(pre, ctx, _operand())) passes = false; // FP-65 D2: every kind
         } else {
           vars.add(t);
         }
@@ -4667,7 +4670,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// kind (FP-65 D2; before, one of a kind not judged left the SAB out).
   bool _saQualifies(SpecialAbility sa, PrereqContext ctx) {
     for (final pre in sa.getSafeListFor(ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ'))) {
-      if (!judgePre(pre, ctx)) return false;
+      if (!judgePre(pre, ctx, _operand())) return false;
     }
     return true;
   }
@@ -4808,7 +4811,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     for (final b in t.getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'))) {
       if (b.category.toUpperCase() != 'STAT') continue;
       if (!b.targets.any((x) => x.toUpperCase() == statKey.toUpperCase())) continue;
-      if (ctx != null && !b.prereqs.every((p) => judgePre(p, ctx))) continue;
+      if (ctx != null && !b.prereqs.every((p) => judgePre(p, ctx, _operand()))) continue;
       try {
         total += b.evaluate(_buildFormulaCtx());
       } catch (_) {}
@@ -5540,7 +5543,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       final own = (skill as dynamic).getSafeListFor(
           ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ')) as List;
       for (final pre in own) {
-        if (pre is ParsedPrereq && !judgePre(pre, ctx)) return false;
+        if (pre is ParsedPrereq && !judgePre(pre, ctx, _operand())) return false;
       }
     } catch (_) {}
     return true;
@@ -5571,6 +5574,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return ctx;
   }
 
+  /// FP-65 D2 review N1: the formula PREVAR operands of SABs, skills,
+  /// aspects and template stat bonuses are worked out, as the grant walk's.
+  double? Function(String) _operand() {
+    final fctx = _buildFormulaCtx();
+    return (o) => FormulaEvaluator.tryEvaluate(o, fctx);
+  }
+
   /// Bumped by each bonus pass, so [_grantPrereqCtx] is made again.
   int _passGen = 0;
 
@@ -5581,14 +5591,18 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       (byCat[a.getCategory()] ??= <String>{}).add(a.getKeyName());
     }
     return _grantCtxWith(ds, byCat,
-        variables: _variablesUpper(), knownSpellNamesLower: _knownSpellNamesLower, full: true);
+        variables: _variablesUpper(), knownSpellNamesLower: _knownSpellNamesLower, full: true,
+        grantedAbilities: granted);
   }
 
   PrereqContext _grantCtxWith(DataSet dataset, Map<String, Set<String>> granted,
       {Map<String, double> variables = const {}, Set<String>? knownSpellNamesLower,
-      Map<String, int> statScores = const {}, bool full = false}) {
+      Map<String, int> statScores = const {}, bool full = false,
+      Iterable<Ability>? grantedAbilities}) {
     // FP-65 D2: [full] gives the stat totals, deity, domains, templates and
-    // languages as well, for every PRE kind.
+    // languages as well, for every PRE kind; review F1: and the vision (from
+    // [grantedAbilities], else the last pass's list), the class skills and
+    // the race's and templates' types (PRETYPE, PRERACETYPE).
     if (full && statScores.isEmpty) {
       statScores = {for (final st in dataset.stats) st.getAbb().toUpperCase(): getEffectiveScore(st)};
     }
@@ -5633,7 +5647,41 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
             }.toList()
           : const [],
       languageNames: full ? [for (final l in (_data['languageKeys'] as List?) ?? const []) bareKey(l)] : const [],
+      visionTypes: full
+          ? getVisionTypes(granted: grantedAbilities ?? _shownGrantedCache ?? _bonusGrantedAbilities)
+          : const [],
+      classSkillNames: full ? classSkillNames : const [],
+      objectTypes: full ? _characterTypes(dataset) : const [],
     );
+  }
+
+  /// FP-65 D2 review F1: the types a character PRE reads. PRETYPE (Java
+  /// PreTypeTester.getTypes): the race's TYPE string (its types joined by
+  /// '.', "Humanoid" with no race) and each template's; PRERACETYPE: the
+  /// race's `RACETYPE:x` entries.
+  List<String> _characterTypes(DataSet ds) {
+    String joined(Object o) {
+      try {
+        return [
+          for (final t in (o as dynamic).getSafeListFor(ListKey.getConstant<String>('TYPE')) as List)
+            if (!t.toString().toUpperCase().startsWith('RACETYPE:') &&
+                !t.toString().toUpperCase().startsWith('RACESUBTYPE:'))
+              t.toString(),
+        ].join('.');
+      } catch (_) {
+        return '';
+      }
+    }
+    final race = _raceRef.get();
+    String bare(String k) => (k.contains('|') ? k.substring(0, k.indexOf('|')) : k).trim();
+    final applied = {for (final k in getAppliedTemplateKeys()) bare(k).toLowerCase()};
+    return [
+      race == null ? 'Humanoid' : joined(race),
+      for (final t in _walkedTemplates ?? [for (final t in ds.templates) if (applied.contains(t.getKeyName().toLowerCase())) t])
+        joined(t),
+      for (final t in _raceTypes(ds))
+        if (t.toUpperCase().startsWith('RACETYPE:')) t,
+    ];
   }
 
   /// The race's TYPE list (FP-64, for PRERACE), with each applied template's
@@ -5710,8 +5758,10 @@ class _SimplePrereqCtxFacade implements PrereqContext {
   @override final String alignmentKey;
   @override final String raceKey;
   @override final int totalLevel;
-  @override final List<String> objectTypes = const [];
-  @override final List<String> classSkillNames = const [];
+  // FP-65 D2 review F1: given by the full context (PRETYPE, PRERACETYPE,
+  // PRECSKILL); empty before, so those kinds always failed once judged.
+  @override final List<String> objectTypes;
+  @override final List<String> classSkillNames;
   final Map<String, int> _statMods;
   final Map<String, int> _statScores;
   final Map<String, List<String>> _selectedAbilities;
@@ -5773,6 +5823,9 @@ class _SimplePrereqCtxFacade implements PrereqContext {
     this.domainKeys = const [],
     this.templateKeys = const [],
     this.languageNames = const [],
+    this.visionTypes = const [],
+    this.classSkillNames = const [],
+    this.objectTypes = const [],
   })  : _statMods = statMods,
         _statScores = statScores,
         _selectedAbilities = selectedAbilities,
@@ -5821,7 +5874,7 @@ class _SimplePrereqCtxFacade implements PrereqContext {
   @override final String deityKey;
   @override final List<String> domainKeys;
   @override final List<String> languageNames;
-  @override List<String> get visionTypes => const [];
+  @override final List<String> visionTypes;
   @override final List<String> templateKeys;
   @override List<String> get weaponProficiencies => const [];
   /// The current size (FP-90, as Java's SizeFacet; FP-79 took the base

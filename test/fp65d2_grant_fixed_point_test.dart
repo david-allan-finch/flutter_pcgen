@@ -46,9 +46,18 @@ Devout\tCATEGORY:Special Ability
 Seer\tCATEGORY:Special Ability\tDEFINE:SightRange|0\tBONUS:VAR|SightRange|2
 Far Sight\tCATEGORY:Special Ability\tBONUS:VAR|SightRange|3
 Flicker\tCATEGORY:Special Ability\tDEFINE:FlickerOn|0\tBONUS:VAR|FlickerOn|1
+Night Sight\tCATEGORY:Special Ability
+Far Night\tCATEGORY:Special Ability
+Any Night\tCATEGORY:Special Ability
+Climber\tCATEGORY:Special Ability
+Typed\tCATEGORY:Special Ability
+Mistyped\tCATEGORY:Special Ability
 ''',
   'FILE_CLASS': '''
-CLASS:Fighter\tHD:10\tTYPE:Base.PC
+CLASS:Fighter\tHD:10\tTYPE:Base.PC\tCSKILL:Climb
+''',
+  'FILE_SKILL': '''
+Climb\tKEYSTAT:STR
 ''',
   'FILE_TEMPLATE': '''
 Marked Blood\tVISIBLE:YES
@@ -58,6 +67,7 @@ Flickering\tVISIBLE:YES\tABILITY:Special Ability|AUTOMATIC|Flicker|!PREVARGTEQ:F
 Sun God\tALIGN:LG
 ''',
   'FILE_RACE': '''
+Nightfolk\tSIZE:M\tMOVE:Walk,30\tTYPE:Humanoid\tVISION:Darkvision (60')\tABILITY:Special Ability|AUTOMATIC|Night Sight|PREVISION:1,Darkvision=60\tABILITY:Special Ability|AUTOMATIC|Far Night|PREVISION:1,Darkvision=90\tABILITY:Special Ability|AUTOMATIC|Any Night|PREVISION:1,Darkvision=ANY\tABILITY:Special Ability|AUTOMATIC|Climber|PRECSKILL:1,Climb\tABILITY:Special Ability|AUTOMATIC|Typed|PRETYPE:1,Humanoid\tABILITY:Special Ability|AUTOMATIC|Mistyped|PRETYPE:1,Undead
 Plainfolk\tSIZE:M\tMOVE:Walk,30\tABILITY:Special Ability|AUTOMATIC|Drilled|PRECLASS:1,Fighter=1\tABILITY:Special Ability|AUTOMATIC|Mighty|PRESTAT:1,STR=16\tABILITY:Special Ability|AUTOMATIC|Marked|PRETEMPLATE:1,Marked Blood\tABILITY:Special Ability|AUTOMATIC|Devout|PREDEITY:1,Sun God\tABILITY:Special Ability|AUTOMATIC|Seer\tABILITY:Special Ability|AUTOMATIC|Far Sight|PREVARGTEQ:SightRange,2
 ''',
 };
@@ -88,14 +98,15 @@ void main() {
     } on FileSystemException {/* a load may still hold a file */}
   });
 
-  CharacterFacadeImpl make({int fighter = 0, int str = 10, List<String> templates = const [], bool deity = false}) {
+  CharacterFacadeImpl make(
+      {int fighter = 0, int str = 10, List<String> templates = const [], bool deity = false, String race = 'Plainfolk'}) {
     final c = CharacterManager.createNewCharacter(null, ds) as CharacterFacadeImpl
       ..restoreFromDataset(ds);
     addTearDown(() => CharacterManager.closeCharacter(c));
     if (fighter > 0) {
       c.addCharacterLevels(List<PCClass>.filled(fighter, ds.classes.firstWhere((x) => x.getKeyName() == 'Fighter')));
     }
-    c.setRace(ds.findRace('Plainfolk')!);
+    c.setRace(ds.findRace(race)!);
     c.setScoreBase(ds.stats.first, str);
     for (final t in templates) {
       c.applyTemplateKey(t);
@@ -137,5 +148,22 @@ void main() {
     final c = make(templates: ['Flickering']);
     expect(c.grantRounds, CharacterFacadeImpl.maxGrantRounds);
     expect(make().grantRounds, lessThan(CharacterFacadeImpl.maxGrantRounds));
+  });
+
+  // Review F1: kinds the full context gave empty lists for, so they always
+  // failed once D2 judged them.
+  test('PREVISION on a grant is judged on the vision and its range, as Java', () {
+    final g = granted(make(race: 'Nightfolk'));
+    expect(g, containsAll(['Night Sight', 'Any Night']));
+    expect(g, isNot(contains('Far Night')), reason: 'Darkvision 60 < 90');
+    expect(granted(make()), isNot(contains('Any Night')));
+  });
+
+  test('PRECSKILL and PRETYPE on a grant are judged', () {
+    expect(granted(make(race: 'Nightfolk')), isNot(contains('Climber')), reason: 'no class: no class skill');
+    final f = granted(make(race: 'Nightfolk', fighter: 1));
+    expect(f, contains('Climber'), reason: "Climb is a Fighter's class skill");
+    expect(f, contains('Typed'));
+    expect(f, isNot(contains('Mistyped')));
   });
 }

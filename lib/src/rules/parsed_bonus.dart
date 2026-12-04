@@ -470,10 +470,25 @@ class ParsedPrereq {
     if (parts.length < 2) return true;
     final needed = int.tryParse(parts[0].trim()) ?? 1;
     int met = 0;
-    final visions = ctx.visionTypes.map((v) => v.toLowerCase()).toList();
+    // FP-65 D2 review F1, as Java's PreVisionTester: each entry is
+    // `Type=Range`; the character's vision of that type (name, case ignored)
+    // passes for ANY, or when its range is at least Range. The context gives
+    // "Type" or "Type (N')".
+    final have = <String, int>{};
+    for (final v in ctx.visionTypes) {
+      final m = RegExp(r"^(.*?)\s*\((\d+)").firstMatch(v);
+      final type = (m == null ? v : m.group(1)!).trim().toLowerCase();
+      final dist = m == null ? 0 : int.parse(m.group(2)!);
+      have[type] = (have[type] ?? 0) > dist ? have[type]! : dist;
+    }
     for (int i = 1; i < parts.length; i++) {
-      final vt = parts[i].trim().toLowerCase().replaceAll(RegExp(r'\s*\(.*\)'), '');
-      if (visions.any((v) => v.startsWith(vt))) met++;
+      final entry = parts[i].trim();
+      final eq = entry.indexOf('=');
+      final vt = (eq < 0 ? entry : entry.substring(0, eq)).trim().toLowerCase();
+      final range = eq < 0 ? 'ANY' : entry.substring(eq + 1).trim().toUpperCase();
+      final dist = have[vt];
+      if (dist == null) continue;
+      if (range == 'ANY' || dist >= (int.tryParse(range) ?? 0)) met++;
     }
     return met >= needed;
   }
