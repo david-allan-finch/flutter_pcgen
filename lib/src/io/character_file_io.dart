@@ -5,6 +5,7 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 import 'package:flutter_pcgen/src/core/data_set.dart';
@@ -14,7 +15,13 @@ import 'package:flutter_pcgen/src/io/character_saver.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 
 class CharacterFileIO {
+  /// Tests set this to a temp folder, so no test lists or writes the real
+  /// characters folder.
+  @visibleForTesting
+  static String? charDirForTest;
+
   static Future<Directory> _getCharDir() async {
+    if (charDirForTest != null) return Directory(charDirForTest!);
     final docs = await getApplicationDocumentsDirectory();
     final dir = Directory(p.join(docs.path, 'PCGen', 'characters'));
     if (!dir.existsSync()) dir.createSync(recursive: true);

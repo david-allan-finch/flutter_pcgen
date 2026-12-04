@@ -591,14 +591,20 @@ class PCGenFrameState extends State<PCGenFrame> {
 
   void showSourceSelectionDialog() {
     if (!mounted) return;
-    showDialog(
+    // FP-57: the dialog shows the load's progress, so its messages wait
+    // until it has closed (else they open on top of it).
+    final delegate = _DeferredUIDelegate(context);
+    showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (_) => SourceSelectionDialog(
         uiContext: widget.uiContext,
-        onLoad: _loadSources,
+        onLoad: (campaigns, gameModeName) =>
+            _loadSources(campaigns, gameModeName, delegate: delegate),
       ),
-    );
+    ).then((_) {
+      if (mounted) delegate.showPending();
+    });
   }
 
   /// Loads [campaigns] for [gameModeName]; returns the data set, or null.
@@ -932,7 +938,7 @@ class _FrameUIDelegate implements UIDelegate {
         actions: [
           TextButton(
             // FP-57: close this dialog, not whatever is on top of the frame.
-            onPressed: () => Navigator.pop(dialogContext),
+            onPressed: () => closeOwnRoute(dialogContext),
             child: const Text('OK'),
           ),
         ],
@@ -955,6 +961,20 @@ class _FrameUIDelegate implements UIDelegate {
 
   @override
   bool showCustomSpellDialog(dynamic spellBuilderFacade) => false;
+}
+
+/// FP-57: closes the route [context] is in, and only that one. Navigator.pop
+/// closes the top route, whichever context it is given, so a dialog's OK
+/// would close another dialog opened over it.
+void closeOwnRoute(BuildContext context) {
+  final route = ModalRoute.of(context);
+  if (route == null) return;
+  final navigator = Navigator.of(context);
+  if (route.isCurrent) {
+    navigator.pop();
+  } else if (route.isActive) {
+    navigator.removeRoute(route);
+  }
 }
 
 /// FP-57: holds the messages shown while the loading box is up, and shows
@@ -1450,9 +1470,14 @@ class _LoadCharacterDialogState extends State<_LoadCharacterDialog> {
   /// Open a file — sources are auto-loaded by _loadCharacterWithSources if
   /// the required campaigns are discoverable. No blocking dialog needed here.
   Future<void> _openFile(File file, Map<String, String> header) async {
+    // FP-57: close first, as the start list's _select does. Closing after the
+    // load popped whatever the load had opened on top (its error dialog, or
+    // "Sources not found") and left this dialog open. The open flow shows its
+    // own "Loading ... sources" box while it loads.
     setState(() => _loading = true);
-    await widget.onLoad(file.path, header);
-    if (mounted) Navigator.pop(context);
+    final onLoad = widget.onLoad;
+    Navigator.pop(context);
+    await onLoad(file.path, header);
   }
 
   Widget _buildFileTile(File file, {String? charName, bool indented = false}) {

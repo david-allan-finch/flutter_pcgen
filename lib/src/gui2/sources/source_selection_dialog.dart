@@ -64,9 +64,16 @@ class _SourceSelectionDialogState extends State<SourceSelectionDialog>
   Future<void> _handleLoad() async {
     if (_selectedCampaigns.isEmpty) return;
     setState(() => _loading = true);
+    // FP-57: close this dialog's own route, never "whatever is on top".
+    final navigator = Navigator.of(context);
+    final route = ModalRoute.of(context);
     try {
       await widget.onLoad(_selectedCampaigns, _gameModeName);
-      if (mounted) Navigator.pop(context);
+      if (route != null && route.isCurrent) {
+        navigator.pop();
+      } else if (route != null && route.isActive) {
+        navigator.removeRoute(route);
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
