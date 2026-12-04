@@ -120,7 +120,9 @@ void main() {
     await tester.tap(find.descendant(
         of: find.byKey(const Key('missing_sources_dialog')), matching: find.text(button)));
     await tester.pump();
-    await tester.runAsync(() => open.done);
+    // A time limit, so a question that was never answered fails the test
+    // instead of hanging it.
+    await tester.runAsync(() => open.done.timeout(const Duration(seconds: 30)));
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump(const Duration(milliseconds: 500)); // close animations
   }
@@ -270,6 +272,11 @@ void main() {
     final key = GlobalKey<PCGenFrameState>();
     await tester.pumpWidget(MaterialApp(home: PCGenFrame(UIContext(), key: key)));
     final frame = key.currentState!;
+    // The start list opens 300 ms after start; close it, as picking a
+    // character there does, so it does not cover the question.
+    await tester.pump(const Duration(milliseconds: 400));
+    tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+    await tester.pump(const Duration(milliseconds: 500));
 
     // None of its sources installed: asked before loading; Open anyway
     // loads a fallback.
