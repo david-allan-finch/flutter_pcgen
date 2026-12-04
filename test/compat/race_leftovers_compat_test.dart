@@ -176,6 +176,11 @@ void main() {
         'Ability Damaged Output Text', 'Ability Penalized Output Text']) {
       expect([...seen['PF Dwarf']!.forTab, ...seen['PF Dwarf']!.forOutput], isNot(contains(name)));
     }
+    // FP-68: PRECLASS judged as Java (no pass for a character with no
+    // levels): no Touch Attack (Ray) for a PF Dwarf or Elf with no class.
+    for (final r in ['PF Dwarf', 'PF Elf']) {
+      expect([...seen[r]!.forTab, ...seen[r]!.forOutput], isNot(contains('Touch Attack (Ray)')), reason: r);
+    }
     // PRESPELL judged: a Human who knows no spells has no Spiritual Weapon.
     expect([...seen['35e Human']!.forTab, ...seen['35e Human']!.forOutput],
         isNot(contains('Spiritual Weapon')));

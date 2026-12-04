@@ -2276,6 +2276,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         counts[k] = (counts[k] ?? 0) + 1;
       }
     }
+    // FP-68: class levels for PRECLASS, as Java's PreClassTester reads them.
+    final clVars = _classLevelVars(dataset, counts);
     // Collect class-specific bonuses separately — to be applied below with
     // per-class level context.
     final classBonuses = <String, List<ParsedBonus>>{}; // classKey → bonuses
@@ -2599,6 +2601,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       for (final entry in counts.entries) {
         charVars['CL.${entry.key}'] = entry.value.toDouble();
       }
+      // FP-68: and CL.SPELLCASTER, CL.SPELLCASTER.<TYPE>, CL.ANY.
+      for (final e in clVars.entries) {
+        if (e.key.startsWith('CL.SPELLCASTER') || e.key == 'CL.ANY') charVars[e.key] = e.value;
+      }
       // Also expose by display name for convenience
       try {
         final classes = (dataset as dynamic).classes as List? ?? [];
@@ -2621,7 +2627,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         ..addAll(varBase);
       final varPreCtx = dataset is DataSet
           ? _grantCtxWith(dataset, grantedByCat,
-              variables: {for (final e in lastRound.entries) e.key.toUpperCase(): e.value})
+              variables: {
+                ...clVars,
+                for (final e in lastRound.entries) e.key.toUpperCase(): e.value,
+              })
           : null;
       for (final bonus in allBonuses) {
         if (bonus.category != 'VAR') continue;
@@ -2782,6 +2791,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       );
 
       final prereqCtx = _SimplePrereqCtxFacade(
+        variables: clVars,
         alignmentKey: _str('alignmentKey'),
         raceKey: _str('raceKey'),
         totalLevel: classLevels.length,
@@ -3587,6 +3597,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     'PRESPELL',
     // Pathfinder's Default grants Mindless Traits to NPCs and monsters only.
     'PRECHARACTERTYPE',
+    // FP-68: Touch Attack (Ray) only to a spellcaster.
+    'PRECLASS',
   };
 
   static bool _judgeShownPre(ParsedPrereq pre, PrereqContext ctx) {
@@ -3624,6 +3636,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     if (judgeVariables && pre.type.startsWith('PREVAR') && _prevarJudgeable(pre)) {
       return pre.evaluate(ctx);
     }
+    // FP-68: PRECLASS as Java's PreClassTester, against the class levels
+    // (CL.<class>, CL.ANY, CL.SPELLCASTER[.<type>]) the gate's variables hold.
+    if (judgeVariables && pre.type == 'PRECLASS') return pre.evaluate(ctx);
     return _judgeGrantPre(pre, ctx);
   }
 
@@ -3634,6 +3649,44 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     if (parts.length < 2 || parts.length.isOdd) return false;
     final plain = RegExp(r'^\s*(-?\d+(\.\d+)?|[A-Za-z_][A-Za-z0-9_]*)\s*$');
     return parts.every(plain.hasMatch);
+  }
+
+  /// The class levels PRECLASS reads (FP-68, Java PreClassTester), upper
+  /// case: `CL.<key>` and `CL.<name>` of each class taken; `CL.ANY`, the
+  /// highest level of any class; `CL.SPELLCASTER`, the highest of a class
+  /// with spells (SPELLTYPE), and `CL.SPELLCASTER.<TYPE>` per spell type
+  /// (its SPELLTYPE, and Arcane/Divine/Psionic when its TYPE says so).
+  static Map<String, double> _classLevelVars(dynamic dataset, Map<String, int> counts) {
+    final out = <String, double>{};
+    void best(String k, int lvl) {
+      if ((out[k] ?? 0) < lvl) out[k] = lvl.toDouble();
+    }
+    try {
+      for (final cls in (dataset as dynamic).classes as List? ?? const []) {
+        final key = (cls as dynamic).getKeyName() as String? ?? '';
+        final lvl = counts[key] ?? 0;
+        if (lvl <= 0) continue;
+        best('CL.${key.toUpperCase()}', lvl);
+        final name = (cls as dynamic).getDisplayName() as String? ?? '';
+        if (name.isNotEmpty) best('CL.${name.toUpperCase()}', lvl);
+        best('CL.ANY', lvl);
+        var st = '';
+        try {
+          st = ((cls as dynamic).getSpellType() as String? ?? '').trim();
+        } catch (_) {}
+        if (st.isEmpty || st.toUpperCase() == 'NONE') continue;
+        best('CL.SPELLCASTER', lvl);
+        best('CL.SPELLCASTER.${st.toUpperCase()}', lvl);
+        try {
+          final types = ((cls as dynamic).getSafeListFor(ListKey.getConstant<String>('TYPE')) as List?) ?? const [];
+          for (final t in types) {
+            final u = t.toString().toUpperCase();
+            if (u == 'ARCANE' || u == 'DIVINE' || u == 'PSIONIC') best('CL.SPELLCASTER.$u', lvl);
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
+    return out;
   }
 
   /// The character's variables, upper-case names (from the bonus pass).

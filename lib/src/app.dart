@@ -61,7 +61,14 @@ class _PCGenRootState extends State<_PCGenRoot> {
   @override
   void initState() {
     super.initState();
-    _checkData();
+    // FP-68: start after the first frame. The load reports progress through
+    // PCGenPreloaderController.notifyListeners at once; called from
+    // initState that is during the build, which Flutter refuses ("setState()
+    // or markNeedsBuild() called during build"). Before, only the await in
+    // _checkData (FP-69's configurePackRoot) put it after the build.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _checkData();
+    });
   }
 
   Future<void> _checkData() async {

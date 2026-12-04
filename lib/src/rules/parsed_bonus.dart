@@ -382,9 +382,9 @@ class ParsedPrereq {
     final parts = raw.split(',');
     if (parts.isEmpty) return true;
     final needed = int.tryParse(parts[0].trim()) ?? 1;
-    // If no class levels at all recorded yet, optimistically pass
-    // (character creation before any class is chosen).
-    if (ctx.totalLevel == 0) return true;
+    // FP-68: no optimistic pass for a character with no levels; as Java's
+    // PreClassTester, it has none of the levels asked for (Touch Attack
+    // (Ray) showed for every PF Dwarf).
     int met = 0;
     for (int i = 1; i < parts.length; i++) {
       final eq = parts[i].indexOf('=');
