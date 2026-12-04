@@ -9,6 +9,7 @@ import 'dart:io';
 
 import 'package:flutter_pcgen/src/cdom/base/loadable.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
+import 'package:flutter_pcgen/src/core/ability_category.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/equipment.dart';
 import 'package:flutter_pcgen/src/persistence/lst/ability_loader.dart';
@@ -66,7 +67,14 @@ Future<Loaded> load(LstObjectFileLoader loader, Type type, List<LstFile> files) 
 GenericLoader<Equipment> equipLoader() => GenericLoader<Equipment>(() => Equipment());
 
 void main() {
-  setUpAll(() => tmp = Directory.systemTemp.createTempSync('fp16_test_'));
+  setUpAll(() {
+    tmp = Directory.systemTemp.createTempSync('fp16_test_');
+    // The categories the lines use, as the game mode's category file defines
+    // them (FP-50: an ability line with an unknown category is refused, as Java).
+    for (final c in ['FEAT', 'Class', 'Special Ability']) {
+      AbilityCategory(c);
+    }
+  });
   tearDownAll(() => tmp.deleteSync(recursive: true));
 
   test('a .FORGET removes the object, also when it comes before the object', () async {

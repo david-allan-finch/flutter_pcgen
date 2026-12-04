@@ -9,6 +9,7 @@ import 'package:flutter_pcgen/src/cdom/base/loadable.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
+import 'package:flutter_pcgen/src/core/ability_category.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/equipment.dart';
 import 'package:flutter_pcgen/src/persistence/lst/ability_loader.dart';
@@ -66,7 +67,14 @@ int bonusCount(dynamic o) =>
     ((o.getSafeListFor(ListKey.getConstant<dynamic>('PARSED_BONUS')) as List?) ?? const []).length;
 
 void main() {
-  setUpAll(() => tmp = Directory.systemTemp.createTempSync('fp15_test_'));
+  setUpAll(() {
+    tmp = Directory.systemTemp.createTempSync('fp15_test_');
+    // The categories the lines use, as the game mode's category file defines
+    // them (FP-50: an ability line with an unknown category is refused, as Java).
+    for (final c in ['FEAT', 'Class', 'Special Ability']) {
+      AbilityCategory(c);
+    }
+  });
   tearDownAll(() => tmp.deleteSync(recursive: true));
 
   test('an equipment copy takes new COST and BONUS; the base keeps its own', () async {

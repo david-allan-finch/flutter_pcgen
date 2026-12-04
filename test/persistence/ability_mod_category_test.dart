@@ -8,6 +8,7 @@ import 'package:flutter_pcgen/src/base/logging/pcgen_logging.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
+import 'package:flutter_pcgen/src/core/ability_category.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/race.dart';
 import 'package:flutter_pcgen/src/persistence/lst/ability_category_loader.dart';
@@ -64,6 +65,11 @@ const twoFighters = 'Fighter\tCATEGORY:Special Ability\tTYPE:FavoredClass\n'
 void main() {
   setUpAll(() {
     tmp = Directory.systemTemp.createTempSync('fp14_test_');
+    // The categories the lines use, as the game mode's category file defines
+    // them (FP-50: an ability line with an unknown category is refused, as Java).
+    for (final c in ['FEAT', 'Class', 'Special Ability']) {
+      AbilityCategory(c);
+    }
     // A child category, as Pathfinder's abilitycategories.lst defines one.
     AbilityCategoryLoader().parseLine(
         null, 'ABILITYCATEGORY:Fp14 Combat Feat\tCATEGORY:FEAT\tTYPE:Combat', Uri());

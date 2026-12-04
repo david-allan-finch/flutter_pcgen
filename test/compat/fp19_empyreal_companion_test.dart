@@ -11,6 +11,7 @@ import 'dart:io';
 import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
+import 'package:flutter_pcgen/src/core/ability_category.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/character/companion_mod.dart';
 import 'package:flutter_pcgen/src/persistence/lst/ability_loader.dart';
@@ -27,6 +28,11 @@ CampaignSourceEntry entry(String file) =>
 void main() {
   test('Empyreal Companion: the ability names the list, and its companion mods load', () async {
     final ctx = RuntimeLoadContext();
+    // The categories the file uses, as Pathfinder's category files define
+    // them (FP-50: an unknown category is refused, as Java).
+    for (final c in ['Archetype', 'Internal', 'Special Ability']) {
+      AbilityCategory(c);
+    }
     await CompanionModLoader().loadLstFiles(ctx, [entry('uc_companionmods.lst')]);
     await AbilityLoader().loadLstFiles(ctx, [entry('uc_abilities_class.lst')]);
 

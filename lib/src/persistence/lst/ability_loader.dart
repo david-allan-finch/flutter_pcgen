@@ -41,21 +41,41 @@ class AbilityLoader extends GenericLoader<Ability> {
 
     final name = fields[0];
 
-    // CATEGORY: first: it decides which category the ability is made in.
-    String? categoryToken;
+    // Java AbilityLoader.parseLine: CATEGORY: decides which category the
+    // ability is made in. A second CATEGORY: is ignored; on a .MOD line it
+    // is ignored; a category that was not loaded is an error, and the rest
+    // of the line is not read (Java's `break`). Before FP-50 the last
+    // CATEGORY: won and an unknown one was made on the spot.
+    var foundCategory = false;
+    AbilityCategory? category;
     final remaining = <String>[];
     for (int i = 1; i < fields.length; i++) {
       final token = fields[i].trim();
-      if (token.startsWith('CATEGORY:')) {
-        categoryToken = token.substring(9).trim();
-      } else if (token.isNotEmpty) {
+      if (token.isEmpty) continue;
+      if (!token.startsWith('CATEGORY:')) {
         remaining.add(token);
+        continue;
+      }
+      if (foundCategory) {
+        PCGenLogging.errorPrint(
+            'Ignoring CATEGORY which appeared twice on original line of an Ability ($name)');
+        continue;
+      }
+      foundCategory = true;
+      if (ability != null) {
+        PCGenLogging.errorPrint(
+            'Ignoring CATEGORY which is not on original line of an Ability (${ability.getDisplayName()})');
+        continue;
+      }
+      final catName = token.substring(9);
+      category = AbilityCategory.getCategory(catName);
+      if (category == null) {
+        PCGenLogging.errorPrint(
+            'Ignoring Ability $name, due to: Cannot find Ability Category: $catName');
+        LoadDropReport.drop('Ability category not found', catName);
+        break;
       }
     }
-    final AbilityCategory? category = categoryToken == null
-        ? null
-        : (AbilityCategory.getCategory(categoryToken) ??
-            AbilityCategory(categoryToken));
 
     // As Java's AbilityLoader.parseLine: a line makes a new Ability (only a
     // .MOD passes [ability] in). It is kept by category + key, as Java's
@@ -101,9 +121,29 @@ class AbilityLoader extends GenericLoader<Ability> {
       }
     }
     ref.register(anAbility);
+    checkCategory(anAbility);
 
     completeObject(context, source, anAbility);
     return null;
+  }
+
+  /// Java plugin.lsttokens.ability.CategoryToken.process (a deferred
+  /// token): an ability needs a category, and a parent one. Java logs an
+  /// LST error and keeps the ability; so does the port. Run when the line is
+  /// stored: the category cannot change after its first line.
+  static bool checkCategory(Ability ability) {
+    final cat = ability.getCDOMCategory();
+    if (cat == null) {
+      PCGenLogging.lstError('Ability ${ability.getKeyName()} did not have a Category specified.  '
+          'A Category is required for an Ability. File was ${ability.getSourceURI()}');
+      return false;
+    }
+    if (cat is AbilityCategory && cat.getParentCategory() != cat) {
+      PCGenLogging.lstError("Ability ${ability.getKeyName()} did not refer to a 'parent' Category, "
+          'used: $cat. A Parent Category is required for an Ability. File was ${ability.getSourceURI()}');
+      return false;
+    }
+    return true;
   }
 
   /// Java AbilityLoader.includeObject: INCLUDE/EXCLUDE items for abilities
