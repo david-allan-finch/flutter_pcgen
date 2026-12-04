@@ -2442,11 +2442,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     if (dataset == null) return;
     _rebuildBonusesFrom(dataset, null);
     if (dataset is DataSet) {
-      final last = _walkGranted(dataset, judgeVariables: true, stage1: _bonusGrantedAbilities);
-      if (!_sameAbilities(last.all, _bonusGrantedAbilities)) _rebuildBonusesFrom(dataset, last.all);
-      // FP-79, option (b): the shown list leaves out the grants the list
-      // cannot judge yet; their effects (the bonuses above) still count.
-      _shownGrantedCache = List.unmodifiable(last.listed);
+      final last = walkGrantedAbilities(dataset,
+          judgeVariables: true, stage1: _bonusGrantedAbilities);
+      if (!_sameAbilities(last, _bonusGrantedAbilities)) _rebuildBonusesFrom(dataset, last);
+      _shownGrantedCache = List.unmodifiable(last);
     }
   }
 
@@ -4045,7 +4044,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     if (cached != null) return cached;
     final ds = _dataset;
     return _shownGrantedCache =
-        ds is DataSet ? List.unmodifiable(_walkGranted(ds, judgeVariables: true).listed) : const [];
+        ds is DataSet ? List.unmodifiable(walkGrantedAbilities(ds, judgeVariables: true)) : const [];
   }
 
   /// [getShownGrantedAbilities], kept until the next bonus rebuild (the walk
@@ -4089,16 +4088,6 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// [stage1], when given, is stage 1's list (the bonus pass has just walked
   /// it), so stage 2 does not walk it again.
   List<Ability> walkGrantedAbilities(DataSet ds,
-          {required bool judgeVariables, List<Ability>? stage1}) =>
-      _walkGranted(ds, judgeVariables: judgeVariables, stage1: stage1).all;
-
-  /// [walkGrantedAbilities], with [listed]: the abilities the AUTOMATIC list
-  /// shows. FP-79, option (b) of the FP-74 decision: a grant with a PRE of a
-  /// kind the list does not judge ([_grantListable]) is left out of the
-  /// list, with what it grants; its effects stay ([all]), as FP-21's.
-  /// [automaticLeftOut] counts them by PRE kind. FP-65 judges every PRE with
-  /// the real state; then [listed] is [all].
-  ({List<Ability> all, List<Ability> listed}) _walkGranted(DataSet ds,
       {required bool judgeVariables, List<Ability>? stage1}) {
     final PrereqContext ctx;
     final bool Function(ParsedPrereq, PrereqContext) judge;
@@ -4115,25 +4104,16 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       judge = _judgeGrantPre;
     }
     final out = <Ability>[];
-    final listed = <Ability>[];
     final seen = <String>{};
     final seenTemplates = Set<PCTemplate>.identity();
     final classLevels = _saClassLevels(ds);
-    if (judgeVariables) automaticLeftOut.clear();
-    void walk(Object obj, bool listable) {
+    bool q(List<String> g, Ability ab) => _grantQualifies(g, ab, ctx, judge);
+    void walk(Object obj) {
       // FP-79: a template is walked once, from wherever it is granted.
       if (obj is PCTemplate && !seenTemplates.add(obj)) return;
-      final listableOf = Map<Ability, bool>.identity();
-      bool q(List<String> g, Ability ab) {
-        if (!_grantQualifies(g, ab, ctx, judge)) return false;
-        listableOf[ab] = listable && (!judgeVariables || _grantListable(g, ab, automaticLeftOut));
-        return true;
-      }
       for (final a in ds.autoGrantedAbilities(obj, seen, q)) {
-        final l = listableOf[a] ?? listable;
         out.add(a);
-        if (l) listed.add(a);
-        walk(a, l);
+        walk(a);
       }
       // FP-79: a class's level-line grants up to its level
       // (`<level>|<category>|AUTOMATIC|<key>|PRE...`).
@@ -4148,10 +4128,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           final a = ds.findAbility(p[1], p[3]);
           if (a == null || !q(p.sublist(4), a)) continue;
           seen.add(ref);
-          final l = listableOf[a] ?? listable;
           out.add(a);
-          if (l) listed.add(a);
-          walk(a, l);
+          walk(a);
         }
       }
       // FP-79: the templates [obj] grants (TEMPLATE:, a class's level lines
@@ -4159,13 +4137,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       // grant counts (e.g. the 3.5e "Creature Type" ability's Base Race
       // Type template).
       for (final t in _templatesGrantedBy(ds, obj, classLevels)) {
-        walk(t, listable);
+        walk(t);
       }
     }
     for (final r in _grantRoots(ds)) {
-      walk(r, true);
+      walk(r);
     }
-    return (all: out, listed: listed);
+    return out;
   }
 
   /// FP-79 (Java TemplateFacet, ConditionalTemplateFacet): the templates
@@ -4188,37 +4166,6 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     ];
   }
 
-  /// FP-79, option (b) of the FP-74 decision: whether a grant may be listed:
-  /// no PRE of a kind the list does not judge ([shownJudgedPreTypes]; a
-  /// PREMULT counts by its parts), on its ABILITY token or on the ability.
-  /// Such a grant (e.g. `Base Size ~ Large|PREBASESIZEEQ:L`) is left out of
-  /// the list rather than let through. [leftOut] counts them by PRE kind.
-  static bool _grantListable(List<String> grantPres, Ability ability, Map<String, int> leftOut) {
-    final kinds = <String>{};
-    void check(ParsedPrereq pre) {
-      if (pre.type == 'PREMULT') {
-        for (final t in ParsedPrereq.multParts(pre.raw).$2) {
-          final sub = ParsedPrereq.parse(t);
-          if (sub != null) check(sub);
-        }
-      } else if (!shownJudgedPreTypes.contains(pre.type)) {
-        kinds.add(pre.type);
-      }
-    }
-    for (final t in grantPres) {
-      final pre = ParsedPrereq.parse(t);
-      if (pre != null) check(pre);
-    }
-    ability.getSafeListFor(ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ')).forEach(check);
-    for (final k in kinds) {
-      leftOut[k] = (leftOut[k] ?? 0) + 1;
-    }
-    return kinds.isEmpty;
-  }
-
-  /// FP-79: the grants the last listing walk left out of the AUTOMATIC list,
-  /// by PRE kind (see [_grantListable]); for the compat report.
-  final Map<String, int> automaticLeftOut = {};
 
   /// The objects whose ABILITY grants count, in walk order (Java: the
   /// character's CDOM objects): race, applied templates, alignment, deity,

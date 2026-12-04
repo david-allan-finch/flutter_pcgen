@@ -6,9 +6,10 @@
 // granted too, once each, judged as FP-21's grants are; listed on the sheet as
 // ABILITYAUTO / FEATAUTO rows and counted by countdistinct NATURE=AUTOMATIC.
 // Before FP-79, FP-64's walk had no classes and only the applied templates.
-// Option (b): a grant behind a PRE kind the list does not judge yet
-// (PRETEMPLATE, ..., until FP-65) is left out of the list, with what it
-// grants. PREVAR is judged against the character's variables (FP-64).
+// A grant behind a PRE kind the list does not judge yet (PRETEMPLATE, ...)
+// passes, as in FP-64's list, until FP-65 judges every kind (the leader
+// dropped FP-74's option (b) for FP-79: it now cost more rows than it
+// saved). PREVAR is judged against the character's variables (FP-64).
 // In memory and a temp folder only: nothing is saved.
 
 import 'dart:io';
@@ -22,7 +23,6 @@ import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/core/pc_stat.dart';
 import 'package:flutter_pcgen/src/core/pc_template.dart';
 import 'package:flutter_pcgen/src/core/race.dart';
-import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_pcgen/src/persistence/lst/ability_category_loader.dart';
@@ -74,7 +74,7 @@ Future<DataSet> load() async {
     'ABILITY:Internal|AUTOMATIC|Racial Traits ~ Kin',
     // PREVAR, judged (FP-64): the variable is 0, so not granted.
     'ABILITY:Internal|AUTOMATIC|Burrow ~ 05|PREVAREQ:TotalSpeed_Burrow,5',
-    // A PRE kind the list does not judge yet: left out (option b).
+    // A PRE kind the list does not judge yet: it passes, until FP-65.
     'ABILITY:Internal|AUTOMATIC|Base Size ~ Medium|PRETEMPLATE:1,Shadowy',
     // 3.5e shape: a hidden ability that grants a template, which grants.
     'ABILITY:Internal|AUTOMATIC|Creature Type',
@@ -100,8 +100,6 @@ Future<DataSet> load() async {
 
 const visAuto = 'countdistinct("ABILITIES","CATEGORY=Special Ability","VISIBILITY=DEFAULT[or]VISIBILITY=OUTPUT_ONLY","NATURE=AUTOMATIC")';
 
-late CharacterFacadeImpl last;
-
 Future<PcgenTokenContext> sheet({int rogueLevels = 2}) async {
   final ds = await load();
   final c = PCGCharacterIO.read([
@@ -114,7 +112,6 @@ Future<PcgenTokenContext> sheet({int rogueLevels = 2}) async {
     'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:Chosen Feat|TYPE:General',
   ].join('\n'), dataset: ds)
     ..restoreFromDataset(ds);
-  last = c;
   return PcgenTokenContext(c, ds);
 }
 
@@ -137,7 +134,8 @@ void main() {
             'granted Creature Type grants; not Darkvision (PRERACE fails)');
     expect(t.pcstring('ABILITYAUTO.Internal.HIDDEN.0'), 'Creature Type', reason: 'VISIBLE:NO, sorted by name');
     expect(t.pcstring('ABILITYAUTO.Internal.HIDDEN.1'), 'Default', reason: "the stat's grant, VISIBLE:NO");
-    expect(t.pcstring('ABILITYAUTO.Internal.VISIBLE.0'), 'Racial Traits');
+    expect(t.pcstring('ABILITYAUTO.Internal.VISIBLE.0'), 'Base Size ~ Medium', reason: 'PRETEMPLATE passes, unjudged');
+    expect(t.pcstring('ABILITYAUTO.Internal.VISIBLE.1'), 'Racial Traits');
     expect(t.pcstring('FEATAUTO.VISIBLE.0'), 'Granted Feat', reason: 'granted by the chosen feat');
     expect(t.pcvar('COUNT[FEATSAUTO]'), 1);
     expect(t.pcstring('ABILITY.FEAT.VISIBLE.0'), 'Chosen Feat', reason: 'the chosen one stays NORMAL');
@@ -148,11 +146,10 @@ void main() {
     expect(t.pcstring('ABILITYAUTO.Special Ability.VISIBLE.4'), 'Trap Sense');
   });
 
-  test('option (b): a grant behind an unjudged PRE kind is left out of the list, and counted', () async {
+  test('a grant behind an unjudged PRE kind passes (no option (b)); PREVAR is judged', () async {
     final t = await sheet();
     final names = [for (var i = 0; i < 5; i++) t.pcstring('ABILITYAUTO.Internal.ALL.$i')];
-    expect(names, isNot(contains('Base Size ~ Medium')));
+    expect(names, contains('Base Size ~ Medium'), reason: 'PRETEMPLATE is not judged yet: it passes');
     expect(names, isNot(contains('Burrow ~ 05')), reason: 'PREVAREQ judged: TotalSpeed_Burrow is 0');
-    expect(last.automaticLeftOut, {'PRETEMPLATE': 1});
   });
 }
