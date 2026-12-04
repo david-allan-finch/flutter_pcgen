@@ -997,6 +997,21 @@ class PCGCharacterIO {
     final skillList = data['skillList'] as List;
     if (!skillList.contains(skillName)) skillList.add(skillName);
 
+    // The skill's output order (Java pc.getSkillOrder), for the export's
+    // skill list order (SkillDisplay.getSkillListInOutputOrder, FP-56).
+    final orderMatch = RegExp(r'(?:^|\|)OUTPUTORDER:(-?\d+)').firstMatch(value);
+    if (orderMatch != null) {
+      ((data['skillOutputOrder'] ??= <String, int>{}) as Map)[skillName] = int.parse(orderMatch.group(1)!);
+    }
+    // The skill's choices (ASSOCIATEDDATA, e.g. the languages of Speak
+    // Language), for its qualified name on the sheet (FP-56).
+    final assoc = [
+      for (final m in RegExp(r'\|ASSOCIATEDDATA:([^|\]]*)').allMatches(value)) m.group(1)!,
+    ];
+    if (assoc.isNotEmpty) {
+      ((data['skillAssociations'] ??= <String, List<String>>{}) as Map)[skillName] = assoc;
+    }
+
     // Extract RANKS and CLASS from CLASSBOUGHT block
     double rank = 0;
     String boughtClass = '';

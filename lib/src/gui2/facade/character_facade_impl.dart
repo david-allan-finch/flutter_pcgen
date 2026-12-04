@@ -2838,6 +2838,23 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return true;
   }
 
+  /// FP-56: whether [skill]'s own PREs pass for this character (Java
+  /// Skill.qualifies, used by the export's skill list), judged as a grant's
+  /// are: the kinds in [grantJudgedPreTypes]; the others pass until FP-65.
+  bool skillQualifies(Object skill) {
+    final ds = _dataset;
+    if (ds is! DataSet) return true;
+    final ctx = _grantPrereqCtx(ds);
+    try {
+      final own = (skill as dynamic).getSafeListFor(
+          ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ')) as List;
+      for (final pre in own) {
+        if (pre is ParsedPrereq && !_judgeGrantPre(pre, ctx)) return false;
+      }
+    } catch (_) {}
+    return true;
+  }
+
   String? _grantCtxSig;
   PrereqContext? _grantCtx;
 

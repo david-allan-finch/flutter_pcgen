@@ -740,7 +740,7 @@ class PcgenTokenContext extends FtlContext {
   // ─── Skill tokens: SKILL.N.TOTAL / .RANK / .NAME / .MOD ──────────────────
 
   String _skill(List<String> parts) {
-    if (parts.length < 3) return '';
+    if (parts.length < 2) return '';
     final idx = int.tryParse(parts[1]);
     if (idx == null) return '';
     final skills = _allSkills();
@@ -748,8 +748,20 @@ class PcgenTokenContext extends FtlContext {
     final sk = skills[idx];
     final skName = sk['name'] as String? ?? '';
     final skKey  = sk['key'] as String? ?? skName;
-    switch (parts[2]) {
-      case 'NAME':       return skName;
+    // Java SkillToken: no property is property 0, NAME (FP-56; base-xml.ftl
+    // writes <name> with SKILL.n alone). NAME is the skill's output name
+    // (QualifiedName.qualifiedName); before, SKILL.n alone gave ''.
+    final property = parts.length > 2 ? parts[2] : 'NAME';
+    switch (property) {
+      case 'NAME':
+        // Java QualifiedName.qualifiedName: "Name(a, b)" with the skill's
+        // choices sorted, when it has any.
+        final s = sk['skill'];
+        final out = s is Skill ? s.getDisplayName() : skName;
+        final assoc = ((_data('skillAssociations') as Map?)?[skKey] as List?)?.cast<String>().toList();
+        if (assoc == null || assoc.isEmpty) return out;
+        assoc.sort();
+        return '$out(${assoc.join(', ')})';
       case 'TOTAL':      return _pc.getSkillBonus(skName, skKey).toString();
       case 'RANK':       return _pc.getSkillRanks(sk).toString();
       case 'MOD':        return _pc.getSkillBonus(skName, skKey).toString();
@@ -774,62 +786,92 @@ class PcgenTokenContext extends FtlContext {
 
   List<Map<String, dynamic>>? _skillCache;
 
-  // VIEW=VISIBLE_EXPORT: show skills the character has ranks in, plus all
-  // base (non-specialised) skills. Specialisations are identified by having
-  // parentheses in the name, e.g. "Craft (Alchemy)" — these only appear
-  // when the character has actually invested ranks in that specialisation.
+  // ─── The character's skills for output (FP-56) ──────────────────────────
+  // As Java (pcgen-java 798dca368e). The skill set is
+  // CharacterDisplay.getPartialSkillList(VISIBLE_EXPORT) over SkillFacet:
+  // the skills with ranks, and, once the character has a class, the
+  // USEUNTRAINED ones (MasterUsableSkillFacet: not EXCLUSIVE; an exclusive
+  // one only as a class skill, UsableSkillsFacet), visible on export. Each
+  // is then kept when PlayerCharacter.includeSkill passes for the
+  // character's SKILLFILTER and the skill qualifies. COUNT[SKILLS]
+  // (PCCountSkillsTermEvaluator) counts that list; SKILL.n (SkillToken)
+  // lists it in output order (the SKILL lines' OUTPUTORDER, unset or 0
+  // last, then by name ignoring case) without the skills set to -1. Before
+  // FP-56 COUNT[SKILLS] counted every skill in the data set, so the sheet
+  // wrote empty skill rows.
+
+  double _skillRankOf(Skill s, Map ranks) =>
+      (ranks[s.getKeyName()] as num?)?.toDouble() ?? 0;
+
+  static bool _visibleOnExport(Skill s) {
+    String vis = 'YES';
+    try {
+      vis = s.getSafeObject(CDOMObjectKey.getConstant<String>('VISIBLE')) ?? 'YES';
+    } catch (_) {}
+    return vis != 'DISPLAY' && vis != 'NO';
+  }
+
+  /// Java SkillFacet, visible on export, in data set order.
+  List<Skill> _pcSkillSet() {
+    final dataset = _dataset;
+    if (dataset == null) return const [];
+    final ranks = _data('skillRanks') as Map? ?? const {};
+    final hasClass = (_data('classLevels') as List? ?? const []).isNotEmpty;
+    final out = <Skill>[];
+    for (final s in (dataset.skills as List).whereType<Skill>()) {
+      final usable = hasClass && s.isUntrained() && (!s.isExclusive() || _pc.isClassSkill(s.getKeyName()));
+      if ((_skillRankOf(s, ranks) > 0 || usable) && _visibleOnExport(s)) out.add(s);
+    }
+    return out;
+  }
+
+  /// The character's SKILLFILTER (Java SkillFilter value; 2, Usable, when
+  /// unset, as Java's default; SkillsTab and Selected mean Usable).
+  int _skillFilter() {
+    final v = int.tryParse(((_data('pcgSettings') as Map?)?['SKILLFILTER'])?.toString() ?? '') ?? 2;
+    return (v == 4 || v == 5) ? 2 : v;
+  }
+
+  /// Java PlayerCharacter.includeSkill(skill, filter) && skill.qualifies.
+  bool _includeSkill(Skill s, int filter, Map ranks) {
+    if (s.isExclusive() && !_pc.isClassSkill(s.getKeyName())) return false;
+    final qualifies = _pc.skillQualifies(s);
+    if (!qualifies) return false;
+    final rank = _skillRankOf(s, ranks);
+    switch (filter) {
+      case 0: return rank > 0; // Ranks
+      case 1: return rank > 0 || _pc.getSkillMiscBonus(s.getKeyName()) != 0; // NonDefault
+      case 3: return true; // All
+      default: return rank > 0 || s.isUntrained(); // Usable
+    }
+  }
+
+  int _countSkills() {
+    final ranks = _data('skillRanks') as Map? ?? const {};
+    final filter = _skillFilter();
+    return _pcSkillSet().where((s) => _includeSkill(s, filter, ranks)).length;
+  }
+
   List<Map<String, dynamic>> _allSkills() {
     if (_skillCache != null) return _skillCache!;
-    final dataset = _dataset;
-    if (dataset == null) return [];
-    final results = <Map<String, dynamic>>[];
-    for (final s in dataset.skills) {
-      try {
-        final name = s.getKeyName();
-        if (name.isEmpty) continue;
-        // Skip placeholder / artifact skill names
-        if (name.toLowerCase() == 'not used' || name.toLowerCase() == 'untrained') continue;
-
-        // Visibility filter: the template/export sheet only renders skills that are
-        // VISIBLE:YES or VISIBLE:EXPORT (or have no VISIBLE token, which defaults to YES).
-        // VISIBLE:DISPLAY skills appear in the GUI tabs for selection but not on the
-        // printed/exported sheet — e.g. all Craft (X) specialisations are DISPLAY-only
-        // while Craft (Untrained) is EXPORT.
-        String vis = 'YES';
-        try {
-          vis = (s as dynamic).getSafeObject(
-              CDOMObjectKey.getConstant<String>('VISIBLE')) as String? ?? 'YES';
-        } catch (_) {}
-        if (vis == 'DISPLAY' || vis == 'NO') continue;
-
-        final entry = <String, dynamic>{
-          'name':  name,
-          'key':   name,
-          'stat':  s.getKeyStatAbb(),
-          'skill': s,
-        };
-        final ranks = _pc.getSkillRanks(entry);
-        // RSRD uses two entries per specialised skill:
-        //   KEY:Craft (Alchemy)  VISIBLE:DISPLAY  — GUI selection only, filtered above
-        //   KEY:Craft ~ Alchemy  VISIBLE:EXPORT   — sheet only, with PREMULT:ranks>=1
-        // The ~ in the KEY marks the export PREMULT variant; it must only appear
-        // when the character has ranks.  The untrained fallback is the separate
-        // "Craft (Untrained)" / "Perform (Untrained)" skill entry.
-        final isExportPremult = name.contains('~');
-        if (isExportPremult) {
-          if (ranks > 0) results.add(entry);
-          continue;
-        }
-        final isSpecialised = name.contains('(');
-        bool canUseUntrained = false;
-        try { canUseUntrained = (s as dynamic).isUntrained() as bool? ?? false; } catch (_) {}
-        if (ranks > 0 || !isSpecialised || canUseUntrained) {
-          results.add(entry);
-        }
-      } catch (_) {}
+    final ranks = _data('skillRanks') as Map? ?? const {};
+    final order = _data('skillOutputOrder') as Map? ?? const {};
+    final filter = _skillFilter();
+    int indexOf(Skill s) {
+      final i = order[s.getKeyName()] as int?;
+      return (i == null || i == 0) ? 999 : i; // Java ARBITRARY_END_SKILL_INDEX
     }
-    results.sort((a, b) => (a['name'] as String).compareTo(b['name'] as String));
-    return _skillCache = results;
+    final skills = _pcSkillSet()
+        .where((s) => indexOf(s) != -1 && _includeSkill(s, filter, ranks))
+        .toList()
+      ..sort((a, b) {
+        final c = indexOf(a).compareTo(indexOf(b));
+        return c != 0 ? c : a.getDisplayName().toLowerCase().compareTo(b.getDisplayName().toLowerCase());
+      });
+    return _skillCache = [
+      for (final s in skills)
+        {'name': s.getKeyName(), 'key': s.getKeyName(), 'stat': s.getKeyStatAbb(), 'skill': s},
+    ];
   }
 
   // ─── Weapon tokens: WEAPON.N.TOHIT / .DAMAGE / .NAME / .CRIT / .RANGE ────
@@ -1928,9 +1970,7 @@ class PcgenTokenContext extends FtlContext {
       try { return (_dataset?.stats as List?)?.length ?? _statOrder.length; }
       catch (_) { return _statOrder.length; }
     }
-    if (w == 'SKILLS') {
-      try { return (_dataset?.skills as List?)?.length ?? 0; } catch(_) { return 0; }
-    }
+    if (w == 'SKILLS') return _countSkills();
     if (w == 'VISION') {
       return (_data('vision') as String? ?? '').isNotEmpty ? 1 : 0;
     }
