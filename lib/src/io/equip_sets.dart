@@ -193,17 +193,18 @@ class EquipSets {
     markBaseline(data);
   }
 
-  static const _stateKeys = ['equippedSlots', 'carriedItems', 'containerContents'];
+  static const _stateKeys = ['equippedSlots', 'carriedItems', 'containerContents', 'equippedOther'];
 
   /// A deep copy of the equipped state, with the baseline it is compared to.
   static Map<String, dynamic> _copyState(Map data) => {
-        for (final k in _stateKeys) k: jsonDecode(jsonEncode(data[k] ?? (k == 'carriedItems' ? [] : {}))),
+        for (final k in _stateKeys) k: jsonDecode(jsonEncode(data[k] ?? (k == 'carriedItems' || k == 'equippedOther' ? [] : {}))),
         'equipSetBaseline': data['equipSetBaseline'],
       };
 
   static void _putState(Map data, Map state) {
     data['equippedSlots'] = Map<String, String>.from(state['equippedSlots'] as Map);
     data['carriedItems'] = List<String>.from(state['carriedItems'] as List);
+    data['equippedOther'] = List<String>.from(state['equippedOther'] as List? ?? const []); // FP-75
     data['containerContents'] = <String, List<String>>{
       for (final e in (state['containerContents'] as Map).entries) '${e.key}': List<String>.from(e.value as List)
     };
@@ -470,6 +471,7 @@ class EquipSets {
     }
     data['equippedSlots'] = <String, String>{};
     data['carriedItems'] = <String>[];
+    data['equippedOther'] = <String>[]; // FP-75
     data['containerContents'] = <String, List<String>>{};
     _resolve(data, _resolvable(entries(data)), setId);
     markBaseline(data);
@@ -574,6 +576,14 @@ class EquipSets {
       if (depth == 0) {
         // Direct child of active set → body slot
         final slot = _equipsetSlotToSlot(esSlot, leftRingUsed);
+        // FP-75: Java's location "Equipped" is worn without a body slot
+        // (EquipmentLocation.EQUIPPED_NEITHER, e.g. an Ioun Stone): its
+        // bonuses count. The port lists it with the carried items for the
+        // screen, and keeps it in equippedOther for the bonuses.
+        if (esSlot.toLowerCase().startsWith('equipped')) {
+          final other = (data['equippedOther'] ??= <String>[]) as List;
+          if (!other.contains(gearKey)) other.add(gearKey);
+        }
         if (slot == 'Carried') {
           // Multiple items can be carried — store in list, not single-value map.
           if (!carried.contains(gearKey)) carried.add(gearKey);

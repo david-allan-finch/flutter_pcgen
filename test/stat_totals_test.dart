@@ -42,6 +42,7 @@ CLASS:Bard\tHD:6\tTYPE:Base.PC
 ''',
   'FILE_EQUIP': '''
 Circlet\tTYPE:Headgear\tCOST:10\tWT:1
+Pink Stone\tTYPE:Magic.Wondrous\tCOST:10\tWT:0\tBONUS:STAT|CON|2|TYPE=Enhancement
 ''',
   'FILE_EQUIP_MOD': '''
 Ability Bonus (Enhancement)\tKEY:BNS_ENHC_AB\tTYPE:Headgear\tBONUS:STAT|%CHOICE|TYPE=Enhancement\tCHOOSE:STATBONUS|MIN=-6|MAX=6
@@ -136,5 +137,41 @@ void main() {
 
   test('not equipped, the chosen stat bonus does not count', () {
     expect(sheet([helm.first]).pcstring('STAT.5'), '13');
+  });
+
+  // The Locathahs' Ioun Stone: Java's location "Equipped" is worn without a
+  // body slot (EquipSet.equipItem, EQUIPPED_NEITHER), so its bonus counts;
+  // "Carried" does not. The port took "Equipped" as carried.
+  List<String> stone(String location) => [
+        'EQUIPNAME:Pink Stone|OUTPUTORDER:1|COST:10.0|WT:0.0|QUANTITY:1.0|NOTE:',
+        'EQUIPSET:Main|ID:0.1|USETEMPMODS:Y',
+        'EQUIPSET:$location|ID:0.1.20|VALUE:Pink Stone|QUANTITY:1.0|USETEMPMODS:Y',
+      ];
+
+  test('an item at the location "Equipped" gives its bonus; "Carried" does not', () {
+    expect(sheet(stone('Equipped')).pcstring('STAT.2'), '12');
+    expect(sheet(stone('Equipped')).pcstring('STAT.2.NOEQUIP'), '10');
+    expect(sheet(stone('Carried')).pcstring('STAT.2'), '10');
+  });
+
+  // Fria's Summary showed her items' bonuses in the Race column. Java's
+  // getScoreRaceBonus: the race's own stat bonuses plus those of type
+  // RACIAL; getScoreOtherBonus: the rest.
+  test("Summary columns: Race is the race's bonus, Other the rest", () {
+    final c = load(helm);
+    final cha = ds.stats.firstWhere((s) => s.getKeyName() == 'CHA');
+    final str = ds.stats.firstWhere((s) => s.getKeyName() == 'STR');
+    expect(c.getScoreRaceBonus(cha), -2);
+    expect(c.getScoreOtherBonus(cha), 2);
+    expect(c.getScoreBase(cha) + c.getScoreRaceBonus(cha) + c.getScoreOtherBonus(cha),
+        c.getEffectiveScore(cha));
+    expect(c.getScoreRaceBonus(str), 0);
+    expect(c.getScoreOtherBonus(str), 0);
+  });
+
+  test('unequipped from "Equipped", the bonus goes', () {
+    final c = load(stone('Equipped'));
+    c.unequipItem('Pink Stone', carry: true);
+    expect(PcgenTokenContext(c, ds).pcstring('STAT.2'), '10');
   });
 }

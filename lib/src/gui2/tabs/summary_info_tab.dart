@@ -792,8 +792,9 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
         0: FixedColumnWidth(52),
         1: FixedColumnWidth(60),
         2: FixedColumnWidth(44),
-        3: FixedColumnWidth(50),
-        4: FixedColumnWidth(40),
+        3: FixedColumnWidth(44),
+        4: FixedColumnWidth(50),
+        5: FixedColumnWidth(40),
       },
       defaultVerticalAlignment: TableCellVerticalAlignment.middle,
       children: [
@@ -806,6 +807,9 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
                 child: Text('Base', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
             Padding(padding: EdgeInsets.symmetric(vertical: 4, horizontal: 4),
                 child: Text('Race', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
+            // FP-75: Java's Misc column (getScoreOtherBonus).
+            Padding(padding: EdgeInsets.symmetric(vertical: 4, horizontal: 4),
+                child: Text('Other', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
             Padding(padding: EdgeInsets.symmetric(vertical: 4, horizontal: 4),
                 child: Text('Total', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
             Padding(padding: EdgeInsets.symmetric(vertical: 4, horizontal: 4),
@@ -821,14 +825,19 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
   TableRow _buildStatRow(dynamic character, String statKey, PCStat? statObj) {
     int base = 10;
     int racial = 0;
+    int other = 0;
     int levelGains = 0;
     if (statObj != null) {
       try { base       = (character as dynamic).getScoreBase(statObj)      as int? ?? 10; } catch (_) {}
-      try { racial     = (character as dynamic).getRacialBonus(statObj)    as int? ?? 0;  } catch (_) {}
+      try { racial     = (character as dynamic).getScoreRaceBonus(statObj) as int? ?? 0;  } catch (_) {}
+      try { other      = (character as dynamic).getScoreOtherBonus(statObj) as int? ?? 0; } catch (_) {}
       try { levelGains = (character as dynamic).getLevelStatGains(statObj) as int? ?? 0;  } catch (_) {}
     }
-    // FP-75: level gains are already in the base score (Java).
-    final effective = base + racial;
+    // FP-75: as Java's Summary: Race = the race's own and RACIAL bonuses,
+    // Other = the rest (items, templates, abilities); level gains are
+    // already in the base score.
+    final effective = base + racial + other;
+    final otherStr = other == 0 ? '—' : (other > 0 ? '+$other' : '$other');
     final mod = ((effective - 10) / 2).floor();
     final modStr = mod >= 0 ? '+$mod' : '$mod';
 
@@ -873,12 +882,23 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
         ),
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 4),
-          child: (racial == 0 && levelGains == 0)
+          child: Text(otherStr,
+              style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: other != 0 ? FontWeight.bold : FontWeight.normal,
+                  color: other > 0
+                      ? Colors.blue.shade700
+                      : other < 0 ? Colors.orange.shade700 : Colors.grey.shade400)),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 4),
+          child: (racial == 0 && other == 0 && levelGains == 0)
               ? Text('$effective', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12))
               : Tooltip(
                   message: [
                     'Base: $base',
                     if (racial != 0) 'Race: ${racial > 0 ? "+$racial" : "$racial"}',
+                    if (other != 0) 'Other: ${other > 0 ? "+$other" : "$other"}',
                     if (levelGains != 0) 'Raised at level-up: ${levelGains > 0 ? "+$levelGains" : "$levelGains"} (in Base)',
                     'Total: $effective',
                   ].join('\n'),

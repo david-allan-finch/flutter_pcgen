@@ -1237,11 +1237,23 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// Racial (and template) bonus to [stat] from BONUS:STAT tokens.
   /// Reads from the cached bonus map (populated by restoreFromDataset) which
   /// includes bonuses from the full auto-ability chain (e.g. Gnome ~ Rock).
-  int getRacialBonus(PCStat stat) {
-    // Use the bonus accumulator — it captures BONUS:STAT from all active
-    // objects (race, templates, etc.) regardless of which dataset loaded them.
-    return _bonusAcc.totalIntWithAll('STAT', stat.getKeyName().toUpperCase());
+  int getRacialBonus(PCStat stat) => getScoreRaceBonus(stat);
+
+  /// The race's own stat bonuses, from the last rebuild (FP-75).
+  final Map<String, int> _statRaceBonus = {};
+
+  /// Java CharacterFacadeImpl.getScoreRaceBonus (the Summary's Race column):
+  /// the race's own BONUS:STAT plus every stat bonus of type RACIAL. FP-75:
+  /// it was every stat bonus (Fria's items showed as +6 +2 +4 +4 +6).
+  int getScoreRaceBonus(PCStat stat) {
+    final key = stat.getKeyName().toUpperCase();
+    return (_statRaceBonus[key] ?? 0) + _bonusAcc.totalIntOfType('STAT', key, 'RACIAL');
   }
+
+  /// Java getScoreOtherBonus (the Summary's Other column): total minus base
+  /// minus the race column.
+  int getScoreOtherBonus(PCStat stat) =>
+      getEffectiveScore(stat) - getScoreBase(stat) - getScoreRaceBonus(stat);
 
   /// Total stat gains from level-up ability score increases (PRESTAT in PCG).
   /// FP-75: history only, as Java's PCLevelInfo stat mods: the stored score
@@ -1911,7 +1923,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       if (k != null && ds != null && ds.isNotEmpty) dsKeyOf[k] = ds;
     }
     return {
-      for (final v in slots.values)
+      for (final v in [...slots.values, ...?(_data['equippedOther'] as List?)])
         if (v is String) dsKeyOf[v] ?? v,
     };
   }
@@ -1927,6 +1939,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   /// Equip the item [key] in [slot] (it is no longer only carried).
   void equipItem(String slot, String key) {
+    (_data['equippedOther'] as List?)?.remove(key); // FP-75
     _equippedMap()[slot] = key;
     _carriedList().remove(key);
     equipmentChanged();
@@ -1941,6 +1954,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// Take the item [key] out of every slot; with [carry], it is carried.
   void unequipItem(String key, {bool carry = false}) {
     _equippedMap().removeWhere((_, v) => v == key);
+    (_data['equippedOther'] as List?)?.remove(key); // FP-75
     if (carry && !_carriedList().contains(key)) _carriedList().add(key);
     equipmentChanged();
   }
@@ -2603,9 +2617,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
     // Race
     final raceObj = _raceRef.get();
+    final raceStart = allBonuses.length;
     if (raceObj != null) {
       collect(raceObj);
     }
+    // FP-75: the race's own bonuses, for the Summary's Race column (Java
+    // PlayerCharacter.getRaceBonusTo).
+    final raceBonuses = allBonuses.sublist(raceStart);
 
     // FP-64 (review F2): every granted ability's bonuses, from the one walk
     // (race, templates, alignment, deity, domains, the game mode's stats and
@@ -2749,7 +2767,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
 
       final seen = <String>{};
-      for (final v in (_data['equippedSlots'] as Map? ?? const {}).values) {
+      for (final v in [
+        ...(_data['equippedSlots'] as Map? ?? const {}).values,
+        ...?(_data['equippedOther'] as List?), // FP-75: location "Equipped"
+      ]) {
         if (v is! String || !seen.add(v)) continue;
         final g = gearByKey[v];
         final item = itemByKey[(g?['dsKey'] as String?) ?? v];
@@ -3199,6 +3220,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           'BONUSSTACKS unknown, so no typed bonus stacks by type');
     }
     _bonusAcc = CharacterBonusEngine.compute(state, allBonuses, bonusStacks: bonusStacks);
+    // FP-75: the race's own stat bonuses (Java getRaceBonusTo).
+    final raceAcc = CharacterBonusEngine.compute(state, [
+      for (final b in raceBonuses)
+        if (b.category == 'STAT') b,
+    ], bonusStacks: bonusStacks);
     // FP-75: the stat bonuses without the equipment's, for NOEQUIP.
     final noEquipAcc = equipBonuses.isEmpty
         ? null
@@ -3272,6 +3298,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         _statBonusNoTemp[k] = _bonusAcc.totalIntWithAll('STAT', k);
         _statBonusNoTempNoEquip[k] =
             noEquipAcc?.totalIntWithAll('STAT', k) ?? _statBonusNoTemp[k]!;
+        _statRaceBonus[k] = raceAcc.totalIntWithAll('STAT', k);
       }
     } catch (_) {}
 
