@@ -66,7 +66,7 @@ Stout Traits\tCATEGORY:Internal\tBONUS:VAR|StoutTraits|1
 Stonesense\tCATEGORY:Special Ability\tBONUS:VAR|Stonesense|1
 Deep Sight\tCATEGORY:Special Ability\tBONUS:VAR|DeepSight|1
 Stoutling ~ Hill\tCATEGORY:Internal\tABILITY:Special Ability|AUTOMATIC|Hill Hardiness
-Hill Hardiness\tCATEGORY:Special Ability\tVISION:Low-Light\tBONUS:VAR|HillHardiness|1
+Hill Hardiness\tCATEGORY:Special Ability\tVISION:Low-Light|Blindsense (30')\tBONUS:VAR|HillHardiness|1
 ''',
   'FILE_FEAT': '''
 Stout Endurance\tCATEGORY:FEAT
@@ -225,11 +225,14 @@ void main() {
     });
     test('export: VISION and VISION.N as Java (sorted, "60 ft.")', () {
       final tok = PcgenTokenContext(make('Stoutling', chosen: [('Internal', 'Stoutling ~ Hill')]), ds);
-      expect(tok.pcvar('COUNT[VISION]').toInt(), 2);
-      expect(tok.pcstring('VISION.0'), 'Darkvision (60 ft.)');
-      expect(tok.pcstring('VISION.1'), 'Low-Light');
-      expect(tok.pcstring('VISION'), 'Darkvision (60 ft.), Low-Light');
-      expect(tok.pcstring('VISION.2'), '');
+      expect(tok.pcvar('COUNT[VISION]').toInt(), 3);
+      // Sorted as Java's TreeSet<Vision>: the ability's Blindsense comes
+      // after the race's Darkvision in the walk, but first here.
+      expect(tok.pcstring('VISION.0'), 'Blindsense (30 ft.)');
+      expect(tok.pcstring('VISION.1'), 'Darkvision (60 ft.)');
+      expect(tok.pcstring('VISION.2'), 'Low-Light');
+      expect(tok.pcstring('VISION'), 'Blindsense (30 ft.), Darkvision (60 ft.), Low-Light');
+      expect(tok.pcstring('VISION.3'), '');
       expect(PcgenTokenContext(make('Plainfolk'), ds).pcstring('VISION'), '');
     });
     test("vision: the race's and a granted ability's", () {
