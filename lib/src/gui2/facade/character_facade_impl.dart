@@ -3065,46 +3065,35 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     _statMaxF = maxF;
     _statLockF = lockF;
 
-    // ---- Pass 1: Collect DEFINE variables from all active objects ----
+    // ---- Pass 1: the DEFINEs of the objects the character has ----
+    // FP-65 step A, as Java's VariableFacet: every DEFINE formula is kept
+    // with its source and worked out in each round below; the largest wins
+    // (formulas read variables with isMax). Before, only plain numbers were
+    // read (a formula gave 0) and the first DEFINE of a name won.
     final charVars = <String, double>{};
-
-    void collectDefines(dynamic obj) {
-      try {
-        final defines = (obj as dynamic)
-            .getSafeListFor(ListKey.getConstant<String>('VAR_DEFINES')) as List?;
-        if (defines != null) {
-          for (final d in defines) {
-            if (d is String) {
-              final eq = d.indexOf('=');
-              if (eq > 0) {
-                final varName = d.substring(0, eq).trim();
-                final defVal = double.tryParse(d.substring(eq + 1).trim()) ?? 0.0;
-                charVars.putIfAbsent(varName, () => defVal);
-              }
-            }
-          }
-        }
-      } catch (_) {}
+    final defines = <String, ({String name, List<({String formula, int classLevel})> formulas})>{};
+    final defineSeen = Set<Object>.identity();
+    void addDefines(Object? o, [int classLevel = 0]) {
+      if (o is! CDOMObject || !defineSeen.add(o)) return;
+      for (final d in definesOf(o, classLevel: classLevel)) {
+        final e = defines[d.name.toUpperCase()] ??= (name: d.name, formulas: []);
+        e.formulas.add((formula: d.formula, classLevel: classLevel));
+      }
     }
 
-    if (raceObj != null) collectDefines(raceObj);
-    try {
-      final classes = (dataset as dynamic).classes as List? ?? [];
-      for (final cls in classes) {
-        if ((counts[(cls as dynamic).getKeyName() as String? ?? ''] ?? 0) > 0) {
-          collectDefines(cls);
-        }
+    addDefines(raceObj);
+    if (dataset is DataSet) {
+      for (final cls in dataset.classes) {
+        final lvl = counts[cls.getKeyName()] ?? 0;
+        if (lvl > 0) addDefines(cls, lvl);
       }
-    } catch (_) {}
-    try {
       for (final e in selectedAbilities.entries) {
-        if (e.value is! List || dataset is! DataSet) continue;
+        if (e.value is! List) continue;
         for (final key in (e.value as List).cast<String>()) {
-          final ab = dataset.findAbility(e.key as String, key);
-          if (ab != null) collectDefines(ab);
+          addDefines(dataset.findAbility(e.key as String, key));
         }
       }
-    } catch (_) {}
+    }
 
     // ---- Pass 2: Evaluate BONUS:VAR to accumulate variable values ----
     // Build statScores keyed by abbreviation ('STR', 'DEX', ...) so that
@@ -3136,14 +3125,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // block) that Java does not have; only the Leadership feat DEFINEs it.
     // The defined names come from every object the character has, as wide as
     // the port knows them (FP-65 builds the variables as Java does).
-    final definedVars = <String>{for (final k in charVars.keys) k.toUpperCase()};
-    void addDefined(Object? o) {
-      if (o is! CDOMObject) return;
-      for (final d in o.getSafeListFor(ListKey.getConstant<String>('VAR_DEFINES'))) {
-        final eq = d.indexOf('=');
-        if (eq > 0) definedVars.add(d.substring(0, eq).trim().toUpperCase());
-      }
-    }
+    // FP-65 step A: these objects' DEFINEs give values too, not only names.
+    void addDefined(Object? o) => addDefines(o);
     chainAbilities.forEach(addDefined);
     if (dataset is DataSet) {
       // FP-79: the granted abilities (chainAbilities) now include what the
@@ -3171,7 +3154,30 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         }
       }
     }
-    bool isDefined(String target) => definedVars.contains(target.toUpperCase());
+    bool isDefined(String target) => defines.containsKey(target.toUpperCase());
+
+    // The DEFINE values against [vars] (the last round's variables): each
+    // formula in its source's context (a class's level for classlevel()),
+    // the largest per variable (Java VariableFacet.getVariableValue, isMax).
+    Map<String, double> defineValues(Map<String, double> vars) {
+      final out = <String, double>{};
+      for (final d in defines.values) {
+        double? best;
+        for (final f in d.formulas) {
+          final v = double.tryParse(f.formula) ??
+              FormulaEvaluator.evaluate(
+                  f.formula,
+                  FormulaContext(
+                    statMods: statMods, statScores: statScores,
+                    totalLevel: classLevels.length, variables: vars,
+                    currentClassLevel: f.classLevel,
+                  ));
+          if (best == null || v > best) best = v;
+        }
+        out[d.name] = best ?? 0.0;
+      }
+      return out;
+    }
 
     // FP-64: a BONUS:VAR applies only when its PREs pass, as in Java. Before,
     // every one applied, so Pathfinder's `BONUS:VAR|Dwarf_ReplaceVision|1|
@@ -3242,7 +3248,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       } catch (_) {}
     }
 
-    final varBase = Map<String, double>.of(charVars);
+    charVars.addAll(defineValues(const {}));
     var lastRound = Map<String, double>.of(charVars);
     // FP-79: count("ABILITIES", ...) over the character's abilities, chosen
     // (NORMAL) and granted (AUTOMATIC), as Java's JepCountType ABILITIES
@@ -3275,7 +3281,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     for (var round = 0; round < 10; round++) {
       charVars
         ..clear()
-        ..addAll(varBase);
+        ..addAll(defineValues(lastRound));
       setClassLevelVars();
       final varPreCtx = dataset is DataSet
           ? _grantCtxWith(dataset, grantedByCat,
@@ -4047,6 +4053,31 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   }
 
   // ---- Template export fields, FP-74 point 3 (Java TemplateToken) ----------
+
+  /// FP-65 step A: [o]'s DEFINEs as (name, formula), as Java DefineLst
+  /// stores them: one formula per name per object (a later DEFINE of the
+  /// name replaces it). A class's level-line DEFINEs count up to
+  /// [classLevel] (each level is its own object in Java, so each counts).
+  static List<({String name, String formula})> definesOf(CDOMObject o, {int classLevel = 0}) {
+    ({String name, String formula})? split(String d) {
+      final pipe = d.indexOf('|');
+      if (pipe <= 0) return null;
+      return (name: d.substring(0, pipe).trim(), formula: d.substring(pipe + 1).trim());
+    }
+    final own = <String, ({String name, String formula})>{};
+    for (final d in o.getSafeListFor(ListKey.getConstant<String>('VAR_DEFINES'))) {
+      final x = split(d);
+      if (x != null) own[x.name.toUpperCase()] = x;
+    }
+    final out = [...own.values];
+    for (final d in o.getSafeListFor(ListKey.getConstant<String>('LEVEL_VAR_DEFINES'))) {
+      final pipe = d.indexOf('|');
+      if (pipe <= 0 || (int.tryParse(d.substring(0, pipe)) ?? 99) > classLevel) continue;
+      final x = split(d.substring(pipe + 1));
+      if (x != null) out.add(x);
+    }
+    return out;
+  }
 
   /// The template's conditional templates at the character's level (Java
   /// passes the total hit dice too; the port has no total of hit dice, so

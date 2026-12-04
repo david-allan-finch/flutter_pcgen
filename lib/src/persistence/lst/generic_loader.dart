@@ -183,16 +183,18 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           // token is intentionally skipped — not a stub.
           return;
         case 'DEFINE':
-          // DEFINE:VarName|initialValue — store for two-pass VAR resolution.
+          // DEFINE:VarName|formula (Java DefineLst), kept as "name|formula":
+          // the name is everything before the first '|' ('=' included, as in
+          // MAXLEVELSTAT=STR). FP-65: before, "name=value" split such a name.
           try {
             final pipe = value.indexOf('|');
             if (pipe > 0) {
               final varName = value.substring(0, pipe).trim();
-              final initVal = value.substring(pipe + 1).trim();
+              final formula = value.substring(pipe + 1).trim();
               if (varName.isNotEmpty) {
                 obj.addToListFor(
                   ListKey.getConstant<String>('VAR_DEFINES'),
-                  '$varName=$initVal',
+                  '$varName|$formula',
                 );
               }
             }

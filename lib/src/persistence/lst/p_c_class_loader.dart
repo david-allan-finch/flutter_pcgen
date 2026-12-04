@@ -406,11 +406,13 @@ class PCClassLoader extends GenericLoader<PCClass> {
           }
           break;
         case 'DEFINE':
+          // FP-65: a level line's DEFINE counts from that level (Java puts it
+          // on the PCClassLevel); before, it counted from level 1.
           final pipeIdx = value.indexOf('|');
           if (pipeIdx > 0) {
             try {
-              pcClass.addToListFor(ListKey.getConstant<String>('VAR_DEFINES'),
-                  '${value.substring(0, pipeIdx)}=${value.substring(pipeIdx + 1)}');
+              pcClass.addToListFor(ListKey.getConstant<String>('LEVEL_VAR_DEFINES'),
+                  '$level|${value.substring(0, pipeIdx).trim()}|${value.substring(pipeIdx + 1).trim()}');
             } catch (_) {}
           }
           break;
@@ -750,7 +752,7 @@ class PCClassLoader extends GenericLoader<PCClass> {
           try {
             pcClass.addToListFor(
               ListKey.getConstant<String>('VAR_DEFINES'),
-              '${value.substring(0, pipeIdx2)}=${value.substring(pipeIdx2 + 1)}');
+              '${value.substring(0, pipeIdx2).trim()}|${value.substring(pipeIdx2 + 1).trim()}');
           } catch (_) {}
         }
         return true;
