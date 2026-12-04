@@ -142,6 +142,18 @@ void main() {
     expect(t.pcstring('STAT.1'), '12'); // only the chosen stat
   });
 
+  // Java getBaseModToken: STAT.x.BASEMOD is the stored base score's
+  // modifier, not the total's (the sheet's first <basemod>).
+  test('STAT.x.BASEMOD is the base score modifier', () {
+    final t = sheet(const [
+      'STAT:STR|SCORE:15',
+      'TEMPBONUS:SPELL=Weak|TBTARGET:PC|TBBONUS:STAT&pipe;STR&pipe;-8',
+    ]);
+    expect(t.pcstring('STAT.0'), '7');
+    expect(t.pcstring('STAT.0.BASEMOD'), '+2');
+    expect(t.pcstring('STAT.5.BASEMOD'), '+2'); // CHA 15 stored, race -2
+  });
+
   test('not equipped, the chosen stat bonus does not count', () {
     expect(sheet([helm.first]).pcstring('STAT.5'), '13');
   });

@@ -569,8 +569,17 @@ class PcgenTokenContext extends FtlContext {
           } catch (_) {}
         }
         return (_data('statScores')?[abb] as num?)?.toString() ?? '10';
-      case 'MOD':
-      case 'BASEMOD': {
+      case 'BASEMOD':
+        // FP-75: Java StatToken.getBaseModToken: the modifier of the stored
+        // base score (it was the total's modifier).
+        if (dataset != null) {
+          try {
+            final stat = (dataset.stats as List).firstWhere((s) => s.getKeyName() == abb);
+            return _signed(((_pc.getScoreBase(stat) - 10) / 2).floor());
+          } catch (_) {}
+        }
+        return '+0';
+      case 'MOD': {
         // STAT.N.MOD.NOTEMP or STAT.N.MOD.NOTEMP.NOEQUIP → base modifier only.
         final isBaseOnly = parts.length > 3 &&
             (parts[3].toUpperCase() == 'NOTEMP' || parts[3].toUpperCase() == 'NOEQUIP');
