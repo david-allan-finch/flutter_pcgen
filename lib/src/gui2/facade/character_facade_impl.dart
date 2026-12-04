@@ -61,7 +61,7 @@ import 'package:flutter_pcgen/src/gui2/facade/companion_support_facade_impl.dart
 import 'package:flutter_pcgen/src/gui2/facade/spell_support_facade_impl.dart';
 import 'package:flutter_pcgen/src/gui2/facade/temp_bonus_facade_impl.dart';
 import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
-import 'package:flutter_pcgen/src/core/game_mode.dart' show ACType, ACControl;
+import 'package:flutter_pcgen/src/core/game_mode.dart' show ACType, ACControl, GameMode;
 import 'package:flutter_pcgen/src/core/system_collections.dart';
 
 /// Main implementation of CharacterFacade — the primary model object for an
@@ -505,7 +505,28 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   }
 
   @override
-  int getXPForNextLevel() => (_data['xpForNext'] as num?)?.toInt() ?? 0;
+  /// FP-92 (A9): Java's minXPForNextECL, the game mode's level table at
+  /// the next level. It read a field nothing set (0), and the Summary had a
+  /// fixed table of its own. ECL is the class levels: the facade has no
+  /// level adjustment yet.
+  int getXPForNextLevel() => minXPForLevel(getTotalCharacterLevel() + 1);
+
+  /// Java LevelTableFacet.minXPForLevel: the MINXP of [level]'s line in the
+  /// character's XP table (EXPERIENCETABLE, else the mode's first), with
+  /// the line's LEVEL value replaced by [level] (getMinXPVariable); 0 when
+  /// the mode has no level table.
+  int minXPForLevel(int level) {
+    final gm = SystemCollections.getGameModeNamed(getGameMode());
+    if (gm == null) return 0;
+    final info = gm.getLevelInfoFor(_xpTableIn(gm), level);
+    if (info == null) return 0;
+    final f = info.minXPString.replaceAll(info.levelString, '$level');
+    try {
+      return FormulaEvaluator.evaluate(f, const FormulaContext()).toInt();
+    } catch (_) {
+      return 0;
+    }
+  }
 
   /// The character's XP table (PCG EXPERIENCETABLE). FP-84: the reader's
   /// key is xpTableName; before, this read 'xpTable', which nothing sets, so
@@ -1604,16 +1625,23 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   double getMaxClassSkillRank() => _maxSkillRank(cross: false);
   double getMaxCrossClassSkillRank() => _maxSkillRank(cross: true);
 
-  double _maxSkillRank({required bool cross}) {
-    final gm = SystemCollections.getGameModeNamed(_str('gameMode'));
-    if (gm == null) return 0;
+  /// The character's XP table in [gm]'s level tables (FP-84): its own,
+  /// else the mode's default, else the first. FP-92's XP for the next level
+  /// uses the same table.
+  String _xpTableIn(GameMode gm) {
     var table = getXPTableName();
     if (!gm.levelInfoByTable.containsKey(table)) table = gm.getDefaultXPTableName();
     if (!gm.levelInfoByTable.containsKey(table) && gm.levelInfoByTable.isNotEmpty) {
       table = gm.levelInfoByTable.keys.first;
     }
+    return table;
+  }
+
+  double _maxSkillRank({required bool cross}) {
+    final gm = SystemCollections.getGameModeNamed(_str('gameMode'));
+    if (gm == null) return 0;
     final level = getTotalLevels();
-    final info = gm.getLevelInfoFor(table, level);
+    final info = gm.getLevelInfoFor(_xpTableIn(gm), level);
     if (info == null) return 0;
     double eval(String f) => FormulaEvaluator.evaluate(f, _buildFormulaCtx()).toDouble();
     return cross
@@ -3054,6 +3082,83 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   /// Stat modifier by abbreviation string (e.g. 'STR', 'DEX').
   int getStatModByAbb(String abb) => _statModByAbb(abb);
+
+  // ---- FP-92: one number for each value, for the export and every tab ----
+
+  /// The total of the check (save) [nameOrKey]: Fortitude, Reflex and Will
+  /// are the numbers the export prints (getFortSave / getRefSave /
+  /// getWillSave); any other check (a game mode with its own saves) is its
+  /// BONUS:SAVE / CHECKS total. The Summary had a rule of its own (FP-92 A1).
+  int getCheckTotal(String nameOrKey) {
+    final n = nameOrKey.toLowerCase();
+    if (n.startsWith('fort')) return getFortSave();
+    if (n.startsWith('ref')) return getRefSave();
+    if (n.startsWith('will')) return getWillSave();
+    return getSaveTotal(nameOrKey);
+  }
+
+  /// The attack line of [type] (MELEE, RANGED, GRAPPLE, TOUCH, RANGEDTOUCH)
+  /// as the export's ATTACK token: [total] false gives the base attack
+  /// bonus's cycle alone ("+10/+5", Java getAttackString(type, 0)), true the
+  /// total to hit with the same number of attacks. The number of attacks
+  /// comes from the base attack bonus, not the total (FP-92 A3: the Summary
+  /// counted them from the total and showed one too many). Null for an
+  /// unknown type.
+  String? getAttackString(String type, {bool total = false}) {
+    final bab = getBABAsInt();
+    final int first;
+    switch (type.toUpperCase()) {
+      case 'MELEE':
+        first = bab + _statModByAbb('STR') + getTohitBonusMelee();
+        break;
+      case 'RANGED':
+      case 'RANGEDTOUCH':
+        first = bab + _statModByAbb('DEX') + getTohitBonusRanged();
+        break;
+      case 'GRAPPLE':
+        first = bab + _statModByAbb('STR');
+        break;
+      case 'TOUCH':
+        first = bab + _statModByAbb('DEX');
+        break;
+      default:
+        return null;
+    }
+    final count = bab <= 5 ? 1 : bab <= 10 ? 2 : bab <= 15 ? 3 : 4;
+    final start = total ? first : bab;
+    return [for (var i = 0; i < count; i++) start - 5 * i]
+        .map((v) => v >= 0 ? '+$v' : '$v')
+        .join('/');
+  }
+
+  /// A distance in feet in the game mode's unit set, as Java's
+  /// displayDistanceInUnitSet + getDistanceUnit ("60 ft."); feet if the game
+  /// mode has none.
+  String distanceText(num feet) {
+    var factor = 1.0, unit = 'ft.';
+    try {
+      final us = SystemCollections.getGameModeNamed(getGameMode())?.getUnitSet();
+      if (us != null) {
+        factor = us.distanceFactor;
+        unit = us.distanceUnit;
+      }
+    } catch (_) {}
+    final v = feet * factor;
+    final n = v == v.roundToDouble()
+        ? v.round().toString()
+        : v.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
+    // Java UnitSet.getDistanceUnit: a space before the unit, unless it
+    // starts with '~' (then none) or is 'ftin'.
+    final shown = unit == 'ftin' ? unit : unit.startsWith('~') ? unit.substring(1) : ' $unit';
+    return '$n$shown';
+  }
+
+  /// Every movement the character has, as the export's MOVEMENT token
+  /// ("Walk 20 ft., Fly 40 ft."): load and armour included (FP-92 A2: the
+  /// Summary showed the race's base speed).
+  String getMovementSummary() => getMovementValues().entries
+      .map((e) => '${e.key} ${distanceText(e.value)}')
+      .join(', ');
 
   // ---- Bonus engine --------------------------------------------------------
 

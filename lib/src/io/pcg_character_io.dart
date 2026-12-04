@@ -595,7 +595,10 @@ class PCGCharacterIO {
       'name': '', 'tabName': '', 'fileName': null, 'modified': false,
       'playerName': '', 'gender': '', 'age': 0,
       'height': 0, 'weight': 0, 'eyeColor': '', 'hairColor': '', 'skinColor': '',
-      'xp': 0, 'hp': 0, 'funds': 0.0,
+      // FP-92 (A4): no current HP unless the file has PC.HP. Java's PCG has
+      // none by default, and the 0 here made the Summary show "0 / max";
+      // the facade's getHP() gives max HP when it is unset.
+      'xp': 0, 'funds': 0.0,
       'biography': '', 'appearance': '', 'notes': '',
       'raceKey': '', 'alignmentKey': '', 'deityKey': '',
       'gameMode': '35e', 'campaignName': '', 'campaignNames': <String>[],

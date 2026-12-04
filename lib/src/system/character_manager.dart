@@ -74,7 +74,7 @@ final class CharacterManager {
       'gender': '',
       'age': 0,
       'xp': 0,
-      'hp': 0,
+      // FP-92 (A4): current HP unset, so getHP() gives max HP.
       'funds': 0.0,
       'biography': '',
       'appearance': '',

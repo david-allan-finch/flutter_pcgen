@@ -320,11 +320,15 @@ class PcgenTokenContext extends FtlContext {
       case 'HP':          return _pc.getMaxHP().toString();
       case 'MAXHP':       return _pc.getMaxHP().toString();
       case 'ALTHP':       return _pc.getMaxHP().toString();
-      case 'XP':
-      case 'EXP':         return _pc.getXP().toString();
-      case 'XPNEXT':
-      case 'EXP.CURRENT': return _pc.getXP().toString();
-      case 'EXP.NEXT':    return _pc.getXPForNextLevel().toString();
+      // FP-92 (A9): the switch is on the token's first part, so EXP.NEXT
+      // reached EXP and printed the current XP. As Java's ExpToken:
+      // EXP.CURRENT, EXP.NEXT; EXP alone is empty.
+      case 'EXP':
+        if (parts.length > 1 && parts[1] == 'CURRENT') return _pc.getXP().toString();
+        if (parts.length > 1 && parts[1] == 'NEXT') return _pc.getXPForNextLevel().toString();
+        return '';
+      case 'XP':          return _pc.getXP().toString();
+      case 'XPNEXT':      return _pc.getXPForNextLevel().toString();
       case 'TOTALLEVELS': return _pc.getTotalCharacterLevel().toString();
       case 'CR':          return _pc.getTotalCharacterLevel().toString();
       case 'SIZE':        return _pc.getRaceSize();
@@ -1302,18 +1306,6 @@ class PcgenTokenContext extends FtlContext {
         return _stub('ATTACK type: ${parts.join(".")}');
     }
 
-    // 3.5e iterative attacks: count is determined by BASE attack bonus,
-    // not total (BAB 1-5→1 atk, 6-10→2, 11-15→3, 16+→4).
-    String _atkString(int base) {
-      final count = bab <= 5 ? 1 : bab <= 10 ? 2 : bab <= 15 ? 3 : 4;
-      final attacks = <String>[];
-      var cur = base;
-      for (var i = 0; i < count; i++) {
-        attacks.add(_signed(cur));
-        cur -= 5;
-      }
-      return attacks.join('/');
-    }
 
     // FP-94 (FP-75 ac-check remark 2, 35e_Dave): Java AttackInfo.getSubToken
     // gives the bare token getAttackString(type, 0), the attack cycle of the
@@ -1321,8 +1313,9 @@ class PcgenTokenContext extends FtlContext {
     // ("+7/+2"); BASE is baseAttackBonus(), one number ("+7"). The port had
     // the total for the bare token and the cycle for BASE.
     switch (sub) {
-      case '':         return _atkString(bab);
-      case 'TOTAL':    return _atkString(totalHit);
+      // FP-92: the attack lines are the facade's, as every tab shows them.
+      case '':         return _pc.getAttackString(type)!;
+      case 'TOTAL':    return _pc.getAttackString(type, total: true)!;
       case 'BASE':     return _signed(bab);
       case 'STAT':     return _signed(statMod);
       case 'SIZE':     return _signed(_pc.getSizeACModifier());
@@ -2927,9 +2920,7 @@ class PcgenTokenContext extends FtlContext {
 
   /// MOVEMENT (Java MovementToken): "Walk 20 ft., Fly 40 ft.", empty when
   /// the character has no speed.
-  String _movementSummary() => _pc.getMovementValues().entries
-      .map((e) => '${e.key} ${_distanceText(e.value)}')
-      .join(', ');
+  String _movementSummary() => _pc.getMovementSummary();
 
   /// VISION / VISION.N (FP-64, Java VisionToken): all senses, or the Nth,
   /// as "Darkvision (60 ft.)", a kind without a range by its name.
@@ -2953,24 +2944,7 @@ class PcgenTokenContext extends FtlContext {
   /// A distance in feet in the game mode's unit set, as Java's
   /// displayDistanceInUnitSet + getDistanceUnit ("60 ft."); feet if the game
   /// mode has none.
-  String _distanceText(num feet) {
-    var factor = 1.0, unit = 'ft.';
-    try {
-      final us = SystemCollections.getGameModeNamed(_pc.getGameMode())?.getUnitSet();
-      if (us != null) {
-        factor = us.distanceFactor;
-        unit = us.distanceUnit;
-      }
-    } catch (_) {}
-    final v = feet * factor;
-    final n = v == v.roundToDouble()
-        ? v.round().toString()
-        : v.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
-    // Java UnitSet.getDistanceUnit: a space before the unit, unless it
-    // starts with '~' (then none) or is 'ftin'.
-    final shown = unit == 'ftin' ? unit : unit.startsWith('~') ? unit.substring(1) : ' $unit';
-    return '$n$shown';
-  }
+  String _distanceText(num feet) => _pc.distanceText(feet);
 
   /// FAVOREDLIST — comma-separated list of favored classes.
   /// In 3.5e this is the highest-level class; in PF it can be multiple.

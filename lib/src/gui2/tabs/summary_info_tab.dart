@@ -464,14 +464,12 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
 
   Widget _buildSizeSpeed(dynamic character) {
     String size = 'M';
-    Map speeds = const {'Walk': 30};
     try { size   = (character as dynamic).getRaceSize() as String? ?? 'M'; } catch (_) {}
-    try { speeds = (character as dynamic).getRaceSpeeds() as Map? ?? const {'Walk': 30}; } catch (_) {}
+    // FP-92 (A2): the export's MOVEMENT, with load and armour; the tab
+    // showed the race's base speed.
+    final speedStr = (character as dynamic).getMovementSummary() as String;
 
     final sizeName = _sizeLabel(size);
-    final speedStr = speeds.entries
-        .map((e) => '${e.key} ${e.value}ft')
-        .join(', ');
 
     return Row(
       children: [
@@ -1195,25 +1193,15 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
   // ---- Combat section -------------------------------------------------------
 
   Widget _buildCombatSection(dynamic character, List<String> statKeys, List<PCStat> statObjects) {
-    final strMod = _getStatMod(character, statKeys, statObjects, 'STR');
-    final dexMod = _getStatMod(character, statKeys, statObjects, 'DEX');
-
-    // Use the facade's bonus-accumulator BAB (accounts for BONUS:COMBAT|BASEAB feats/items).
-    String babStr = '+0';
-    int babInt = 0;
-    int tohitMelee = 0;
-    int tohitRanged = 0;
-    try {
-      babStr       = (character as dynamic).getBAB() as String? ?? '+0';
-      babInt       = (character as dynamic).getBABInt() as int? ?? 0;
-      tohitMelee   = (character as dynamic).getTohitBonusMelee() as int? ?? 0;
-      tohitRanged  = (character as dynamic).getTohitBonusRanged() as int? ?? 0;
-    } catch (_) {}
-
-    final meleeFirst  = babInt + strMod + tohitMelee;
-    final rangedFirst = babInt + dexMod + tohitRanged;
-    final meleeSeq  = _attackSequence(meleeFirst);
-    final rangedSeq = _attackSequence(rangedFirst);
+    // FP-92: every number here is the facade's, as the export prints it
+    // (A3: the attacks were counted from the total, one too many; the
+    // initiative was the DEX modifier alone).
+    final pc = character as dynamic;
+    final babStr = pc.getBAB() as String;
+    final meleeSeq = pc.getAttackString('MELEE', total: true) as String;
+    final rangedSeq = pc.getAttackString('RANGED', total: true) as String;
+    final initiative = pc.getInitiative() as int;
+    final ac = pc.getAC() as int;
 
     return Card(
       child: Padding(
@@ -1224,40 +1212,18 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
             Text('Combat', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
             Wrap(spacing: 12, runSpacing: 8, children: [
-              _combatChip('Initiative', _fmtMod(dexMod)),
+              _combatChip('Initiative', _fmtMod(initiative)),
               _combatChip('BAB', babStr),
               _combatChip('Melee Atk', meleeSeq),
               _combatChip('Ranged Atk', rangedSeq),
               // FP-22: the character's AC, as the sheet shows it (armour,
               // shield and every other AC bonus), not 10 + DEX.
-              _combatChip('AC', '${_acOf(character, dexMod)}'),
+              _combatChip('AC', '$ac'),
             ]),
           ],
         ),
       ),
     );
-  }
-
-  /// The character's total AC (FP-22); 10 + DEX for another facade.
-  static int _acOf(dynamic character, int dexMod) {
-    try {
-      return (character as dynamic).getAC() as int;
-    } catch (_) {
-      return 10 + dexMod;
-    }
-  }
-
-  /// Build a full attack sequence from the first-attack total bonus.
-  /// Each subsequent attack is -5. Stops when bonus drops to 0 or below.
-  String _attackSequence(int firstBonus) {
-    if (firstBonus <= 0) return _fmtMod(firstBonus);
-    final attacks = <String>[];
-    int cur = firstBonus;
-    while (cur > 0 && attacks.length < 8) {
-      attacks.add(_fmtMod(cur));
-      cur -= 5;
-    }
-    return attacks.join('/');
   }
 
   Widget _combatChip(String label, String value) {
@@ -1275,15 +1241,6 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
   }
 
   // ---- Saves section --------------------------------------------------------
-
-  int _getStatMod(dynamic character, List<String> statKeys,
-      List<PCStat> statObjects, String key) {
-    final idx = statKeys.indexOf(key);
-    if (idx >= 0 && idx < statObjects.length) {
-      try { return (character as dynamic).getModTotal(statObjects[idx]) as int? ?? 0; } catch (_) {}
-    }
-    return 0;
-  }
 
   String _fmtMod(int v) => v >= 0 ? '+$v' : '$v';
 
@@ -1308,8 +1265,9 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
               children: checks.map((check) {
                 final name  = check.getDisplayName();
                 final key   = check.getKeyName();
-                final total = _computeSave(name, key, character,
-                    statKeys, statObjects, dataset);
+                // FP-92 (A1): the export's save total; the tab had a rule
+                // of its own (a raw bonus sum: Lomeril +1/+1/+3).
+                final total = (character as dynamic).getCheckTotal(key.isNotEmpty ? key : name) as int;
                 // Abbreviate: first 4 chars, except Reflex → Ref
                 final abbr = name.length <= 4 ? name
                     : name.toLowerCase() == 'reflex' ? 'Ref'
@@ -1321,76 +1279,6 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
         ),
       ),
     );
-  }
-
-  /// Compute the total for a saving throw named [saveName] / [saveKey].
-  ///
-  /// Mirrors Java's PlayerCharacter.calculateSaveBonus():
-  ///   total = base progression (class good/bad save table) + stat modifier
-  ///           + all BONUS:SAVE contributions from the bonus accumulator.
-  ///
-  /// The stat modifier component is already included in BONUS:SAVE for game
-  /// modes like 5e (e.g. BONUS:SAVE|Strength|STR), so we only add it manually
-  /// for 3.5e-style games where the class GOOD/BAD progression drives the base.
-  int _computeSave(String saveName, String saveKey, dynamic character,
-      List<String> statKeys, List<PCStat> statObjects, DataSet? dataset) {
-    if (dataset == null) return 0;
-
-    // 1. Accumulator total: all BONUS:SAVE|saveKey contributions.
-    int accTotal = 0;
-    try {
-      accTotal = (character as dynamic).getSaveTotal(saveKey) as int? ?? 0;
-    } catch (_) {}
-    if (accTotal != 0) return accTotal; // 5e-style: stat mod already in accumulator
-
-    // 2. 3.5e-style fallback: class-table base + stat modifier.
-    //    The stat modifier for this save is derived from the BONUS:SAVE|saveName|StatAbb
-    //    token in the game mode's save LST; we approximate using the save name.
-    List classLevels = [];
-    try { classLevels = ((character as dynamic).toJson()['classLevels'] as List?) ?? []; } catch (_) {}
-
-    final counts = <String, int>{};
-    for (final l in classLevels) {
-      if (l is Map) { final k = l['classKey'] as String? ?? ''; counts[k] = (counts[k] ?? 0) + 1; }
-    }
-    double base = 0;
-    bool hasGood = false;
-    for (final entry in counts.entries) {
-      final cls = dataset.classes.where((c) => c.getKeyName() == entry.key).firstOrNull;
-      final isGood = cls?.isSaveGood(saveName) ?? false;
-      if (isGood) {
-        base += entry.value / 2;
-        if (!hasGood) { base += 2; hasGood = true; }
-      } else {
-        base += entry.value / 3;
-      }
-    }
-
-    // Derive stat abbreviation from the save name (3.5e convention).
-    final statAbb = _saveStatAbb(saveName);
-    final statMod = statAbb.isNotEmpty
-        ? _getStatMod(character, statKeys, statObjects, statAbb)
-        : 0;
-
-    return base.floor() + statMod;
-  }
-
-  /// Best-effort mapping of save name → stat abbreviation for 3.5e-style games.
-  /// Game modes where BONUS:SAVE already includes the stat (like 5e) won't reach
-  /// this because getSaveTotal() will return a non-zero value first.
-  String _saveStatAbb(String saveName) {
-    final lower = saveName.toLowerCase();
-    if (lower.contains('fort'))  return 'CON';
-    if (lower.contains('reflex') || lower.contains('ref')) return 'DEX';
-    if (lower.contains('will'))  return 'WIS';
-    // 5e-style: save name IS the stat name
-    if (lower.startsWith('str')) return 'STR';
-    if (lower.startsWith('dex')) return 'DEX';
-    if (lower.startsWith('con')) return 'CON';
-    if (lower.startsWith('int')) return 'INT';
-    if (lower.startsWith('wis')) return 'WIS';
-    if (lower.startsWith('cha')) return 'CHA';
-    return '';
   }
 
   Widget _saveChip(String label, String value) {
@@ -1501,22 +1389,13 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
 
   // ---- XP row ---------------------------------------------------------------
 
-  static const List<int> _kXpTable = [
-    0, 1000, 3000, 6000, 10000, 15000, 21000, 28000, 36000, 45000,
-    55000, 66000, 78000, 91000, 105000, 120000, 136000, 153000, 171000, 190000,
-  ];
-
-  int _xpForLevel(int level) {
-    if (level <= 0) return 0;
-    if (level - 1 < _kXpTable.length) return _kXpTable[level - 1];
-    return _kXpTable.last + (level - _kXpTable.length) * 21000;
-  }
-
   Widget _buildXPRow(dynamic character, int totalLevel) {
     int xp = 0;
     try { xp = (character as dynamic).getXP() as int? ?? 0; } catch (_) {}
-    final currentThreshold = _xpForLevel(totalLevel);
-    final nextThreshold    = _xpForLevel(totalLevel + 1);
+    // FP-92 (A9): the game mode's level table, through the facade, as the
+    // export's EXP.NEXT (the tab had a fixed 3.5e table of its own).
+    final currentThreshold = (character as dynamic).minXPForLevel(totalLevel) as int;
+    final nextThreshold    = (character as dynamic).getXPForNextLevel() as int;
     final xpInLevel        = xp - currentThreshold;
     final xpNeeded         = nextThreshold - currentThreshold;
     final readyToLevel     = xp >= nextThreshold;
