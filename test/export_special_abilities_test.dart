@@ -136,6 +136,24 @@ void main() {
     expect(t5.pcstring('CLASS.0.SALIST'), 'Flurry, Junior Trick, Ki Strike 2, Purity of Body');
   });
 
+  test('point 7: a Special Ability ability is not an SA row (Java lists SAB texts, not ability keys)', () async {
+    // The FP-64 app run showed "Elf ~ Vision", "Dwarf ~ Greed" ... in the
+    // sheet's SPECIAL ABILITIES: the old list was the "Special Ability"
+    // abilities by key. The joined row under it is the sheet's SPECIALLIST,
+    // as in Java's Standard.htm.ftl.
+    final ds = await load();
+    final c = PCGCharacterIO.read([
+      'PCGVERSION:2.0',
+      'CHARACTERNAME:SA Test',
+      'ABILITY:Special Ability|TYPE:NORMAL|CATEGORY:Special Ability|KEY:Elf ~ Vision|TYPE:RaceTrait',
+    ].join('\n'), dataset: ds)
+      ..restoreFromDataset(ds);
+    final t = PcgenTokenContext(c, ds);
+    expect(t.pcvar('COUNT[SA]'), 0);
+    expect(t.pcstring('SPECIALABILITY.0'), '');
+    expect(t.pcstring('SPECIALLIST'), '');
+  });
+
   test('the subclass is written back as read', () async {
     await sheet();
     expect(PCGCharacterIO.write(last), contains('CLASS:Monk|SUBCLASS:Monk Junior|LEVEL:2'));
