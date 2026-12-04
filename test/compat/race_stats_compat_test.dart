@@ -98,10 +98,16 @@ void main() {
     expect(langs['35e Elf'], containsAll(['Common', 'Elven']));
     expect(langs['PF Elf'], containsAll(['Common', 'Elven']));
     expect(chains['35e Dwarf'], contains('Dwarf Racial Traits'));
-    // Review F1: grants behind PREs the grant context cannot judge stay. In
-    // the RSRD these sit on the Internal "Default" ability (granted by
-    // rsrd__stats.lst): ABILITY:...|Darkvision|PREVARGTEQ:DarkvisionRange,1.
-    expect(fromDefault['35e Dwarf'], containsAll(['Darkvision', 'Low-Light Vision']));
+    // The vision grants on the Internal "Default" ability (granted by
+    // rsrd__stats.lst): ABILITY:...|Darkvision|PREVARGTEQ:DarkvisionRange,1
+    // and Low-Light Vision behind LowLightRange / HasLowlightVision. FP-65
+    // D2: judged on the variables, as Java: a Dwarf (darkvision 60) has
+    // Darkvision and not Low-Light Vision, an Elf the other way round.
+    // Before, review F1's interim kept both for everyone.
+    expect(fromDefault['35e Dwarf'], contains('Darkvision'));
+    expect(fromDefault['35e Dwarf'], isNot(contains('Low-Light Vision')));
+    expect(fromDefault['35e Elf'], contains('Low-Light Vision'));
+    expect(fromDefault['35e Elf'], isNot(contains('Darkvision')));
     expect(chains['PF Elf'], containsAll(['Elf ~ Keen Senses', 'Elf ~ Elven Immunities', 'Elf ~ Languages']));
   }, timeout: const Timeout(Duration(minutes: 5)));
 }

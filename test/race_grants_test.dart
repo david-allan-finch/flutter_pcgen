@@ -54,6 +54,8 @@ const abilities = [
   // granted twice, TYPE.a.b, PREs that see granted abilities, and the
   // multi-field PREFACT.
   'Darkvision\tCATEGORY:Special Ability',
+  // FP-65 D2: what sets DarkvisionRange, as the RSRD races' abilities do.
+  'Night Eyes\tCATEGORY:Special Ability\tDEFINE:DarkvisionRange|0\tBONUS:VAR|DarkvisionRange|60',
   'Twice\tCATEGORY:Special Ability',
   'Keen Friend\tCATEGORY:Special Ability',
   'Common Kin\tCATEGORY:Special Ability',
@@ -155,10 +157,15 @@ void main() {
     expect(stats(c)['CON'], 2);
   });
 
-  test('review F1: a grant behind a PRE the grant context cannot judge '
-      '(PREVARGTEQ, as the RSRD Darkvision grant) is kept', () async {
+  // FP-65 D2: the grant's PREVARGTEQ is judged against the character's
+  // variables, as Java's; before, the grant context could not judge it, so
+  // it was kept whatever the range (review F1's interim).
+  test('a grant behind a PREVARGTEQ (as the RSRD Darkvision grant) is judged '
+      'on the variable', () async {
     final (ds, race) = await load();
-    expect(granted(elfy(ds, race)), contains('Darkvision'));
+    expect(granted(elfy(ds, race)), isNot(contains('Darkvision')), reason: 'DarkvisionRange 0');
+    expect(granted(elfy(ds, race, [('Special Ability', 'Night Eyes')])), contains('Darkvision'),
+        reason: 'DarkvisionRange 60');
   });
 
   test('review F1: PREABILITY on a grant sees granted abilities, not only '

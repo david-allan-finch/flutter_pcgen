@@ -113,7 +113,7 @@ void main() {
   test('the SA list: every object, variables filled, sorted, repeats counted', () async {
     final t = await sheet();
     // Race: Darkvision 60ft., Shared Text (Low Light fails PRERACE,
-    // Burrowing is left out); template: Shared Text, Zero Value (all 0: '');
+    // Burrowing fails its PREVARGT); template: Shared Text, Zero Value (all 0: '');
     // Monk: Flurry, Ki Strike 2, Still Mind (all 0: ''), Junior Trick
     // (subclass level 1); not Purity of Body (level 5). The two '' are one
     // entry " (2)", as Java's.
@@ -121,7 +121,9 @@ void main() {
     expect(list, [' (2)', 'Darkvision 60ft.', 'Flurry', 'Junior Trick', 'Ki Strike 2', 'Shared Text (2)']);
     expect(t.pcstring('SPECIALABILITY.1.DESCRIPTION'), '');
     expect(t.pcstring('SPECIALLIST'), list.join(', '));
-    expect(last.saLeftOut, {'PREVARGT': 1});
+    // FP-65 D2: Burrowing's PREVARGT is judged now (TotalSpeed_Burrow is 0),
+    // so it is left out as Java leaves it out, not as a kind not judged.
+    expect(list.any((e) => e.startsWith('Burrowing')), isFalse);
   });
 
   test('RACE.ABILITYLIST, CLASS.n and CLASS.n.SALIST as Java', () async {
