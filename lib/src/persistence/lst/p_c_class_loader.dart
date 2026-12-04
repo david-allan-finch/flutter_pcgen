@@ -29,6 +29,7 @@ import 'package:flutter_pcgen/src/core/sub_class.dart';
 import 'package:flutter_pcgen/src/core/substitution_class.dart';
 import 'package:flutter_pcgen/src/persistence/lst/load_drop_report.dart';
 import 'package:flutter_pcgen/src/persistence/lst/lst_utils.dart';
+import 'package:flutter_pcgen/src/persistence/lst/ability_token.dart';
 import 'package:flutter_pcgen/src/persistence/lst/generic_loader.dart';
 import 'package:flutter_pcgen/src/rules/context/load_context.dart';
 import 'package:flutter_pcgen/src/persistence/lst/source_entry.dart';
@@ -334,13 +335,19 @@ class PCClassLoader extends GenericLoader<PCClass> {
           pcClass.setKnownSlots(level, known);
           break;
         case 'ABILITY':
-          // ABILITY:Category|AUTOMATIC|Name
-          final parts = value.split('|');
-          if (parts.length >= 3 && parts[1].trim().toUpperCase() == 'AUTOMATIC') {
-            final name = parts[2].trim();
-            if (name.isNotEmpty && !name.startsWith('!') && !name.startsWith('PRE')) {
-              pcClass.addLevelAbility(level, name, parts[0].trim());
-            }
+          // ABILITY:<category>|<nature>|<item>|...[|PRExxx...] (Java
+          // AbilityLst): every item is stored with its level (FP-50: before,
+          // only the first key of an AUTOMATIC token was kept). The AUTOMATIC
+          // keys are level abilities; class levels do not judge the token's
+          // PRExxx yet, so with PRExxx only the first key is granted, as before.
+          final abTok = parseAbilityToken(value);
+          if (abTok == null) break;
+          for (final e in abilityTokenEntries(abTok)) {
+            pcClass.addToListFor(ListKey.getConstant<String>('LEVEL_ABILITY_TOKEN_ENTRIES'), '$level|$e');
+          }
+          final levelKeys = automaticKeys(abTok);
+          for (final key in abTok.prereqs.isEmpty ? levelKeys : levelKeys.take(1)) {
+            pcClass.addLevelAbility(level, key, abTok.category);
           }
           break;
         case 'ADD': {

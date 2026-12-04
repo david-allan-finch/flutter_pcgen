@@ -24,6 +24,7 @@ import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/skill.dart';
 import 'package:flutter_pcgen/src/base/logging/pcgen_logging.dart';
+import 'package:flutter_pcgen/src/persistence/lst/ability_token.dart';
 import 'package:flutter_pcgen/src/persistence/lst/lst_utils.dart';
 import 'package:flutter_pcgen/src/rules/context/load_context.dart';
 import 'package:flutter_pcgen/src/persistence/lst/lst_object_file_loader.dart';
@@ -498,43 +499,25 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           try { obj.addToListFor(ListKey.getConstant<String>('TYPE'), 'RACESUBTYPE:$value'); } catch (_) {}
           return;
         case 'ABILITY':
-          // ABILITY:Category|AUTOMATIC|Name[|!PRE...] — store automatic ability names
-          // so racial stat bonuses from ability chains can be resolved later.
-          final abParts = value.split('|');
-          if (abParts.length >= 3 &&
-              abParts[1].trim().toUpperCase() == 'AUTOMATIC') {
-            // FP-21: as Java's ABILITY token, every name on the line is
-            // granted, and the PRE tokens at its end are the grant's
-            // condition (e.g. "Elf ~ High|!PREABILITY:1,...,TYPE.AltSubraceChoice").
-            final names = <String>[];
-            final pres = <String>[];
-            for (final part in abParts.skip(2)) {
-              final t = part.trim();
-              if (t.isEmpty) continue;
-              if (t.startsWith('PRE') || t.startsWith('!PRE')) {
-                pres.add(t);
-              } else if (!t.startsWith('!') && !t.startsWith('%') &&
-                  t.toUpperCase() != 'CLEAR') {
-                names.add(t);
-              }
-            }
-            for (final rawName in names) {
-              try {
-                obj.addToListFor(
-                  ListKey.getConstant<String>('AUTO_ABILITIES'), rawName);
-                // The same grant with its category ("<category>|<key>"), so
-                // it is looked up in that category (DataSet.autoGrantedAbilities).
-                final ref = '${abParts[0].trim()}|$rawName';
-                obj.addToListFor(
-                  ListKey.getConstant<String>('AUTO_ABILITY_REFS'), ref);
-                // This grant's PREs: "<category>|<key>" then each PRE,
-                // tab-separated; one entry per grant, also with no PREs, so
-                // a key granted twice under different PREs keeps both (FP-21 F2).
-                obj.addToListFor(
-                  ListKey.getConstant<String>('AUTO_ABILITY_REF_PRES'),
-                  [ref, ...pres].join('\t'));
-              } catch (_) {}
-            }
+          // ABILITY:<category>|<nature>|<item>|...[|PRExxx...] (Java
+          // AbilityLst, ability_token.dart). Every item is stored
+          // (ABILITY_TOKEN_ENTRIES, FP-50). As Java, every key of an
+          // AUTOMATIC token is granted (FP-21), and the PREs at its end are
+          // the condition of each of those grants: AUTO_ABILITIES,
+          // AUTO_ABILITY_REFS ("<category>|<key>", DataSet.autoGrantedAbilities)
+          // and AUTO_ABILITY_REF_PRES ("<category>|<key>" then each PRE,
+          // tab-separated; one entry per grant, also with no PREs, so a key
+          // granted twice under different PREs keeps both, FP-21 F2).
+          final abTok = parseAbilityToken(value);
+          if (abTok == null) return;
+          for (final e in abilityTokenEntries(abTok)) {
+            obj.addToListFor(ListKey.getConstant<String>('ABILITY_TOKEN_ENTRIES'), e);
+          }
+          for (final key in automaticKeys(abTok)) {
+            final ref = '${abTok.category}|$key';
+            obj.addToListFor(ListKey.getConstant<String>('AUTO_ABILITIES'), key);
+            obj.addToListFor(ListKey.getConstant<String>('AUTO_ABILITY_REFS'), ref);
+            obj.addToListFor(ListKey.getConstant<String>('AUTO_ABILITY_REF_PRES'), [ref, ...abTok.prereqs].join('\t'));
           }
           return;
 
