@@ -1474,13 +1474,9 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
 
     if (bonus.category == 'CHECKS' || bonus.category == 'SAVE') {
       // Derive Good/Poor save for PCClass.isSaveGood() fallback.
-      final saveParts = bonus.targets.join(',').toUpperCase();
       final formula   = bonus.formula.toLowerCase();
-      String saveKey = '';
-      if (saveParts.contains('FORT')) saveKey = 'Fortitude';
-      else if (saveParts.contains('REF'))  saveKey = 'Reflex';
-      else if (saveParts.contains('WILL') || saveParts.contains('WIL')) saveKey = 'Will';
-      if (saveKey.isNotEmpty) {
+      // FP-68: every save the bonus names, not only the first.
+      for (final saveKey in saveKeysOf(bonus.targets.join(','))) {
         final isGood = formula.contains('/2') || formula.contains('*.5') ||
             formula.contains('*0.5') || formula.contains('+2') || formula.contains('cl');
         final type = isGood ? 'Good' : 'Poor';

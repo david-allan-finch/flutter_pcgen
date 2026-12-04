@@ -1931,10 +1931,13 @@ class PcgenTokenContext extends FtlContext {
           if ((cls as dynamic).getKeyName() != key) continue;
           final hasSpells = (cls as dynamic).hasSpells as bool? ?? false;
           if (!hasSpells) break;
-          // Effective caster level = class's own levels + prestige-class CL grants.
-          // getCasterLevel() only returns prestige bonuses; add class's own count.
+          // FP-68: the caster level as Java (class level when no
+          // BONUS:CASTERLEVEL names the class, plus PCLEVEL and CL bonuses).
+          // Before, the class level was added to getCasterLevel, which with
+          // BONUS:CASTERLEVEL|Wizard|CL already held it (twice).
           final ownLevel = counts[key] ?? 0;
-          final effLevel = ownLevel + _pc.getCasterLevel(key);
+          if (ownLevel <= 0) break;
+          final effLevel = _pc.getCasterLevel(key);
           if (effLevel <= 0) break;
           final stat = (cls as dynamic).getSpellStat() as String? ?? 'INT';
           final type = (cls as dynamic).getSpellType() as String? ?? '';

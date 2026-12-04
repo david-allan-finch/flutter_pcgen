@@ -644,13 +644,11 @@ class PCClassLoader extends GenericLoader<PCClass> {
               pcClass.putString(StringKey.masterBabFormula, babType);
             }
           } else if (bonusType == 'CHECKS' || bonusType == 'SAVE') {
-            final saveName = parts[1].toUpperCase();
             final formula  = parts[2].toLowerCase();
-            String saveKey = '';
-            if (saveName.contains('FORT')) saveKey = 'Fortitude';
-            else if (saveName.contains('REF'))  saveKey = 'Reflex';
-            else if (saveName.contains('WILL') || saveName.contains('WIL')) saveKey = 'Will';
-            if (saveKey.isNotEmpty) {
+            // FP-68: every save the bonus names. Before, only the first of
+            // `BASE.Fortitude,BASE.Will` was kept, so a Cleric's Will (and a
+            // Monk's Reflex and Will) showed and counted as Poor.
+            for (final saveKey in saveKeysOf(parts[1])) {
               final isGood = formula.contains('/2') || formula.contains('*.5') ||
                   formula.contains('*0.5') || formula.contains('+2');
               final type = isGood ? 'Good' : 'Poor';

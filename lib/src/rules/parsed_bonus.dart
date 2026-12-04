@@ -915,3 +915,21 @@ class ParsedBonus {
       'ParsedBonus($category|${targets.join(",")}|$formula'
       '${bonusType.isNotEmpty ? "|TYPE=$bonusType" : ""})';
 }
+
+/// The saves a BONUS:SAVE or BONUS:CHECKS target list names (FP-68), in the
+/// order named: `BASE.Fortitude,BASE.Will` gives Fortitude and Will.
+List<String> saveKeysOf(String targets) {
+  final out = <String>[];
+  for (final t in targets.split(',')) {
+    final u = t.toUpperCase();
+    final key = u.contains('FORT')
+        ? 'Fortitude'
+        : u.contains('REF')
+            ? 'Reflex'
+            : u.contains('WIL')
+                ? 'Will'
+                : '';
+    if (key.isNotEmpty && !out.contains(key)) out.add(key);
+  }
+  return out;
+}

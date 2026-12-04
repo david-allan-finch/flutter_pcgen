@@ -1965,46 +1965,62 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return false;
   }
 
-  /// Caster level for a given spell class or school.
-  /// Includes BONUS:CASTERLEVEL and BONUS:PCLEVEL (prestige class spell
-  /// progression bonuses like "Dragon Disciple adds to Sorcerer CL").
+  /// Caster level for a spell class (by key or name), as Java's
+  /// PCCasterLevelClassTermEvaluator with getTotalCasterLevelWithSpellBonus
+  /// (FP-68). The class level counts only when no BONUS:CASTERLEVEL names the
+  /// class; BONUS:PCLEVEL (to the class or TYPE.<spell type>) adds; then the
+  /// CASTERLEVEL bonuses to the class, CLASS.<key>, TYPE.<spell type> and
+  /// ALLSPELLS. Before, BONUS:CASTERLEVEL|Wizard|CL was counted twice
+  /// (totalInt plus totalIntWithAll, which already holds it): a Wizard 2 had
+  /// CL 4. A prestige class's CASTERLEVEL:<class> token adds its levels as
+  /// before. A name that is no class taken gets its CASTERLEVEL bonuses only.
   int getCasterLevel(String classOrSchool) {
-    final key = classOrSchool.toUpperCase();
-    int cl = _bonusAcc.totalInt('CASTERLEVEL', key) +
-             _bonusAcc.totalIntWithAll('CASTERLEVEL', key);
-    // BONUS:PCLEVEL|ClassName|CL — prestige class effective-level bonus
-    final pcl = _bonusAcc.totalInt('PCLEVEL', classOrSchool) +
-                _bonusAcc.totalInt('PCLEVEL', key);
-
-    // CASTERLEVEL:ClassName token on prestige classes — adds levels to a base class.
-    // Each prestige class that has CASTERLEVEL:Wizard grants its class levels
-    // to Wizard caster level.
-    try {
-      final dataset = _dataset;
-      if (dataset != null) {
-        final classes = (dataset as dynamic).classes as List? ?? [];
-        final classLevels = _data['classLevels'] as List? ?? [];
-        final counts = <String, int>{};
-        for (final l in classLevels) {
-          if (l is Map) {
-            final k = l['classKey'] as String? ?? '';
-            counts[k] = (counts[k] ?? 0) + 1;
-          }
-        }
-        for (final cls in classes) {
-          final clsKey = (cls as dynamic).getKeyName() as String? ?? '';
-          final lvl = counts[clsKey] ?? 0;
-          if (lvl == 0) continue;
-          final grants = (cls as dynamic)
-              .getSafeListFor(ListKey.getConstant<String>('CASTERLEVEL_GRANTS')) as List? ?? [];
-          for (final g in grants) {
-            if (g is String && g.toUpperCase() == key) cl += lvl;
-          }
-        }
+    final counts = <String, int>{};
+    for (final l in (_data['classLevels'] as List? ?? const [])) {
+      if (l is Map) {
+        final k = l['classKey'] as String? ?? '';
+        counts[k] = (counts[k] ?? 0) + 1;
       }
-    } catch (_) {}
-
-    return cl + pcl;
+    }
+    dynamic spClass;
+    final classes = (_dataset as dynamic)?.classes as List? ?? const [];
+    final want = classOrSchool.toUpperCase();
+    for (final c in classes) {
+      final k = ((c as dynamic).getKeyName() as String? ?? '').toUpperCase();
+      final n = ((c as dynamic).getDisplayName() as String? ?? '').toUpperCase();
+      if (k == want || n == want) {
+        spClass = c;
+        break;
+      }
+    }
+    int bonus(String cat, String target) => _bonusAcc.totalInt(cat, target);
+    if (spClass == null) {
+      return bonus('CASTERLEVEL', want) + bonus('PCLEVEL', want);
+    }
+    final key = (spClass as dynamic).getKeyName() as String? ?? classOrSchool;
+    final ownLevel = counts[key] ?? 0;
+    var spellType = ((spClass as dynamic).getSpellType() as String? ?? '').trim();
+    if (spellType.toUpperCase() == 'NONE') spellType = '';
+    var pcBonus = bonus('PCLEVEL', key);
+    if (spellType.isNotEmpty) pcBonus += bonus('PCLEVEL', 'TYPE.$spellType');
+    final castBonus = bonus('CASTERLEVEL', key);
+    final iClass = castBonus == 0 ? ownLevel : 0;
+    var spellBonus = castBonus + bonus('CASTERLEVEL', 'CLASS.$key') + bonus('CASTERLEVEL', 'ALLSPELLS');
+    if (spellType.isNotEmpty) spellBonus += bonus('CASTERLEVEL', 'TYPE.$spellType');
+    // CASTERLEVEL:<class> on a prestige class (the port's token): its levels.
+    var granted = 0;
+    for (final cls in classes) {
+      final lvl = counts[(cls as dynamic).getKeyName() as String? ?? ''] ?? 0;
+      if (lvl == 0) continue;
+      try {
+        final grants = (cls as dynamic)
+            .getSafeListFor(ListKey.getConstant<String>('CASTERLEVEL_GRANTS')) as List? ?? const [];
+        for (final g in grants) {
+          if (g is String && g.toUpperCase() == key.toUpperCase()) granted += lvl;
+        }
+      } catch (_) {}
+    }
+    return iClass + pcBonus + spellBonus + granted;
   }
 
   /// Bonus ranks to a specific skill from BONUS:SKILLRANK.
