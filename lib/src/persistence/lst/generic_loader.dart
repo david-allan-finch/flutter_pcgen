@@ -307,6 +307,14 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
             if (err != null) {
               LoadDropReport.drop('Spell CLASSES', '${obj.getKeyName()}: $err');
             }
+          } else {
+            // FP-107: a skill's CLASSES:ALL / CLASSES:Bard|!Wizard (Java
+            // skill ClassesToken): the classes it is a class skill for.
+            for (final c in value.split('|')) {
+              if (c.trim().isNotEmpty) {
+                try { obj.addToListFor(ListKey.getConstant<String>('SKILL_CLASSES'), c.trim()); } catch (_) {}
+              }
+            }
           }
           return;
         case 'CASTTIME':

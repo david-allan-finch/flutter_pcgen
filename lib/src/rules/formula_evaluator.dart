@@ -52,6 +52,11 @@ class FormulaContext {
   /// Optional callback for skillinfo("SkillName") — returns skill total.
   final double Function(String skillName)? skillinfo;
 
+  /// FP-107: Java's skillinfo("PROP", "Skill") (SkillInfoCommand: MODIFIER,
+  /// RANK, TOTALRANK, TOTAL, STAT, MISC). Before, the first argument was
+  /// taken as the skill, so skillinfo("TOTALRANK","Craft (Alchemy)") was 0.
+  final double Function(String prop, String skillName)? skillinfo2;
+
   /// Optional callback for a Java term such as `COUNT[EQTYPE.ARMOR.IS.HEAVY]`
   /// (FP-65 C), bare or as `var("...")`; null when it does not know it.
   final double? Function(String term)? termFn;
@@ -67,6 +72,7 @@ class FormulaContext {
     this.countFn,
     this.countArgs,
     this.skillinfo,
+    this.skillinfo2,
     this.termFn,
   });
 
@@ -357,6 +363,9 @@ class _Parser {
         if (_cur() == ')') _pos++;
         if (nameLower == 'charbonusto' && strArgs.length >= 2 && _ctx.charbonusto != null) {
           return _ctx.charbonusto!(strArgs[0], strArgs[1]);
+        }
+        if (nameLower == 'skillinfo' && strArgs.length >= 2 && _ctx.skillinfo2 != null) {
+          return _ctx.skillinfo2!(strArgs[0], strArgs[1]);
         }
         if (nameLower == 'skillinfo' && strArgs.isNotEmpty && _ctx.skillinfo != null) {
           return _ctx.skillinfo!(strArgs[0]);

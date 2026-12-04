@@ -58,6 +58,9 @@ class ParsedPrereq {
     switch (type) {
       case 'PREVAREQ':        result = _evalVarOp(ctx, (a, b) => a == b); break;
       case 'PREVARNE':        result = _evalVarOp(ctx, (a, b) => a != b); break;
+      // FP-107: Java's VARNEQ (PreVariableParser) and plain PREVAR (>=).
+      case 'PREVARNEQ':       result = _evalVarOp(ctx, (a, b) => a != b); break;
+      case 'PREVAR':          result = _evalVarOp(ctx, (a, b) => a >= b); break;
       case 'PREVARGTEQ':      result = _evalVarOp(ctx, (a, b) => a >= b); break;
       case 'PREVARGT':        result = _evalVarOp(ctx, (a, b) => a > b);  break;
       case 'PREVARLTEQ':      result = _evalVarOp(ctx, (a, b) => a <= b); break;

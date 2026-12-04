@@ -1045,19 +1045,17 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// FP-84 (review N2): Java's skill TOTAL: the ranks (whole) plus
   /// [getSkillModifier], for a Skill, or a skill named by key or name. The
   /// Skills tab and the export use it. Before, a stored map nothing filled.
+  /// FP-107: the total rank ([getSkillTotalRank]: SKILLRANK bonuses, capped),
+  /// the skill found by key first.
   @override
   int getSkillTotal(Object skill) {
     Skill? sk = skill is Skill ? skill : null;
-    final ds = _dataset;
-    if (sk == null && ds is DataSet) {
-      final name = (skill is Map ? skill['name'] : skill).toString().toLowerCase();
-      sk = ds.skills.where((s) =>
-          s.getKeyName().toLowerCase() == name || s.getDisplayName().toLowerCase() == name).firstOrNull;
+    if (sk == null) {
+      final name = (skill is Map ? skill['name'] : skill).toString();
+      sk = _skillByKeyOrName(name);
     }
     if (sk == null) return 0;
-    final ranks = _data['skillRanks'];
-    final r = ranks is Map ? (ranks[sk.getKeyName()] ?? ranks[sk.getDisplayName()]) as num? : null;
-    return (r ?? 0).toInt() + getSkillModifier(sk);
+    return getSkillTotalRank(sk).toInt() + getSkillModifier(sk);
   }
 
   @override
@@ -1255,18 +1253,14 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // FP-84: as Java SkillModifier.modifier, each target once. Before, the
     // name's and the key's totals were both added (each with ALL), so for a
     // skill whose name is its key every bonus counted twice.
-    final names = <String>{displayName.toUpperCase(), keyName.toUpperCase()};
-    Skill? skill;
-    final dataset = _dataset;
-    if (dataset is DataSet) {
-      for (final sk in dataset.skills) {
-        if (sk.getKeyName().toLowerCase() == keyName.toLowerCase() ||
-            sk.getDisplayName().toLowerCase() == displayName.toLowerCase()) {
-          skill = sk;
-          break;
-        }
-      }
-    }
+    // FP-107: the skill is found by its key first; a bonus counts by the
+    // skill's key only, as Java's getTotalBonusTo("SKILL", key). Before,
+    // the name counted too, so a display skill "Craft (Alchemy)" (KEY
+    // "Craft ~ Alchemy") took the real Craft (Alchemy)'s bonuses as well.
+    final skill = _skillByKeyOrName(keyName, displayName);
+    final names = skill != null
+        ? <String>{skill.getKeyName().toUpperCase()}
+        : <String>{displayName.toUpperCase(), keyName.toUpperCase()};
     final types = <String>{
       for (final t in skill?.getSafeListFor(ListKey.getConstant<String>('TYPE')) ?? const [])
         if (t is String && t.isNotEmpty) t.toUpperCase(),
@@ -1392,6 +1386,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         // Returns total skill modifier for the named skill
         return getSkillBonus(skillName, skillName).toDouble();
       },
+      skillinfo2: (prop, skill) => skillInfo(prop, skill), // FP-107
+      termFn: (term) => _skillTerm(term), // FP-107: SKILL.<skill>.<prop>
     );
   }
 
@@ -1572,6 +1568,160 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return (abb.isEmpty ? 0 : _statModByAbb(abb)) +
         getSkillBonus(skill.getDisplayName(), skill.getKeyName()) +
         getSkillArmorCheck(skill);
+  }
+
+  /// FP-107: [skill]'s situations (its SITUATION lists, `.MOD` lines too),
+  /// each once, sorted (Java ListKey.SITUATION, sorted by SkillSitToken).
+  List<String> getSkillSituations(Skill skill) {
+    final out = <String>{};
+    for (final v in skill.getSafeListFor(ListKey.getConstant<String>('SITUATION_LIST'))) {
+      for (final s in v.toString().split('|')) {
+        if (s.trim().isNotEmpty) out.add(s.trim());
+      }
+    }
+    return out.toList()..sort();
+  }
+
+  /// FP-107: the BONUS:SITUATION total to [situation] of [skill] (Java
+  /// getTotalBonusTo("SITUATION", key + '=' + situation)).
+  double getSituationBonus(Skill skill, String situation) =>
+      _bonusAcc.total('SITUATION', '${skill.getKeyName()}=$situation');
+
+  /// FP-107: the data set's skill whose key is [key] (case ignored), else
+  /// the first whose name is [name] (or [key]).
+  Skill? _skillByKeyOrName(String key, [String? name]) {
+    final ds = _dataset;
+    if (ds is! DataSet) return null;
+    final k = key.toLowerCase();
+    for (final s in ds.skills) {
+      if (s.getKeyName().toLowerCase() == k) return s;
+    }
+    final n = (name ?? key).toLowerCase();
+    for (final s in ds.skills) {
+      if (s.getDisplayName().toLowerCase() == n) return s;
+    }
+    return null;
+  }
+
+  /// FP-107: the ranks bought in [skill]: the PCG's SKILL lines are keyed
+  /// by the skill's key (Java writes the key). A name counts only when no
+  /// skill has it as its key, so the display skill "Craft (Alchemy)" (KEY
+  /// "Craft ~ Alchemy") does not take the real Craft (Alchemy)'s ranks.
+  double getSkillBaseRank(Skill skill) {
+    final ranks = _data['skillRanks'];
+    if (ranks is! Map) return 0;
+    final byKey = ranks[skill.getKeyName()];
+    if (byKey is num) return byKey.toDouble();
+    final byName = ranks[skill.getDisplayName()];
+    if (byName is num && !_skillKeysLower().contains(skill.getDisplayName().toLowerCase())) {
+      return byName.toDouble();
+    }
+    return 0;
+  }
+
+  Object? _skillKeysFor;
+  Set<String> _skillKeys = const {};
+
+  /// FP-107: every skill key in the data set, lower case (kept per data set).
+  Set<String> _skillKeysLower() {
+    final ds = _dataset;
+    if (ds is! DataSet) return const {};
+    if (!identical(_skillKeysFor, ds)) {
+      _skillKeys = {for (final s in ds.skills) s.getKeyName().toLowerCase()};
+      _skillKeysFor = ds;
+    }
+    return _skillKeys;
+  }
+
+  /// FP-107: Java SkillRankControl.getTotalRank: the ranks bought plus
+  /// BONUS:SKILLRANK to the skill's key and to each of its types; with a
+  /// class (the SKILLMAX rule off, its default), at most the skill's max
+  /// rank or the ranks bought, whichever is more. The display skills "Craft
+  /// ~ X" take their ranks so, from the real Craft (X)'s TOTALRANK.
+  double getSkillTotalRank(Skill skill) {
+    final base = getSkillBaseRank(skill);
+    var bonus = _bonusAcc.total('SKILLRANK', skill.getKeyName());
+    for (final t in skill.getSafeListFor(ListKey.getConstant<String>('TYPE'))) {
+      if (t.isNotEmpty) bonus += _bonusAcc.total('SKILLRANK', 'TYPE.$t');
+    }
+    var ranks = base + bonus;
+    final levels = _data['classLevels'];
+    if (bonus != 0 && levels is List && levels.isNotEmpty) {
+      final cap = isClassSkill(skill.getKeyName())
+          ? getMaxClassSkillRank().toDouble()
+          : getMaxCrossClassSkillRank().toDouble();
+      ranks = min(max(cap, base), ranks);
+    }
+    return ranks;
+  }
+
+  /// FP-107: Java's skillinfo(prop, skill) (SkillInfoCommand, [mustHave]:
+  /// 0 for a skill the character does not have) and the export token
+  /// `SKILL.<skill>.<prop>` that var("SKILL.x.MISC") reads (any skill). Props:
+  /// MODIFIER/MOD, RANK, TOTALRANK, TOTAL, STAT/ABMOD, MISC. The values are
+  /// the last bonus pass's; the passes run again while they change.
+  double skillInfo(String prop, String skillName, {bool mustHave = true}) {
+    final s = _skillByKeyOrName(skillName);
+    if (s == null) return 0;
+    // Java pc.getDisplay().hasSkill: SkillFacet, as [_skillsForBonuses].
+    if (mustHave &&
+        !((s.isUntrained() && (!s.isExclusive() || isClassSkill(s.getKeyName()))) ||
+            getSkillBaseRank(s) > 0)) {
+      return 0;
+    }
+    final abb = s.getKeyStatAbb().toUpperCase();
+    final stat = abb.isEmpty ? 0 : _statModByAbb(abb);
+    switch (prop.trim().toUpperCase()) {
+      case 'MODIFIER':
+      case 'MOD':
+        return getSkillModifier(s).toDouble();
+      case 'RANK':
+        return getSkillBaseRank(s);
+      case 'TOTALRANK':
+        return getSkillTotalRank(s);
+      case 'TOTAL':
+        return (getSkillTotalRank(s).toInt() + getSkillModifier(s)).toDouble();
+      case 'STAT':
+      case 'ABMOD':
+        return stat.toDouble();
+      case 'MISC':
+        return (getSkillModifier(s) - stat).toDouble();
+    }
+    return 0;
+  }
+
+  /// FP-107: the term `SKILL.<skill>.<prop>` (var("SKILL.Craft
+  /// (Alchemy).MISC")); null for any other term. Each value given is kept,
+  /// so the passes can run again while one changes.
+  double? _skillTerm(String term) {
+    final m = RegExp(r'^SKILL\.(.+)\.([A-Za-z]+)$', caseSensitive: false).firstMatch(term.trim());
+    if (m == null) return null;
+    final v = skillInfo(m.group(2)!, m.group(1)!, mustHave: false);
+    _skillTermsUsed['T|${m.group(2)!.toUpperCase()}|${m.group(1)!}'] = v;
+    return v;
+  }
+
+  /// FP-107: skillinfo(prop, skill) in a bonus formula; the value is kept as
+  /// for [_skillTerm].
+  double _skillInfoForPass(String prop, String skill) {
+    final v = skillInfo(prop, skill);
+    _skillTermsUsed['I|${prop.toUpperCase()}|$skill'] = v;
+    return v;
+  }
+
+  /// FP-107: the skill values the last bonus pass used, to run it again
+  /// while they change (as the speeds, FP-84).
+  final Map<String, double> _skillTermsUsed = {};
+
+  bool _skillTermsChanged() {
+    for (final e in _skillTermsUsed.entries) {
+      final p = e.key.split('|');
+      final now = p[0] == 'T'
+          ? skillInfo(p[1], p.sublist(2).join('|'), mustHave: false)
+          : skillInfo(p[1], p.sublist(2).join('|'));
+      if (now != e.value) return true;
+    }
+    return false;
   }
 
   /// FP-84 (review F2): what a rank of [skillName] costs, as Java's
@@ -3276,8 +3426,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     _shownGrantedCache = List.unmodifiable(granted);
     // FP-84: again (at most 3 more) while the speeds this pass gave differ
     // from those it used (a MOVEADD; the first pass of a character), with
-    // the settled grants.
-    for (var i = 0; i < 3 && !mapEquals(getMovementValues(), _movesForPass); i++) {
+    // the settled grants. FP-107: and while the skill values a formula used
+    // (skillinfo, var("SKILL.x.MISC")) change.
+    for (var i = 0;
+        i < 3 && (!mapEquals(getMovementValues(), _movesForPass) || _skillTermsChanged());
+        i++) {
       _rebuildBonusesFrom(dataset, granted);
     }
   }
@@ -3289,18 +3442,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// not exclusive, or exclusive and a class skill (UsableSkillsFacet, review
   /// note), and those with ranks (name or key, case ignored).
   List<Skill> _skillsForBonuses(DataSet dataset) {
-    final ranked = <String>{};
-    final ranks = _data['skillRanks'];
-    if (ranks is Map) {
-      for (final e in ranks.entries) {
-        if (e.value is num && (e.value as num) > 0) ranked.add(e.key.toString().toLowerCase());
-      }
-    }
+    // FP-107: ranks by key ([getSkillBaseRank]); before, a skill whose name
+    // was a ranked key counted too (the display skills "Craft ~ X").
     return [
       for (final s in dataset.skills)
         if ((s.isUntrained() && (!s.isExclusive() || isClassSkill(s.getKeyName()))) ||
-            ranked.contains(s.getKeyName().toLowerCase()) ||
-            ranked.contains(s.getDisplayName().toLowerCase()))
+            getSkillBaseRank(s) > 0)
           s,
     ];
   }
@@ -3331,6 +3478,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // var("MOVE[Walk]") in this pass (they depend on the bonuses: MOVEADD).
     _movesForPass = getMovementValues();
     _passGen++;
+    _skillTermsUsed.clear();
 
     // Build abbreviation→keyName map from dataset stats (e.g. 'STR'→'Strength').
     // This is used by _statModByAbb and the formula context so that formulas
@@ -4077,6 +4225,32 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         }
       }
     } catch (_) {}
+    // FP-107: a skill's own CLASSES (Java skill ClassesToken): ALL, or the
+    // classes named, less those after '!'. A class skill when one of the
+    // character's classes is among them (the display skills "Craft ~ X"
+    // are CLASSES:ALL).
+    if (dataset is DataSet) {
+      final mine = {for (final e in counts.entries) if (e.value > 0) e.key.toLowerCase()};
+      for (final sk in dataset.skills) {
+        final cl = sk.getSafeListFor(ListKey.getConstant<String>('SKILL_CLASSES'));
+        if (cl.isEmpty) continue;
+        final named = <String>{}, not = <String>{};
+        var all = false;
+        for (final c in cl) {
+          final v = c.toString().toLowerCase();
+          if (v == 'all') {
+            all = true;
+          } else if (v.startsWith('!')) {
+            not.add(v.substring(1));
+          } else {
+            named.add(v);
+          }
+        }
+        if (mine.any((c) => (all || named.contains(c)) && !not.contains(c))) {
+          classSkillSet.add(sk.getKeyName().toLowerCase());
+        }
+      }
+    }
     // Also add ADD:CLASSSKILLS from selected abilities
     try {
       final selectedAbilityObjects = <Ability>{};
@@ -4122,6 +4296,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           e.key.toString().toLowerCase(): (e.value as num?)?.toDouble() ?? 0.0
       },
       moves: _movesForPass, // FP-84
+      skillTerm: _skillTerm, // FP-107
+      skillInfo: _skillInfoForPass,
     );
 
     final gameModeForStacks = SystemCollections.getGameModeNamed(_str('gameMode'));
@@ -5546,7 +5722,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   /// FP-56: whether [skill]'s own PREs pass for this character (Java
   /// Skill.qualifies, used by the export's skill list), judged as a grant's
-  /// are: every kind ([judgePre], FP-65 D2).
+  /// are: every kind ([judgePre], FP-65 D2). FP-107: a PREVAR's formula
+  /// sides are worked out as Java's getVariableValue, with var("SKILL.x.MISC")
+  /// and skillinfo("TOTALRANK", x) (the display skills "Craft ~ X":
+  /// PREMULT:1,[PREVARNEQ:...MISC...],[PREVARGTEQ:skillinfo(...),1]).
   bool skillQualifies(Object skill) {
     final ds = _dataset;
     if (ds is! DataSet) return true;

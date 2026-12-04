@@ -200,7 +200,8 @@ class PcgenTokenContext extends FtlContext {
         return base;
       }
       if (tl.contains('"skillsit"') || tl.contains("'skillsit'")) {
-        return _applyCountSuffix(_allSkills().length).toString();
+        // FP-107: the skills and their situations, as Java JepCountSkillSit.
+        return _applyCountSuffix(_skillSitEntries().length).toString();
       }
       // Legacy shorthand: "FEATS" or "SKILLS"
       if (tl.contains('"feats"')) {
@@ -880,16 +881,17 @@ class PcgenTokenContext extends FtlContext {
       case 'NAME':
         // Java QualifiedName.qualifiedName: "Name(a, b)" with the skill's
         // choices sorted, when it has any.
-        final s = sk['skill'];
-        final out = s is Skill ? s.getDisplayName() : skName;
-        final assoc = ((_data('skillAssociations') as Map?)?[skKey] as List?)?.cast<String>().toList();
-        if (assoc == null || assoc.isEmpty) return out;
-        assoc.sort();
-        return '$out(${assoc.join(', ')})';
+        return _qualifiedSkillName(sk);
       // FP-84: as Java SkillToken (the same parts as SKILLSIT): TOTAL is
       // ranks plus SkillModifier.modifier; before, it was the bonus alone.
-      case 'TOTAL':      return (_pc.getSkillRanks(sk) + _skillModifier(sk, skName, skKey)).toString();
-      case 'RANK':       return _pc.getSkillRanks(sk).toString();
+      // FP-107: the total rank (SKILLRANK bonuses, capped), RANK as a float.
+      case 'TOTAL':
+        final s = sk['skill'];
+        final r = s is Skill ? _pc.getSkillTotalRank(s).toInt() : _pc.getSkillRanks(sk);
+        return (r + _skillModifier(sk, skName, skKey)).toString();
+      case 'RANK':
+        final s = sk['skill'];
+        return s is Skill ? _pc.getSkillTotalRank(s).toString() : _pc.getSkillRanks(sk).toString();
       case 'MOD':        return _skillModifier(sk, skName, skKey).toString();
       case 'MISC':       return (_skillModifier(sk, skName, skKey) -
                              _pc.getStatModByAbb(_skillAbility(sk))).toString();
@@ -1218,39 +1220,80 @@ class PcgenTokenContext extends FtlContext {
         _pc.getSkillArmorCheck(s);
   }
 
+  List<({Map<String, dynamic> sk, Skill? skill, String? sit, double bonus})>? _skillSitCache;
+
+  /// FP-107: Java SkillSitToken's list (and count("SKILLSIT")): each skill
+  /// of [_allSkills], then each of its situations (sorted) whose
+  /// BONUS:SITUATION total is not 0 ("Survival (Find or follow tracks)").
+  /// Before, the skills alone.
+  List<({Map<String, dynamic> sk, Skill? skill, String? sit, double bonus})> _skillSitEntries() {
+    if (_skillSitCache != null) return _skillSitCache!;
+    final out = <({Map<String, dynamic> sk, Skill? skill, String? sit, double bonus})>[];
+    for (final sk in _allSkills()) {
+      final s = sk['skill'];
+      final skill = s is Skill ? s : null;
+      out.add((sk: sk, skill: skill, sit: null, bonus: 0));
+      if (skill == null) continue;
+      for (final sit in _pc.getSkillSituations(skill)) {
+        final b = _pc.getSituationBonus(skill, sit);
+        if (b > 0.01 || b < -0.01) out.add((sk: sk, skill: skill, sit: sit, bonus: b));
+      }
+    }
+    return _skillSitCache = out;
+  }
+
+  /// FP-107: Java QualifiedName.qualifiedName: the skill's output name, with
+  /// its choices sorted in brackets when it has any ("Speak Language(Common)").
+  String _qualifiedSkillName(Map<String, dynamic> sk) {
+    final s = sk['skill'];
+    final skKey = sk['key'] as String? ?? '';
+    final out = s is Skill ? s.getDisplayName() : (sk['name'] as String? ?? '');
+    final assoc = ((_data('skillAssociations') as Map?)?[skKey] as List?)?.cast<String>().toList();
+    if (assoc == null || assoc.isEmpty) return out;
+    assoc.sort();
+    return '$out(${assoc.join(', ')})';
+  }
+
   String _skillSit(List<String> parts) {
     if (parts.length < 2) return '';
     final idx = int.tryParse(parts[1]);
     if (idx == null) return '';
-    final skills = _allSkills();
-    if (idx >= skills.length) return '';
-    final sk = skills[idx];
+    final entries = _skillSitEntries();
+    if (idx < 0 || idx >= entries.length) return '';
+    final e = entries[idx];
+    final sk = e.sk;
     final skName = sk['name'] as String? ?? '';
-    final skKey  = sk['key'] as String? ?? skName;
-    // SKILLSIT.N with no sub-token → skill name (used in <#assign skillTemp>)
-    if (parts.length == 2) return skName;
-    final ranks   = _pc.getSkillRanks(sk);
-    final statMod = _pc.getStatModByAbb(_skillAbility(sk));
-    // FP-84: as Java SkillSitToken: MOD is SkillModifier.modifier (the stat,
-    // the bonuses and the armour check penalty), ABMOD the stat's part, MISC
-    // the rest (with the penalty, so the parts add up). Before, MOD was the
-    // stat modifier and MISC left the penalty out.
-    final misc    = _pc.getSkillBonus(skName, skKey) + _pc.getSkillArmorCheck(sk['skill']);
+    final skill = e.skill;
+    // FP-107: as Java SkillSitToken: NAME the qualified output name (before,
+    // the key: "Craft ~ Alchemy"), with " (situation)" for a situation; RANK
+    // the total rank (SKILLRANK bonuses, capped), as a float ("4.0"); TOTAL
+    // its whole part + MOD; MOD SkillModifier.modifier (FP-84), MISC that
+    // less the stat, each + the situation's bonus. SKILLSIT.n alone: NAME.
+    final name = _qualifiedSkillName(sk) + (e.sit != null ? ' (${e.sit})' : '');
+    if (parts.length == 2) return name;
+    final totalRank = skill != null ? _pc.getSkillTotalRank(skill) : _pc.getSkillRanks(sk).toDouble();
+    final statMod = skill != null
+        ? (skill.getKeyStatAbb().isEmpty ? 0 : _pc.getStatModByAbb(skill.getKeyStatAbb()))
+        : _pc.getStatModByAbb(_skillAbility(sk));
+    final sitBonus = e.bonus;
+    final mod = (skill != null
+            ? _pc.getSkillModifier(skill)
+            : _skillModifier(sk, skName, sk['key'] as String? ?? skName)) +
+        sitBonus;
     switch (parts[2]) {
-      case 'NAME':      return skName;
-      case 'TOTAL':     return (ranks + statMod + misc).toString();
-      case 'RANK':      return ranks.toString();
+      case 'NAME':      return name;
+      case 'TOTAL':     return (totalRank.toInt() + mod).toInt().toString();
+      case 'RANK':      return totalRank.toString();
       case 'ABMOD':     return statMod.toString();
-      case 'MOD':       return (statMod + misc).toString();
-      case 'MISC':      return misc.toString();
+      case 'MOD':       return mod.toInt().toString();
+      case 'MISC':      return (mod - statMod).toInt().toString();
       case 'ABILITY':   return _skillAbility(sk);
       case 'UNTRAINED':
-        final s = sk['skill'];
-        return (s is Skill && !s.isUntrained()) ? '0' : '1';
+        return (skill != null && !skill.isUntrained()) ? '0' : '1';
       case 'EXCLUSIVE': return '0'; // intentional: exclusive skills not tracked
-      case 'CLASSSK':   return _pc.isClassSkill(skName) ? '1' : '0';
+      case 'CLASSSK':   return _pc.isClassSkill(sk['key'] as String? ?? skName) ? '1' : '0';
       case 'ACPv':
-        return _pc.getSkillArmorCheck(sk['skill']).toString(); // FP-84
+        return _pc.getSkillArmorCheck(skill).toString(); // FP-84
     }
     return _stub('SKILLSIT field: ${parts.join(".")}');
   }

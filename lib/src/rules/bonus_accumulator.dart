@@ -237,6 +237,11 @@ class CharacterBonusState {
   /// The speeds by kind (FP-84), for PREMOVE and var("MOVE[Walk]"); null
   /// when not known (PREMOVE then passes, MOVE[x] is 0).
   final Map<String, int>? moves;
+  /// FP-107: the skill values from the character (the last pass's): the
+  /// term `SKILL.<skill>.<prop>` (null for any other term) and
+  /// skillinfo(prop, skill).
+  final double? Function(String term)? skillTerm;
+  final double Function(String prop, String skill)? skillInfo;
 
   const CharacterBonusState({
     required this.statMods,
@@ -251,6 +256,8 @@ class CharacterBonusState {
     required this.selectedAbilityKeys,
     required this.skillRanks,
     this.moves,
+    this.skillTerm,
+    this.skillInfo,
   });
 }
 
@@ -406,7 +413,8 @@ class CharacterBonusEngine {
       },
       skillinfo: (skillName) =>
           state.skillRanks[skillName.toLowerCase()] ?? 0.0,
-      termFn: (term) => moveTerm(state.moves, term),
+      skillinfo2: state.skillInfo,
+      termFn: (term) => moveTerm(state.moves, term) ?? state.skillTerm?.call(term),
     );
 
     final prereqCtx = _PrereqCtx(state);
