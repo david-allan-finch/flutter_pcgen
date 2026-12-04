@@ -46,7 +46,16 @@ void main() {
       ..writeAsStringSync('Leather\tKEY:LEATHER\tTYPE:BaseMaterial.Armor');
     final skills = File(p.join(tmp.path, 'skills.lst'))
       ..writeAsStringSync('Climb\tKEYSTAT:STR\tACHECK:YES\nListen\tKEYSTAT:WIS\tACHECK:NO');
+    // FP-65 D1: the Dexterity line as rsrd__stats.lst: AC 10 and DEX are
+    // its bonuses, as Java (the port used to add them itself).
+    final stats = File(p.join(tmp.path, 'stats.lst'))
+      ..writeAsStringSync('Dexterity	SORTKEY:2	ABB:DEX	KEY:DEX	STATMOD:floor(SCORE/2)-5'
+          '	DEFINE:MXDXEN|0	BONUS:VAR|MXDXEN|1000|PREVAREQ:ENCUMBERANCE,0'
+          '	BONUS:COMBAT|AC|10|TYPE=Base'
+          '	BONUS:COMBAT|AC|min(DEX,min(MXDXEN,MODEQUIPMAXDEX))|TYPE=Ability');
     final c = Campaign()..setName('FP22 Test');
+    c.addToListFor(ListKey.getConstant<CampaignSourceEntry>('FILE_STAT'),
+        CampaignSourceEntry(c, stats.uri.toString()));
     // EQMODs before items: the item must survive either order.
     c.addToListFor(ListKey.getConstant<CampaignSourceEntry>('FILE_EQUIP_MOD'),
         CampaignSourceEntry(c, mods.uri.toString()));

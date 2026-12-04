@@ -744,7 +744,7 @@ class PcgenTokenContext extends FtlContext {
       case 'SHIELD':       return _pc.getShieldBonus().toString();
       case 'SHIELDENHANCEMENT': return _pc.getShieldEnhancementBonus().toString();
       case 'ABILITY':
-      case 'DEX':          return _signed(_pc.getStatModByAbb('DEX'));
+      case 'DEX':          return _signed(_pc.getACOfType('Ability')); // FP-65 D1: capped, as Java
       case 'DEFLECTION':   return _pc.getDeflectionBonus().toString();
       case 'DODGE':        return _pc.getDodgeBonus().toString();
       case 'NATURALARMOR':
@@ -752,7 +752,8 @@ class PcgenTokenContext extends FtlContext {
       case 'SIZE':         return _pc.getSizeACModifier().toString();
       case 'MISC':
         // MISC = total AC − sum of all known components
-        final computed = 10 + _pc.getStatModByAbb('DEX') +
+        // FP-65 D1: 10 and DEX are the Base and Ability AC bonuses.
+        final computed = _pc.getACOfType('Base') + _pc.getACOfType('Ability') +
             _pc.getArmorBonus() + _pc.getShieldBonus() +
             _pc.getNaturalArmorBonus() + _pc.getDeflectionBonus() +
             _pc.getDodgeBonus() + _pc.getSizeACModifier();
@@ -1159,16 +1160,16 @@ class PcgenTokenContext extends FtlContext {
       }
     } catch (_) {}
 
-    // Attack = BAB + stat mod (STR melee / DEX ranged) + TOHIT bonus accumulator.
+    // Attack = BAB + the TOHIT bonuses (FP-65 D1: STR / DEX are the stat
+    // lines' own TOHIT bonuses in them).
     final bab     = _pc.getBABAsInt();
-    final statMod = _pc.getStatModByAbb(isRanged ? 'DEX' : 'STR');
     // FP-75 rework: plus this weapon's own BONUS:WEAPON (Java
     // Equipment.bonusTo), which no other line gets. The facade keeps it by the
     // gear key the slot holds.
     final ownKey = ((_data('equippedSlots') as Map?)?[slot] ?? item['key'] ?? '').toString();
     final tohitBonus = (isRanged ? _pc.getTohitBonusRanged() : _pc.getTohitBonusMelee()) +
         _pc.getItemWeaponBonus(ownKey, 'TOHIT');
-    final tohit = bab + statMod + tohitBonus;
+    final tohit = bab + tohitBonus; // FP-65 D1: STR / DEX are the stat lines' TOHIT bonuses
 
     final attacks = <String>[];
     var cur = tohit;
@@ -1184,10 +1185,11 @@ class PcgenTokenContext extends FtlContext {
     if (isRanged) {
       final eqArgs = item['eqmodArgs'] as Map?;
       final bowstrRating = int.tryParse(eqArgs?['BOWSTR']?.toString() ?? '') ?? 0;
-      final bowstrBonus = bowstrRating > 0 ? statMod.clamp(0, bowstrRating) : 0;
+      // A composite bow adds STR up to its rating (statMod is DEX here).
+      final bowstrBonus = bowstrRating > 0 ? _pc.getStatModByAbb('STR').clamp(0, bowstrRating) : 0;
       dmgMod = bowstrBonus + _pc.getDamageBonusRanged();
     } else {
-      dmgMod = statMod + _pc.getDamageBonusMelee();
+      dmgMod = _pc.getDamageBonusMelee(); // FP-65 D1: STR is the Strength line's DAMAGE.Melee
     }
     dmgMod += _pc.getItemWeaponBonus(ownKey, 'DAMAGE'); // FP-75 rework
     final dmgStr = dmg.isNotEmpty
@@ -1277,35 +1279,39 @@ class PcgenTokenContext extends FtlContext {
     final type = parts[1].toUpperCase();
     final sub  = parts.length > 2 ? parts[2].toUpperCase() : '';
 
+    // FP-65 D1: as Java's AttackInfo. The total bonus is COMBAT|TOHIT and
+    // COMBAT|TOHIT.<type> (the stat is the stat lines' own bonus in it);
+    // STAT is the stat lines' share (getStatBonusTo), MISC the rest less the
+    // size. The port added the STR or DEX modifier itself and took MISC as
+    // the total less that and the BAB, so a size bonus showed twice.
     final bab = _pc.getBABAsInt();
-    int totalHit;
+    int totalBonus;
     int statMod;
     switch (type) {
       case 'MELEE':
-        statMod  = _pc.getStatModByAbb('STR');
-        totalHit = bab + statMod + _pc.getTohitBonusMelee();
+        totalBonus = _pc.getTohitBonusMelee();
+        statMod = _pc.getStatBonusTo('COMBAT', 'TOHIT.MELEE');
         break;
       case 'RANGED':
-        statMod  = _pc.getStatModByAbb('DEX');
-        totalHit = bab + statMod + _pc.getTohitBonusRanged();
+        totalBonus = _pc.getTohitBonusRanged();
+        statMod = _pc.getStatBonusTo('COMBAT', 'TOHIT.RANGED');
         break;
       case 'GRAPPLE':
-        statMod  = _pc.getStatModByAbb('STR');
-        totalHit = bab + statMod;
+        totalBonus = _pc.getBonusTo('COMBAT', 'TOHIT') + _pc.getBonusTo('COMBAT', 'TOHIT.GRAPPLE');
+        statMod = _pc.getStatBonusTo('COMBAT', 'TOHIT.GRAPPLE');
         break;
       case 'TOUCH':
         // Touch attacks use BAB + DEX mod, ignoring armor
         statMod  = _pc.getStatModByAbb('DEX');
-        totalHit = bab + statMod;
+        totalBonus = statMod;
         break;
       case 'RANGEDTOUCH':
-        statMod  = _pc.getStatModByAbb('DEX');
-        totalHit = bab + statMod + _pc.getTohitBonusRanged();
+        statMod  = _pc.getStatBonusTo('COMBAT', 'TOHIT.RANGED');
+        totalBonus = _pc.getTohitBonusRanged();
         break;
       default:
         return _stub('ATTACK type: ${parts.join(".")}');
     }
-
 
     // FP-94 (FP-75 ac-check remark 2, 35e_Dave): Java AttackInfo.getSubToken
     // gives the bare token getAttackString(type, 0), the attack cycle of the
@@ -1321,13 +1327,7 @@ class PcgenTokenContext extends FtlContext {
       case 'SIZE':     return _signed(_pc.getSizeACModifier());
       case 'EPIC':     return '+0';
       // MISC attack bonus: feats like Weapon Focus. Route through accumulator.
-      case 'MISC': {
-        final miscMelee  = _pc.getBonusTo('COMBAT', 'TOHIT');
-        final miscRanged = _pc.getBonusTo('COMBAT', 'TOHIT');
-        // Subtract stat+BAB from total to get misc-only component
-        final miscOnly = totalHit - bab - statMod;
-        return miscOnly != 0 ? _signed(miscOnly) : '+0';
-      }
+      case 'MISC':     return _signed(totalBonus - statMod - _pc.getSizeACModifier());
       case 'NOMAGIC.NOSTAT': return _signed(bab);
     }
     return _stub('ATTACK field: ${parts.join(".")}');

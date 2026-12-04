@@ -30,8 +30,8 @@ class _QuietDelegate implements UIDelegate {
 
 const _files = <String, String>{
   'FILE_STAT': '''
-Strength\tSORTKEY:1\tABB:STR\tKEY:STR\tSTATMOD:floor(SCORE/2)-5
-Dexterity\tSORTKEY:2\tABB:DEX\tKEY:DEX\tSTATMOD:floor(SCORE/2)-5
+Strength\tSORTKEY:1\tABB:STR\tKEY:STR\tSTATMOD:floor(SCORE/2)-5\tBONUS:COMBAT|TOHIT.Melee|STR|TYPE=Ability\tBONUS:COMBAT|DAMAGE.Melee,DAMAGE.Thrown|STR\tBONUS:COMBAT|TOHIT.Grapple|STR|TYPE=Ability
+Dexterity\tSORTKEY:2\tABB:DEX\tKEY:DEX\tSTATMOD:floor(SCORE/2)-5\tDEFINE:MXDXEN|0\tBONUS:VAR|MXDXEN|1000|PREVAREQ:ENCUMBERANCE,0\tBONUS:COMBAT|TOHIT.Ranged|DEX\tBONUS:COMBAT|AC|10|TYPE=Base\tBONUS:COMBAT|AC|min(DEX,min(MXDXEN,MODEQUIPMAXDEX))|TYPE=Ability
 Constitution\tSORTKEY:3\tABB:CON\tKEY:CON\tSTATMOD:floor(SCORE/2)-5
 Intelligence\tSORTKEY:4\tABB:INT\tKEY:INT\tSTATMOD:floor(SCORE/2)-5
 Wisdom\tSORTKEY:5\tABB:WIS\tKEY:WIS\tSTATMOD:floor(SCORE/2)-5
@@ -169,9 +169,12 @@ void main() {
     final t = PcgenTokenContext(c, ds);
     final bab = c.getBABAsInt(); // Bard 4
     final dex = c.getStatModByAbb('DEX');
-    expect(c.getTohitBonusMelee(), 0);
-    expect(c.getTohitBonusRanged(), 0);
-    expect(c.getDamageBonusMelee(), 0);
+    final str = c.getStatModByAbb('STR');
+    // FP-65 D1: the stat is in these now (the stat lines' TOHIT.Melee|STR,
+    // TOHIT.Ranged|DEX and DAMAGE.Melee|STR, as Java); the weapon's +1 is not.
+    expect(c.getTohitBonusMelee(), str);
+    expect(c.getTohitBonusRanged(), dex);
+    expect(c.getDamageBonusMelee(), str);
     expect(t.pcstring('ATTACK.MELEE.TOTAL'), '+$bab');
     expect(t.pcstring('ATTACK.RANGED.TOTAL'), '+${bab + dex}');
     expect(c.getItemWeaponBonus('Flail +1', 'TOHIT'), 1);

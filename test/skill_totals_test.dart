@@ -38,7 +38,7 @@ const _files = <String, String>{
 Strength\tSORTKEY:1\tABB:STR\tKEY:STR\tSTATMOD:floor(SCORE/2)-5
 Dexterity\tSORTKEY:2\tABB:DEX\tKEY:DEX\tSTATMOD:floor(SCORE/2)-5\tDEFINE:INITCOMP|0\tBONUS:VAR|INITCOMP|DEX
 Constitution\tSORTKEY:3\tABB:CON\tKEY:CON\tSTATMOD:floor(SCORE/2)-5
-Intelligence\tSORTKEY:4\tABB:INT\tKEY:INT\tSTATMOD:floor(SCORE/2)-5\tDEFINE:ClassSkillMax|0\tDEFINE:CrossClassSkillMax|0
+Intelligence\tSORTKEY:4\tABB:INT\tKEY:INT\tSTATMOD:floor(SCORE/2)-5\tBONUS:MODSKILLPOINTS|NUMBER|INT\tDEFINE:ClassSkillMax|0\tDEFINE:CrossClassSkillMax|0
 Wisdom\tSORTKEY:5\tABB:WIS\tKEY:WIS\tSTATMOD:floor(SCORE/2)-5\tDEFINE:SynergyBonus|0\tBONUS:VAR|SynergyBonus|2
 Charisma\tSORTKEY:6\tABB:CHA\tKEY:CHA\tSTATMOD:floor(SCORE/2)-5
 ''',
@@ -238,9 +238,9 @@ void main() {
   });
 
   // Review F1: a level added in the app, as Java's recalcSkillPointMod.
-  CharacterFacadeImpl fighter([List<String> extra = const []]) => PCGCharacterIO.read([
+  CharacterFacadeImpl fighter([List<String> extra = const [], int intScore = 10]) => PCGCharacterIO.read([
         'PCGVERSION:2.0', 'GAMEMODE:$_mode', 'CHARACTERNAME:New Fighter',
-        'STAT:STR|SCORE:14', 'STAT:INT|SCORE:10', 'RACE:Human', 'CLASS:Fighter|LEVEL:1',
+        'STAT:STR|SCORE:14', 'STAT:INT|SCORE:$intScore', 'RACE:Human', 'CLASS:Fighter|LEVEL:1',
         ...extra,
       ].join('\n'), dataset: ds)
         ..restoreFromDataset(ds);
@@ -250,6 +250,16 @@ void main() {
     expect(c.skillPointsForNewLevel('Fighter', 1, 1), 12);
     expect(c.getSkillPointsGained(), 12);
     expect(c.skillPointsForNewLevel('Fighter', 2, 2), 3); // x1 after level 1
+  });
+
+  // FP-65 D1, M1: INT comes in once, through the Intelligence line's own
+  // BONUS:MODSKILLPOINTS|NUMBER|INT (as rsrd_abilities_stats.lst); FP-84's
+  // INT term in skillPointsForNewLevel would count it twice (28).
+  test('a new Human Fighter 1 with INT 14 gets 20: (2 + 2) x 4 + 4, INT once', () {
+    final c = fighter(const [], 14);
+    expect(c.skillPointsForNewLevel('Fighter', 1, 1), 20);
+    expect(c.getSkillPointsGained(), 20);
+    expect(c.skillPointsForNewLevel('Fighter', 2, 2), 5);
   });
 
   test("a template's BONUSSKILLPOINTS and BONUS:SKILLPOINTS count", () {

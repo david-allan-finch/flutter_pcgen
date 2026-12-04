@@ -667,13 +667,18 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       if (l is Map) total += (l['hp'] as num?)?.toInt() ?? 0;
     }
     if (total > 0) {
-      final conMod = _statModByAbb('CON');
-      total += conMod * levels.length;
-      // Add BONUS:HP|CURRENTMAX and BONUS:HP|BONUS from accumulator
-      total += _bonusAcc.totalInt('HP', 'CURRENTMAX') +
-               _bonusAcc.totalInt('HP', 'BONUS') +
-               _bonusAcc.totalInt('HP', 'WOUNDPOINTS');
-      return total.clamp(levels.length, 9999);
+      // FP-65 D1: Java's hitPoints: each level's HP plus the stat lines'
+      // BONUS:HP|BONUS (Constitution's CON), at least 1 a level, then
+      // BONUS:HP|CURRENTMAX. The port added its own CON per level, every
+      // HP|BONUS and WOUNDPOINTS (a separate pool in Java).
+      final perLevel = _statLineAcc.totalInt('HP', 'BONUS');
+      total = 0;
+      for (final l in levels) {
+        if (l is! Map) continue;
+        final hp = (l['hp'] as num?)?.toInt() ?? 0;
+        if (hp > 0) total += hp + perLevel < 1 ? 1 : hp + perLevel;
+      }
+      return total + _bonusAcc.totalInt('HP', 'CURRENTMAX');
     }
     return (_data['maxHp'] as num?)?.toInt() ?? 0;
   }
@@ -748,8 +753,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final base = acc.totalIntWithAll('SAVE', 'Fortitude') +
                  acc.totalIntWithAll('SAVE', 'BASE.FORTITUDE') +
                  acc.totalIntWithAll('CHECKS', 'Fortitude');
-    if (base == 0) return (_data['fortSave'] as num?)?.toInt() ?? _statModByAbb('CON');
-    return base + _statModByAbb('CON');
+    // FP-65 D1: the stat is the check line's own BONUS:SAVE|Fortitude|CON.
+    if (base == 0) return (_data['fortSave'] as num?)?.toInt() ?? 0;
+    return base;
   }
 
   @override
@@ -758,8 +764,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final base = acc.totalIntWithAll('SAVE', 'Reflex') +
                  acc.totalIntWithAll('SAVE', 'BASE.REFLEX') +
                  acc.totalIntWithAll('CHECKS', 'Reflex');
-    if (base == 0) return (_data['refSave'] as num?)?.toInt() ?? _statModByAbb('DEX');
-    return base + _statModByAbb('DEX');
+    // FP-65 D1: the stat is the check line's own BONUS:SAVE|Reflex|DEX.
+    if (base == 0) return (_data['refSave'] as num?)?.toInt() ?? 0;
+    return base;
   }
 
   @override
@@ -768,8 +775,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final base = acc.totalIntWithAll('SAVE', 'Will') +
                  acc.totalIntWithAll('SAVE', 'BASE.WILL') +
                  acc.totalIntWithAll('CHECKS', 'Will');
-    if (base == 0) return (_data['willSave'] as num?)?.toInt() ?? _statModByAbb('WIS');
-    return base + _statModByAbb('WIS');
+    // FP-65 D1: the stat is the check line's own BONUS:SAVE|Will|WIS.
+    if (base == 0) return (_data['willSave'] as num?)?.toInt() ?? 0;
+    return base;
   }
 
   int _statModByAbb(String abb) {
@@ -822,15 +830,15 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   @override
   int getAC() {
-    return 10 + _effectiveDexForAC() +
-        _bonusAcc.totalIntWithAll('COMBAT', 'AC');
+    // FP-65 D1: AC 10 and DEX are the Dexterity line's bonuses (Base and
+    // Ability), as Java; the port added its own 10 and DEX.
+    return _bonusAcc.totalIntWithAll('COMBAT', 'AC');
   }
 
   @override
   int getTouchAC() {
     // Touch AC: excludes Armor, NaturalArmor, Shield typed bonuses.
-    return 10 + _effectiveDexForAC() +
-        _bonusAcc.totalIntExcluding('COMBAT', 'AC', _touchACExclude) +
+    return _bonusAcc.totalIntExcluding('COMBAT', 'AC', _touchACExclude) +
         _bonusAcc.totalInt('COMBAT', 'ALL');
   }
 
@@ -856,9 +864,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   /// Java's calcACOfType over [line]'s ADD and REMOVE tokens (FP-106): each
   /// counts only when its PREs pass against [ctx] (all pass without one).
-  /// TOTAL is every COMBAT|AC bonus ([getAC]); Ability is the DEX bonus to
-  /// AC the port works out itself ([_effectiveDexForAC]) plus the
-  /// Ability-typed bonuses; any other is the bonuses of that type.
+  /// TOTAL is every COMBAT|AC bonus ([getAC]); any other type is the
+  /// bonuses of that type (Ability holds the Dexterity line's DEX, FP-65 D1).
   @visibleForTesting
   int acOfControls(ACType line, PrereqContext? ctx) {
     bool passes(ACControl c) =>
@@ -868,7 +875,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       final u = type.toUpperCase();
       if (u == 'TOTAL') return getAC();
       final typed = _bonusAcc.totalIntOfType('COMBAT', 'AC', u);
-      return u == 'ABILITY' ? typed + _effectiveDexForAC() : typed;
+      return typed; // FP-65 D1 (review P2): DEX is the Ability bonus itself
     }
     var total = 0;
     for (final c in line.addControls) {
@@ -892,11 +899,15 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     });
   }
 
-  /// DEX bonus to AC, capped by the lowest MAXDEX among equipped armor/shields.
-  int _effectiveDexForAC() {
-    final dexMod = _statModByAbb('DEX');
-    if (dexMod <= 0) return dexMod;
-    // Find the lowest MAXDEX cap from equipped items
+  /// The stat lines' own bonuses (FP-65 D1), for Java's getStatBonusTo.
+  BonusAccumulator _statLineAcc = BonusAccumulator();
+
+  /// Java's MODEQUIPMAXDEX term (processOldMaxDex) at light load, which is
+  /// all the port knows (FP-65 D1, review P2: it replaces the port's own
+  /// DEX-to-AC cap): the lowest MAXDEX of the equipped items that have one,
+  /// else 100; plus BONUS:MISC|MAXDEX from other than the stats; 0 to 100.
+  int _modEquipMaxDex() {
+    const maxMaxDex = 100;
     int? cap;
     try {
       final dataset = _dataset;
@@ -907,13 +918,15 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           final key = (item as dynamic).getKeyName() as String? ?? '';
           if (!equippedKeys.contains(key)) continue;
           final maxDex = (item as dynamic).getMaxDex() as int?;
-          if (maxDex != null) {
+          if (maxDex != null && maxDex < maxMaxDex) {
             cap = cap == null ? maxDex : maxDex < cap ? maxDex : cap;
           }
         }
       }
     } catch (_) {}
-    return cap != null ? dexMod.clamp(-99, cap) : dexMod;
+    final v = (cap ?? maxMaxDex) +
+        _bonusAcc.totalInt('MISC', 'MAXDEX') - _statLineAcc.totalInt('MISC', 'MAXDEX');
+    return v.clamp(0, maxMaxDex);
   }
 
   // ---- BAB ----------------------------------------------------------------
@@ -1467,10 +1480,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// - the class's STARTSKILLPTS, plus BONUS:SKILLPOINTS|NUMBER;
   /// - a monster class: BONUS:MONSKILLPTS|LOCKNUMBER, else at level 1
   ///   MONSKILLPTS|NUMBER; 0 up to BONUS:MONNONSKILLHD|NUMBER after level 1;
-  /// - with MODTOSKILLS (the default) the INT modifier and
-  ///   BONUS:MODSKILLPOINTS, at least 1. Step D (FP-65) will take INT from
-  ///   the stat line's own BONUS:MODSKILLPOINTS: then the INT term here goes,
-  ///   or INT counts twice;
+  /// - with MODTOSKILLS (the default) BONUS:MODSKILLPOINTS, at least 1.
+  ///   INT comes in there, from the Intelligence line's own
+  ///   BONUS:MODSKILLPOINTS|NUMBER|INT, as in Java (FP-65 D1, M1: the INT
+  ///   term FP-84 had here would count it twice);
   /// - the race's XTRASKILLPTSPERLVL; at least 1 (0 for a class with none);
   /// - each template's BONUSSKILLPOINTS; BONUS:MINCLASSSKILLPOINTS|NUMBER;
   /// - times the race's SKILLMULT at level 1 (the game mode's first
@@ -1503,7 +1516,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final skillMin = sp > 0 ? 1 : 0;
     final modToSkills = cls?.getSafeObject(CDOMObjectKey.getConstant<bool>('MOD_TO_SKILLS')) ?? true;
     if (modToSkills) {
-      sp += _statModByAbb('INT') + getSkillPointBonus();
+      sp += getSkillPointBonus();
       if (sp < 1) sp = 1;
     }
     final raceRef = _raceRef.get();
@@ -3083,6 +3096,14 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// Stat modifier by abbreviation string (e.g. 'STR', 'DEX').
   int getStatModByAbb(String abb) => _statModByAbb(abb);
 
+  /// The COMBAT|AC bonuses of one [type] (FP-65 D1): "Ability" is the
+  /// Dexterity line's DEX, capped by MODEQUIPMAXDEX; "Base" its 10.
+  /// Java's getStatBonusTo (FP-65 D1): the stat lines' own bonuses to
+  /// [category] / [target], e.g. COMBAT / TOHIT.MELEE for ATTACK.MELEE.STAT.
+  int getStatBonusTo(String category, String target) => _statLineAcc.totalInt(category, target);
+
+  int getACOfType(String type) => _bonusAcc.totalIntOfType('COMBAT', 'AC', type.toUpperCase());
+
   // ---- FP-92: one number for each value, for the export and every tab ----
 
   /// The total of the check (save) [nameOrKey]: Fortitude, Reflex and Will
@@ -3109,14 +3130,16 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final int first;
     switch (type.toUpperCase()) {
       case 'MELEE':
-        first = bab + _statModByAbb('STR') + getTohitBonusMelee();
+        first = bab + getTohitBonusMelee(); // STR: the Strength line (FP-65 D1)
         break;
       case 'RANGED':
       case 'RANGEDTOUCH':
-        first = bab + _statModByAbb('DEX') + getTohitBonusRanged();
+        first = bab + getTohitBonusRanged(); // DEX: the Dexterity line
         break;
       case 'GRAPPLE':
-        first = bab + _statModByAbb('STR');
+        // Java AttackInfo.getTotalToken: COMBAT|TOHIT (size among them) and
+        // COMBAT|TOHIT.GRAPPLE (FP-65 D1; the port added STR).
+        first = bab + _bonusAcc.totalInt('COMBAT', 'TOHIT') + _bonusAcc.totalInt('COMBAT', 'TOHIT.GRAPPLE');
         break;
       case 'TOUCH':
         first = bab + _statModByAbb('DEX');
@@ -3287,6 +3310,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     } catch (_) {}
 
     final allBonuses = <ParsedBonus>[];
+    // FP-65 D1: the stat lines' own bonuses, for Java's getStatBonusTo.
+    final statLineBonuses = <ParsedBonus>[];
     // FP-75: the bonuses from equipped items and their EQMODs, left out of
     // the NOEQUIP stat columns (Java BonusManager.getPartialStatBonusFor).
     final equipBonuses = Set<ParsedBonus>.identity();
@@ -3431,11 +3456,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     //   another template, and a template's HD:/LEVEL: templates (the grant
     //   walk's list, FP-90 F1; before the first walk, the applied list).
     // - The alignment, the deity and the chosen domains.
-    // - The game mode's stats and checks: their BONUS:VAR only for now (the
-    //   Dexterity line's `BONUS:VAR|INITCOMP|DEX`, which initiative reads, as
-    //   Java). Their other bonuses (AC 10 and DEX, to-hit, damage, HP, skill
-    //   points) the port still builds itself; counting them too would count
-    //   those twice.
+    // - The game mode's stats and checks, every bonus (FP-65 step D1): the
+    //   Dexterity line's AC 10 and DEX (capped by MODEQUIPMAXDEX), the
+    //   Strength line's melee to-hit and damage, Constitution's HP,
+    //   Intelligence's MODSKILLPOINTS and LANG, each check's stat. The port's
+    //   own versions of those rules are gone in the same step (review N2).
     final appliedTemplateKeys = _data['appliedTemplates'] as List? ?? [];
     final bonusTemplates = Set<PCTemplate>.identity();
     if (dataset is DataSet) {
@@ -3452,7 +3477,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
       for (final o in <CDOMObject>[...dataset.stats, ...dataset.checks]) {
         for (final b in o.getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'))) {
-          if (b.category == 'VAR') allBonuses.add(b);
+          allBonuses.add(b);
+          if (o is PCStat) statLineBonuses.add(b);
         }
       }
     }
@@ -4027,6 +4053,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // Store for isClassSkill() lookups
     classSkillNames = classSkillSet.toList();
 
+    // FP-65 D1: Java terms the stat lines' formulas read. The DEX line's
+    // `BONUS:COMBAT|AC|min(DEX,min(MXDXEN,MODEQUIPMAXDEX))|TYPE=Ability`.
+    charVars['MODEQUIPMAXDEX'] = _modEquipMaxDex().toDouble();
+    charVars.putIfAbsent('ENCUMBERANCE', () => 0.0); // light load, as the movement
     final state = CharacterBonusState(
       statMods: statMods,
       statScores: statScores,
@@ -4065,6 +4095,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         min(0, i.acCheck + CharacterBonusEngine.itemBonus(state, i.bonuses, 'EQMARMOR', 'ACCHECK',
             objectTypes: i.types, bonusStacks: bonusStacks).truncate()),
     ];
+    // FP-65 D1: Java's getStatBonusTo (StatBonusFacet): the stat lines' bonuses.
+    _statLineAcc = CharacterBonusEngine.compute(state, statLineBonuses, bonusStacks: bonusStacks);
     _itemWeaponAcc = {
       for (final e in itemWeapon.entries)
         e.key: CharacterBonusEngine.compute(state, e.value, bonusStacks: bonusStacks),
@@ -5131,7 +5163,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// equipped.
   List<({Equipment? item, bool equipped})> _gearForTerms(DataSet ds) {
     final byKey = {for (final e in ds.equipment) e.getKeyName(): e};
-    final slots = {for (final v in _equippedMap().values) if (v is String) v};
+    // FP-65 D1 (review N1): equipped is a slot or the equipped-elsewhere
+    // list, as [_equippedDatasetKeys]; the slots alone left a ring or a
+    // cloak (equippedOther) not equipped.
+    final slots = {
+      for (final v in [..._equippedMap().values, ...?(_data['equippedOther'] as List?)])
+        if (v is String) v,
+    };
     return [
       for (final g in (_data['gear'] as List?) ?? const [])
         if (g is Map)

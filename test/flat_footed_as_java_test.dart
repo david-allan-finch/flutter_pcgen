@@ -59,7 +59,14 @@ Future<CharacterFacadeImpl> character({int dex = 14, bool retain = false, String
   for (final c in ctx.getReferenceContext().getAllConstructed<PCClass>(PCClass)) {
     ds.addClass(c);
   }
-  ds.addStat(withTokens(PCStat()..setName('Dexterity'), ['ABB:DEX', 'KEY:DEX']));
+  // FP-65 D1: the Dexterity line as rsrd__stats.lst (AC 10 and DEX are its
+  // bonuses, as Java; the port used to add them itself).
+  ds.addStat(withTokens(PCStat()..setName('Dexterity'), [
+    'ABB:DEX', 'KEY:DEX', 'DEFINE:MXDXEN|0',
+    'BONUS:VAR|MXDXEN|1000|PREVAREQ:ENCUMBERANCE,0',
+    'BONUS:COMBAT|AC|10|TYPE=Base',
+    'BONUS:COMBAT|AC|min(DEX,min(MXDXEN,MODEQUIPMAXDEX))|TYPE=Ability',
+  ]));
   ds.addRace(withTokens(Race()..setName('Hidebound'), ['BONUS:COMBAT|AC|2|TYPE=NaturalArmor']));
   ds.addAbility(AbilityCategory.feat, withTokens(Ability()..setName('Armored'), ['BONUS:COMBAT|AC|4|TYPE=Armor']));
   ds.addAbility(AbilityCategory.feat, withTokens(Ability()..setName('Dodge'), ['BONUS:COMBAT|AC|1|TYPE=Dodge']));

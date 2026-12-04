@@ -568,11 +568,10 @@ class _CharacterSheetView extends StatelessWidget {
     final equippedSlots = data['equippedSlots'] as Map? ?? {};
     final weapons = <_WeaponEntry>[];
 
-    int bab = 0, strMod = 0, dexMod = 0;
+    int bab = 0, strMod = 0;
     int tohitMelee = 0, tohitRanged = 0, damageMelee = 0, damageRanged = 0;
     try { bab          = (character as dynamic).getBABAsInt()                              as int? ?? 0; } catch (_) {}
     try { strMod       = _tryGet(() => (character as dynamic).getStatModByAbb('STR'))      as int? ?? 0; } catch (_) {}
-    try { dexMod       = _tryGet(() => (character as dynamic).getStatModByAbb('DEX'))      as int? ?? 0; } catch (_) {}
     try { tohitMelee   = _tryGet(() => (character as dynamic).getTohitBonusMelee())        as int? ?? 0; } catch (_) {}
     try { tohitRanged  = _tryGet(() => (character as dynamic).getTohitBonusRanged())       as int? ?? 0; } catch (_) {}
     try { damageMelee  = _tryGet(() => (character as dynamic).getDamageBonusMelee())       as int? ?? 0; } catch (_) {}
@@ -714,7 +713,7 @@ class _CharacterSheetView extends StatelessWidget {
         } catch (_) { proficient = true; }
       }
 
-      final atkMod  = isRanged ? dexMod : strMod;
+      // FP-65 D1: STR / DEX are the stat lines' TOHIT bonuses, in tohitBonus.
       final nonprof = proficient ? 0 : -4;
       // Use melee or ranged specific tohit/damage bonuses (splits TOHIT.MELEE from ranged).
       final tohitBonus  = isRanged ? tohitRanged  : tohitMelee;
@@ -739,7 +738,7 @@ class _CharacterSheetView extends StatelessWidget {
         } catch (_) {}
       }
 
-      final atkBonus = bab + atkMod + tohitBonus + nonprof + eqTohit + weaponProfTohit + shortRangeTohit;
+      final atkBonus = bab + tohitBonus + nonprof + eqTohit + weaponProfTohit + shortRangeTohit;
       final atkParts = <String>[];
       if (bab >= 6) {
         int b = bab;
@@ -753,7 +752,8 @@ class _CharacterSheetView extends StatelessWidget {
       }
       final atkStr   = '${atkParts.join('/')}${proficient ? '' : '*'}';
       // Ranged: no STR to damage unless composite bow (BOWSTR handled in eqDamage).
-      final totalDmg = (isRanged ? 0 : strMod + damageBonus) +
+      // FP-65 D1: melee STR is the Strength line's DAMAGE.Melee, in damageBonus.
+      final totalDmg = (isRanged ? 0 : damageBonus) +
                        eqDamage + weaponProfDamage + shortRangeDamage;
       final dmgSuffix = totalDmg > 0 ? '+$totalDmg' : (totalDmg < 0 ? '$totalDmg' : '');
       final dmgStr   = dmg.isNotEmpty && dmg != '—' ? '$dmg$dmgSuffix' : '—';
@@ -776,7 +776,7 @@ class _CharacterSheetView extends StatelessWidget {
       for (final entry in natAttacks) {
         final parts = entry.split(':');
         if (parts.length >= 3) {
-          final natAtk = bab + strMod;
+          final natAtk = bab + tohitMelee; // FP-65 D1: STR is in it
           weapons.add(_WeaponEntry(
             slot: 'Natural',
             name: '${parts[0]} (×${parts[1]})',
