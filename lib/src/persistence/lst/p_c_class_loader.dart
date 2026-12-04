@@ -210,9 +210,9 @@ class PCClassLoader extends GenericLoader<PCClass> {
     }
   }
 
-  /// Java parseRepeatClassLevel: REPEATLEVEL:<increment>[|[SKIP=]<consecutive>][|[MAX=]<max>].
-  /// The line applies again every <increment> levels up to the max level
-  /// (MAXLEVEL, else 100); with <consecutive> = n, every (n+1)th time is
+  /// Java parseRepeatClassLevel: `REPEATLEVEL:increment[|[SKIP=]consecutive][|[MAX=]max]`.
+  /// The line applies again every `increment` levels up to the max level
+  /// (MAXLEVEL, else 100); with `consecutive` = n, every (n+1)th time is
   /// skipped.
   void _parseRepeatClassLevel(
       SourceEntry source, PCClass pcClass, int iLevel, String colString, List<String> fields) {
@@ -667,6 +667,14 @@ class PCClassLoader extends GenericLoader<PCClass> {
         return true; // wizard specialty — ignore
       case 'VISIBLE':
         try { pcClass.putObject(CDOMObjectKey.getConstant<String>('VISIBLE'), value.trim().toUpperCase()); } catch (_) {}
+        return true;
+      // DOMAIN and ADDDOMAINS on a class line: Java reads a level 0 line
+      // (`0<tab>DOMAIN:...`) as a class line; stored as the level-line cases.
+      case 'DOMAIN':
+        try { pcClass.addToListFor(ListKey.getConstant<String>('DOMAIN_GRANTS'), value); } catch (_) {}
+        return true;
+      case 'ADDDOMAINS':
+        try { pcClass.addToListFor(ListKey.getConstant<String>('DOMAIN_GRANTS_CONDITIONAL'), '0:$value'); } catch (_) {}
         return true;
       case 'MAXLEVEL':
         // Java MaxlevelToken: LEVEL_LIMIT, NOLIMIT as NO_LEVEL_LIMIT.

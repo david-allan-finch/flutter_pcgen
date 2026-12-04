@@ -138,4 +138,15 @@ void main() {
     expect(abjurer.getCastSlotsAt(1), [7]);
     expect(wizard.definedCastLevels, [1]);
   });
+
+  test('a level 0 line is a class line, as Java (DOMAIN kept, no CAST level 0)', () async {
+    // ism_classes.lst: 0<tab>DOMAIN:Exploration Subdomain|PREABILITY:...
+    final r = await load('CLASS:Pilgrim\tHD:8\n'
+        '0\tDOMAIN:Exploration Subdomain|PREABILITY:1,CATEGORY=Special Ability,X\n');
+    final pilgrim = r.classes['Pilgrim']!;
+    expect(r.classes.keys, ['Pilgrim']);
+    expect(pilgrim.getSafeListFor<String>(ListKey.getConstant<String>('DOMAIN_GRANTS')),
+        ['Exploration Subdomain|PREABILITY:1,CATEGORY=Special Ability,X']);
+    expect(r.logs, isEmpty);
+  });
 }
