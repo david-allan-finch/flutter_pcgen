@@ -177,18 +177,22 @@ void main() {
         isNot(contains('Hill Hardiness')));
   });
 
-  test('review N2: no Internal ability among the AUTOMATIC export rows', () {
+  test('review N2, as Java: Internal AUTOMATIC abilities are listed, filtered by '
+      "their own VISIBLE only (Java's AbilityToken, pf_goldielocks.xml)", () {
     final c = make('Stoutling');
     final tok = PcgenTokenContext(c, ds);
-    final names = <String>[];
-    for (var i = 0; i < 40; i++) {
-      final s = tok.pcstring('ABILITYALL.ANY.ALL.$i');
-      if (s.isEmpty) break;
-      names.add(s);
+    List<String> rows(String what) {
+      final names = <String>[];
+      for (var i = 0; i < 40; i++) {
+        final s = tok.pcstring('$what.$i');
+        if (s.isEmpty) break;
+        names.add(s);
+      }
+      return names;
     }
-    expect(names, containsAll(['Stonesense', 'Keen Eyes']));
-    expect(names, isNot(contains('Stout Traits')));
-    expect(names, isNot(contains('Default')));
+    expect(rows('ABILITYALL.ANY.ALL'), containsAll(['Stonesense', 'Keen Eyes', 'Stout Traits', 'Default']));
+    expect(rows('ABILITYALL.Internal.VISIBLE'), contains('Stout Traits'));
+    expect(rows('ABILITYALL.Internal.VISIBLE'), isNot(contains('Default')), reason: 'Default is VISIBLE:NO');
   });
 
   testWidgets('auditor 10: the Feats tab lists a FEAT the race grants as Granted '

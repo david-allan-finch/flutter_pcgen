@@ -1415,9 +1415,11 @@ class PcgenTokenContext extends FtlContext {
     if (natures.contains('AUTOMATIC')) {
       for (final a in _pc.getShownGrantedAbilities()) {
         final cat = a.getCategory();
-        // Review N2: Internal abilities are not shown (Java: the category is
-        // not visible), as getShownGrantedByCategory leaves them out.
-        if (cat.toLowerCase() == 'internal') continue;
+        // Review N2 checked against Java: AbilityToken.getAbilityList takes
+        // every category for ANY, Internal too, and only each ability's own
+        // VISIBLE filters (Java's pf_goldielocks.xml lists Default, Size
+        // Tracker, Base Size ~ Colossal... as Visible Automatic Internal).
+        // So Internal ones stay here; the view filters them.
         if (catUp != null && cat.toUpperCase() != catUp) continue;
         final id = '${cat.toUpperCase()}|${a.getKeyName().toLowerCase()}';
         // An ability both chosen and granted is one row in both lists, as
