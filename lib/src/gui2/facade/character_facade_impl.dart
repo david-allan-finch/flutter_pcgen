@@ -4290,7 +4290,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// PREs on the grant (edge.addPrerequisite) and ConditionalAbilityFacet
   /// judges those alone; the granted ability's own PREs are for choosing it,
   /// not for an AUTOMATIC grant. FP-21 judged them too, so with the 3.5 PHB
-  /// loaded Fria's "Gnome ~ Rock" (own PREABILITY RaceRestriction_
+  /// loaded a Gnome's "Gnome ~ Rock" (own PREABILITY RaceRestriction_
   /// PlayersHandbook, which the RSRD Gnome race does not give) was dropped
   /// with its racial STR -2 / CON +2, which Java applies. Pathfinder's
   /// alternate traits are unaffected: their grants carry the PREVAREQ that

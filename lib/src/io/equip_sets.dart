@@ -608,7 +608,7 @@ class EquipSets {
         // FP-94: a contained item is never worn, whatever the location of
         // the set it sits under: Java's EquipSet.equipItem gives it the
         // location (EQUIPPED_NEITHER under "Equipped") with equip = false,
-        // so its bonuses do not count (Fria's spare Cloak of Resistance in
+        // so its bonuses do not count (a spare saves item kept in
         // a bag at "Equipped").
 
         // If the container is in a hand-type slot, a weapon inside it is the

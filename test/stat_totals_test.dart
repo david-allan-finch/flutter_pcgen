@@ -230,8 +230,8 @@ void main() {
 
   // FP-94: Java's EquipSet.equipItem never wears a contained item: under
   // a set at "Equipped" it gets the location EQUIPPED_NEITHER but with
-  // equip = false, so its bonuses do not count (dd-compare: Fria's spare
-  // Cloak of Resistance in a bag at "Equipped" gave +2 saves Java lacks).
+  // equip = false, so its bonuses do not count (dd-compare: a spare saves
+  // item in a bag at "Equipped" gave saves Java lacks).
   List<String> pouch(String location) => [
         'EQUIPNAME:Pouch|OUTPUTORDER:2|COST:1.0|WT:0.5|QUANTITY:1.0|NOTE:',
         'EQUIPNAME:Pink Stone|OUTPUTORDER:1|COST:10.0|WT:0.0|QUANTITY:1.0|NOTE:',
