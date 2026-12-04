@@ -165,7 +165,7 @@ class PCGCharacterIO {
     final alignKey = data['alignmentKey'] as String? ?? '';
     if (alignKey.isNotEmpty) buf.writeln('ALIGN:$alignKey');
     final raceKey = data['raceKey'] as String? ?? '';
-    if (raceKey.isNotEmpty) buf.writeln('RACE:$raceKey');
+    if (raceKey.isNotEmpty) buf.writeln('RACE:$raceKey${data['raceLineRest'] as String? ?? ''}');
     final favoredClass = data['favoredClass']?.toString() ?? '';
     if (favoredClass.isNotEmpty) {
       buf.writeln('FAVOREDCLASS:${EntityEncoder.encode(favoredClass)}');
@@ -734,7 +734,14 @@ class PCGCharacterIO {
           data['alignmentKey'] = value.trim();
           break;
         case 'RACE':
-          data['raceKey'] = value.trim();
+          // FP-68: `RACE:Alice Race|APPLIEDTO:Alice Class` (the race's CHOOSE
+          // choice): the key is before the first '|'. Before, the whole line
+          // was the key, so no race was found (no speed, size or traits).
+          // The rest is kept and written back as read.
+          final v = value.trim();
+          final bar = v.indexOf('|');
+          data['raceKey'] = bar < 0 ? v : v.substring(0, bar);
+          if (bar >= 0) data['raceLineRest'] = v.substring(bar);
           break;
         case 'DEITY':
           final d = value.trim();

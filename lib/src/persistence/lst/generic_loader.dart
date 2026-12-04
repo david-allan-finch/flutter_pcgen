@@ -444,7 +444,13 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           } catch (_) {}
           return;
         case 'UNENCUMBEREDMOVE':
-          // UNENCUMBEREDMOVE:HeavyLoad|HeavyArmor — ignore for now
+          // UNENCUMBEREDMOVE:HeavyLoad|HeavyArmor (FP-68): the loads and
+          // armour that do not slow this character (a Dwarf).
+          for (final v in value.split('|')) {
+            if (v.trim().isNotEmpty) {
+              try { obj.addToListFor(ListKey.getConstant<String>('UNENCUMBERED_MOVE'), v.trim()); } catch (_) {}
+            }
+          }
           return;
         case 'FACT':
           // FACT:FieldName|Value — e.g. FACT:BaseSize|M, FACT:ClassType|PC
@@ -521,6 +527,17 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
             obj.addToListFor(ListKey.getConstant<String>('AUTO_ABILITIES'), key);
             obj.addToListFor(ListKey.getConstant<String>('AUTO_ABILITY_REFS'), ref);
             obj.addToListFor(ListKey.getConstant<String>('AUTO_ABILITY_REF_PRES'), [ref, ...abTok.prereqs].join('\t'));
+          }
+          // FP-68: an AUTOMATIC `TYPE=a.b` item grants every ability of the
+          // category with those TYPEs (DataSet.autoGrantedAbilities expands
+          // it); it is a grant reference, not a key.
+          if (abTok.nature == 'AUTOMATIC') {
+            for (final i in abTok.items) {
+              if (!i.toUpperCase().startsWith('TYPE=')) continue;
+              final ref = '${abTok.category}|$i';
+              obj.addToListFor(ListKey.getConstant<String>('AUTO_ABILITY_REFS'), ref);
+              obj.addToListFor(ListKey.getConstant<String>('AUTO_ABILITY_REF_PRES'), [ref, ...abTok.prereqs].join('\t'));
+            }
           }
           return;
 

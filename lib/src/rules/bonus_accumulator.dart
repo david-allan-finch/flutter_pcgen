@@ -180,6 +180,13 @@ class BonusAccumulator {
   /// Total bonus for [category] and [target], by Java's stacking rules.
   double total(String category, String target) => _sum(category, target);
 
+  /// The targets (upper case) that have a bonus of [category] (FP-68: Java's
+  /// getExpandedBonusInfo, so a BONUS:MOVEADD makes its movement kind).
+  Set<String> targetsOf(String category) {
+    final cat = category.toUpperCase();
+    return {...?_untyped[cat]?.keys, ...?_typed[cat]?.keys};
+  }
+
   /// Total for a target that may also match 'ALL' (e.g. BONUS:SAVE|ALL|2)
   double totalWithAll(String category, String target) {
     return total(category, target) + total(category, 'ALL');

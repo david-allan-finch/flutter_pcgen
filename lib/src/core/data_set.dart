@@ -208,9 +208,28 @@ class DataSet {
       if (seen != null && seen.contains(ref)) continue;
       final sep = ref.indexOf('|');
       if (sep < 0) continue;
-      final a = findAbility(ref.substring(0, sep), ref.substring(sep + 1));
-      if (a == null) continue;
+      final cat = ref.substring(0, sep), key = ref.substring(sep + 1);
       final grants = grantsOf[ref] ?? const [<String>[]];
+      // FP-68: `ABILITY:<cat>|AUTOMATIC|TYPE=a.b` grants every ability of
+      // the category that has all those TYPEs (Java's TYPE reference).
+      final ku = key.toUpperCase();
+      if (ku.startsWith('TYPE=') || ku.startsWith('TYPE.')) {
+        final want = key.substring(5).split('.').map((t) => t.trim().toLowerCase()).where((t) => t.isNotEmpty).toSet();
+        if (want.isEmpty) continue;
+        for (final a in getAllAbilities()) {
+          if (a.getCategory().toLowerCase() != cat.toLowerCase()) continue;
+          final types = {for (final t in a.getTypes()) t.toLowerCase()};
+          if (!types.containsAll(want)) continue;
+          final aRef = '$cat|${a.getKeyName()}';
+          if (seen != null && seen.contains(aRef)) continue;
+          if (qualifies != null && !grants.any((g) => qualifies(g, a))) continue;
+          seen?.add(aRef);
+          out.add(a);
+        }
+        continue;
+      }
+      final a = findAbility(cat, key);
+      if (a == null) continue;
       if (qualifies != null && !grants.any((g) => qualifies(g, a))) continue;
       seen?.add(ref);
       out.add(a);

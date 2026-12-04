@@ -68,10 +68,18 @@ Stout Traits\tCATEGORY:Internal\tBONUS:VAR|StoutTraits|1\tDEFINE:SizeUp|0\tBONUS
 Stonesense\tCATEGORY:Special Ability\tBONUS:VAR|Stonesense|1	DEFINE:Stonesense|0
 Deep Sight\tCATEGORY:Special Ability\tBONUS:VAR|DeepSight|1	DEFINE:DeepSight|0
 Stoutling ~ Hill\tCATEGORY:Internal\tABILITY:Special Ability|AUTOMATIC|Hill Hardiness
-Hill Hardiness\tCATEGORY:Special Ability\tVISION:Low-Light|Blindsense (30')\tBONUS:VAR|HillHardiness|1	DEFINE:HillHardiness|0
+Hill Hardiness\tCATEGORY:Special Ability\tVISION:Low-Light|Blindsense (30')|Darkvision (30')\tBONUS:VAR|HillHardiness|1	DEFINE:HillHardiness|0
 ''',
   'FILE_FEAT': '''
 Stout Endurance\tCATEGORY:FEAT
+Night Eyes\tCATEGORY:FEAT\tVISION:Darkvision (120')
+Fleet Foot\tCATEGORY:FEAT\tBONUS:MOVEADD|TYPE.Walk|10
+Swim Pack\tCATEGORY:FEAT\tABILITY:FEAT|AUTOMATIC|TYPE=SwimPack
+Swim Clone\tCATEGORY:FEAT\tTYPE:SwimPack\tMOVECLONE:Walk,Swim,/2
+Swim Add\tCATEGORY:FEAT\tTYPE:SwimPack\tBONUS:MOVEADD|TYPE.Swim|1
+Swim Mult\tCATEGORY:FEAT\tTYPE:SwimPack\tBONUS:MOVEMULT|TYPE.Swim|2
+Swim Post\tCATEGORY:FEAT\tTYPE:SwimPack\tBONUS:POSTMOVEADD|TYPE.Swim|3
+Crawl Add\tCATEGORY:FEAT\tBONUS:MOVEADD|TYPE.Crawl|5
 Arcane Knack\tCATEGORY:FEAT\tBONUS:VAR|ArcaneKnack|1|PRECLASS:1,Wizard=1	DEFINE:ArcaneKnack|0
 Wizard Focus\tCATEGORY:FEAT\tBONUS:VAR|WizFocus|1|PREVARGTEQ:WizLvl,2	DEFINE:WizFocus|0
 Stout Echo\tCATEGORY:FEAT\tBONUS:VAR|StoutEcho|1|PREABILITY:1,CATEGORY=Internal,Stout Traits	DEFINE:StoutEcho|0
@@ -187,6 +195,35 @@ void main() {
         isNot(contains('Hill Hardiness')));
   });
 
+  group('FP-68 point 9: movement as Java (MovementResultFacet)', () {
+    test('BONUS:MOVEADD is added to the race speed', () {
+      expect(make('Stoutling').getMovementValues(), {'Walk': 20});
+      expect(make('Stoutling', chosen: [('FEAT', 'Fleet Foot')]).getMovementValues(), {'Walk': 30});
+    });
+    test('MOVECLONE, MOVEADD, MOVEMULT, POSTMOVEADD (granted by TYPE=): '
+        'Swim = max((30/2 + 1) * 2, that + 3) = 35', () {
+      final c = make('Plainfolk', chosen: [('FEAT', 'Swim Pack')]);
+      expect(c.getMovementValues(), {'Walk': 30, 'Swim': 35});
+    });
+    test('a BONUS:MOVEADD to a kind with no rate makes that kind; Walk first, then by name', () {
+      final c = make('Plainfolk', chosen: [('FEAT', 'Crawl Add'), ('FEAT', 'Swim Pack')]);
+      expect(c.getMovementValues().keys.toList(), ['Walk', 'Crawl', 'Swim']);
+      expect(c.getMovementValues()['Crawl'], 5);
+    });
+    test('an ABILITY:...|TYPE=x grant gives every ability of that TYPE', () {
+      final c = make('Plainfolk', chosen: [('FEAT', 'Swim Pack')]);
+      expect(c.getShownGrantedAbilities().map((a) => a.getKeyName()),
+          containsAll(['Swim Clone', 'Swim Add', 'Swim Mult', 'Swim Post']));
+    });
+  });
+
+  test('FP-68 point 10: an ability both chosen and granted is AUTOMATIC as well as NORMAL', () {
+    final c = make('Stoutling', chosen: [('FEAT', 'Stout Endurance')]);
+    final tok = PcgenTokenContext(c, ds);
+    expect(tok.pcvar('count("ABILITIES","CATEGORY=FEAT","NATURE=AUTOMATIC","KEY=Stout Endurance")').toInt(), 1);
+    expect(tok.pcvar('count("ABILITIES","CATEGORY=FEAT","NATURE=NORMAL","KEY=Stout Endurance")').toInt(), 1);
+  });
+
   test('review N2, as Java: Internal AUTOMATIC abilities are listed, filtered by '
       "their own VISIBLE only (Java's AbilityToken, pf_goldielocks.xml)", () {
     final c = make('Stoutling');
@@ -242,6 +279,14 @@ void main() {
       expect(tok.pcstring('MOVE.0'), 'Walk 20 ft.');
       expect(tok.pcstring('MOVEMENT'), 'Walk 20 ft.');
       expect(tok.pcstring('MOVE.1.NAME'), '');
+    });
+    test('FP-68 point 10: the longest range of one sense wins, whichever comes first', () {
+      // Hill Hardiness (granted) has Darkvision (30'), the race 60.
+      final hill = make('Stoutling', chosen: [('Internal', 'Stoutling ~ Hill')]);
+      expect(hill.getVisionTypes(), contains("Darkvision (60')"));
+      expect(hill.getVisionTypes(), isNot(contains("Darkvision (30')")));
+      final night = make('Stoutling', chosen: [('Internal', 'Stoutling ~ Hill'), ('FEAT', 'Night Eyes')]);
+      expect(night.getVisionTypes().where((v) => v.startsWith('Darkvision')), ["Darkvision (120')"]);
     });
     test('export: VISION and VISION.N as Java (sorted, "60 ft.")', () {
       final tok = PcgenTokenContext(make('Stoutling', chosen: [('Internal', 'Stoutling ~ Hill')]), ds);

@@ -1432,6 +1432,7 @@ class PcgenTokenContext extends FtlContext {
         final id = '${cat.toUpperCase()}|${(ab?.getKeyName() ?? key).toLowerCase()}';
         (rows[id] ??= _AbRow(cat, key, ab))
           ..stores.add(store)
+          ..storeNatures.add(nature)
           ..natures.add(nature);
       }
     }
@@ -1449,6 +1450,7 @@ class PcgenTokenContext extends FtlContext {
         // Java's MapToList<Ability, CNAbility> (per-worker2, 4d8b4946).
         (rows[id] ??= _AbRow(cat, a.getKeyName(), a))
           ..stores.add(a.getKeyName())
+          ..storeNatures.add('AUTOMATIC')
           ..natures.add('AUTOMATIC');
       }
     }
@@ -1727,7 +1729,21 @@ class PcgenTokenContext extends FtlContext {
           _ => true,
         };
       }
-      if (tests.every((alts) => alts.any(pass))) n += distinct ? 1 : r.stores.length;
+      if (!tests.every((alts) => alts.any(pass))) continue;
+      if (distinct) {
+        n += 1;
+        continue;
+      }
+      // FP-68: count counts the lines (Java's CNAbilities) whose own nature
+      // passes the NATURE tests: an ability both chosen and granted is one
+      // NORMAL line and one AUTOMATIC line, not two of each.
+      for (var i = 0; i < r.stores.length; i++) {
+        final nat = i < r.storeNatures.length ? r.storeNatures[i] : 'NORMAL';
+        if (tests.every((alts) => !alts.any((t) => t.$1 == 'NATURE') ||
+            alts.any((t) => t.$1 == 'NATURE' ? t.$2.toUpperCase() == nat : pass(t)))) {
+          n++;
+        }
+      }
     }
     return n;
   }
@@ -3274,6 +3290,8 @@ class _AbRow {
   /// The natures of the row's lines (Java's CNAbility natures): NORMAL,
   /// VIRTUAL from the PCG, AUTOMATIC from the grants (FP-64).
   final Set<String> natures = {};
+  /// The nature of each line in [stores], in the same order (FP-68).
+  final List<String> storeNatures = [];
   _AbRow(this.category, this.key, this.ability);
 
   String get sortName => ability?.getString(StringKey.sortKey) ?? ability?.getDisplayName() ?? key;

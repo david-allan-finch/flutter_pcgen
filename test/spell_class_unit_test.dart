@@ -29,7 +29,7 @@ Constitution\tSORTKEY:1\tABB:CON\tKEY:CON\tSTATMOD:floor(SCORE/2)-5
 Wisdom\tSORTKEY:2\tABB:WIS\tKEY:WIS\tSTATMOD:floor(SCORE/2)-5
 ''',
   'FILE_RACE': '''
-Plainfolk\tSIZE:M\tMOVE:Walk,30\tABILITY:Special Ability|AUTOMATIC|Ray Knack
+Plainfolk\tSIZE:M\tMOVE:Walk,30\tABILITY:Special Ability|AUTOMATIC|Ray Knack\tABILITY:Special Ability|AUTOMATIC|PC Knack|PRECLASS:1,TYPE.PC=1
 ''',
   'FILE_CLASS': '''
 CLASS:Wizard\tHD:4\tTYPE:Base.PC\tFACT:SpellType|Arcane\tSPELLSTAT:WIS\tBONUS:CASTERLEVEL|Wizard|CL\tBONUS:SAVE|BASE.Will|CL/2+2\tBONUS:SAVE|BASE.Fortitude,BASE.Reflex|CL/3
@@ -43,10 +43,11 @@ ABILITYCATEGORY:Special Ability\tVISIBLE:NO\tEDITABLE:NO\tEDITPOOL:NO\tCATEGORY:
 ''',
   'FILE_ABILITY': '''
 Ray Knack\tCATEGORY:Special Ability\tPRECLASS:1,SPELLCASTER=1
+PC Knack\tCATEGORY:Special Ability
 ''',
   'FILE_FEAT': '''
 Arcane Boost\tCATEGORY:FEAT\tBONUS:CASTERLEVEL|TYPE.Arcane|1
-Caster Echo\tCATEGORY:FEAT\tBONUS:VAR|CasterEcho|1|PRECLASS:1,SPELLCASTER.Arcane=2
+Caster Echo\tCATEGORY:FEAT\tBONUS:VAR|CasterEcho|1|PRECLASS:1,SPELLCASTER.Arcane=2\tDEFINE:CasterEcho|0
 ''',
 };
 
@@ -149,6 +150,12 @@ void main() {
       expect(shown(make({})), isNot(contains('Ray Knack')), reason: 'no levels');
       expect(shown(make({'Fighter': 3})), isNot(contains('Ray Knack')), reason: 'no spells');
       expect(shown(make({'Sorcerer': 1})), contains('Ray Knack'));
+    });
+    test('PRECLASS:1,TYPE.PC=1: a class of that TYPE (Pathfinder Weapon Prof ~ Auto)', () {
+      List<String> shown(CharacterFacadeImpl c) =>
+          [for (final a in c.getShownGrantedAbilities()) a.getKeyName()];
+      expect(shown(make({})), isNot(contains('PC Knack')));
+      expect(shown(make({'Fighter': 1})), contains('PC Knack'));
     });
     test('PRECLASS:1,SPELLCASTER.Arcane=2 in a BONUS:VAR gate', () {
       expect(v(make({'Wizard': 1}, feats: ['Caster Echo']), 'CasterEcho'), 0);

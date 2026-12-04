@@ -218,7 +218,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       final langKeys = _data['languageKeys'];
       if (langKeys is List && oldAuto.isNotEmpty) langKeys.removeWhere(oldAuto.contains);
     }
-    _data['raceKey'] = (race as dynamic).getKeyName() as String? ?? '';
+    final newKey = (race as dynamic).getKeyName() as String? ?? '';
+    // FP-68: the old race's CHOOSE choice (`|APPLIEDTO:`) goes with it.
+    if (newKey != _data['raceKey']) _data.remove('raceLineRest');
+    _data['raceKey'] = newKey;
     _raceRef.set(race);
     _applyRaceTraits(race);
     _rebuild();
@@ -1968,11 +1971,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// Caster level for a spell class (by key or name), as Java's
   /// PCCasterLevelClassTermEvaluator with getTotalCasterLevelWithSpellBonus
   /// (FP-68). The class level counts only when no BONUS:CASTERLEVEL names the
-  /// class; BONUS:PCLEVEL (to the class or TYPE.<spell type>) adds; then the
-  /// CASTERLEVEL bonuses to the class, CLASS.<key>, TYPE.<spell type> and
+  /// class; BONUS:PCLEVEL (to the class or `TYPE.<spell type>`) adds; then the
+  /// CASTERLEVEL bonuses to the class, `CLASS.<key>`, `TYPE.<spell type>` and
   /// ALLSPELLS. Before, BONUS:CASTERLEVEL|Wizard|CL was counted twice
   /// (totalInt plus totalIntWithAll, which already holds it): a Wizard 2 had
-  /// CL 4. A prestige class's CASTERLEVEL:<class> token adds its levels as
+  /// CL 4. A prestige class's `CASTERLEVEL:<class>` token adds its levels as
   /// before. A name that is no class taken gets its CASTERLEVEL bonuses only.
   int getCasterLevel(String classOrSchool) {
     final counts = <String, int>{};
@@ -2145,6 +2148,16 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     for (final a in getShownGrantedAbilities()) {
       raw.addAll(visionOf(a));
     }
+    // FP-68: and the chosen abilities' (Java: every object the character has).
+    if (ds is DataSet) {
+      final sel = _data['selectedAbilities'] as Map? ?? const {};
+      for (final e in sel.entries) {
+        for (final k in (e.value as List? ?? const [])) {
+          final a = ds.findSelectedAbility(e.key.toString(), k.toString());
+          if (a != null) raw.addAll(visionOf(a));
+        }
+      }
+    }
     final best = <String, int>{};
     for (final v in raw) {
       final m = RegExp(r"^(.*?)\s*\((.*)\)\s*$").firstMatch(v.trim());
@@ -2158,21 +2171,164 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return out;
   }
 
-  /// The character's speeds (FP-64, Java CharacterDisplay.getMovementValues):
-  /// the race's MOVE with BONUS:MOVEADD added, in the race's order; a kind
-  /// the race lacks only when a bonus gives it. Encumbrance and armour do not
-  /// reduce them yet.
+  /// The character's speeds (FP-68, Java MovementResultFacet):
+  /// 1. the MOVE of the race, applied templates, classes taken and the
+  ///    character's abilities (chosen and granted), the fastest per kind;
+  /// 2. MOVECLONE (`Walk,Fly,*2`, `/2`, `+5`, `-10`) from the same objects;
+  /// 3. a kind with a BONUS:MOVEADD and no rate starts at 0;
+  /// 4. each kind: rate + MOVEADD (its TYPE and TYPE.ALL); times MOVEMULT
+  ///    when above 0; POSTMOVEADD added to that, and the larger of the two
+  ///    kept; Walk first, then by name.
+  /// 5. equipped medium or heavy armour (not a shield) slows each, as Java's
+  ///    Load.calcEncumberedMove, unless an UNENCUMBEREDMOVE (MediumArmor,
+  ///    HeavyArmor) of the race, a template, class or ability ignores it.
+  /// The load from weight carried does not slow them yet (light).
   Map<String, int> getMovementValues() {
-    final m = _data['raceSpeeds'];
-    final out = <String, int>{
-      if (m is Map)
-        for (final e in m.entries)
-          if (e.value is num) e.key.toString(): (e.value as num).toInt()
-    };
-    for (final e in getMovementBonuses().entries) {
-      final cur = out[e.key] ?? 0;
-      if (cur > 0 || e.value != 0) out[e.key] = cur + e.value;
+    final objs = _movementSources();
+    final rates = <String, double>{};
+    for (final o in objs) {
+      try {
+        for (final e in (o as dynamic).getSafeListFor(ListKey.getConstant<String>('MOVE_SPEEDS')) as List) {
+          final t = e.toString();
+          final i = t.lastIndexOf(':');
+          if (i <= 0) continue;
+          final kind = t.substring(0, i).trim();
+          final v = double.tryParse(t.substring(i + 1).trim()) ?? 0;
+          if (!rates.containsKey(kind) || v > rates[kind]!) rates[kind] = v;
+        }
+      } catch (_) {}
     }
+    if (rates.isEmpty) {
+      final m = _data['raceSpeeds'];
+      if (m is Map) {
+        for (final e in m.entries) {
+          if (e.value is num) rates[e.key.toString()] = (e.value as num).toDouble();
+        }
+      }
+    }
+    for (final o in objs) {
+      try {
+        for (final c in (o as dynamic).getSafeListFor(ListKey.getConstant<String>('MOVE_CLONE')) as List) {
+          final p = c.toString().split(',');
+          if (p.length != 3) continue;
+          final base = rates[p[0].trim()];
+          if (base == null) continue;
+          final f = p[2].trim();
+          double? v;
+          if (f.startsWith('/')) {
+            final d = int.tryParse(f.substring(1));
+            if (d != null && d > 0) v = base / d;
+          } else if (f.startsWith('*')) {
+            final m = double.tryParse(f.substring(1));
+            if (m != null) v = base * m;
+          } else {
+            final a = int.tryParse(f.startsWith('+') ? f.substring(1) : f);
+            if (a != null) v = base + a;
+          }
+          if (v != null) rates[p[1].trim()] = v;
+        }
+      } catch (_) {}
+    }
+    String kindOf(String target) {
+      final u = target.toUpperCase();
+      return u.startsWith('TYPE.') || u.startsWith('TYPE=') ? u.substring(5) : u;
+    }
+    for (final t in _bonusAcc.targetsOf('MOVEADD')) {
+      final k = kindOf(t);
+      if (k == 'ALL' || k.isEmpty) continue;
+      if (!rates.keys.any((r) => r.toUpperCase() == k)) {
+        rates[k[0] + k.substring(1).toLowerCase()] = 0;
+      }
+    }
+    double bonusTo(String cat, String kind) {
+      final u = kind.toUpperCase();
+      return _bonusAcc.total(cat, 'TYPE.$u') + _bonusAcc.total(cat, 'TYPE=$u') +
+          _bonusAcc.total(cat, u) + _bonusAcc.total(cat, 'TYPE.ALL') + _bonusAcc.total(cat, 'TYPE=ALL');
+    }
+    final armorLoad = _armorMoveLoad(objs);
+    final out = <String, int>{};
+    final kinds = rates.keys.toList()
+      ..sort((a, b) => a == 'Walk' ? -1 : b == 'Walk' ? 1 : a.compareTo(b));
+    for (final k in kinds) {
+      var move = rates[k]! + bonusTo('MOVEADD', k);
+      var calc = move;
+      final mult = bonusTo('MOVEMULT', k);
+      if (mult > 0) calc = (calc * mult).truncateToDouble();
+      final post = calc + bonusTo('POSTMOVEADD', k);
+      move = calc > post ? calc : post;
+      if (armorLoad > 0) move = _encumberedMove(move);
+      out[k] = move.toInt();
+    }
+    return out;
+  }
+
+  /// Java Load.MEDIUM/HEAVY calcEncumberedMove: 5 or 10 gives 5, else
+  /// floor(move / 15) * 10 + move % 15 (30 gives 20, 20 gives 15).
+  static double _encumberedMove(double move) {
+    if (move == 5 || move == 10) return 5;
+    return (move / 15).floorToDouble() * 10 + (move.toInt() % 15);
+  }
+
+  /// The armour load that slows movement (FP-68, Java movementOfType): 0
+  /// none or light, 1 medium, 2 heavy; less what UNENCUMBEREDMOVE ignores.
+  int _armorMoveLoad(List<Object> sources) {
+    var load = 0;
+    try {
+      final keys = _equippedDatasetKeys();
+      for (final item in ((_dataset as dynamic)?.equipment as List? ?? const [])) {
+        if (!keys.contains((item as dynamic).getKeyName() as String? ?? '')) continue;
+        final d = item as dynamic;
+        if (!(d.isArmor() as bool) || (d.isShield() as bool)) continue;
+        if (d.isHeavy() as bool) {
+          load = 2;
+        } else if ((d.isMedium() as bool) && load < 1) {
+          load = 1;
+        }
+      }
+    } catch (_) {}
+    if (load == 0) return 0;
+    var ignore = 0;
+    for (final o in sources) {
+      try {
+        for (final v in (o as dynamic).getSafeListFor(ListKey.getConstant<String>('UNENCUMBERED_MOVE')) as List) {
+          final u = v.toString().toUpperCase();
+          if (u == 'HEAVYARMOR' && ignore < 2) ignore = 2;
+          if (u == 'MEDIUMARMOR' && ignore < 1) ignore = 1;
+        }
+      } catch (_) {}
+    }
+    return load <= ignore ? 0 : load;
+  }
+
+  /// The objects whose MOVE and MOVECLONE count (FP-68): race, applied
+  /// templates, classes taken, the character's chosen and granted abilities.
+  List<Object> _movementSources() {
+    final out = <Object>[];
+    final race = _raceRef.get();
+    if (race != null) out.add(race);
+    final ds = _dataset;
+    if (ds is DataSet) {
+      String bare(String k) => (k.contains('|') ? k.substring(0, k.indexOf('|')) : k).trim().toLowerCase();
+      final applied = {for (final k in getAppliedTemplateKeys()) bare(k)};
+      for (final t in ds.templates) {
+        if (applied.contains(t.getKeyName().toLowerCase())) out.add(t);
+      }
+      final taken = <String>{
+        for (final l in (_data['classLevels'] as List? ?? const []))
+          if (l is Map) (l['classKey'] as String? ?? '')
+      };
+      for (final c in ds.classes) {
+        if (taken.contains(c.getKeyName())) out.add(c);
+      }
+      final sel = _data['selectedAbilities'] as Map? ?? const {};
+      for (final e in sel.entries) {
+        for (final k in (e.value as List? ?? const [])) {
+          final a = ds.findSelectedAbility(e.key.toString(), k.toString());
+          if (a != null) out.add(a);
+        }
+      }
+    }
+    out.addAll(getShownGrantedAbilities());
     return out;
   }
 
@@ -2619,7 +2775,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
       // FP-68: and CL.SPELLCASTER, CL.SPELLCASTER.<TYPE>, CL.ANY.
       for (final e in clVars.entries) {
-        if (e.key.startsWith('CL.SPELLCASTER') || e.key == 'CL.ANY') charVars[e.key] = e.value;
+        if (e.key.startsWith('CL.SPELLCASTER') || e.key.startsWith('CL.TYPE.') || e.key == 'CL.ANY') {
+          charVars[e.key] = e.value;
+        }
       }
       // Also expose by display name for convenience
       try {
@@ -3669,7 +3827,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   /// The class levels PRECLASS reads (FP-68, Java PreClassTester), upper
   /// case: `CL.<key>` and `CL.<name>` of each class taken; `CL.ANY`, the
-  /// highest level of any class; `CL.SPELLCASTER`, the highest of a class
+  /// highest level of any class; `CL.TYPE.<type>`, of any class of that TYPE; `CL.SPELLCASTER`, the highest of a class
   /// with spells (SPELLTYPE), and `CL.SPELLCASTER.<TYPE>` per spell type
   /// (its SPELLTYPE, and Arcane/Divine/Psionic when its TYPE says so).
   static Map<String, double> _classLevelVars(dynamic dataset, Map<String, int> counts) {
@@ -3686,6 +3844,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         final name = (cls as dynamic).getDisplayName() as String? ?? '';
         if (name.isNotEmpty) best('CL.${name.toUpperCase()}', lvl);
         best('CL.ANY', lvl);
+        // PRECLASS:1,TYPE.PC=1 (Pathfinder's Default grants Weapon Prof ~
+        // Auto so): the highest level of a class of that TYPE.
+        try {
+          for (final t in ((cls as dynamic).getSafeListFor(ListKey.getConstant<String>('TYPE')) as List?) ?? const []) {
+            best('CL.TYPE.${t.toString().toUpperCase()}', lvl);
+          }
+        } catch (_) {}
         var st = '';
         try {
           st = ((cls as dynamic).getSpellType() as String? ?? '').trim();
