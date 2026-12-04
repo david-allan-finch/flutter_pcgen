@@ -34,6 +34,20 @@ class _Body implements PrereqContext {
 
 bool judgeBody(String pre, _Body ctx) => ParsedPrereq.parse(pre)!.evaluate(ctx);
 
+/// Race key and TYPEs only (PRERACE).
+class _Race implements PrereqContext {
+  _Race(this.raceKey, [this.raceTypes = const []]);
+  @override
+  final String raceKey;
+  @override
+  final List<String> raceTypes;
+  @override
+  dynamic noSuchMethod(Invocation i) => null;
+}
+
+bool judgeRace(String pre, String race, [List<String> types = const []]) =>
+    ParsedPrereq.parse(pre)!.evaluate(_Race(race, types));
+
 void main() {
   group('PREMULT parts that hold commas (3.5e Default: Low-Light Vision)', () {
     const lowLight = 'PREMULT:1,[PREVARGTEQ:LowLightRange,1],[PREVARGTEQ:HasLowlightVision,1]';
@@ -84,6 +98,31 @@ void main() {
     });
     test('review F3: an odd count passes (a STUB says so) rather than judging half', () {
       expect(judge('PREVARGTEQ:A,1,B', {}), isTrue);
+    });
+  });
+
+  group("PRERACE as Java's PreRaceTester (rework: monsters' senses)", () {
+    const doppel = ['Humanoid', 'RACETYPE:Monstrous Humanoid', 'RACESUBTYPE:Shapechanger'];
+    test('% is any race; none chosen fails', () {
+      expect(judgeRace('PRERACE:1,%', 'Doppelganger'), isTrue);
+      expect(judgeRace('PRERACE:1,%', ''), isFalse);
+    });
+    test('Name% matches the start of the key; a plain name is the whole key', () {
+      expect(judgeRace('PRERACE:1,Elf%', 'Elf (Wood)'), isTrue);
+      expect(judgeRace('PRERACE:1,Elf', 'Elf (Wood)'), isFalse);
+      expect(judgeRace('PRERACE:1,Elf', 'Half-Elf'), isFalse, reason: 'was a substring match');
+      expect(judgeRace('PRERACE:1,elf', 'Elf'), isTrue);
+    });
+    test('RACETYPE=, RACESUBTYPE=, TYPE=', () {
+      expect(judgeRace('PRERACE:1,RACETYPE=Monstrous Humanoid', 'Doppelganger', doppel), isTrue);
+      expect(judgeRace('PRERACE:1,RACETYPE=Giant', 'Doppelganger', doppel), isFalse);
+      expect(judgeRace('PRERACE:1,RACESUBTYPE=Shapechanger', 'Doppelganger', doppel), isTrue);
+      expect(judgeRace('PRERACE:1,TYPE=Humanoid', 'Doppelganger', doppel), isTrue);
+      expect(judgeRace('!PRERACE:1,RACETYPE=Monstrous Humanoid', 'Human', ['RACETYPE:Humanoid']), isTrue);
+    });
+    test('N of the list', () {
+      expect(judgeRace('PRERACE:2,Elf,%', 'Elf'), isTrue);
+      expect(judgeRace('PRERACE:2,Elf,Dwarf', 'Elf'), isFalse);
     });
   });
 

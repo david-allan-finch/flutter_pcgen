@@ -1,6 +1,7 @@
 // Translation of pcgen.gui2.tabs.AbilitiesInfoTab
 
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/ability_category.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
@@ -209,15 +210,14 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
     // FP-64: what the character has from its race and stats (Java lists these
     // with the chosen ones; they cannot be removed here).
     final chosenBase = {for (final k in selectedKeys) k.split('|').first};
+    // ac-check 5: no catch-all here; an error shows, not an empty list.
     var granted = const <Ability>[];
-    try {
-      final byCat = (character as dynamic)?.getShownGrantedByCategory(forOutput: false)
-          as Map<String, List<Ability>>?;
+    if (character is CharacterFacadeImpl) {
       granted = [
-        for (final a in byCat?[category] ?? const <Ability>[])
+        for (final a in character.getShownGrantedByCategory(forOutput: false)[category] ?? const <Ability>[])
           if (!chosenBase.contains(a.getKeyName())) a
       ];
-    } catch (_) {}
+    }
 
     var filtered = query.isEmpty
         ? available
