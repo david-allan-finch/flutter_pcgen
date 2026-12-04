@@ -3,7 +3,9 @@
 // The auditor's FP-4 characters (auditor-work\FP-4\pcg, read only):
 //   Tordek, 3.5e Fighter 2 / Cleric 2, DEX 13, Chainmail and a Heavy Steel
 //   Shield: AC 10 + 1 + 5 + 2 = 18; armour check penalty -5 - 2 = -7.
-//   Merisiel, Core Rulebook, DEX 16, Leather Armor: AC 10 + 3 + 2 = 15.
+//   Merisiel, Core Rulebook, Elf, base DEX 16 (the file's STAT SCORE) + 2
+//   racial = 18 (FP-21; before it the port left out the Elf's +2 and this
+//   test said 15 and 13), Leather Armor: AC 10 + 4 + 2 = 16.
 // Each is opened as the app opens it (its campaigns, under its file's game
 // mode), then unequipped through the facade, then saved and read back.
 //
@@ -118,13 +120,13 @@ void main() {
     expect(results['tordek shield back reloaded'], results['tordek']);
   });
 
-  test('Merisiel: leather armour gives AC 15', () {
-    expect(results['merisiel'], {'AC': 15, 'armor': 2, 'shield': 0, 'acp': 0});
+  test('Merisiel: leather armour gives AC 16', () {
+    expect(results['merisiel'], {'AC': 16, 'armor': 2, 'shield': 0, 'acp': 0});
   });
 
-  test('Merisiel: taking the armour off gives AC 13, and the same after a '
+  test('Merisiel: taking the armour off gives AC 14, and the same after a '
       'save and reload', () {
-    const want = {'AC': 13, 'armor': 0, 'shield': 0, 'acp': 0};
+    const want = {'AC': 14, 'armor': 0, 'shield': 0, 'acp': 0};
     expect(results['merisiel no armour'], want);
     expect(results['merisiel no armour reloaded'], want);
   });
