@@ -61,6 +61,8 @@ CLASS:Wizard\tHD:4\tTYPE:Base.PC\tSPELLTYPE:Arcane\tBONUS:VAR|WizLvl|CL	DEFINE:W
 ABILITYCATEGORY:FEAT	VISIBLE:YES	EDITABLE:YES	EDITPOOL:YES	CATEGORY:FEAT
 ABILITYCATEGORY:Internal	VISIBLE:NO	EDITABLE:NO	EDITPOOL:NO	CATEGORY:Internal
 ABILITYCATEGORY:Special Ability	VISIBLE:NO	EDITABLE:NO	EDITPOOL:NO	CATEGORY:Special Ability
+ABILITYCATEGORY:Theme	VISIBLE:YES	EDITABLE:YES	EDITPOOL:NO	CATEGORY:Theme
+ABILITYCATEGORY:Pilot Benefit	VISIBLE:QUALIFY	EDITABLE:YES	EDITPOOL:NO	CATEGORY:Theme	TYPE:Pilot Benefit
 ''',
   'FILE_ABILITY': '''
 Default\tCATEGORY:Internal\tVISIBLE:NO\tABILITY:Special Ability|AUTOMATIC|Keen Eyes\tBONUS:VAR|DefaultSeen|1	DEFINE:DefaultSeen|0
@@ -70,6 +72,9 @@ Stonesense\tCATEGORY:Special Ability\tBONUS:VAR|Stonesense|1	DEFINE:Stonesense|0
 Deep Sight\tCATEGORY:Special Ability\tBONUS:VAR|DeepSight|1	DEFINE:DeepSight|0
 Stoutling ~ Hill\tCATEGORY:Internal\tABILITY:Special Ability|AUTOMATIC|Hill Hardiness
 Hill Hardiness\tCATEGORY:Special Ability\tVISION:Low-Light|Blindsense (30')|Darkvision (30')\tBONUS:VAR|HillHardiness|1	DEFINE:HillHardiness|0
+Pilot Theme\tCATEGORY:Theme\tTYPE:Theme Selection\tABILITY:Pilot Benefit|AUTOMATIC|TYPE=Pilot Benefit Lvl 1
+Pilot Knowledge\tCATEGORY:Theme\tTYPE:Theme Benefit.Pilot Benefit.Pilot Benefit Lvl 1\tBONUS:VAR|PilotKnow|1	DEFINE:PilotKnow|0
+Pilot Mastery\tCATEGORY:Theme\tTYPE:Theme Benefit.Pilot Benefit.Pilot Benefit Lvl 18\tBONUS:VAR|PilotMaster|1	DEFINE:PilotMaster|0
 ''',
   'FILE_EQUIP': '''
 Test Shirt\tTYPE:Armor.Medium
@@ -245,6 +250,17 @@ void main() {
       expect(c.getShownGrantedAbilities().map((a) => a.getKeyName()),
           containsAll(['Swim Clone', 'Swim Add', 'Swim Mult', 'Swim Post']));
     });
+  });
+
+  // FP-94 (sf_soldier DEX 20, Java 21): Starfinder's theme grants its
+  // benefits with ABILITY:<child category>|AUTOMATIC|TYPE=..., the child
+  // category (CATEGORY:Theme on its ABILITYCATEGORY line) taking the Theme
+  // abilities of its TYPE, as Java's manufacturer for it holds them. The
+  // port looked only for abilities made in a category of the child's name.
+  test('an AUTOMATIC TYPE= grant through a child category finds the parent\'s abilities', () {
+    final c = make('Plainfolk', chosen: [('Theme', 'Pilot Theme')]);
+    expect(v(c, 'PilotKnow'), 1);
+    expect(v(c, 'PilotMaster'), 0);
   });
 
   test('FP-68 point 10: an ability both chosen and granted is AUTOMATIC as well as NORMAL', () {

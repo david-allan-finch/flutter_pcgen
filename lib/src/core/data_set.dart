@@ -216,8 +216,16 @@ class DataSet {
       if (ku.startsWith('TYPE=') || ku.startsWith('TYPE.')) {
         final want = key.substring(5).split('.').map((t) => t.trim().toLowerCase()).where((t) => t.isNotEmpty).toSet();
         if (want.isEmpty) continue;
-        for (final a in getAllAbilities()) {
-          if (a.getCategory().toLowerCase() != cat.toLowerCase()) continue;
+        // FP-94: the category's own list, as Java's manufacturer for it
+        // holds it: a child category (Starfinder's "ACE PILOT Theme Benefit",
+        // CATEGORY:Theme) takes its parent's abilities (abilitiesInCategory).
+        // Before, only abilities made in a category of that very name were
+        // looked at, so a theme's benefits (Ace Pilot's DEX +1) were lost.
+        final category = _categoryNamed(cat);
+        final pool = category != null
+            ? abilitiesInCategory(category)
+            : [for (final a in getAllAbilities()) if (a.getCategory().toLowerCase() == cat.toLowerCase()) a];
+        for (final a in pool) {
           final types = {for (final t in a.getTypes()) t.toLowerCase()};
           if (!types.containsAll(want)) continue;
           final aRef = '$cat|${a.getKeyName()}';
