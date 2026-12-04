@@ -222,7 +222,7 @@ class PCGenFrameState extends State<PCGenFrame> {
           'missing sources, install them and open the character again.',
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK')),
+          TextButton(onPressed: () => closeOwnRoute(ctx), child: const Text('OK')), // FP-57
         ],
       ),
     );
