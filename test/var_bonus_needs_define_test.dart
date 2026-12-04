@@ -67,7 +67,9 @@ Future<CharacterFacadeImpl> character({int swimRanks = 0, bool quick = false}) a
       withTokens(Ability()..setName('Born Leader'), ['BONUS:VAR|LeadershipScore|1']));
   ds.addAbility(AbilityCategory.feat, withTokens(Ability()..setName('Quick'), ['DEFINE:INITCOMP|0']));
   // Review N2: a key that differs from the name; the PCG's ranks are by name.
-  ds.addSkill(withTokens(Skill()..setName('Swim'), ['KEY:SKILL_Swim', 'DEFINE:SwimBonus|0']));
+  // FP-84: USEUNTRAINED:NO, so only ranks put it in Java's SkillFacet (a
+  // skill usable untrained, and not exclusive, is there with no ranks).
+  ds.addSkill(withTokens(Skill()..setName('Swim'), ['KEY:SKILL_Swim', 'USEUNTRAINED:NO', 'DEFINE:SwimBonus|0']));
   ds.addRace(withTokens(Race()..setName('Kin'), [
     'DEFINE:Defined|0',
     'DEFINE:ChainA|0',
