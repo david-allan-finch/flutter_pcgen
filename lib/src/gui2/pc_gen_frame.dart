@@ -25,6 +25,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 import 'package:flutter_pcgen/src/gui2/character_file_groups.dart';
 import 'package:flutter_pcgen/src/gui2/startup/data_packs_screen.dart';
+import 'package:flutter_pcgen/src/persistence/campaign_file_loader.dart';
 import 'package:flutter_pcgen/src/gui2/startup/character_archive_screen.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_pcgen/src/gui2/ui_context.dart';
@@ -131,6 +132,27 @@ class PCGenFrameState extends State<PCGenFrame> {
   Future<void> openCharacterForTest(String path, Map<String, String> header) =>
       _loadCharacterWithSources(path, header);
 
+  /// FP-58: what "Install sources..." does in place of Install Data and the
+  /// rescan of the campaign folders, for tests (Install Data needs the
+  /// platform's documents folder and the network).
+  @visibleForTesting
+  static Future<void> Function(BuildContext context)? installSourcesForTest;
+
+  /// FP-58: opens Install Data and waits for it to close, then scans the
+  /// campaign folders again (a known campaign is skipped), so a source just
+  /// installed is found.
+  Future<void> _installSourcesThenRescan() async {
+    final forTest = installSourcesForTest;
+    if (forTest != null) {
+      await forTest(context);
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const DataPacksScreen()),
+    );
+    await CampaignFileLoader().run();
+  }
+
   /// Load sources matching the PCG file's CAMPAIGN header then load the character.
   Future<void> _loadCharacterWithSources(String path, Map<String, String> header) async {
     if (!mounted) return;
@@ -138,15 +160,35 @@ class PCGenFrameState extends State<PCGenFrame> {
     final gameModeKey   = gameModeName.toLowerCase();
     final campaignNames = (header['campaigns'] ?? '').split('|')
         .map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
+    final pcgVersion = MigrationUtils.convertVersionToNumber(header['pcgenVersion']);
 
     // Match the character's CAMPAIGN: lines to the installed campaigns as
     // Java does: by KEY (FP-53; a display name only for the port's older
     // saves, and only when unique within the game mode).
+    var match = matchFileCampaigns(campaignNames, gameModeName,
+        Globals.getCampaignList(), pcgVersion: pcgVersion);
+
+    // FP-58 (David, Q19: "Open if there else give the option to install"):
+    // before anything is loaded, a file with missing sources asks: install
+    // them (then check again), open anyway (FP-53: with what is installed,
+    // the file's own source list kept), or cancel (nothing is opened).
+    while (match.missing.isNotEmpty) {
+      if (!mounted) return;
+      final fallback = match.found.isEmpty
+          ? _bestFallbackCampaign(Globals.getCampaignList(), gameModeName)
+          : null;
+      final choice = await _askMissingSources(
+          header['name'] ?? '', match.missing, match.found, fallback);
+      if (!mounted) return;
+      if (choice == MissingSourcesChoice.openAnyway) break;
+      if (choice != MissingSourcesChoice.install) return; // Cancel
+      await _installSourcesThenRescan();
+      match = matchFileCampaigns(campaignNames, gameModeName,
+          Globals.getCampaignList(), pcgVersion: pcgVersion);
+    }
+
     final allCampaigns = Globals.getCampaignList();
-    final match = matchFileCampaigns(campaignNames, gameModeName, allCampaigns,
-        pcgVersion: MigrationUtils.convertVersionToNumber(header['pcgenVersion']));
     final matched = match.found;
-    Campaign? usedFallback;
 
     // The data set this file is opened with: only the cached set whose
     // campaigns are the file's (cachedDataSetForFile), or sources just loaded
@@ -171,7 +213,6 @@ class PCGenFrameState extends State<PCGenFrame> {
         final fallback = _bestFallbackCampaign(allCampaigns, gameModeName);
         if (fallback != null) {
           fileDataSet = await _loadSourcesWithOverlay([fallback], gameModeName);
-          usedFallback = fallback;
         }
       }
     }
@@ -183,48 +224,51 @@ class PCGenFrameState extends State<PCGenFrame> {
     if (character != null) {
       CharacterManager.getCharacters().addElement(character);
       setCharacter(character);
-      // FP-53: the user is told which sources are missing (Java asks before
-      // loading a character whose sources are not found). The character keeps
-      // its own source list either way.
-      if (match.missing.isNotEmpty && mounted) {
-        _showMissingSources(character.getName(), match.missing, matched,
-            usedFallback, fileDataSet != null);
-      }
     }
   }
 
-  /// The missing-sources message (FP-53). It stays until the user closes it.
-  void _showMissingSources(String name, List<String> missing,
-      List<Campaign> found, Campaign? fallback, bool hasData) {
+  /// The missing-sources question (FP-58; it replaces FP-53's message after
+  /// opening). Asked before the character's sources are loaded.
+  Future<MissingSourcesChoice?> _askMissingSources(String name,
+      List<String> missing, List<Campaign> found, Campaign? fallback) {
     final who = name.trim().isEmpty ? 'This character' : name.trim();
-    final String opened;
+    final String anyway;
     if (found.isNotEmpty) {
-      opened = 'It was opened with the sources that are installed: '
+      anyway = 'Open anyway opens it with the sources that are installed: '
           '${found.map((c) => c.getDisplayName()).join(', ')}.';
     } else if (fallback != null) {
-      opened = 'It was opened with "${fallback.getDisplayName()}" instead, '
-          'so some values may be wrong.';
-    } else if (hasData) {
-      opened = 'It was opened with the sources already loaded, so some '
-          'values may be wrong.';
+      anyway = 'Open anyway opens it with "${fallback.getDisplayName()}" '
+          'instead, so some values may be wrong.';
     } else {
-      opened = 'It was opened without source data, so most values will be '
-          'missing or wrong.';
+      anyway = 'Open anyway opens it without source data, so most values '
+          'will be missing or wrong.';
     }
-    showDialog<void>(
+    return showDialog<MissingSourcesChoice>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         key: const Key('missing_sources_dialog'),
         title: const Text('Sources not found'),
         content: Text(
           '$who uses sources that are not installed here:\n'
           '${missing.map((m) => '  • $m').join('\n')}\n\n'
-          '$opened\n\n'
-          'Its source list is kept and will be saved unchanged. To use the '
-          'missing sources, install them and open the character again.',
+          'Install sources... opens Install Data, then checks again.\n\n'
+          '$anyway Its source list is kept and will be saved unchanged.',
         ),
         actions: [
-          TextButton(onPressed: () => closeOwnRoute(ctx), child: const Text('OK')), // FP-57
+          // FP-57: each closes its own dialog.
+          TextButton(
+              key: const Key('missing_sources_install'),
+              onPressed: () => closeOwnRoute(ctx, MissingSourcesChoice.install),
+              child: const Text('Install sources...')),
+          TextButton(
+              key: const Key('missing_sources_open_anyway'),
+              onPressed: () => closeOwnRoute(ctx, MissingSourcesChoice.openAnyway),
+              child: const Text('Open anyway')),
+          TextButton(
+              key: const Key('missing_sources_cancel'),
+              onPressed: () => closeOwnRoute(ctx, MissingSourcesChoice.cancel),
+              child: const Text('Cancel')),
         ],
       ),
     );
@@ -986,15 +1030,19 @@ class _FrameUIDelegate implements UIDelegate {
   bool showCustomSpellDialog(dynamic spellBuilderFacade) => false;
 }
 
+/// FP-58: the answers to "Sources not found", asked before opening.
+enum MissingSourcesChoice { install, openAnyway, cancel }
+
 /// FP-57: closes the route [context] is in, and only that one. Navigator.pop
 /// closes the top route, whichever context it is given, so a dialog's OK
-/// would close another dialog opened over it.
-void closeOwnRoute(BuildContext context) {
+/// would close another dialog opened over it. [result] is what the route
+/// returns when it is the top one (FP-58).
+void closeOwnRoute(BuildContext context, [Object? result]) {
   final route = ModalRoute.of(context);
   if (route == null) return;
   final navigator = Navigator.of(context);
   if (route.isCurrent) {
-    navigator.pop();
+    navigator.pop(result);
   } else if (route.isActive) {
     navigator.removeRoute(route);
   }

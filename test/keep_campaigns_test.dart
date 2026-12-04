@@ -102,6 +102,29 @@ void main() {
       .expand((m) => m.group(1)!.split('|CAMPAIGN:'))
       .toList();
 
+  // FP-58: a file with missing sources asks before it is loaded, so the open
+  // flow waits on that question. These start it, answer, and let it finish.
+  Future<({Future<void> done})> startOpen(WidgetTester tester, PCGenFrameState frame,
+      String path, Map<String, String> header) async {
+    late Future<void> open;
+    await tester.runAsync(() async {
+      open = frame.openCharacterForTest(path, header);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    return (done: open);
+  }
+
+  Future<void> answer(WidgetTester tester, ({Future<void> done}) open, String button) async {
+    await tester.tap(find.descendant(
+        of: find.byKey(const Key('missing_sources_dialog')), matching: find.text(button)));
+    await tester.pump();
+    await tester.runAsync(() => open.done);
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500)); // close animations
+  }
+
   group('matching a file\'s CAMPAIGN lines, as Java (by KEY)', () {
     test('two campaigns with the display name "Core Rulebook": the key decides', () {
       final pf1 = campaign('Core Rulebook', modes: ['Pathfinder']);
@@ -222,8 +245,9 @@ void main() {
     });
   });
 
-  testWidgets('opening a file whose source is missing: the user is told, and '
-      'it saves its own CAMPAIGN line, not the fallback (auditor FP-47)', (tester) async {
+  testWidgets('opening a file whose source is missing: the user is asked first '
+      '(FP-58), and after Open anyway it saves its own CAMPAIGN line, not the '
+      'fallback (auditor FP-47)', (tester) async {
     final fallback = campaign('Fallback RSRD');
     final a = campaign('Campaign A');
     Globals.addCampaign(fallback);
@@ -247,37 +271,39 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: PCGenFrame(UIContext(), key: key)));
     final frame = key.currentState!;
 
-    // None of its sources installed: a fallback is loaded.
-    await tester.runAsync(() => frame.openCharacterForTest(imaginary.path,
-        {'gameMode': _mode, 'campaigns': 'Auditor Imaginary Sourcebook'}));
-    await tester.pump();
-    final c1 = currentCharacter.value as CharacterFacadeImpl;
+    // None of its sources installed: asked before loading; Open anyway
+    // loads a fallback.
+    var open = await startOpen(tester, frame, imaginary.path,
+        {'gameMode': _mode, 'campaigns': 'Auditor Imaginary Sourcebook'});
+    expect(currentCharacter.value, isNull, reason: 'asked before anything is opened');
     expect(find.byKey(const Key('loading_sources_box')), findsNothing);
     expect(find.byKey(const Key('missing_sources_dialog')), findsOneWidget);
     expect(find.textContaining('Auditor Imaginary Sourcebook'), findsOneWidget);
     expect(find.textContaining('"Fallback RSRD" instead'), findsOneWidget);
+    await answer(tester, open, 'Open anyway');
+    final c1 = currentCharacter.value as CharacterFacadeImpl;
     expect(campaignLines(CharacterFileIO.saveText(c1)), ['Auditor Imaginary Sourcebook']);
-    await tester.tap(find.text('OK'));
-    await tester.pump();
     expect(find.byKey(const Key('missing_sources_dialog')), findsNothing);
     expect(find.byType(AlertDialog), findsNothing, reason: 'nothing is left open (FP-57)');
 
-    // One of two installed: the user is told, and both are kept.
-    await tester.runAsync(() => frame.openCharacterForTest(partial.path,
-        {'gameMode': _mode, 'campaigns': 'Campaign A|Missing Book'}));
-    await tester.pump();
-    final c2 = currentCharacter.value as CharacterFacadeImpl;
+    // One of two installed: asked, and after Open anyway both are kept.
+    open = await startOpen(tester, frame, partial.path,
+        {'gameMode': _mode, 'campaigns': 'Campaign A|Missing Book'});
     expect(find.byKey(const Key('missing_sources_dialog')), findsOneWidget);
     expect(find.textContaining('Missing Book'), findsOneWidget);
     expect(find.textContaining('installed: Campaign A'), findsOneWidget);
+    await answer(tester, open, 'Open anyway');
+    final c2 = currentCharacter.value as CharacterFacadeImpl;
+    expect(c2, isNot(same(c1)));
     expect(campaignLines(CharacterFileIO.saveText(c2)), ['Campaign A', 'Missing Book']);
-    await tester.tap(find.text('OK'));
+    expect(find.byType(AlertDialog), findsNothing);
     await tester.pump(const Duration(seconds: 1)); // the frame's start-up timer
     await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('FP-57: a missing source and a fallback whose load reports a '
-      'problem: the loading box closes, both dialogs show, and OK closes each',
+      'problem: asked first (FP-58); after Open anyway the loading box closes, '
+      'the error shows, and OK closes it',
       (tester) async {
     // Its own game mode, so the fallback is this campaign and not one an
     // earlier test added to Globals.
@@ -304,26 +330,20 @@ void main() {
     tester.state<NavigatorState>(find.byType(Navigator).first).pop();
     await tester.pump(const Duration(milliseconds: 500));
 
-    await tester.runAsync(() => frame.openCharacterForTest(imaginary.path,
-        {'gameMode': 'FP57', 'campaigns': 'Auditor Imaginary Sourcebook'}));
-    await tester.pump(const Duration(milliseconds: 500));
-    await tester.pump(const Duration(milliseconds: 500));
-
+    final open = await startOpen(tester, frame, imaginary.path,
+        {'gameMode': 'FP57', 'campaigns': 'Auditor Imaginary Sourcebook'});
     final box = find.byKey(const Key('loading_sources_box'));
     final missing = find.byKey(const Key('missing_sources_dialog'));
     final error = find.widgetWithText(AlertDialog, 'PCGen');
-    expect(box, findsNothing, reason: 'the loading box closes');
     expect(missing, findsOneWidget);
+    await answer(tester, open, 'Open anyway');
+
+    expect(box, findsNothing, reason: 'the loading box closes');
+    expect(missing, findsNothing);
     expect(error, findsOneWidget);
     expect(find.descendant(of: error, matching: find.textContaining('Nobody')), findsOneWidget);
     expect(find.descendant(of: error, matching: find.textContaining('.MOD skipped')), findsOneWidget);
     expect((currentCharacter.value as CharacterFacadeImpl).getBABInt(), 3);
-
-    await tester.tap(find.descendant(of: missing, matching: find.text('OK')));
-    await tester.pump(const Duration(milliseconds: 500));
-    await tester.pump(const Duration(milliseconds: 500)); // the close animation
-    expect(missing, findsNothing);
-    expect(error, findsOneWidget, reason: 'OK closes only its own dialog');
     await tester.tap(find.descendant(of: error, matching: find.text('OK')));
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump(const Duration(milliseconds: 500)); // the close animation
@@ -414,13 +434,11 @@ void main() {
     // Written by 6.08.00: the rule does not apply, so Old Book is missing.
     // (Without the file's VERSION the frame would use 0.0.0 and migrate it.)
     final h2 = PCGCharacterIO.peekHeader(after.readAsStringSync());
-    await tester.runAsync(() => frame.openCharacterForTest(after.path, h2));
-    await tester.pump(const Duration(milliseconds: 500));
+    final open = await startOpen(tester, frame, after.path, h2);
     expect(missing, findsOneWidget, reason: "a 6.08.00 file's Old Book is not migrated");
     expect(find.descendant(of: missing, matching: find.textContaining('Old Book')), findsOneWidget);
-    await tester.tap(find.descendant(of: missing, matching: find.text('OK')));
-    await tester.pump(const Duration(milliseconds: 500));
-    await tester.pump(const Duration(milliseconds: 500));
+    await answer(tester, open, 'Cancel');
+    expect(missing, findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 }
