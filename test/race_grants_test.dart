@@ -30,11 +30,14 @@ CampaignSourceEntry entry(String text) {
 // stat for each piece so each one can be seen.
 const abilities = [
   // Two names on one line, a subrace grant with Java's !PREABILITY TYPE.x
-  // condition, and a trait an alternate trait replaces (Pathfinder's !PREFACT).
+  // condition, and a trait an alternate trait replaces (Pathfinder's switch
+  // on the grant). FP-94: the PRE that stops a grant is the grant's own, as
+  // Java; Poise carries the switch only on itself, so it is still granted.
   'Race Traits ~ Elfy\tCATEGORY:Internal'
       '\tABILITY:Special Ability|AUTOMATIC|Keen Eyes|Sharp Mind'
       '\tABILITY:Internal|AUTOMATIC|Elfy ~ High|!PREABILITY:1,CATEGORY=Internal,TYPE.AltSubraceChoice'
-      '\tABILITY:Special Ability|AUTOMATIC|Elfy ~ Grace',
+      '\tABILITY:Special Ability|AUTOMATIC|Elfy ~ Grace|!PREFACT:1,ABILITIES,Elfy_ReplaceGrace=true'
+      '\tABILITY:Special Ability|AUTOMATIC|Elfy ~ Poise',
   'High\tKEY:Elfy ~ High\tCATEGORY:Internal\tTYPE:ElfySubrace.ElfyBase'
       '\tBONUS:STAT|WIS|2|TYPE=Racial',
   'Wood\tKEY:Elfy ~ Wood\tCATEGORY:Internal\tTYPE:ElfySubrace.AltSubraceChoice'
@@ -44,6 +47,8 @@ const abilities = [
   'Sharp Mind\tCATEGORY:Special Ability\tBONUS:STAT|INT|1|TYPE=Racial',
   'Grace\tKEY:Elfy ~ Grace\tCATEGORY:Special Ability\t!PREFACT:1,ABILITIES,Elfy_ReplaceGrace=true'
       '\tBONUS:STAT|DEX|2|TYPE=Racial',
+  'Poise\tKEY:Elfy ~ Poise\tCATEGORY:Special Ability\t!PREFACT:1,ABILITIES,Elfy_ReplaceGrace=true'
+      '\tBONUS:STAT|CHA|1|TYPE=Racial',
   'Clumsy Upbringing\tCATEGORY:Special Ability\tFACT:Elfy_ReplaceGrace|true',
   // Review fixes: grants behind PREs the grant context cannot judge, a key
   // granted twice, TYPE.a.b, PREs that see granted abilities, and the
@@ -134,12 +139,14 @@ void main() {
     expect(stats(c)['CON'], 2, reason: 'the other racial traits still are');
   });
 
-  test("the ability's own PRE: an alternate trait (FACT Elfy_ReplaceGrace) "
-      'replaces the trait (Pathfinder !PREFACT:1,ABILITIES,...)', () async {
+  test('an alternate trait (FACT Elfy_ReplaceGrace) replaces the trait through '
+      'the PRE on its grant; the ability\'s own PRE does not stop an AUTOMATIC '
+      'grant (FP-94, as Java ConditionalAbilityFacet)', () async {
     final (ds, race) = await load();
     final c = elfy(ds, race, [('Special Ability', 'Clumsy Upbringing')]);
     expect(granted(c), isNot(contains('Elfy ~ Grace')));
     expect(stats(c)['DEX'], 0);
+    expect(granted(c), contains('Elfy ~ Poise'));
   });
 
   test('a granted ability the character also has chosen counts once', () async {

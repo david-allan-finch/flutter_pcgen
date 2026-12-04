@@ -4284,20 +4284,23 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       !grantJudgedPreTypes.contains(pre.type) || pre.evaluate(ctx);
 
   /// One grant of [ability] counts when the PREs on its ABILITY: token pass,
-  /// then the ability's own, each judged as [_judgeGrantPre] says.
+  /// each judged as [_judgeGrantPre] says.
+  ///
+  /// FP-94: only the grant's PREs, as Java. AbilityLst puts the token's
+  /// PREs on the grant (edge.addPrerequisite) and ConditionalAbilityFacet
+  /// judges those alone; the granted ability's own PREs are for choosing it,
+  /// not for an AUTOMATIC grant. FP-21 judged them too, so with the 3.5 PHB
+  /// loaded Fria's "Gnome ~ Rock" (own PREABILITY RaceRestriction_
+  /// PlayersHandbook, which the RSRD Gnome race does not give) was dropped
+  /// with its racial STR -2 / CON +2, which Java applies. Pathfinder's
+  /// alternate traits are unaffected: their grants carry the PREVAREQ that
+  /// switches them off (e.g. Elf ~ Elven Magic|PREVAREQ:Elf_ReplaceElvenMagic,0).
   static bool _grantQualifies(List<String> grantPres, Ability ability, PrereqContext ctx,
       [bool Function(ParsedPrereq, PrereqContext) judge = _judgeGrantPre]) {
     for (final t in grantPres) {
       final pre = ParsedPrereq.parse(t);
       if (pre != null && !judge(pre, ctx)) return false;
     }
-    try {
-      final own = ability.getSafeListFor(
-          ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ'));
-      for (final pre in own) {
-        if (!judge(pre, ctx)) return false;
-      }
-    } catch (_) {}
     return true;
   }
 
