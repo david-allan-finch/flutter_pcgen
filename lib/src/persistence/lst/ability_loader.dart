@@ -21,7 +21,6 @@ import 'package:flutter_pcgen/src/base/logging/pcgen_logging.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/ability_category.dart';
 import 'package:flutter_pcgen/src/rules/context/load_context.dart';
-import 'package:flutter_pcgen/src/rules/context/runtime_reference_context.dart' show abilityRegistryKey;
 import 'package:flutter_pcgen/src/persistence/lst/generic_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/load_drop_report.dart';
 import 'package:flutter_pcgen/src/persistence/lst/source_entry.dart';
@@ -88,7 +87,8 @@ class AbilityLoader extends GenericLoader<Ability> {
     // not read SOURCEDATE).
     final ref = context.getReferenceContext();
     if (ref.getConstructedAbility(category, anAbility.getKeyName()) != null) {
-      LoadDropReport.drop('Ability duplicate (first kept)', abilityRegistryKey(category, anAbility.getKeyName()));
+      // Java forgets it too, so it is counted apart from the drops (FP-54).
+      LoadDropReport.made('Duplicate key forgotten', 'Ability');
       return null;
     }
     ref.register(anAbility);

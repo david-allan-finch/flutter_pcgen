@@ -155,30 +155,27 @@ class PCClassLoader extends GenericLoader<PCClass> {
       className = className.substring(6).trim();
     }
 
-    // Find the already-registered class (handles CLASS:Bard continuation lines).
-    // Never reuse the target object for a different class name — the loader
-    // passes the previous parseLine return value as target, so without this
-    // guard every class in a file would be merged into the first one.
-    final existing = context.getReferenceContext().getConstructed<PCClass>(PCClass, className);
+    // Java parseClassLine: a CLASS: line makes a new class, unless its name
+    // is the key of the class being read (a continuation line). The class
+    // being read is completed first (stored under its KEY, or forgotten if
+    // excluded or a duplicate). A `.MOD` line (from performMod) works on the
+    // class it names. Before FP-54 a line was merged into any class already
+    // registered under its name, and only the last class of a file was
+    // completed.
     PCClass pcClass;
-    if (existing != null) {
-      pcClass = existing;
+    if (isMod) {
+      final found = getObjectKeyed(context, className);
+      if (found == null) return target;
+      pcClass = found;
+    } else if (target != null && className == target.getKeyName()) {
+      pcClass = target;
     } else {
-      // Only reuse target if it is the same class (or unnamed placeholder).
-      final targetName = target?.getKeyName() ?? '';
-      if (target != null && (targetName == className || targetName.isEmpty)) {
-        pcClass = target;
-        if (pcClass.getKeyName().isEmpty) {
-          pcClass.setName(className);
-          pcClass.setSourceURI(source.getURI().toString());
-          context.getReferenceContext().register(pcClass);
-        }
-      } else {
-        pcClass = PCClass();
-        pcClass.setName(className);
-        pcClass.setSourceURI(source.getURI().toString());
-        context.getReferenceContext().register(pcClass);
-      }
+      if (target != null) completeObject(context, source, target);
+      pcClass = PCClass()
+        ..setName(className)
+        ..setSourceURI(source.getURI().toString())
+        ..putObject(CDOMObjectKey.sourceCampaign, source.getCampaign());
+      context.getReferenceContext().register(pcClass);
     }
 
     _currentClass = pcClass;
@@ -746,11 +743,8 @@ class PCClassLoader extends GenericLoader<PCClass> {
     }
   }
 
+  /// Java PCClassLoader.getObjectKeyed: `CLASS:` is taken off the key.
   @override
-  PCClass? getObjectKeyed(LoadContext context, String key) {
-    return context.getReferenceContext()
-        .getAllConstructed<PCClass>(PCClass)
-        .cast<PCClass?>()
-        .firstWhere((c) => c?.getKeyName() == key, orElse: () => null);
-  }
+  PCClass? getObjectKeyed(LoadContext context, String key) =>
+      super.getObjectKeyed(context, key.startsWith('CLASS:') ? key.substring(6) : key);
 }

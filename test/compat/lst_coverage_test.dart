@@ -111,6 +111,11 @@ class SourceRow {
   /// LoadDropReport.made '.FORGET made').
   int forgetsMade = 0;
 
+  /// Objects forgotten because another object of the type already had their
+  /// key, per type (FP-54; Java storeObject forgets them too, so they are
+  /// not drops; LoadDropReport.made 'Duplicate key forgotten').
+  final Map<String, int> duplicatesForgotten = {};
+
   /// Class-file lines whose first field is SUBCLASS:, SUBCLASSLEVEL:,
   /// SUBSTITUTIONCLASS: or SUBSTITUTIONLEVEL:. Read as Java reads them since
   /// FP-17; counted for information.
@@ -142,6 +147,7 @@ class SourceRow {
         'loadThrew': loadThrew, 'notLoaded': notLoaded, 'drops': drops,
         'stubPrints': stubPrints, 'subclassLines': subclassLines, 'wrongClasses': wrongClasses,
         'copiesMade': copiesMade, 'forgetsMade': forgetsMade,
+        'duplicatesForgotten': duplicatesForgotten,
       };
 }
 
@@ -313,6 +319,9 @@ void main() {
         LoadDropReport.madeListener = (kind, detail) {
           if (kind == '.COPY made') row.copiesMade++;
           if (kind == '.FORGET made') row.forgetsMade++;
+          if (kind == 'Duplicate key forgotten') {
+            row.duplicatesForgotten[detail] = (row.duplicatesForgotten[detail] ?? 0) + 1;
+          }
         };
         try {
           final loader = SourceFileLoader(delegate, [c], mode);
@@ -430,6 +439,10 @@ void main() {
         oldRule(r) && r.dropCount == 0 && r.stubCount == 0 && r.wrongClasses == 0;
     final oldClean = loadedRows.where(oldRule).length;
     final clean = loadedRows.where(noVisibleLoss).length;
+    final dupTotals = <String, int>{};
+    for (final r in loadedRows) {
+      r.duplicatesForgotten.forEach((k, v) => dupTotals[k] = (dupTotals[k] ?? 0) + v);
+    }
     // Drops by kind and by kind+detail, over loaded sources.
     final dropKindSources = <String, int>{}, dropKindCount = <String, int>{};
     final dropDetailSources = <String, int>{}, dropDetailCount = <String, int>{};
@@ -500,6 +513,7 @@ void main() {
       ..writeln('| .MOD lines (applied only if the target is found) | ${fsum((s) => s.modLines)} |')
       ..writeln('| .FORGET lines | ${fsum((s) => s.forgetLines)} |')
       ..writeln('| Objects forgotten (summed over loaded sources) | ${loadedRows.fold<int>(0, (a, r) => a + r.forgetsMade)} |')
+      ..writeln('| Later objects with a key already taken, forgotten as Java (summed over loaded sources) | ${dupTotals.values.fold<int>(0, (a, b) => a + b)} (${(dupTotals.keys.toList()..sort()).map((k) => '$k ${dupTotals[k]}').join(', ')}) |')
       ..writeln('| Distinct tokens stored generically (EXTRA_TOKENS_MAP) | ${tokenSources.length} |')
       ..writeln('| Uses of those tokens (summed over sources) | ${tokenUses.values.fold(0, (a, b) => a + b)} |')
       ..writeln('| Loaded sources with errors printed | $withErrors |')
@@ -630,6 +644,8 @@ void main() {
         'modLines': fsum((s) => s.modLines),
         'forgetLines': fsum((s) => s.forgetLines),
         'forgetsMade': loadedRows.fold<int>(0, (a, r) => a + r.forgetsMade),
+        'duplicatesForgotten': dupTotals.values.fold<int>(0, (a, b) => a + b),
+        'duplicatesForgottenByType': dupTotals,
         'distinctGenericTokens': tokenSources.length,
         'loadedWithErrors': withErrors,
         'stubMessages': stubs.length,

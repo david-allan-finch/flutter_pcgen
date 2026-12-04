@@ -18,13 +18,14 @@
 // Translation of pcgen.persistence.lst.LstObjectFileLoader
 import 'package:flutter_pcgen/src/base/logging/pcgen_logging.dart';
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
+import 'package:flutter_pcgen/src/cdom/base/loadable.dart';
 import 'package:flutter_pcgen/src/rules/context/load_context.dart' hide Campaign, CampaignSourceEntry;
 import 'package:flutter_pcgen/src/persistence/persistence_layer_exception.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/lst/load_drop_report.dart';
 import 'package:flutter_pcgen/src/persistence/lst/lst_file_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/source_entry.dart';
-import 'package:flutter_pcgen/src/rules/context/runtime_reference_context.dart' show RuntimeReferenceContext;
+import 'package:flutter_pcgen/src/rules/context/runtime_reference_context.dart' show RuntimeReferenceContext, registryKeyOf;
 
 // Abstract base loader for CDOMObjects from LST files.
 // Handles .MOD / .COPY / .FORGET processing around a parseLine hook.
@@ -49,7 +50,11 @@ abstract class LstObjectFileLoader<T extends CDOMObject> {
   T? parseLine(LoadContext context, T? target, String lstLine, SourceEntry source);
 
   /// Look up an existing object by key.
-  T? getObjectKeyed(LoadContext context, String key);
+  /// Java's loaders (silentlyGetConstructedCDOMObject): the active object
+  /// of this type under [key], letter case ignored, as Java's KeyMap. Only
+  /// the ability loader has its own form (`CATEGORY=<cat>|<key>`).
+  T? getObjectKeyed(LoadContext context, String key) =>
+      context.getReferenceContext().getConstructed<T>(T, key);
 
   /// Load a list of LST files and apply MOD/COPY/FORGET directives.
   Future<void> loadLstFiles(LoadContext context, List<CampaignSourceEntry> fileList) async {
@@ -148,6 +153,15 @@ abstract class LstObjectFileLoader<T extends CDOMObject> {
     if (ref is RuntimeReferenceContext) {
       // Under its KEY, as Java (it was registered by name before its tokens).
       ref.reassociateKey(obj);
+      // Java storeObject: with another object already active under the same
+      // key (PObject.equals compares keys, case ignored), the new one is
+      // forgotten and the first stays. Java keeps the newer one only when its
+      // SOURCEDATE is later; the port does not read SOURCEDATE (FP-50).
+      final current = ref.getConstructed<Loadable>(obj.runtimeType, registryKeyOf(obj));
+      if (current != null && !identical(current, obj)) {
+        ref.forgetLoadable(obj);
+        LoadDropReport.made('Duplicate key forgotten', '${obj.runtimeType}');
+      }
       return;
     }
     final current = getMatchingObject(context, obj);

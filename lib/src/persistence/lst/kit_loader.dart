@@ -748,12 +748,4 @@ class KitLoader extends LstObjectFileLoader<Kit> {
     out.add(s.substring(start));
     return out;
   }
-
-  @override
-  Kit? getObjectKeyed(LoadContext context, String key) {
-    return context.getReferenceContext()
-        .getAllConstructed<Kit>(Kit)
-        .cast<Kit?>()
-        .firstWhere((k) => k?.getKeyName() == key, orElse: () => null);
-  }
 }
