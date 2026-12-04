@@ -228,10 +228,10 @@ void main() {
     expect((c.toJson()['equippedSlots'] as Map)['Ring (Left)'], 'Pink Stone');
   });
 
-  // FP-94: Java's EquipSet.equipItem wears a contained item when the
-  // top-level set it sits under is at "Equipped" (EQUIPPED_NEITHER);
-  // under "Carried" it is only carried. The port took every contained
-  // item as not worn.
+  // FP-94: Java's EquipSet.equipItem never wears a contained item: under
+  // a set at "Equipped" it gets the location EQUIPPED_NEITHER but with
+  // equip = false, so its bonuses do not count (dd-compare: Fria's spare
+  // Cloak of Resistance in a bag at "Equipped" gave +2 saves Java lacks).
   List<String> pouch(String location) => [
         'EQUIPNAME:Pouch|OUTPUTORDER:2|COST:1.0|WT:0.5|QUANTITY:1.0|NOTE:',
         'EQUIPNAME:Pink Stone|OUTPUTORDER:1|COST:10.0|WT:0.0|QUANTITY:1.0|NOTE:',
@@ -240,8 +240,8 @@ void main() {
         'EQUIPSET:Pouch|ID:0.1.20.01|VALUE:Pink Stone|QUANTITY:1.0|USETEMPMODS:Y',
       ];
 
-  test('an item in a container at "Equipped" is worn; in one at "Carried" it is not', () {
-    expect(sheet(pouch('Equipped')).pcstring('STAT.2'), '12');
+  test('an item in a container is not worn, even under a set at "Equipped"', () {
+    expect(sheet(pouch('Equipped')).pcstring('STAT.2'), '10');
     expect(sheet(pouch('Carried')).pcstring('STAT.2'), '10');
   });
 
