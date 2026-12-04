@@ -136,6 +136,28 @@ void main() {
     expect(c.getVariable('ChainC'), 3, reason: 'ChainB+1');
   });
 
+  test('count("ABILITIES", filters) as Java JepCountType: filters ANDed, [or] inside one, each ability once', () {
+    Ability ab(String name, String cat, String types) {
+      final a = withTokens(Ability()..setName(name), ['TYPE:$types']);
+      a.setCDOMCategory(AbilityCategory(cat));
+      return a;
+    }
+    final dodge = ab('Dodge Thing', 'Special Ability', 'Uncanny Dodge.SpecialQuality');
+    final pool = [
+      (ability: dodge, nature: 'NORMAL'),
+      (ability: dodge, nature: 'AUTOMATIC'), // chosen and granted: once
+      (ability: ab('Rage Thing', 'Special Ability', 'SpecialAttack'), nature: 'AUTOMATIC'),
+      (ability: ab('Power Attack', 'FEAT', 'General'), nature: 'NORMAL'),
+    ];
+    int count(List<String> f) => CharacterFacadeImpl.countAbilities(pool, f);
+    expect(count([]), 3);
+    expect(count(['CATEGORY=Special Ability', 'TYPE=Uncanny Dodge']), 1);
+    expect(count(['CATEGORY=Special Ability', 'TYPE=Uncanny Dodge[or]TYPE=SpecialAttack']), 2);
+    expect(count(['CATEGORY=Special Ability', 'EXCLUDETYPE=SpecialAttack']), 1);
+    expect(count(['NATURE=NORMAL']), 2);
+    expect(count(['NATURE=AUTOMATIC', 'CATEGORY=FEAT']), 0);
+  });
+
   test("a bare CL in a class's formula is that class's level, not the total", () {
     // A Sorcerer 19 / Rogue 4: the Rogue's BONUS:VAR|RogueLVL|CL is 4.
     expect(FormulaEvaluator.evaluate('CL', const FormulaContext(totalLevel: 23, currentClassLevel: 4)), 4);

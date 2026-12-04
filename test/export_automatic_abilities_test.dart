@@ -65,6 +65,13 @@ const abilities = [
   'Current Size ~ Small\tCATEGORY:Internal',
   'Current Size ~ Medium\tCATEGORY:Internal',
   'Current Size ~ Large\tCATEGORY:Internal',
+  // 3.5e's Uncanny Dodge shape: a class feature of a type, a tracker that
+  // the stat's Default grants on PREABILITY of that type and that counts it,
+  // and a gift gated on the tracker.
+  'Typed Feature\tCATEGORY:Special Ability\tTYPE:Marker',
+  'Tracker Base\tCATEGORY:Internal\tDEFINE:Tr|0\tBONUS:VAR|Tr|count("ABILITIES","CATEGORY=Special Ability","TYPE=Marker")'
+      '\tABILITY:Special Ability|AUTOMATIC|Tracked Gift|PREVARGTEQ:Tr,1',
+  'Tracked Gift\tCATEGORY:Special Ability',
 ];
 
 Future<DataSet> load() async {
@@ -223,6 +230,31 @@ void main() {
     expect(names, contains('Current Size ~ Medium'));
     expect(names, isNot(contains('Current Size ~ Small')), reason: 'PRESIZEEQ:S fails for a Medium character');
     expect(names, isNot(contains('Current Size ~ Large')), reason: 'PRESIZEGT:Medium fails');
+  });
+
+  test('a count("ABILITIES",...) tracker set by a newly granted ability grants what it gates (3.5e Uncanny Dodge)',
+      () async {
+    Future<List<String>> at(int levels) async {
+      final ds = await load();
+      ds.findClass('Rogue')!.addToListFor(
+          ListKey.getConstant<String>('LEVEL_ABILITY_TOKEN_ENTRIES'), '2|Special Ability|AUTOMATIC|Typed Feature');
+      final str = ds.stats.first;
+      GenericLoader<CDOMObject>(() => str).processToken(RuntimeLoadContext(), str, entry(''),
+          'ABILITY:Internal|AUTOMATIC|Tracker Base|PREABILITY:1,CATEGORY=Special Ability,TYPE.Marker');
+      final c = PCGCharacterIO.read([
+        'PCGVERSION:2.0',
+        'CHARACTERNAME:Tracker',
+        'RACE:Kin',
+        for (var i = 1; i <= levels; i++) 'CLASSABILITIESLEVEL:Rogue=$i|HITPOINTS:6',
+        'CLASS:Rogue|LEVEL:$levels',
+      ].join('\n'), dataset: ds)
+        ..restoreFromDataset(ds); // one bonus rebuild, as on opening a file
+      expect(c.getVariable('Tr'), levels >= 2 ? 1 : 0, reason: 'count of TYPE=Marker abilities');
+      return c.getShownGrantedAbilities().map((a) => a.getKeyName()).toList();
+    }
+
+    expect(await at(1), isNot(contains('Tracked Gift')));
+    expect(await at(2), containsAll(['Typed Feature', 'Tracker Base', 'Tracked Gift']));
   });
 
   // FP-79 ac-check: three breakages no test caught.

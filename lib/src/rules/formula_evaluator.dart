@@ -44,6 +44,11 @@ class FormulaContext {
   /// Optional callback for count("CLASSES") etc.
   final double Function(String what)? countFn;
 
+  /// Optional callback for count("WHAT", filter, ...) with every argument
+  /// (FP-79: count("ABILITIES","CATEGORY=...","TYPE=...") as Java's
+  /// JepCountType). When set, it answers count() before [countFn].
+  final double Function(List<String> args)? countArgs;
+
   /// Optional callback for skillinfo("SkillName") — returns skill total.
   final double Function(String skillName)? skillinfo;
 
@@ -56,6 +61,7 @@ class FormulaContext {
     this.currentClassLevel = 0,
     this.charbonusto,
     this.countFn,
+    this.countArgs,
     this.skillinfo,
   });
 
@@ -312,6 +318,8 @@ class _Parser {
           return _ctx.skillinfo?.call(strArgs[0]) ?? 0.0;
         }
         if (nameLower == 'count' && strArgs.isNotEmpty) {
+          final withArgs = _ctx.countArgs;
+          if (withArgs != null) return withArgs(strArgs);
           return _ctx.countFn?.call(strArgs[0]) ?? 0.0;
         }
         return 0.0;

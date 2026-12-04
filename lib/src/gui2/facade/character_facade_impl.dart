@@ -2426,9 +2426,17 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     if (dataset == null) return;
     _rebuildBonusesFrom(dataset, null);
     if (dataset is DataSet) {
-      final last = walkGrantedAbilities(dataset,
+      // FP-79: walk again after each pass whose granted list changed, so a
+      // grant judged on a variable that a newly granted ability sets counts
+      // (3.5e's "Uncanny Dodge ~ Base" sets UncannyDodgeTracker, which
+      // grants "Uncanny Dodge"). Before, one walk used the first pass's
+      // variables. At most 4 passes.
+      var last = walkGrantedAbilities(dataset,
           judgeVariables: true, stage1: _bonusGrantedAbilities);
-      if (!_sameAbilities(last, _bonusGrantedAbilities)) _rebuildBonusesFrom(dataset, last);
+      for (var pass = 0; pass < 3 && !_sameAbilities(last, _bonusGrantedAbilities); pass++) {
+        _rebuildBonusesFrom(dataset, last);
+        last = walkGrantedAbilities(dataset, judgeVariables: true, stage1: _bonusGrantedAbilities);
+      }
       _shownGrantedCache = List.unmodifiable(last);
     }
   }
@@ -2851,6 +2859,23 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
     final varBase = Map<String, double>.of(charVars);
     var lastRound = Map<String, double>.of(charVars);
+    // FP-79: count("ABILITIES", ...) over the character's abilities, chosen
+    // (NORMAL) and granted (AUTOMATIC), as Java's JepCountType ABILITIES
+    // over getCNAbilities. 3.5e's UncannyDodgeTracker counts
+    // `TYPE=Uncanny Dodge` abilities; it read 0, so no "Uncanny Dodge" row.
+    final countPool = <({Ability ability, String nature})>[
+      if (dataset is DataSet)
+        for (final e in selectedAbilities.entries)
+          if (e.value is List)
+            for (final k in (e.value as List).cast<String>())
+              if (dataset.findSelectedAbility(e.key as String, k) case final Ability a)
+                (ability: a, nature: 'NORMAL'),
+      for (final a in grantedList) (ability: a, nature: 'AUTOMATIC'),
+    ];
+    double countWith(List<String> args) =>
+        args.first.trim().toUpperCase() == 'ABILITIES'
+            ? countAbilities(countPool, args.sublist(1)).toDouble()
+            : 0.0;
     // FP-79 (ac-check, the Monk's AC): each round evaluates the formulas
     // against the last round's values, as Java's getVariable resolves a
     // variable a formula names to its full value. Before, a round read
@@ -2865,6 +2890,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       final roundFormulaCtx = FormulaContext(
         statMods: statMods, statScores: statScores,
         totalLevel: classLevels.length, variables: lastRound,
+        countArgs: countWith,
       );
       final varPreCtx = dataset is DataSet
           ? _grantCtxWith(dataset, grantedByCat,
@@ -3820,6 +3846,53 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // that change the size come with FP-90.
     'PRESIZEEQ', 'PRESIZENEQ', 'PRESIZELT', 'PRESIZELTEQ', 'PRESIZEGT', 'PRESIZEGTEQ',
   };
+
+  /// count("ABILITIES", filters...) over [pool], as Java's JepCountType
+  /// ABILITIES (FP-79): each filter must pass (an argument's `[or]` parts,
+  /// any one); CATEGORY/CAT, KEY, NAME/NAM, NATURE/NAT (ANY passes), TYPE/TYP
+  /// (every dotted type), EXCLUDETYPE. VISIBILITY and ASPECT are not judged
+  /// yet (they pass). An ability counts once, chosen or granted: Java saves
+  /// a 3.5e class feature (`ABILITY:Barbarian Class Feature|AUTOMATIC|...`
+  /// on the class level line) as a `TYPE:NORMAL` line, and on such a file
+  /// Java's UncannyDodgeTracker is 1 at Barbarian 2 (Uncanny Dodge, no
+  /// Improved Uncanny Dodge; FP-78's Java sheets), so it does not count the
+  /// line and the class grant twice.
+  @visibleForTesting
+  static int countAbilities(List<({Ability ability, String nature})> pool, List<String> filters) {
+    bool hasType(Ability a, String t) {
+      final types = {for (final x in a.getTypes()) x.toUpperCase()};
+      return t.split('.').where((p) => p.isNotEmpty).every((p) => types.contains(p.toUpperCase()));
+    }
+    bool one(({Ability ability, String nature}) e, String f) {
+      final i = f.indexOf('=');
+      if (i <= 0) return true;
+      final k = f.substring(0, i).trim().toUpperCase(), v = f.substring(i + 1).trim();
+      final a = e.ability;
+      switch (k) {
+        case 'CATEGORY' || 'CAT':
+          return a.getCategory().toUpperCase() == v.toUpperCase();
+        case 'KEY':
+          return a.getKeyName().toUpperCase() == v.toUpperCase();
+        case 'NAME' || 'NAM':
+          return a.getDisplayName().toUpperCase() == v.toUpperCase();
+        case 'NATURE' || 'NAT':
+          return v.toUpperCase() == 'ANY' || e.nature == v.toUpperCase();
+        case 'TYPE' || 'TYP':
+          return hasType(a, v);
+        case 'EXCLUDETYPE':
+          return !hasType(a, v);
+        default:
+          return true;
+      }
+    }
+    final seen = Set<Ability>.identity();
+    var n = 0;
+    for (final e in pool) {
+      if (!filters.every((f) => f.split('[or]').any((p) => one(e, p)))) continue;
+      if (seen.add(e.ability)) n++;
+    }
+    return n;
+  }
 
   static bool _judgeGrantPre(ParsedPrereq pre, PrereqContext ctx) =>
       !grantJudgedPreTypes.contains(pre.type) || pre.evaluate(ctx);
