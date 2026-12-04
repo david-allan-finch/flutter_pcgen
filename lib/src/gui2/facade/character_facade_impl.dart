@@ -2134,8 +2134,41 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   /// Rebuild the bonus accumulator from all currently active objects.
   /// Call after loading a character, changing race/class/feats/equipment.
+  ///
+  /// FP-64 (review F2): the granted abilities come from ONE walk,
+  /// [walkGrantedAbilities], in two stages. Stage 1 judges no PREVAR (the
+  /// variables are not worked out yet) and feeds this pass; stage 2 judges
+  /// PREVAR against the variables stage 1 gave. If the two lists differ (a
+  /// grant gated by PREVAR, e.g. Pathfinder's `!PREVAR...Replace...`), the
+  /// bonuses are worked out again from the stage-2 list, once. So the list
+  /// every reader uses (export, VISION, abilities tab, sheet) is the list the
+  /// bonuses came from.
   void rebuildBonuses(dynamic dataset) {
     if (dataset == null) return;
+    _rebuildBonusesFrom(dataset, null);
+    if (dataset is DataSet) {
+      final last = walkGrantedAbilities(dataset, judgeVariables: true);
+      if (!_sameAbilities(last, _bonusGrantedAbilities)) _rebuildBonusesFrom(dataset, last);
+      _shownGrantedCache = List.unmodifiable(last);
+    }
+  }
+
+  static bool _sameAbilities(List<Ability> a, List<Ability> b) {
+    final sa = Set<Ability>.identity()..addAll(a);
+    final sb = Set<Ability>.identity()..addAll(b);
+    return sa.length == sb.length && sa.containsAll(sb);
+  }
+
+  /// The granted abilities the last bonus pass took its bonuses from.
+  List<Ability> _bonusGrantedAbilities = const [];
+
+  /// For tests (review F2): the granted abilities the bonuses came from.
+  @visibleForTesting
+  List<Ability> get bonusGrantedAbilitiesForTest => _bonusGrantedAbilities;
+
+  /// One bonus pass with [granted] as the granted abilities, or stage 1 of
+  /// [walkGrantedAbilities] when null.
+  void _rebuildBonusesFrom(dynamic dataset, List<Ability>? granted) {
 
     // Build abbreviation→keyName map from dataset stats (e.g. 'STR'→'Strength').
     // This is used by _statModByAbb and the formula context so that formulas
@@ -2171,10 +2204,16 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       collect(raceObj);
     }
 
-    // Also walk AUTO_ABILITIES chain for race (racial abilities with bonuses)
-    final chainAbilities = <Ability>{};
-    final chainSeen = <String>{};
-    _collectAbilityChainBonuses(raceObj, dataset, allBonuses, chainSeen, chainAbilities);
+    // FP-64 (review F2): every granted ability's bonuses, from the one walk
+    // (race, templates, alignment, deity, domains, the game mode's stats and
+    // checks, the chosen abilities, and what those grant).
+    final grantedList = granted ??
+        (dataset is DataSet ? walkGrantedAbilities(dataset, judgeVariables: false) : const <Ability>[]);
+    _bonusGrantedAbilities = grantedList;
+    final chainAbilities = Set<Ability>.identity()..addAll(grantedList);
+    for (final a in grantedList) {
+      collect(a);
+    }
 
     // Class objects — evaluated per-class so classlevel() returns the right value.
     // We don't collect class bonuses into allBonuses (which uses a single context);
@@ -2234,20 +2273,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         }
       }
     } catch (_) {}
-    // FP-64: what a chosen ability grants, the whole chain, as Java grants
-    // from every object the character has: a chosen subrace (`Elf ~ Wood`)
-    // gives its traits. Each ability counted once.
-    void walkChosen(dynamic obj) {
-      for (final g in _grantedAbilities(obj, dataset, chainSeen)) {
-        if (chainAbilities.add(g) && !chosenAbilities.contains(g)) collect(g);
-        walkChosen(g);
-      }
-    }
-    try {
-      for (final ab in List.of(chosenAbilities)) {
-        walkChosen(ab);
-      }
-    } catch (_) {}
+    // (What a chosen ability grants, e.g. a chosen subrace's traits, is in
+    // the granted walk above.)
 
     // Applied templates
     final appliedTemplateKeys = _data['appliedTemplates'] as List? ?? [];
@@ -2422,27 +2449,19 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // FP-64: a BONUS:VAR applies only when its PREs pass, as in Java. Before,
     // every one applied, so Pathfinder's `BONUS:VAR|Dwarf_ReplaceVision|1|
     // PREFACT:1,ABILITIES,Dwarf_ReplaceVision=True` set the variable for
-    // every Dwarf and the racial traits it gates were dropped. PREVAR kinds
-    // are not judged here (the variables are still being worked out).
-    final varPreCtx = _SimplePrereqCtxFacade(
-      alignmentKey: _str('alignmentKey'),
-      raceKey: _str('raceKey'),
-      totalLevel: classLevels.length,
-      statMods: statMods,
-      statScores: statScores,
-      selectedAbilities: {
-        for (final e in selectedAbilities.entries)
-          e.key.toString(): (e.value as List?)?.cast<String>() ?? []
-      },
-      skillRanks: {
-        for (final e in ((_data['skillRanks'] as Map?) ?? {}).entries)
-          e.key.toString().toLowerCase(): (e.value as num?)?.toDouble() ?? 0.0
-      },
-      dataset: dataset is DataSet ? dataset : null,
-    );
+    // every Dwarf and the racial traits it gates were dropped. Review F1:
+    // only the kinds this context really knows are judged
+    // ([grantJudgedPreTypes], with the granted abilities as well as the
+    // chosen); the others (PRECLASS, PRETEMPLATE, PRESIZE, PREDEITY, PREVAR,
+    // ...) pass as before, until FP-65 gives the real state.
+    final grantedByCat = <String, Set<String>>{};
+    for (final a in grantedList) {
+      (grantedByCat[a.getCategory()] ??= <String>{}).add(a.getKeyName());
+    }
+    final varPreCtx = dataset is DataSet ? _grantCtxWith(dataset, grantedByCat) : null;
     for (final bonus in allBonuses) {
       if (bonus.category != 'VAR') continue;
-      if (!bonus.prereqs.every((p) => _isVarPre(p) || p.evaluate(varPreCtx))) continue;
+      if (varPreCtx != null && !bonus.prereqs.every((p) => _judgeVarGatePre(p, varPreCtx))) continue;
       final val = bonus.evaluate(varFormulaCtx);
       for (final target in bonus.targets) {
         charVars[target] = (charVars[target] ?? 0.0) + val;
@@ -2977,11 +2996,24 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return !shownJudgedPreTypes.contains(pre.type) || pre.evaluate(ctx);
   }
 
-  /// A PREVAR kind, or a PREMULT holding one (FP-64: not judged while the
-  /// variables are being worked out).
-  static bool _isVarPre(ParsedPrereq pre) =>
-      pre.type.startsWith('PREVAR') ||
-      (pre.type == 'PREMULT' && pre.raw.toUpperCase().contains('PREVAR'));
+  /// The BONUS:VAR gate (FP-64, review F1 and N1): the kinds in
+  /// [grantJudgedPreTypes] are judged, every other kind passes (PREVAR among
+  /// them: the variables are still being worked out); a PREMULT counts its
+  /// parts judged the same way.
+  static bool _judgeVarGatePre(ParsedPrereq pre, PrereqContext ctx) {
+    if (pre.type == 'PREMULT') {
+      final (needed, parts) = ParsedPrereq.multParts(pre.raw);
+      if (parts.isEmpty) return true;
+      var passed = 0;
+      for (final t in parts) {
+        final sub = ParsedPrereq.parse(t);
+        if (sub == null || _judgeVarGatePre(sub, ctx)) passed++;
+      }
+      final ok = passed >= needed;
+      return pre.negated ? !ok : ok;
+    }
+    return _judgeGrantPre(pre, ctx);
+  }
 
   /// The character's variables, upper-case names (from the bonus pass).
   Map<String, double> _variablesUpper() {
@@ -2998,8 +3030,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// as Darkvision), each grant judged with [shownJudgedPreTypes], in walk
   /// order, each ability once. For the abilities tab, the sheet's special
   /// abilities and VISION. Chosen abilities are not in it.
-  List<Ability> getShownGrantedAbilities() =>
-      _shownGrantedCache ??= List.unmodifiable(_walkShownGrantedAbilities());
+  List<Ability> getShownGrantedAbilities() {
+    final cached = _shownGrantedCache;
+    if (cached != null) return cached;
+    final ds = _dataset;
+    return _shownGrantedCache =
+        ds is DataSet ? List.unmodifiable(walkGrantedAbilities(ds, judgeVariables: true)) : const [];
+  }
 
   /// [getShownGrantedAbilities], kept until the next bonus rebuild (the walk
   /// takes about half a second over Pathfinder's data).
@@ -3025,39 +3062,78 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return out;
   }
 
-  List<Ability> _walkShownGrantedAbilities() {
-    final ds = _dataset;
-    if (ds is! DataSet) return const [];
-    final raceChain = getRaceGrantedAbilities();
-    final granted = <String, Set<String>>{};
-    for (final a in raceChain) {
-      (granted[a.getCategory()] ??= <String>{}).add(a.getKeyName());
+  /// THE granted-abilities walk (FP-64, review F2): the abilities the
+  /// character has because something it has grants them (Java's AUTOMATIC
+  /// abilities, GrantedAbilityFacet). It walks [_grantRoots] in order and
+  /// what each granted ability grants in turn, each ability once.
+  ///
+  /// - [judgeVariables] false (stage 1, for the bonus pass that works out the
+  ///   variables): each grant judged with [grantJudgedPreTypes] (FP-21).
+  /// - [judgeVariables] true (stage 2, the final list): also PREVAR against
+  ///   the variables, PRESPELL, PRECHARACTERTYPE ([shownJudgedPreTypes]).
+  ///
+  /// [rebuildBonuses] takes its bonuses from this list and the readers read
+  /// it through [getShownGrantedAbilities]. FP-74 adds the class grants here,
+  /// in [_grantRoots] and this walk, not in another list.
+  List<Ability> walkGrantedAbilities(DataSet ds, {required bool judgeVariables}) {
+    final PrereqContext ctx;
+    final bool Function(ParsedPrereq, PrereqContext) judge;
+    if (judgeVariables) {
+      final granted = <String, Set<String>>{};
+      for (final a in walkGrantedAbilities(ds, judgeVariables: false)) {
+        (granted[a.getCategory()] ??= <String>{}).add(a.getKeyName());
+      }
+      ctx = _grantCtxWith(ds, granted,
+          variables: _variablesUpper(), knownSpellNamesLower: _knownSpellNamesLower);
+      judge = _judgeShownPre;
+    } else {
+      ctx = _grantPrereqCtx(ds);
+      judge = _judgeGrantPre;
     }
-    final ctx = _grantCtxWith(ds, granted,
-        variables: _variablesUpper(), knownSpellNamesLower: _knownSpellNamesLower);
     final out = <Ability>[];
     final seen = <String>{};
-    void walk(dynamic obj) {
-      for (final a in ds.autoGrantedAbilities(
-          obj, seen, (g, ab) => _grantQualifies(g, ab, ctx, _judgeShownPre))) {
+    void walk(Object obj) {
+      for (final a in ds.autoGrantedAbilities(obj, seen, (g, ab) => _grantQualifies(g, ab, ctx, judge))) {
         out.add(a);
         walk(a);
       }
     }
-    final race = _raceRef.get();
-    if (race != null) walk(race);
-    // FP-64: and what the chosen abilities grant (a chosen subrace's traits).
-    final selected = _data['selectedAbilities'] as Map? ?? {};
-    for (final e in selected.entries) {
-      for (final k in (e.value as List?)?.cast<String>() ?? const <String>[]) {
-        final ab = ds.findSelectedAbility(e.key.toString(), k);
-        if (ab != null) walk(ab);
-      }
-    }
-    for (final s in ds.stats) {
-      walk(s);
+    for (final r in _grantRoots(ds)) {
+      walk(r);
     }
     return out;
+  }
+
+  /// The objects whose ABILITY grants count, in walk order (Java: the
+  /// character's CDOM objects): race, applied templates, alignment, deity,
+  /// domains, the game mode's stats and checks, and the chosen abilities.
+  /// From per-worker2's FP-74 branch (4d8b4946), less the classes, which
+  /// FP-74 adds here.
+  Iterable<Object> _grantRoots(DataSet ds) sync* {
+    final race = _raceRef.get();
+    if (race != null) yield race as Object;
+    String bare(String k) => (k.contains('|') ? k.substring(0, k.indexOf('|')) : k).trim().toLowerCase();
+    final applied = {for (final k in getAppliedTemplateKeys()) bare(k)};
+    for (final t in ds.templates) {
+      if (applied.contains(t.getKeyName().toLowerCase())) yield t;
+    }
+    final align = _alignmentRef.get();
+    if (align != null) yield align;
+    final deity = _deityRef.get();
+    if (deity != null) yield deity;
+    final domains = {for (final k in getSelectedDomainKeys()) k.toLowerCase()};
+    for (final d in ds.domains) {
+      if (domains.contains(d.getKeyName().toLowerCase())) yield d;
+    }
+    yield* ds.stats;
+    yield* ds.checks;
+    final selected = _data['selectedAbilities'] as Map? ?? const {};
+    for (final e in selected.entries) {
+      for (final s in (e.value as List?)?.cast<String>() ?? const <String>[]) {
+        final a = ds.findSelectedAbility(e.key.toString(), s);
+        if (a != null) yield a;
+      }
+    }
   }
 
   /// FP-56: whether [skill]'s own PREs pass for this character (Java
@@ -3149,34 +3225,6 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       variables: variables,
       knownSpellNamesLower: knownSpellNamesLower,
     );
-  }
-
-  void _collectAbilityChainBonuses(
-    dynamic obj,
-    dynamic dataset,
-    List<ParsedBonus> out,
-    Set<String> seen, [
-    Set<Ability>? walked,
-  ]) {
-    if (obj == null) return;
-    try {
-      for (final ability in _grantedAbilities(obj, dataset, seen)) {
-        walked?.add(ability);
-        try {
-          final list = (ability as dynamic)
-              .getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS')) as List?;
-          if (list != null) {
-            // FP-21: every bonus, STAT included (Dwarf ~ Hill's CON +2,
-            // CHA -2). The grants are checked now, so a Wood Elf no longer
-            // gets Elf ~ High. Each bonus's own PREs are checked by the engine.
-            for (final b in list) {
-              if (b is ParsedBonus) out.add(b);
-            }
-          }
-        } catch (_) {}
-        _collectAbilityChainBonuses(ability, dataset, out, seen, walked);
-      }
-    } catch (_) {}
   }
 
   void _collectChainLanguages(

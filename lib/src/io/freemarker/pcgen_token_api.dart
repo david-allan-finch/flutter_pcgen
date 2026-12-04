@@ -1406,18 +1406,24 @@ class PcgenTokenContext extends FtlContext {
         final ab = _findAbilityInDataset((category: cat, key: store));
         if (ab == null && ds is DataSet) continue;
         final id = '${cat.toUpperCase()}|${(ab?.getKeyName() ?? key).toLowerCase()}';
-        (rows[id] ??= _AbRow(cat, key, ab)).stores.add(store);
+        (rows[id] ??= _AbRow(cat, key, ab))
+          ..stores.add(store)
+          ..natures.add(nature);
       }
     }
     if (natures.contains('AUTOMATIC')) {
-      for (final ab in _pc.getShownGrantedAbilities()) {
-        final cat = ab.getCategory();
+      for (final a in _pc.getShownGrantedAbilities()) {
+        final cat = a.getCategory();
+        // Review N2: Internal abilities are not shown (Java: the category is
+        // not visible), as getShownGrantedByCategory leaves them out.
+        if (cat.toLowerCase() == 'internal') continue;
         if (catUp != null && cat.toUpperCase() != catUp) continue;
-        final id = '${cat.toUpperCase()}|${ab.getKeyName().toLowerCase()}';
-        if (rows.containsKey(id)) continue;
-        rows[id] = _AbRow(cat, ab.getKeyName(), ab)
-          ..automatic = true
-          ..stores.add(ab.getKeyName());
+        final id = '${cat.toUpperCase()}|${a.getKeyName().toLowerCase()}';
+        // An ability both chosen and granted is one row in both lists, as
+        // Java's MapToList<Ability, CNAbility> (per-worker2, 4d8b4946).
+        (rows[id] ??= _AbRow(cat, a.getKeyName(), a))
+          ..stores.add(a.getKeyName())
+          ..natures.add('AUTOMATIC');
       }
     }
     // Globals.sortPObjectListByName: SORTKEY, else the name, by Collator
@@ -1634,16 +1640,12 @@ class PcgenTokenContext extends FtlContext {
     }
     var n = 0;
     final rows = _abRowsFor(category, const {'NORMAL', 'AUTOMATIC', 'VIRTUAL'});
-    final natureOf = _data('abilityNatures') as Map? ?? const {};
     for (final r in rows) {
-      final nature = r.automatic
-          ? 'AUTOMATIC'
-          : natureOf['${r.category}|${r.stores.first}'] as String? ?? 'NORMAL';
       final vis = _abVisibility(r.ability);
       bool pass((String, String) t) {
         final (k, v) = t;
         return switch (k) {
-          'NATURE' => nature == v.toUpperCase(),
+          'NATURE' => r.natures.contains(v.toUpperCase()),
           'VISIBILITY' => vis == v.toUpperCase(),
           'TYPE' => _abIsType(r.ability, v),
           'KEY' => (r.ability?.getKeyName() ?? r.key) == v,
@@ -3092,8 +3094,9 @@ class _AbRow {
   final String key;
   final Ability? ability;
   final List<String> stores = [];
-  /// Granted, not chosen (FP-64): Java's AUTOMATIC nature.
-  bool automatic = false;
+  /// The natures of the row's lines (Java's CNAbility natures): NORMAL,
+  /// VIRTUAL from the PCG, AUTOMATIC from the grants (FP-64).
+  final Set<String> natures = {};
   _AbRow(this.category, this.key, this.ability);
 
   String get sortName => ability?.getString(StringKey.sortKey) ?? ability?.getDisplayName() ?? key;

@@ -8,6 +8,7 @@
 /// Structure: BONUS:<type>|<targets>|<formula>[|TYPE=<bonusType>][|PRE...]
 library;
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_pcgen/src/rules/formula_evaluator.dart';
 import 'package:flutter_pcgen/src/core/settings_handler.dart';
 
@@ -141,14 +142,45 @@ class ParsedPrereq {
     // PreVariableTester: every pair must pass, and a value may be another
     // variable ('SaveBonus_vs_Poison,SaveBonus_vs_Spells'). Before, only the
     // first pair was read, and a value that was not a number counted as 0.
-    final parts = raw.split(',').map((s) => s.trim()).toList();
+    // Review F3: split as Java's ParsingSeparator, keeping () and [] whole
+    // (`count("ABILITIES","CATEGORY=Special Ability","NAME=X"),3` is one
+    // pair). An odd count is not judged: it passes, said once.
+    final parts = splitTopLevel(raw);
     if (parts.length < 2) return true;
+    if (parts.length.isOdd) {
+      if (_oddVarStubs.add(raw)) {
+        debugPrint('PCGen STUB: $type:$raw has an odd number of parts; not judged');
+      }
+      return true;
+    }
     for (var i = 0; i + 1 < parts.length; i += 2) {
       final actual = ctx.getVariable(parts[i]);
       final threshold = double.tryParse(parts[i + 1]) ?? ctx.getVariable(parts[i + 1]);
       if (!op(actual, threshold)) return false;
     }
     return true;
+  }
+
+  static final Set<String> _oddVarStubs = {};
+
+  /// [raw] split at the commas outside () and [] (review F3, Java's
+  /// ParsingSeparator), each part trimmed.
+  static List<String> splitTopLevel(String raw) {
+    final out = <String>[];
+    var depth = 0, start = 0;
+    for (var i = 0; i < raw.length; i++) {
+      final ch = raw[i];
+      if (ch == '(' || ch == '[') {
+        depth++;
+      } else if ((ch == ')' || ch == ']') && depth > 0) {
+        depth--;
+      } else if (ch == ',' && depth == 0) {
+        out.add(raw.substring(start, i).trim());
+        start = i + 1;
+      }
+    }
+    out.add(raw.substring(start).trim());
+    return out;
   }
 
   /// PREMULT's count and its parts: `N,[PRE1],[PRE2]` gives N and the PRE
