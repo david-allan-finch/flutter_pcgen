@@ -22,7 +22,14 @@ void main() {
     expect(isForbiddenPath(real), isTrue);
     expect(isForbiddenPath('C:/Users/someone/Documents/PCGen/characters/x.pcg'), isTrue);
     expect(isForbiddenPath(Uri.file(real).toString()), isTrue);
-    expect(isForbiddenPath('$profile${Platform.pathSeparator}notes.txt'), isTrue);
+    // A file in the profile is forbidden, unless the profile lies inside the
+    // temp folder, which the guard always allows (on Windows temp is inside
+    // the real profile). That is the case when the tests run with USERPROFILE
+    // set to a scratch folder under temp, as the team's test runs do.
+    String norm(String s) => s.replaceAll(r'\', '/').toLowerCase();
+    final profileInTemp = norm(profile).startsWith('${norm(Directory.systemTemp.path)}/');
+    expect(isForbiddenPath('$profile${Platform.pathSeparator}notes.txt'), !profileInTemp,
+        reason: profileInTemp ? 'profile under temp: temp is allowed' : 'a file in the real profile');
   });
 
   test('temp folder and the worktree are allowed', () {
