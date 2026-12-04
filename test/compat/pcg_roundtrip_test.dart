@@ -8,8 +8,10 @@
 //      CharacterFileIO.load calls) and write it with CharacterFileIO.saveText
 //      (what every save writes: campaign names synced, then PCGCharacterIO.write);
 //   3. compare the written file with the original, line by line.
-// The written files go to a temp folder this test makes; nothing else is
-// written except the report (build/compat, or FP_COMPAT_OUT).
+// The written files and sheets go to a new temp folder this run makes, named
+// with the process id (fp6_pcg_<pid>_...); its path is in the report JSON
+// ("outputDir") and printed, so runs going at once never get mixed (FP-70).
+// Nothing else is written except the report (build/compat, or FP_COMPAT_OUT).
 //
 // Ignored in the comparison:
 //   * blank lines;
@@ -139,7 +141,7 @@ void main() {
 
     final printed = <String>[], refused = <String>[];
     final rows = <PcgRow>[];
-    final tmp = Directory.systemTemp.createTempSync('fp6_pcg_');
+    final tmp = Directory.systemTemp.createTempSync('fp6_pcg_${pid}_');
     expect(isForbiddenPath(tmp.path), isFalse);
 
     await guardedZone(() async {
@@ -338,12 +340,13 @@ void main() {
     File('$out${Platform.pathSeparator}pcg_roundtrip.json').writeAsStringSync(
         const JsonEncoder.withIndent(' ').convert({
       'inputs': compatInputs(),
+      'outputDir': tmp.path,
       'files': [for (final r in rows) r.toJson()],
     }));
     final six = rows.where((r) => r.is6x).toList();
     final eq = six.fold<int>(0, (a, r) => a + r.equal), tot = six.fold<int>(0, (a, r) => a + r.origLines);
     // ignore: avoid_print
     print('PCG round trip: ${rows.length} files (${six.length} 6.x); 6.x loaded '
-        '${six.where((r) => r.loaded).length}, lines equal $eq/$tot (${pct(eq, tot)}). Report: $out');
+        '${six.where((r) => r.loaded).length}, lines equal $eq/$tot (${pct(eq, tot)}). Report: $out. Written files and sheets: ${tmp.path}');
   }, timeout: const Timeout(Duration(minutes: 30)));
 }
