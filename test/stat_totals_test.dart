@@ -29,7 +29,10 @@ const _files = <String, String>{
   'FILE_STAT': '''
 Strength\tSORTKEY:1\tABB:STR\tKEY:STR\tSTATMOD:floor(SCORE/2)-5
 Dexterity\tSORTKEY:2\tABB:DEX\tKEY:DEX\tSTATMOD:floor(SCORE/2)-5
-Charisma\tSORTKEY:3\tABB:CHA\tKEY:CHA\tSTATMOD:floor(SCORE/2)-5
+Constitution\tSORTKEY:3\tABB:CON\tKEY:CON\tSTATMOD:floor(SCORE/2)-5
+Intelligence\tSORTKEY:4\tABB:INT\tKEY:INT\tSTATMOD:floor(SCORE/2)-5
+Wisdom\tSORTKEY:5\tABB:WIS\tKEY:WIS\tSTATMOD:floor(SCORE/2)-5
+Charisma\tSORTKEY:6\tABB:CHA\tKEY:CHA\tSTATMOD:floor(SCORE/2)-5
 ''',
   'FILE_RACE': '''
 Stoutling\tSIZE:M\tMOVE:Walk,20\tBONUS:STAT|CHA|-2
@@ -88,11 +91,11 @@ void main() {
     expect(t.pcstring('STAT.1'), '12');
     expect(t.pcstring('STAT.1.MOD'), '+1');
     // CHA: 15 stored, race -2 → 13 (was 15 + 1 + 4 - 2 = 18).
-    expect(t.pcstring('STAT.2'), '13');
+    expect(t.pcstring('STAT.5'), '13');
     for (final col in ['NOTEMP', 'NOEQUIP', 'NOTEMP.NOEQUIP']) {
-      expect(t.pcstring('STAT.2.$col'), '13', reason: col);
+      expect(t.pcstring('STAT.5.$col'), '13', reason: col);
     }
-    expect(t.pcstring('STAT.2.MOD.NOTEMP.NOEQUIP'), '+1');
+    expect(t.pcstring('STAT.5.MOD.NOTEMP.NOEQUIP'), '+1');
     expect(t.pcstring('STAT.0'), '10');
   });
 
