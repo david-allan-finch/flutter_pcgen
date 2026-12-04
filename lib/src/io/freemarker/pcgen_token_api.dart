@@ -10,6 +10,7 @@
 //   SKILL.0.TOTAL       → first skill total
 //   ABILITY.FEAT.0.NAME → first feat name
 
+import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
@@ -1274,33 +1275,15 @@ class PcgenTokenContext extends FtlContext {
     return out;
   }
 
-  /// Find the dataset ability/feat object matching [nameKey] (display name or key).
-  /// The ability a selected entry names: in its own category (FP-46; Java
-  /// keeps abilities per category, so "Eschew Materials" the feat and the
-  /// sorcerer's special ability of that key are two abilities).
-  dynamic _findAbilityInDataset(({String category, String key}) ref) {
+  /// The ability a selected entry names: in its own category, by key
+  /// (FP-46; Java keeps abilities per category, so "Eschew Materials" the
+  /// feat and the sorcerer's special ability of that key are two
+  /// abilities). Without a loaded DataSet there is nothing to find. Before
+  /// FP-50 a dataset that was not a DataSet fell back to a search by key or
+  /// display name across every category; no caller passes one.
+  Ability? _findAbilityInDataset(({String category, String key}) ref) {
     final dataset = _dataset;
-    if (dataset is DataSet) return dataset.findSelectedAbility(ref.category, ref.key);
-    return _findAbilityByAnyName(ref.key);
-  }
-
-  /// Before FP-46: key or name in any category. Only for a dataset that is
-  /// not a DataSet.
-  dynamic _findAbilityByAnyName(String nameKey) {
-    final displayName = _displayName(nameKey);
-    try {
-      final dataset = _dataset;
-      if (dataset == null) return null;
-      final allAbilities = (dataset as dynamic).getAllAbilities() as List? ?? [];
-      for (final ab in allAbilities) {
-        final k = (ab as dynamic).getKeyName() as String? ?? '';
-        final d = (ab as dynamic).getDisplayName() as String? ?? '';
-        if (k == nameKey || k == displayName || d == displayName || d == nameKey) {
-          return ab;
-        }
-      }
-    } catch (_) {}
-    return null;
+    return dataset is DataSet ? dataset.findSelectedAbility(ref.category, ref.key) : null;
   }
 
   /// Return the value of the named ASPECT stored on [obj] ('ASPECT:Key|Value').
