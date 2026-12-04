@@ -21,7 +21,9 @@
 //   (b) using the built-in HTML sheet generator.
 
 import 'dart:io';
+import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/io/filters/export_pattern_filter.dart';
 import 'package:flutter_pcgen/src/io/freemarker/ftl_engine.dart';
 import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
 import 'package:flutter_pcgen/src/io/html/builtin_sheet_generator.dart';
@@ -34,7 +36,11 @@ class CharacterExportAction {
 
   /// Generate HTML from an external FreeMarker template file.
   String executeFromTemplate(String templatePath) {
-    final ctx = PcgenTokenContext(pc, dataset);
+    // Java FreeMarkerExportHandler: the output filter is chosen from the
+    // template's name less its last 4 characters ("base-xml" -> rexml.lst).
+    final ctx = PcgenTokenContext(pc, dataset)
+      ..outputFilter = ExportPatternFilter.forTemplate(
+          ExportPatternFilter.freeMarkerName(templatePath), ConfigurationSettings.getSystemsDir());
     final baseDir = File(templatePath).parent.path;
     final content = File(templatePath).readAsStringSync();
     return FtlEngine().render(content, ctx, baseDir: baseDir);

@@ -16,6 +16,7 @@ import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/skill.dart';
+import 'package:flutter_pcgen/src/io/filters/export_pattern_filter.dart';
 import 'package:flutter_pcgen/src/io/freemarker/ftl_context.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 
@@ -64,10 +65,34 @@ class PcgenTokenContext extends FtlContext {
     if (_stubbed.add(message)) print('PCGen STUB: $message');
   }
 
+  /// The export's output filter (Java FileAccess.encodeWrite); set by
+  /// CharacterExportAction from the template's name. FP-70.
+  ExportPatternFilter outputFilter = ExportPatternFilter.none;
+
+  /// Whether Java writes [token]'s value through the output filter
+  /// (ExportHandler.replaceToken): not in math mode (+ - * / .INTVAL .SIGN
+  /// .NOZERO .TRUNC before any ',' or '~'), and not the unencoded TEXT and
+  /// PORTRAIT tokens. EqToken filters its own value, the same in effect.
+  static bool isEncoded(String token) {
+    var test = token;
+    final comma = test.indexOf(',');
+    if (comma >= 0) test = test.substring(0, comma);
+    final tilde = test.indexOf('~');
+    if (tilde >= 0) test = test.substring(0, tilde);
+    if (RegExp(r'[-+*/]').hasMatch(test) ||
+        ['.INTVAL', '.SIGN', '.NOZERO', '.TRUNC'].any(test.contains)) {
+      return false;
+    }
+    final first = token.split('.').first.toUpperCase();
+    return first != 'TEXT' && first != 'PORTRAIT';
+  }
+
   @override
   String pcstring(String token) {
     try {
-      return _resolve(token.trim());
+      final t = token.trim();
+      final value = _resolve(t);
+      return isEncoded(t) ? outputFilter.filterString(value) : value;
     } catch (e) {
       _stubOnce('pcstring($token) failed: $e');
       return '';
