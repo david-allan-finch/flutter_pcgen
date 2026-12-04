@@ -1179,15 +1179,13 @@ class PcgenTokenContext extends FtlContext {
       if (cur <= tohit - 20) break;
     }
 
-    // Damage = base dice + STR mod (melee) + enhancement + feat damage bonuses.
-    // Composite bows: add min(STR, BOWSTR rating) from EQMOD arg.
+    // Damage = base dice + the stat lines' DAMAGE (melee) + enhancement +
+    // feat damage bonuses. A composite bow's STR is its BOWSTR EQMOD's
+    // BONUS:WEAPON|DAMAGE|min(%CHOICE,STR), in getItemWeaponBonus below
+    // (FP-65 D1 review F1: the port added STR here as well, so twice).
     int dmgMod;
     if (isRanged) {
-      final eqArgs = item['eqmodArgs'] as Map?;
-      final bowstrRating = int.tryParse(eqArgs?['BOWSTR']?.toString() ?? '') ?? 0;
-      // A composite bow adds STR up to its rating (statMod is DEX here).
-      final bowstrBonus = bowstrRating > 0 ? _pc.getStatModByAbb('STR').clamp(0, bowstrRating) : 0;
-      dmgMod = bowstrBonus + _pc.getDamageBonusRanged();
+      dmgMod = _pc.getDamageBonusRanged();
     } else {
       dmgMod = _pc.getDamageBonusMelee(); // FP-65 D1: STR is the Strength line's DAMAGE.Melee
     }
@@ -1318,16 +1316,19 @@ class PcgenTokenContext extends FtlContext {
     // base attack bonus alone, with no stat or other to-hit bonus
     // ("+7/+2"); BASE is baseAttackBonus(), one number ("+7"). The port had
     // the total for the bare token and the cycle for BASE.
+    // Java AttackInfo.getSizeToken: the size's COMBAT|TOHIT and
+    // COMBAT|TOHIT.<type> (review N1: a grapple's TOHIT.GRAPPLE, Small -5).
+    final sizeMod = _pc.getSizeACModifier() + (type == 'GRAPPLE' ? _pc.getSizeGrappleModifier() : 0);
     switch (sub) {
       // FP-92: the attack lines are the facade's, as every tab shows them.
       case '':         return _pc.getAttackString(type)!;
       case 'TOTAL':    return _pc.getAttackString(type, total: true)!;
       case 'BASE':     return _signed(bab);
       case 'STAT':     return _signed(statMod);
-      case 'SIZE':     return _signed(_pc.getSizeACModifier());
+      case 'SIZE':     return _signed(sizeMod);
       case 'EPIC':     return '+0';
       // MISC attack bonus: feats like Weapon Focus. Route through accumulator.
-      case 'MISC':     return _signed(totalBonus - statMod - _pc.getSizeACModifier());
+      case 'MISC':     return _signed(totalBonus - statMod - sizeMod);
       case 'NOMAGIC.NOSTAT': return _signed(bab);
     }
     return _stub('ATTACK field: ${parts.join(".")}');

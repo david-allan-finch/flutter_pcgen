@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
-import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/facade/core/character_facade.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
@@ -209,36 +208,10 @@ class _CharacterSheetView extends StatelessWidget {
       }
     }
 
-    // Compute saves using class progressions.
-    final classLevels = data['classLevels'] as List? ?? [];
-    final counts = <String, int>{};
-    for (final l in classLevels) {
-      if (l is Map) {
-        final k = l['classKey'] as String? ?? '';
-        counts[k] = (counts[k] ?? 0) + 1;
-      }
-    }
-
-    int _computeSave(String saveName, String statAbb) {
-      final total = _effectiveTotal(statAbb);
-      final statMod = ((total - 10) / 2).floor();
-      if (dataset == null) return statMod;
-      double base = 0;
-      bool hasGood = false;
-      for (final entry in counts.entries) {
-        final cls = dataset.classes
-            .where((c) => c.getKeyName() == entry.key)
-            .firstOrNull;
-        final isGood = cls?.isSaveGood(saveName) ?? false;
-        if (isGood) {
-          base += entry.value / 2;
-          if (!hasGood) { base += 2; hasGood = true; }
-        } else {
-          base += entry.value / 3;
-        }
-      }
-      return base.floor() + statMod;
-    }
+    // FP-65 D1 review N5: the saves are the facade's (the check lines'
+    // bonuses, the stat's among them), as the export's CHECK.n.TOTAL; the
+    // panel had a rule of its own (base progression + the stat modifier).
+    final pc = character is CharacterFacadeImpl ? character as CharacterFacadeImpl : null;
 
     return Card(
       child: Padding(
@@ -294,9 +267,9 @@ class _CharacterSheetView extends StatelessWidget {
             const Divider(),
             Text('SAVING THROWS', style: theme.textTheme.titleSmall),
             const SizedBox(height: 4),
-            _saveRow('Fort', _computeSave('Fortitude', 'CON')),
-            _saveRow('Ref',  _computeSave('Reflex',    'DEX')),
-            _saveRow('Will', _computeSave('Will',      'WIS')),
+            _saveRow('Fort', pc?.getFortSave() ?? 0),
+            _saveRow('Ref',  pc?.getRefSave() ?? 0),
+            _saveRow('Will', pc?.getWillSave() ?? 0),
           ],
         ),
       ),
@@ -385,28 +358,19 @@ class _CharacterSheetView extends StatelessWidget {
     final levels = data['classLevels'] as List? ?? [];
     if (levels.isEmpty) return const SizedBox.shrink();
 
-    // Counts per class + total HP from levels
+    // Counts per class
     final counts = <String, int>{};
-    int hpFromLevels = 0;
     for (final l in levels) {
       if (l is Map) {
         final name = l['className'] as String? ?? '?';
         counts[name] = (counts[name] ?? 0) + 1;
-        hpFromLevels += (l['hp'] as num?)?.toInt() ?? 0;
       }
     }
 
-    // Add CON modifier per level (from character)
-    int conMod = 0;
-    try {
-      conMod = _tryGet(() => (character as dynamic).getModTotal(
-        _ds?.stats.firstWhere(
-          (s) => s.getKeyName().toUpperCase() == 'CON',
-          orElse: () => throw Exception(),
-        ),
-      )) as int? ?? 0;
-    } catch (_) {}
-    final maxHp = (hpFromLevels + conMod * levels.length).clamp(levels.length, 9999);
+    // FP-65 D1 review N5: the facade's max HP (Java's hitPoints: each level's
+    // HP plus the stat lines' HP|BONUS, at least 1, then HP|CURRENTMAX); the
+    // panel had its own (HP + CON x levels).
+    final maxHp = character is CharacterFacadeImpl ? (character as CharacterFacadeImpl).getMaxHP() : 0;
 
     return Card(
       child: Padding(

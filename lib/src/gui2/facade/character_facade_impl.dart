@@ -2571,6 +2571,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return 0.0;
   }
 
+  /// The combat maneuver bonus and defence the last pass worked out (its CMB
+  /// and CMD variables), for every widget that shows them (FP-65 D1 N5).
+  int getCMB() => getVariable('CMB').toInt();
+  int getCMD() => getVariable('CMD').toInt();
+
   /// Extra feats from BONUS:ABILITYPOOL|FEAT|N (e.g. from feats or race).
   int getFeatPoolBonus() => _bonusAcc.totalInt('ABILITYPOOL', 'FEAT');
 
@@ -3891,6 +3896,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     }
 
     charVars.addAll(defineValues(const {}));
+    // FP-65 D1 review F2: Java's STAT.<n> terms (n the stat's place in the
+    // game mode), with .MOD, .NOEQUIP and .NOTEMP, from the last pass's
+    // totals, as MODEQUIPMAXDEX (the passes repeat until they settle).
+    // Pathfinder's Intelligence line reads
+    // var("STAT.3.MOD.NOEQUIP.NOTEMP") for MODSKILLPOINTS; it was 0.
+    final statTerms = dataset is DataSet ? statIndexTerms(dataset) : const <String, double>{};
+    charVars.addAll(statTerms);
     var lastRound = Map<String, double>.of(charVars);
     // FP-79: count("ABILITIES", ...) over the character's abilities, chosen
     // (NORMAL) and granted (AUTOMATIC), as Java's JepCountType ABILITIES
@@ -3923,7 +3935,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     for (var round = 0; round < 10; round++) {
       charVars
         ..clear()
-        ..addAll(defineValues(lastRound));
+        ..addAll(defineValues(lastRound))
+        ..addAll(statTerms);
       setClassLevelVars();
       final varPreCtx = dataset is DataSet
           ? _grantCtxWith(dataset, grantedByCat,
@@ -4311,17 +4324,29 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   }
 
   // Standard 3.5e size modifier table: size abbreviation → (AC/Attack bonus, Grapple bonus)
+  // (AC and TOHIT, TOHIT.GRAPPLE): the size lines' COMBAT bonuses of 3e and
+  // 3.5e (rsrd__size.lst S.MOD: AC 1, TOHIT 1, TOHIT.GRAPPLE -5). FP-65 D1
+  // review N1: the second column was not used, and held other numbers.
   static const _sizeMods = {
     'F': (8,  -24), // Fine
-    'D': (4,  -12), // Diminutive
-    'T': (2,   -8), // Tiny
-    'S': (1,   -4), // Small
+    'D': (4,  -16), // Diminutive
+    'T': (2,  -10), // Tiny
+    'S': (1,   -5), // Small
     'M': (0,    0), // Medium
-    'L': (-1,   4), // Large
-    'H': (-2,   8), // Huge
-    'G': (-4,  12), // Gargantuan
-    'C': (-8,  16), // Colossal
+    'L': (-1,   5), // Large
+    'H': (-2,  10), // Huge
+    'G': (-4,  16), // Gargantuan
+    'C': (-8,  24), // Colossal
   };
+
+  /// The size line's COMBAT|TOHIT.GRAPPLE (FP-65 D1 review N1): 3e's and
+  /// 3.5e's size lines have it, Pathfinder's (CMB in place of grapple) do
+  /// not. The port does not load the size lines, so it is the table's.
+  int getSizeGrappleModifier() {
+    final mode = _str('gameMode').toLowerCase();
+    if (mode != '35e' && mode != '3e') return 0;
+    return _sizeMods[getRaceSize().toUpperCase()]?.$2 ?? 0;
+  }
 
   void _applySizeModifiers() {
     final sizeKey = getRaceSize().toUpperCase(); // FP-90: the current size
@@ -4343,6 +4368,17 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       formula: acAttackBonus.toString(), bonusType: 'Size', stack: BonusStack.normal,
     );
     _bonusAcc.add(hitBonus, acAttackBonus);
+
+    // Grapple size modifier (review N1), as Java's TOHIT.GRAPPLE size bonus.
+    final grapple = getSizeGrappleModifier().toDouble();
+    if (grapple != 0) {
+      _bonusAcc.add(
+          ParsedBonus(
+            category: 'COMBAT', targets: ['TOHIT.GRAPPLE'],
+            formula: grapple.toString(), bonusType: 'Size', stack: BonusStack.normal,
+          ),
+          grapple);
+    }
   }
 
   double _evalTempFormula(String formula) {
@@ -5157,6 +5193,26 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// C); for the report and tests.
   @visibleForTesting
   static final Set<String> varGateUnjudged = {};
+
+  /// Java's STAT.<n>[.MOD][.NOEQUIP][.NOTEMP] terms (FP-65 D1 review F2),
+  /// upper case, n the stat's place in the game mode's stat list: the score
+  /// (Java getPartialStatFor without equipment or temporary bonuses when
+  /// asked) and, with .MOD, its modifier.
+  Map<String, double> statIndexTerms(DataSet ds) {
+    final out = <String, double>{};
+    for (var i = 0; i < ds.stats.length; i++) {
+      final st = ds.stats[i];
+      for (final equip in [true, false]) {
+        for (final temp in [true, false]) {
+          final score = getPartialScore(st, useTemp: temp, useEquip: equip);
+          final tail = '${equip ? '' : '.NOEQUIP'}${temp ? '' : '.NOTEMP'}';
+          out['STAT.$i$tail'] = score.toDouble();
+          out['STAT.$i.MOD$tail'] = ((score - 10) / 2).floor().toDouble();
+        }
+      }
+    }
+    return out;
+  }
 
   /// The character's gear for COUNT[EQTYPE...] (FP-65 C): each entry's
   /// data set item (null when the entry has none) and whether it is

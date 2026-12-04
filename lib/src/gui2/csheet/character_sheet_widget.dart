@@ -136,12 +136,10 @@ class CharacterSheetWidget extends StatelessWidget {
   // ─── Combat ─────────────────────────────────────────────────────────────────
 
   Widget _buildCombat() {
-    final bab    = pc.getBABAsInt();
-    final strMod = _mod('STR');
-    final dexMod = _mod('DEX');
-    final sizeMod = _sizeModCombat(pc.getRaceSize());
-    final cmb = bab + strMod + sizeMod;
-    final cmd = 10 + bab + strMod + dexMod + sizeMod;
+    // FP-65 D1 review N5: the facade's CMB and CMD (the pass's CMB / CMD
+    // variables), not a rule of the widget's own.
+    final cmb = pc.getCMB();
+    final cmd = pc.getCMD();
 
     // Speed: base from race + any bonuses
     final baseSpeeds = pc.toJson()['raceSpeeds'] as Map? ?? {};
@@ -169,12 +167,6 @@ class CharacterSheetWidget extends StatelessWidget {
       if (drList.isNotEmpty) _statRow('DR', drList.join('; ')),
       if (sr > 0)            _statRow('SR', '$sr'),
     ]));
-  }
-
-  static int _sizeModCombat(String size) {
-    const mods = {'F': -8, 'D': -4, 'T': -2, 'S': -1, 'M': 0,
-                  'L': 1, 'H': 2, 'G': 4, 'C': 8};
-    return mods[size.toUpperCase()] ?? 0;
   }
 
   // ─── Qualities (vision, languages, proficiencies, domains, templates) ────────
