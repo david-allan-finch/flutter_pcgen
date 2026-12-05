@@ -11,6 +11,7 @@
 //   ABILITY.FEAT.0.NAME → first feat name
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/core/analysis/output_name_formatting.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/source_format.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
@@ -1026,12 +1027,16 @@ class PcgenTokenContext extends FtlContext {
       case 'OUTPUTNAME': return '$star${_naturalBaseName(fullName)}';
       case 'TOHIT':   return w['tohit'] as String? ?? '+0';
       case 'DAMAGE':  return w['damage'] as String? ?? '1d4';
-      case 'CRIT':    return w['crit'] as String? ?? '20/×2';
+      // FP-116: Java's CRIT is the range only ("19-20"), MULT the number.
+      case 'CRIT':    return w['javaCrit'] as String? ?? '20';
       case 'CRITRANGE': return w['critRange'] as String? ?? '20';
       case 'CRITMULT':  return w['critMult'] as String? ?? '×2';
       case 'RANGE':   return w['range'] as String? ?? '—';
-      case 'TYPE':    return w['type'] as String? ?? '';
-      case 'HAND':    return w['hand'] as String? ?? '';
+      case 'TYPE':    return _weaponDamageTypes(w);
+      case 'HAND':    return _weaponHand(w);
+      case 'MAGICHIT': return _signed(_pc.getItemWeaponBonus(w['ownKey'] as String? ?? '', 'TOHIT'));
+      case 'NUMATTACKS': return '${_weaponNumAttacks(w)}';
+      case 'WT':      return _trimZeros((((w['weight'] as num?)?.toDouble() ?? 0) * 100).round() / 100);
       case 'SIZE':    return w['size'] as String? ?? 'M';
       case 'ISRANGED': return (w['isRanged'] as bool? ?? false) ? '1' : '0';
       case 'WEIGHT':  return '0';
@@ -1041,6 +1046,7 @@ class PcgenTokenContext extends FtlContext {
       case 'TEMPLATEDAMAGE': return _featTemplateWeapon(w, feat: false, target: 'DAMAGE');
       case 'ATTACKS':
       case 'BASEHIT':
+      case 'HIT': // FP-116: Java's HIT is TOTALHIT
       case 'TOTALHIT':    return w['tohit'] as String? ?? '+0';
       // Off-hand / two-handed / two-weapon variants — approximations
       case 'OHHIT':       return w['tohit'] as String? ?? '+0';
@@ -1056,12 +1062,7 @@ class PcgenTokenContext extends FtlContext {
       case 'LONGNAME':    return '$star${w['longName'] as String? ?? fullName}';
       case 'PROFICIENCY': return w['name'] as String? ?? '';
       case 'REACHUNIT':   return 'ft.';
-      case 'MULT': {
-        // Extract multiplier from '20/×2' or '19-20/×3' crit string
-        final crit = w['crit'] as String? ?? '20/×2';
-        final slash = crit.lastIndexOf('/');
-        return slash >= 0 ? crit.substring(slash + 1) : '×2';
-      }
+      case 'MULT':    return '${w['javaMult'] ?? 2}';
       case 'ISTYPE': {
         // WEAPON.N.ISTYPE.TypeName
         if (parts.length < 4) return '0';
@@ -1147,6 +1148,10 @@ class PcgenTokenContext extends FtlContext {
         'slot': r['slot'] as String? ?? '',
         'qty': r['qty'],
         'temporary': r['temporary'] == true,
+        'place': (r['handPlace'] ?? r['place']) as String? ?? '',
+        'handSlot': (r['handSlot'] ?? r['slot']) as String? ?? '',
+        // Java WT: a temporary copy weighs nothing.
+        'weight': r['temporary'] == true ? 0.0 : _eqUnitWeight(g),
       };
       // NAME is the output name, LONGNAME the name (Java getName).
       final out = r['out'] as String? ?? '';
@@ -1229,6 +1234,64 @@ class PcgenTokenContext extends FtlContext {
       w['attackValues'] = values;
       w['tohit'] = values.map(_signed).join('/');
     }
+  }
+
+  /// FP-116: Java WeaponToken.getHandToken: the item's location name inside
+  /// its brackets (EquipSet.equipItem): Primary (also Natural-Primary),
+  /// Off-hand (Secondary, Natural-Secondary), Both, Two-Weapons (Double
+  /// Weapon, Two Weapons), Equipped (any other equipped place, and what is
+  /// in a container under Equipped), Carried (in a container elsewhere
+  /// too), Not Carried.
+  String _weaponHand(Map<String, dynamic> w) {
+    switch (w['place'] as String? ?? '') {
+      case 'carried':
+      case 'contained':
+        return 'Carried';
+      case 'notCarried':
+        return 'Not Carried';
+      case 'carriedEquippedRoot':
+        return 'Equipped';
+    }
+    final slot = w['handSlot'] as String? ?? w['slot'] as String? ?? '';
+    if (slot == 'Primary Hand' || slot == 'Natural-Primary') return 'Primary';
+    if (slot.startsWith('Secondary') || slot == 'Natural-Secondary') return 'Off-hand';
+    if (slot == 'Both Hands') return 'Both';
+    if (slot == 'Double Weapon' || slot == 'Two Weapons') return 'Two-Weapons';
+    if (slot == 'Off Hand') {
+      final types = (w['typeList'] as List?)?.cast<String>() ?? const <String>[];
+      return types.any((t) => t.toLowerCase() == 'shield') ? 'Equipped' : 'Off-hand';
+    }
+    return w['equipped'] == true ? 'Equipped' : 'Carried';
+  }
+
+  /// FP-116: Java WeaponToken.getNumAttacksToken: the attacks of the BAB's
+  /// melee (ranged) cycle, a Monk weapon the unarmed one when longer; one
+  /// for a natural attack without progression ('*'); plus the item's
+  /// WEAPON|ATTACKS, which for a natural attack is its count less one.
+  int _weaponNumAttacks(Map<String, dynamic> w) {
+    final types = {for (final t in (w['typeList'] as List?)?.cast<String>() ?? const <String>[]) t.toLowerCase()};
+    var n = _pc.attackCycle(type: (w['isRanged'] as bool? ?? false) ? 'RANGED' : 'MELEE').length;
+    if (types.contains('monk')) {
+      final u = _pc.attackCycle(type: 'UNARMED').length;
+      if (u > n) n = u;
+    }
+    final natural = w['natural'] == true;
+    if (natural && w['natFixed'] == true) n = 1;
+    return n + (natural ? (w['natCount'] as int? ?? 1) - 1 : 0) +
+        _pc.getItemWeaponBonus(w['ownKey'] as String? ?? '', 'ATTACKS');
+  }
+
+  /// FP-116: Java WeaponToken.weaponTypes: the abbreviations of the game
+  /// mode's WEAPONTYPE names (Bludgeoning B, Piercing P ...) the weapon has,
+  /// sorted and joined ("BPS").
+  String _weaponDamageTypes(Map<String, dynamic> w) {
+    final types = {for (final t in (w['typeList'] as List?)?.cast<String>() ?? const <String>[]) t.toUpperCase()};
+    final names = SystemCollections.getGameModeNamed(_pc.getGameMode())?.getWeaponTypeNames() ?? const {};
+    final set = <String>{
+      for (final e in names.entries)
+        if (types.contains(e.key.toUpperCase())) e.value,
+    }.toList()..sort();
+    return set.join();
   }
 
   /// Java EquipmentUtilities.appendToName: "Dagger" and "Thrown" give
@@ -1352,6 +1415,9 @@ class PcgenTokenContext extends FtlContext {
     // Look up the dataset item for damage string and type list.
     String dmg = '';
     String critStr = '20/×2';
+    // FP-116: Java's CRIT (the range, "19-20") and MULT (the number).
+    var javaCrit = '20';
+    var javaMult = 2;
     List<String> typeList = [];
     // FP-87: the weapon's proficiency (PROFICIENCY:WEAPON|x), for Java's
     // WEAPONPROF=<prof> TOHIT and DAMAGE bonuses (Weapon Focus and
@@ -1371,6 +1437,8 @@ class PcgenTokenContext extends FtlContext {
               final critM = (eq as dynamic).getCritMult()  as String? ?? '';
               final thrRange = critR <= 1 ? '20' : '${21 - critR}–20';
               critStr = critM.isNotEmpty ? '$thrRange/$critM' : thrRange;
+              javaCrit = critR <= 1 ? '20' : '${21 - critR}-20';
+              javaMult = int.tryParse(critM.replaceAll(RegExp(r'[^0-9]'), '')) ?? 2;
             } catch (_) {}
             typeList = ((eq as dynamic).getSafeListFor(
                 ListKey.getConstant<String>('TYPE')) as List?)
@@ -1496,6 +1564,11 @@ class PcgenTokenContext extends FtlContext {
       'profKey':  profKey,
       'profTypes': _weaponProfTypes(profKey),
       'hasBoth':  hasBoth,
+      'javaCrit': javaCrit,
+      'javaMult': javaMult,
+      'ownKey':   ownKey,
+      'natCount': natural?.count ?? 1,
+      'natFixed': natural?.fixed ?? false,
     };
   }
 
@@ -2933,6 +3006,7 @@ class PcgenTokenContext extends FtlContext {
               '${_trimZeros(double.tryParse('${byId[c]!['qty'] ?? '1'}') ?? 1)} ${_eqOutputName(cg)}'
         ],
         'contentWeight': contentWeight(id),
+        'seq': rows.length, // FP-116: the line's place in id order
       });
     }
     // Java setCalcEquipmentList with temporary bonuses (the set's
@@ -2975,6 +3049,13 @@ class PcgenTokenContext extends FtlContext {
           final o = same.first;
           o['qty'] = (o['qty'] as double) + (r['qty'] as double);
           o['carried'] = (o['carried'] as double) + (r['carried'] as double);
+          // FP-116: Java's one Equipment for both lines has the location of
+          // the line it met last (in id order): WEAPON.n.HAND.
+          if ((r['seq'] as int) > (o['handSeq'] as int? ?? o['seq'] as int)) {
+            o['handSeq'] = r['seq'];
+            o['handPlace'] = r['place'];
+            o['handSlot'] = r['slot'];
+          }
           continue;
         }
       }

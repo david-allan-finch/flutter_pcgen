@@ -126,6 +126,44 @@ void main() {
     }
   });
 
+  test("the common block's CRIT, MULT, HIT, HAND, NUMATTACKS and TYPE are Java's", () {
+    const tags = {
+      'critical/range': 'CRIT', 'critical/multiplier': 'MULT', 'to_hit/hit': 'HIT',
+      'hand': 'HAND', 'num_attacks': 'NUMATTACKS', 'type': 'TYPE',
+      // (WT: a resized item's weight is Java's size multiplier, not traced.)
+    };
+    var checked = 0;
+    for (final f in files) {
+      final c = pcs[f]!;
+      final x = XmlDocument.parse(File('${pcgenJavaDir()}/code/testsuite/csheets/$f.xml').readAsStringSync());
+      final n = int.parse(tok(c, 'COUNT[EQTYPE.WEAPON]'));
+      final idx = [for (var i = 0; i < n; i++) if (!tok(c, 'WEAPON.$i.CATEGORY').contains('Both (Ranged)')) i];
+      final ws = x.findAllElements('weapons').first.findElements('weapon').toList();
+      for (var k = 0; k < ws.length && k < idx.length; k++) {
+        final common = ws[k].findElements('common').first;
+        final name = common.findElements('name').first.findElements('short').first.innerText.trim();
+        if (known[f]?.contains(name) ?? false) continue;
+        if (name.contains('[')) continue; // a temporary bonus row
+        for (final e in tags.entries) {
+          var el = common;
+          for (final part in e.key.split('/')) {
+            el = el.findElements(part).first;
+          }
+          if (e.value == 'HIT' || e.value == 'NUMATTACKS') {
+            // The to-hit itself is the test above; here it is HIT = TOTALHIT.
+            if (e.value == 'HIT') {
+              expect(tok(c, 'WEAPON.${idx[k]}.HIT'), tok(c, 'WEAPON.${idx[k]}.TOTALHIT'), reason: '$f $name HIT');
+              continue;
+            }
+          }
+          expect(tok(c, 'WEAPON.${idx[k]}.${e.value}'), el.innerText.trim(), reason: '$f $name ${e.value}');
+          checked++;
+        }
+      }
+    }
+    expect(checked, greaterThan(100));
+  });
+
   test('a melee and ranged weapon is two rows, Both (Melee) and Both (Ranged) "(Thrown)"', () {
     final c = pcs['pf_Paladin']!;
     final n = int.parse(tok(c, 'COUNT[EQTYPE.WEAPON]'));
