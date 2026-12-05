@@ -4889,6 +4889,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       final c = b.category.toUpperCase();
       return c == 'SAVE' || c == 'WEAPON' || c.startsWith('WEAPONPROF=');
     }
+    // Review R1 checked: not per choice. Java's getFeatBonusTo matches the
+    // feats' bonus lists as written (getPObjectWithCostBonusTo over
+    // getBonusList), so a WEAPONPROF=%LIST bonus (Weapon Focus) never matches
+    // WEAPONPROF=<prof>: FEATHIT +0 (csheets/35e_Bob.xml, the Uber Sword).
     final featBonuses = <ParsedBonus>[
       for (final a in {...grantedList, ...chosenAbilities})
         if (a.getCategory().toUpperCase() == 'FEAT')

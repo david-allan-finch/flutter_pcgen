@@ -300,6 +300,15 @@ void main() {
     expect(load().getWeaponTypeTohitBonus('Longsword'), 0);
   });
 
+  test('FP-87 M1: a feat with two choices counts once for each, through one path only', () {
+    // FP-87's own WEAPONPROF=%LIST count is gone (review M1); FP-112's
+    // per-choice bonuses are the one path, so each weapon gets +1, not +2.
+    final c = load([feat('Weapon Focus', 'Longsword,Dagger')]);
+    expect(c.getWeaponTypeTohitBonus('Longsword'), 1);
+    expect(c.getWeaponTypeTohitBonus('Dagger'), 1);
+    expect(c.getWeaponTypeTohitBonus('Club'), 0);
+  });
+
   test('FP-112: a feat with no choice counts once, with or without an empty APPLIEDTO', () {
     final spot = load().getSkillModifier(skill('Spot'));
     expect(load([feat('Steady')]).getSkillModifier(skill('Spot')), spot + 1);
