@@ -105,11 +105,19 @@ bool onlyRecomputed(String a, String b) {
 /// `TAG.FIELD`. A [...] part counts as one field. The line counts above miss
 /// this: a line that lost a field is only "changed", like one whose cost
 /// moved (Save As dropped CUSTOMIZATION from every customised item).
+/// FP-111 fix: ABILITY lines pair by category and KEY (all ability lines
+/// share the head `ABILITY:<category>`, so a reordered line showed as
+/// lost fields: 19 APPLIEDTO and 2 SAVE on the samples, none real).
+String _hk(String l, int i) {
+  final m = RegExp(r'\|KEY:([^|]*)').firstMatch(l);
+  return l.startsWith('ABILITY:') && m != null ? '${l.substring(0, i)}#${m.group(1)}' : l.substring(0, i);
+}
+
 Map<String, int> fieldsLost(List<String> orig, List<String> written) {
   final byHead = <String, List<String>>{};
   for (final l in written) {
     final i = l.indexOf('|');
-    if (i > 0) (byHead[l.substring(0, i)] ??= []).add(l);
+    if (i > 0) (byHead[_hk(l, i)] ??= []).add(l);
   }
   Set<String> names(String l) => {
         for (final p in l.replaceAll(RegExp(r'\[[^\]]*\]'), '[]').split('|').skip(1)) _fieldName(p),
@@ -118,7 +126,7 @@ Map<String, int> fieldsLost(List<String> orig, List<String> written) {
   for (final l in orig) {
     final i = l.indexOf('|');
     if (i <= 0) continue;
-    final list = byHead[l.substring(0, i)];
+    final list = byHead[_hk(l, i)];
     if (list == null || list.isEmpty) continue;
     final w = list.removeAt(0);
     final tag = _fieldName(l.substring(0, i));
