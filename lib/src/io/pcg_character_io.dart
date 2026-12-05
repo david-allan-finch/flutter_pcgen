@@ -1230,7 +1230,7 @@ class PCGCharacterIO {
       if (skillsRemaining != null) 'skillsRemaining': skillsRemaining,
       'fromFile': true, // FP-91: read, not added in the app
       if (extraParts.isNotEmpty) 'extraParts': extraParts,
-      if (subLevel != null) 'subLevel': subLevel,
+      'subLevel': ?subLevel,
       if (statGains.isNotEmpty) 'statGains': statGains,
       if (statGainLines.isNotEmpty) 'statGainLines': statGainLines,
     });
