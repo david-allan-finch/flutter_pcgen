@@ -1615,11 +1615,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   int getArmorCheckPenalty() => _itemAcChecks.fold(0, (a, b) => a + b);
 
   /// The armour check penalty [skill] takes (FP-22; FP-84 as Java
-  /// SkillArmorCheck.calculateBonus): ACHECK:YES gives min(0, the items'
-  /// penalty + BONUS:MISC|ACCHECK), DOUBLE twice that, else 0. The load
-  /// penalty (Java's min with LoadInfo) is not worked: the port has no load
-  /// from weight carried yet, so it is light (0). [skill] is a Skill or
-  /// anything with getArmorCheckKind().
+  /// SkillArmorCheck.calculateBonus): ACHECK:YES gives min(the load's check
+  /// penalty, the items' penalty + BONUS:MISC|ACCHECK), DOUBLE twice that,
+  /// else 0. The load's and the items' count only with the game mode's
+  /// SYS_WTPSK rule ("Apply Weight Penalty to Skills"), the load's only with
+  /// SYS_LDPACSK (getLoadType; calculateMin: the game mode's ENCUMBRANCE penalty, heavy
+  /// for overloaded). FP-105: before, no load penalty. [skill] is a Skill
+  /// or anything with getArmorCheckKind().
   int getSkillArmorCheck(Object? skill) {
     String kind;
     try {
@@ -1629,7 +1631,23 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     }
     final mult = switch (kind) { 'YES' => 1, 'DOUBLE' => 2, _ => 0 };
     if (mult == 0) return 0;
-    return mult * min(0, getArmorCheckPenalty() + _bonusAcc.totalInt('MISC', 'ACCHECK'));
+    var low = 0, high = 0;
+    if (checkRule('SYS_WTPSK')) {
+      final load = getLoadType(); // LIGHT without SYS_LDPACSK
+      low = _loadInfo?.getCheckPenalty(load == 'OVERLOAD' ? 'HEAVY' : load) ?? 0;
+      high = getArmorCheckPenalty();
+    }
+    return mult * min(low, high + _bonusAcc.totalInt('MISC', 'ACCHECK'));
+  }
+
+  /// Java processOldAcCheck, the ACCHECK token and the MODEQUIPACCHECK
+  /// term (FP-105): the equipped items' penalty, no more than the load's
+  /// (medium -3, heavy -6, with SYS_LDPACSK; Java's own numbers, overloaded
+  /// 0), plus BONUS:MISC|ACCHECK. Before, the token was the items' only.
+  int processOldAcCheck() {
+    final load = getLoadType(); // LIGHT without SYS_LDPACSK
+    final forLoad = switch (load) { 'MEDIUM' => -3, 'HEAVY' => -6, _ => 0 };
+    return min(getArmorCheckPenalty(), forLoad) + _bonusAcc.totalInt('MISC', 'ACCHECK');
   }
 
   /// BONUS:SKILL total for a skill (from feats, racial traits, items, etc.)

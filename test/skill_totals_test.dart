@@ -160,6 +160,9 @@ void main() {
 
   setUpAll(() async {
     final gm = GameMode(_mode);
+    // FP-105: skills take armour check penalties only with the game mode's
+    // SYS_WTPSK rule, as Java; every d20 rules.lst has it on (5e lacks it).
+    gm.ruleDefaults['SYS_WTPSK'] = true;
     gm.addSkillMultiplierLevel('4');
     LevelLoader.parseLine(gm,
         'LEVEL:LEVEL\tMINXP:(LEVEL*LEVEL-LEVEL)*500\tCSKILLMAX:LEVEL+ClassSkillMax+3\tCCSKILLMAX:(LEVEL+CrossClassSkillMax+3)/2',

@@ -471,7 +471,7 @@ class PcgenTokenContext extends FtlContext {
         // MAXDEX with its EQMARMOR bonuses and MISC|MAXDEX; none (100) is ''.
         final cap = _pc.equipmentMaxDex();
         return cap >= 100 ? '' : _signed(cap);
-      case 'ACCHECK':      return _pc.getArmorCheckPenalty().toString();
+      case 'ACCHECK':      return _pc.processOldAcCheck().toString(); // FP-105
       case 'ARMORCHECK':   return _pc.getArmorCheckPenalty().toString();
 
       case 'TEXT':

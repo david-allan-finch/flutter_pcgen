@@ -8,6 +8,7 @@ import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/game_mode.dart';
 import 'package:flutter_pcgen/src/core/settings_handler.dart';
+import 'package:flutter_pcgen/src/core/skill.dart';
 import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
@@ -21,7 +22,8 @@ import 'package:path/path.dart' as p;
 
 const _mode = 'FP105U'; // 3.5e-like: no CLOTHINGENCUMBRANCE rule
 const _modePf = 'FP105P'; // Pathfinder-like: CLOTHINGENCUMBRANCE on
-const _modeNoLoad = 'FP105N'; // no "Apply Load Penalty" rule
+const _modeNoLoad = 'FP105N'; // no "Apply Load Penalty" rule (the weight rule on)
+const _modeNoWeight = 'FP105W'; // the load rule, no "Apply Weight Penalty to Skills\"
 
 class _QuietDelegate implements UIDelegate {
   @override
@@ -65,6 +67,12 @@ Bag of Holding (Type 1)\tOUTPUTNAME:Bag of Holding Type I\tTYPE:Magic.Wondrous.C
 Rope (Hempen/50 Ft.)\tTYPE:Goods.General\tCOST:1\tWT:10
 Anvil\tTYPE:Goods.General\tCOST:5\tWT:30
 Chainmail\tTYPE:Armor.Medium.Suit\tCOST:150\tWT:0
+Scale Mail\tTYPE:Armor.Light.Suit\tCOST:50\tWT:0\tACCHECK:-4
+''',
+  'FILE_SKILL': '''
+Climb\tKEYSTAT:STR\tUSEUNTRAINED:YES\tACHECK:YES
+Swim\tKEYSTAT:STR\tUSEUNTRAINED:YES\tACHECK:DOUBLE
+Listen\tKEYSTAT:DEX\tUSEUNTRAINED:YES\tACHECK:NO
 ''',
 };
 
@@ -108,10 +116,12 @@ void main() {
     // one global map: Pathfinder's CLOTHINGENCUMBRANCE is on there.
     SettingsHandler.setRuleCheck('CLOTHINGENCUMBRANCE', true);
     SettingsHandler.setRuleCheck('SYS_LDPACSK', true);
-    SystemCollections.addToGameModeList(_gameMode(_mode, {'SYS_LDPACSK': true}));
-    SystemCollections.addToGameModeList(
-        _gameMode(_modePf, {'SYS_LDPACSK': true, 'CLOTHINGENCUMBRANCE': true}));
-    SystemCollections.addToGameModeList(_gameMode(_modeNoLoad, {}));
+    SettingsHandler.setRuleCheck('SYS_WTPSK', true);
+    SystemCollections.addToGameModeList(_gameMode(_mode, {'SYS_LDPACSK': true, 'SYS_WTPSK': true}));
+    SystemCollections.addToGameModeList(_gameMode(
+        _modePf, {'SYS_LDPACSK': true, 'SYS_WTPSK': true, 'CLOTHINGENCUMBRANCE': true}));
+    SystemCollections.addToGameModeList(_gameMode(_modeNoLoad, {'SYS_WTPSK': true}));
+    SystemCollections.addToGameModeList(_gameMode(_modeNoWeight, {'SYS_LDPACSK': true}));
     tmp = Directory.systemTemp.createTempSync('fp105_unit_');
     final c = Campaign()
       ..setName('FP105 Unit')
@@ -229,6 +239,50 @@ void main() {
     expect(load(race: 'Dwarf').getLoadType(), 'MEDIUM');
     expect(load(race: 'Dwarf').getMovementValues()['Walk'], 20);
     expect(load(race: 'Dwarf', str: '6').getMovementValues()['Walk'], 15);
+  });
+
+  // Step 3: the load's armour check penalty, as Java
+  // SkillArmorCheck.calculateBonus and processOldAcCheck.
+  group('the load armour check penalty', () {
+    const scale = [
+      'EQUIPNAME:Scale Mail|OUTPUTORDER:5|COST:50.0|WT:0.0|QUANTITY:1.0',
+      'EQUIPSET:Body|ID:0.1.4|VALUE:Scale Mail|QUANTITY:1.0|USETEMPMODS:Y',
+    ];
+    Skill skill(String name) => ds.skills.firstWhere((s) => s.getKeyName() == name);
+    List<int> checks(CharacterFacadeImpl c) =>
+        [for (final s in ['Climb', 'Swim', 'Listen']) c.getSkillArmorCheck(skill(s))];
+
+    test("skills take the game mode's ENCUMBRANCE penalty: light 0, medium -3, heavy and overloaded -6; "
+        'DOUBLE twice, NO none', () {
+      expect(checks(load(str: '14')), [0, 0, 0]);
+      expect(checks(load()), [-3, -6, 0]);
+      expect(checks(load(str: '6')), [-6, -12, 0]);
+      expect(checks(load(str: '0')), [-6, -12, 0]);
+    });
+
+    test("the lower of the load's and the armour's (-4)", () {
+      expect(checks(load(str: '14', extra: scale)), [-4, -8, 0]);
+      expect(checks(load(extra: scale)), [-4, -8, 0]);
+      expect(checks(load(str: '6', extra: scale)), [-6, -12, 0]);
+    });
+
+    test('without "Apply Weight Penalty to Skills" neither counts; without the load rule only the armour', () {
+      expect(checks(load(str: '6', extra: scale, mode: _modeNoWeight)), [0, 0, 0]);
+      expect(checks(load(str: '6', extra: scale, mode: _modeNoLoad)), [-4, -8, 0]);
+    });
+
+    test("the ACCHECK token, Java processOldAcCheck: the items' penalty, no more than medium -3, "
+        'heavy -6 (overloaded 0)', () {
+      expect(load(str: '14').processOldAcCheck(), 0);
+      expect(load().processOldAcCheck(), -3);
+      expect(load(str: '6').processOldAcCheck(), -6);
+      expect(load(str: '0').processOldAcCheck(), 0);
+      expect(load(str: '14', extra: scale).processOldAcCheck(), -4);
+      expect(load(extra: scale).processOldAcCheck(), -4);
+      expect(load(str: '6', extra: scale).processOldAcCheck(), -6);
+      expect(load(str: '6', extra: scale, mode: _modeNoLoad).processOldAcCheck(), -4);
+      expect(token(load(str: '6'), 'ACCHECK'), '-6');
+    });
   });
 
   test("the sheet's load tokens, as Java's TotalToken and WeightToken", () {
