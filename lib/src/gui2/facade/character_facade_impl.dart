@@ -2657,7 +2657,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     if (n != null) return n.toInt();
     try {
       if (RegExp(r'^[A-Za-z_][A-Za-z0-9_.]*$').hasMatch(t)) return getVariable(t).toInt();
-      return FormulaEvaluator.evaluate(t, _buildFormulaCtx()).toInt();
+      // FP-63 B4: a companion's DEFINESTAT may read MASTERVAR (the 3.5e
+      // familiar's INT minimum); stats are read after the bonus pass.
+      return _withMasterVars(() => FormulaEvaluator.evaluate(t, _buildFormulaCtx()).toInt());
     } catch (_) {
       return null;
     }
@@ -4898,18 +4900,21 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // FP-65 B: the same for the stat totals the formulas read.
     // FP-63 part B: MASTERVAR reads the open master's variables while this
     // character's bonuses are worked out (Java getMasterPC).
+    _withMasterVars(() => _rebuildBonusesSized(dataset));
+  }
+
+  /// FP-63 part B: runs [f] with MASTERVAR reading this character's open
+  /// master's variables (none without a master).
+  T _withMasterVars<T>(T Function() f) {
     final m = masterCharacter;
-    if (m != null) {
-      final before = FormulaEvaluator.masterVar;
-      FormulaEvaluator.masterVar = m.getVariable;
-      try {
-        _rebuildBonusesSized(dataset);
-      } finally {
-        FormulaEvaluator.masterVar = before;
-      }
-      return;
+    if (m == null) return f();
+    final before = FormulaEvaluator.masterVar;
+    FormulaEvaluator.masterVar = m.getVariable;
+    try {
+      return f();
+    } finally {
+      FormulaEvaluator.masterVar = before;
     }
-    _rebuildBonusesSized(dataset);
   }
 
   void _rebuildBonusesSized(dynamic dataset) {

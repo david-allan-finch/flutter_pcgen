@@ -11,6 +11,7 @@ import 'dart:io';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/pc_stat.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
@@ -48,6 +49,7 @@ void main() {
         'FOLLOWER:CompanionLevel=2\tTYPE:Mount\tBONUS:SKILL|Hide|64',
         'FOLLOWER:Druid=1\tTYPE:Bonded\tCOPYMASTERBAB:MASTER\tCOPYMASTERCHECK:MASTER+1\tCOPYMASTERHP:max(1,MASTER/2)',
         'FOLLOWER:Druid=1\tTYPE:Bonded\tBONUS:SKILL|Listen|MASTERVAR("CompanionLevel")*10',
+        'FOLLOWER:Druid=1\tTYPE:Bonded\tDEFINESTAT:MINVALUE|INT|4+MASTERVAR("CompanionLevel")*5',
       ]),
     };
     final c = Campaign()..setName('FP63B');
@@ -161,6 +163,14 @@ void main() {
       final m = druid(2);
       expect(m.getVariable('CompanionLevel'), 2, reason: 'the master');
       expect(bonus(read(companion(type: 'Bonded'), open: [m]), 'Listen'), 20);
+    });
+
+    test("B4: a mod's DEFINESTAT MINVALUE with MASTERVAR (the familiar's INT minimum)", () {
+      final m = druid(2);
+      final pet = read(companion(type: 'Bonded'), open: [m]);
+      final intStat = PCStat()..setName('INT');
+      expect(pet.getBaseStatFor(intStat), 14, reason: '4 + 2*5; the base is lower');
+      expect(read(companion(type: 'Bonded')).getBaseStatFor(intStat), lessThan(14), reason: 'alone: no mod');
     });
 
     test('opened alone: its own numbers', () {
