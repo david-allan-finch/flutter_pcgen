@@ -117,14 +117,22 @@ class CompanionModLoader extends SimpleLoader<CompanionMod> {
         final eq = value.indexOf('=');
         if (eq == -1) return 'No = in token.';
         if (eq != value.lastIndexOf('=')) return 'Too many = in token.';
+        // FP-63 N1: as Java's AbstractTokenWithSeparator, the separator is
+        // '|' (not at the start or end, not doubled); the class list is
+        // split on ',' by a StringTokenizer, which skips empty parts.
+        // Before, the port failed on an empty ',' part and allowed '|'.
+        if (value.startsWith('|')) return 'FOLLOWER arguments may not start with | : $value';
+        if (value.endsWith('|')) return 'FOLLOWER arguments may not end with | : $value';
+        if (value.contains('||')) return 'FOLLOWER arguments uses double separator || : $value';
         final classString = value.substring(0, eq);
-        if (classString.startsWith(',') || classString.endsWith(',') || classString.contains(',,')) {
-          return 'FOLLOWER arguments uses an invalid , separator: $value';
-        }
-        final lvl = int.tryParse(value.substring(eq + 1));
-        if (lvl == null) return 'FOLLOWER expected an integer level: $value';
+        // FP-63 N2: Java's Integer.valueOf: an optional sign and digits only,
+        // else a NumberFormatException, which TokenSupport reports as
+        // "Token processing failed", with nothing stored.
+        final levelString = value.substring(eq + 1);
+        final lvl = RegExp(r'^[+-]?[0-9]+$').hasMatch(levelString) ? int.tryParse(levelString) : null;
+        if (lvl == null) return 'Token processing failed';
         mod.putInt(IntegerKey.level, lvl);
-        for (final classKey in classString.split(',')) {
+        for (final classKey in classString.split(',').where((k) => k.isNotEmpty)) {
           final isClass = context != null &&
               context.getReferenceContext().getAllConstructed<PCClass>(PCClass)
                   .any((c) => c.getKeyName().toLowerCase() == classKey.toLowerCase());
