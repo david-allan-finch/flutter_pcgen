@@ -1,0 +1,189 @@
+// FP-105: a character's carried load as Java's LoadFacet, and the sheet's
+// load tokens as Java's TotalToken / WeightToken. Tiny data in a temp folder
+// and a game mode made here with the 3.5e load.lst's lines; nothing saved.
+import 'dart:io';
+
+import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/core/campaign.dart';
+import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/game_mode.dart';
+import 'package:flutter_pcgen/src/core/settings_handler.dart';
+import 'package:flutter_pcgen/src/core/system_collections.dart';
+import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
+import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
+import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
+import 'package:flutter_pcgen/src/persistence/lst/load_info_loader.dart';
+import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+
+const _mode = 'FP105U'; // 3.5e-like: no CLOTHINGENCUMBRANCE rule
+const _modePf = 'FP105P'; // Pathfinder-like: CLOTHINGENCUMBRANCE on
+const _modeNoLoad = 'FP105N'; // no "Apply Load Penalty" rule
+
+class _QuietDelegate implements UIDelegate {
+  @override
+  dynamic noSuchMethod(Invocation i) => null;
+}
+
+const _load = [
+  'SIZEMULT:S|0.75',
+  'LOAD:0|0',
+  'LOAD:10|100',
+  'LOAD:14|175',
+  'LOAD:29|1400',
+  'LOADMULT:4',
+  'ENCUMBRANCE:Light|1/3||0',
+  'ENCUMBRANCE:Medium|2/3||-3',
+  'ENCUMBRANCE:Heavy|1||-6',
+  'ENCUMBRANCE:PushDrag|5||-6',
+];
+
+const _files = <String, String>{
+  'FILE_STAT': '''
+Strength\tSORTKEY:1\tABB:STR\tKEY:STR\tSTATMOD:floor(SCORE/2)-5\tDEFINE:LOADSCORE|0\tBONUS:VAR|LOADSCORE|STRSCORE
+Dexterity\tSORTKEY:2\tABB:DEX\tKEY:DEX\tSTATMOD:floor(SCORE/2)-5
+''',
+  'FILE_RACE': '''
+Human\tSIZE:M\tMOVE:Walk,30
+Halfling\tSIZE:S\tMOVE:Walk,20
+''',
+  'FILE_CLASS': '''
+CLASS:Fighter\tHD:10\tTYPE:Base.PC\tSTARTSKILLPTS:2
+''',
+  'FILE_SIZE': '''
+Medium\tABB:M\tDISPLAYNAME:Medium\tISDEFAULTSIZE:Y
+Small\tABB:S\tDISPLAYNAME:Small
+''',
+  'FILE_EQUIP': '''
+Outfit (Explorer's)\tTYPE:Goods.Clothing\tCOST:10\tWT:2
+Bag of Holding (Type 1)\tOUTPUTNAME:Bag of Holding Type I\tTYPE:Magic.Wondrous.Container\tCONTAINS:*250\tCOST:2500\tWT:15
+Rope (Hempen/50 Ft.)\tTYPE:Goods.General\tCOST:1\tWT:10
+Anvil\tTYPE:Goods.General\tCOST:5\tWT:30
+''',
+};
+
+const _pcg = [
+  'PCGVERSION:2.0',
+  'GAMEMODE:$_mode',
+  'CHARACTERNAME:Load Test',
+  'STAT:STR|SCORE:10',
+  'STAT:DEX|SCORE:12',
+  'RACE:Human',
+  'CLASS:Fighter|LEVEL:1',
+  'CLASSABILITIESLEVEL:Fighter=1|HITPOINTS:10|SKILLSGAINED:2|SKILLSREMAINING:2',
+  "EQUIPNAME:Outfit (Explorer's)|OUTPUTORDER:1|COST:10.0|WT:2.0|QUANTITY:1.0",
+  'EQUIPNAME:Bag of Holding Type I|OUTPUTORDER:2|COST:2500.0|WT:15.0|QUANTITY:1.0',
+  'EQUIPNAME:Rope (Hempen/50 Ft.)|OUTPUTORDER:3|COST:1.0|WT:10.0|QUANTITY:4.0',
+  'EQUIPNAME:Anvil|OUTPUTORDER:4|COST:5.0|WT:30.0|QUANTITY:1.0',
+  'EQUIPSET:Main|ID:0.1|USETEMPMODS:Y',
+  "EQUIPSET:Equipped|ID:0.1.1|VALUE:Outfit (Explorer's)|QUANTITY:1.0|USETEMPMODS:Y",
+  'EQUIPSET:Equipped|ID:0.1.2|VALUE:Bag of Holding Type I|QUANTITY:1.0|USETEMPMODS:Y',
+  'EQUIPSET:Bag of Holding Type I|ID:0.1.2.1|VALUE:Rope (Hempen/50 Ft.)|QUANTITY:4.0|USETEMPMODS:Y',
+  'EQUIPSET:Carried|ID:0.1.3|VALUE:Anvil|QUANTITY:1.0|USETEMPMODS:Y',
+  'CALCEQUIPSET:0.1',
+];
+
+GameMode _gameMode(String name, Map<String, bool> rules) {
+  final l = LoadInfoLoader();
+  for (final line in _load) {
+    l.parseLine(null, line, Uri.parse('file:///load.lst'));
+  }
+  return GameMode(name)
+    ..loadInfo = l.info
+    ..ruleDefaults.addAll(rules);
+}
+
+void main() {
+  late Directory tmp;
+  late DataSet ds;
+
+  setUpAll(() async {
+    // As in the app, where every game mode's rules.lst set its defaults in
+    // one global map: Pathfinder's CLOTHINGENCUMBRANCE is on there.
+    SettingsHandler.setRuleCheck('CLOTHINGENCUMBRANCE', true);
+    SettingsHandler.setRuleCheck('SYS_LDPACSK', true);
+    SystemCollections.addToGameModeList(_gameMode(_mode, {'SYS_LDPACSK': true}));
+    SystemCollections.addToGameModeList(
+        _gameMode(_modePf, {'SYS_LDPACSK': true, 'CLOTHINGENCUMBRANCE': true}));
+    SystemCollections.addToGameModeList(_gameMode(_modeNoLoad, {}));
+    tmp = Directory.systemTemp.createTempSync('fp105_unit_');
+    final c = Campaign()
+      ..setName('FP105 Unit')
+      ..setKeyName('FP105 Unit');
+    c.addToListFor(ListKey.getConstant<String>('GAMEMODES'), _mode);
+    var n = 0;
+    for (final e in _files.entries) {
+      final f = File(p.join(tmp.path, 'f${n++}.lst'))..writeAsStringSync(e.value);
+      c.addToListFor(ListKey.getConstant<CampaignSourceEntry>(e.key),
+          CampaignSourceEntry(c, f.uri.toString()));
+    }
+    final l = SourceFileLoader(_QuietDelegate(), [c], _mode);
+    await l.run();
+    ds = l.getDataSetFacade() as DataSet;
+  });
+  tearDownAll(() {
+    try {
+      tmp.deleteSync(recursive: true);
+    } on FileSystemException {/* a load may still hold a file */}
+  });
+
+  CharacterFacadeImpl load({String mode = _mode, List<String> extra = const [], String str = '10', String race = 'Human'}) {
+    final lines = [
+      for (final l in _pcg)
+        l == 'GAMEMODE:$_mode'
+            ? 'GAMEMODE:$mode'
+            : l == 'STAT:STR|SCORE:10'
+                ? 'STAT:STR|SCORE:$str'
+                : l == 'RACE:Human'
+                    ? 'RACE:$race'
+                    : l,
+      ...extra,
+    ];
+    return PCGCharacterIO.read(lines.join('\n'), dataset: ds)..restoreFromDataset(ds);
+  }
+
+  String token(CharacterFacadeImpl c, String t) => PcgenTokenContext(c, ds).pcstring(t);
+
+  test('the max load: the load.lst value for LOADSCORE (STR), by size', () {
+    expect(load().getVariable('LOADSCORE'), 10);
+    expect(load().getMaxLoad(), 100);
+    expect(load(str: '14').getMaxLoad(), 175);
+    // Above the table: 4 x the value 10 lower (STR 29: 1400).
+    expect(load(str: '39').getMaxLoad(), 5600);
+    // Small: x 0.75.
+    expect(load(race: 'Halfling').getMaxLoad(), 75);
+  });
+
+  test("the weight carried: the Bag of Holding's rope weighs nothing, the worn outfit is free (3.5e)", () {
+    // Bag 15 + anvil 30; the 40 lbs. of rope in the bag and the 2 lbs. outfit do not count.
+    expect(load().getCarriedWeight(), 45);
+    // Where the game mode's CLOTHINGENCUMBRANCE rule is on, the outfit counts.
+    expect(load(mode: _modePf).getCarriedWeight(), 47);
+  });
+
+  test('the load type by the share of the max load, as Java LoadFacet', () {
+    expect(load(str: '14').getLoadType(), 'LIGHT'); // 45 of 175
+    expect(load().getLoadType(), 'MEDIUM'); // 45 of 100
+    expect(load(race: 'Halfling').getLoadType(), 'MEDIUM'); // 45 of 75: over 2/3 is 50
+    expect(load(str: '0').getLoadType(), 'OVERLOAD'); // nothing can be carried
+    // The "Apply Load Penalty to AC and Skills" rule not in the game mode: light.
+    expect(load(mode: _modeNoLoad).getLoadType(), 'LIGHT');
+  });
+
+  test("the sheet's load tokens, as Java's TotalToken and WeightToken", () {
+    final c = load();
+    expect(token(c, 'TOTAL.WEIGHT'), '45 lbs.');
+    expect(token(c, 'TOTAL.LOAD'), 'Medium');
+    expect(token(c, 'TOTAL.CAPACITY'), '100');
+    expect(token(c, 'WEIGHT.LIGHT'), '33');
+    expect(token(c, 'WEIGHT.MEDIUM'), '66');
+    expect(token(c, 'WEIGHT.HEAVY'), '100');
+    expect(token(c, 'WEIGHT.PUSHDRAG'), '500');
+    // A load the game mode does not name.
+    expect(token(c, 'WEIGHT.OFFGROUND'), '0');
+    expect(token(load(str: '14'), 'TOTAL.LOAD'), 'Light');
+  });
+}

@@ -66,6 +66,8 @@ import 'package:flutter_pcgen/src/gui2/facade/temp_bonus_facade_impl.dart';
 import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
 import 'package:flutter_pcgen/src/core/game_mode.dart' show ACType, ACControl, GameMode;
 import 'package:flutter_pcgen/src/core/system_collections.dart';
+import 'package:flutter_pcgen/src/core/settings_handler.dart';
+import 'package:flutter_pcgen/src/core/system/load_info.dart';
 
 /// Main implementation of CharacterFacade — the primary model object for an
 /// open character in the GUI. Wraps all character data and provides accessors
@@ -586,7 +588,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// The weight carried in the active set (Java TotalWeightFacet, FP-45
   /// review W1); without set lines, every gear item at its quantity.
   double getCarriedWeight() {
-    final w = EquipSets.carriedWeight(_data);
+    // FP-105: containers' constant / reduced weight, and the first worn
+    // clothing free unless the game mode's CLOTHINGENCUMBRANCE rule is on.
+    final w = EquipSets.carriedWeight(_data,
+        info: _itemWeightInfo, firstClothingFree: !checkRule('CLOTHINGENCUMBRANCE'));
     if (w != null) return w;
     var total = 0.0;
     for (final g in (_data['gear'] as List?) ?? const []) {
@@ -594,6 +599,155 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       total += ((g['weight'] as num?)?.toDouble() ?? 0) * ((g['qty'] as num?)?.toDouble() ?? 1);
     }
     return total;
+  }
+
+  // ---- Carried load, FP-105 (Java LoadFacet) ------------------------------
+
+  /// Java Globals.checkRule: false when the game mode's rules.lst does not
+  /// define [key]; else the setting, its default unless changed. (The port
+  /// keeps one setting per key for every game mode.)
+  bool checkRule(String key) {
+    dynamic gm;
+    try {
+      gm = SystemCollections.getGameModeNamed(getGameMode());
+    } catch (_) {}
+    if (gm == null) return SettingsHandler.getRuleCheck(key);
+    final d = (gm.ruleDefaults as Map<String, bool>)[key];
+    if (d == null) return false;
+    return SettingsHandler.hasRuleCheck(key) ? SettingsHandler.getRuleCheck(key) : d;
+  }
+
+  /// The data set's items by key and by name, lower-cased (FP-105).
+  Map<String, dynamic> _eqIndex = const {};
+  int _eqIndexFor = 0;
+
+  /// What the data says about an item line's weight (FP-105): its
+  /// CONTAINS's constant weight ('*') or weight reduction ("n%"), and
+  /// whether it is CLOTHING. A customized item is its base item's. Null
+  /// when the item is not in the data set.
+  ({bool constant, int reduce, bool clothing})? _itemWeightInfo(String value) {
+    final ds = _dataset;
+    if (ds == null) return null;
+    if (_eqIndexFor != identityHashCode(ds)) {
+      final idx = <String, dynamic>{};
+      for (final item in ((ds as dynamic).equipment as List? ?? const [])) {
+        if (item is! Equipment) continue;
+        idx.putIfAbsent(item.getKeyName().toLowerCase(), () => item);
+        idx.putIfAbsent(item.getDisplayName().toLowerCase(), () => item);
+      }
+      _eqIndex = idx;
+      _eqIndexFor = identityHashCode(ds);
+    }
+    final lv = value.toLowerCase();
+    Map? g;
+    for (final e in (_data['gear'] as List?) ?? const []) {
+      if (e is Map && (e['name'] as String? ?? '').toLowerCase() == lv) {
+        g = e;
+        break;
+      }
+    }
+    Equipment? item;
+    for (final k in [g?['dsKey'], g?['key'], g?['baseItem'], value]) {
+      if (k is String && k.isNotEmpty) item = _eqIndex[k.toLowerCase()] as Equipment?;
+      if (item != null) break;
+    }
+    if (item == null) return null;
+    var constant = false, reduce = 0;
+    final contains = item.getSafeListFor(ListKey.getConstant<String>('CONTAINS_LIST'));
+    if (contains.isNotEmpty) {
+      // Java ContainsToken: "*n" constant weight, "r%n" r per cent.
+      final w = contains.last.split('|').first.trim();
+      if (w.startsWith('*')) {
+        constant = true;
+      } else {
+        final p = w.indexOf('%');
+        if (p > 0) reduce = int.tryParse(w.substring(0, p)) ?? 0;
+      }
+    }
+    return (constant: constant, reduce: reduce, clothing: item.isType('CLOTHING'));
+  }
+
+  /// The game mode's load.lst (Java SettingsHandler.getGameAsProperty()
+  /// .getLoadInfo()); null when the game mode is not loaded.
+  LoadInfo? get _loadInfo {
+    try {
+      return SystemCollections.getGameModeNamed(getGameMode())?.loadInfo;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Java keeps these as Float: rounded so "1/3" of 300 is 100, not 99.
+  static double _f32(double v) => (Float32List(1)..[0] = v)[0];
+
+  /// The most the character can carry times [mult], as Java's
+  /// LoadFacet.getMaxLoad: the load.lst value for the LOADSCORE variable
+  /// (BONUS:VAR|LOADSCORE|STRSCORE in the stats), times the current size's
+  /// SIZEMULT plus BONUS:LOADMULT|TYPE=SIZE (the size lines' quadruped
+  /// legs), through the game mode's MODIFIER formula if it has one. 0
+  /// without the game mode's load.lst. Before, the sheet guessed it from
+  /// the STR modifier (STR x 3.33 / 6.67 / 10).
+  double getMaxLoad([double mult = 1.0]) {
+    final info = _loadInfo;
+    if (info == null) return 0;
+    final score = getVariable('LOADSCORE').toInt();
+    final value = info.getLoadScoreValue(score);
+    final sizeMult = info.sizeMultFor(getRaceSize()) + _bonusAcc.total('LOADMULT', 'TYPE=SIZE');
+    final f = info.getModifyFormula();
+    if (f != null && f.isNotEmpty) {
+      final formula = f.replaceAll(r'$$SCORE$$', (value * mult * sizeMult).toString());
+      try {
+        return FormulaEvaluator.evaluate(formula, _buildFormulaCtx()).toDouble().truncateToDouble();
+      } catch (_) {
+        return 0;
+      }
+    }
+    return _f32(value * mult * sizeMult);
+  }
+
+  /// Java CharacterDisplay.getLoadToken (WEIGHT.LIGHT and the like): the
+  /// max load times the load's multiplier, whole pounds; 0 for a load the
+  /// game mode does not name.
+  int loadLimit(String type) {
+    final m = _loadInfo?.getLoadMultiplier(type);
+    return m == null ? 0 : getMaxLoad(m).toInt();
+  }
+
+  /// The load the weight carried puts the character in, as Java's
+  /// LoadFacet.getLoadType: LIGHT, MEDIUM, HEAVY or OVERLOAD, by the
+  /// weight's share of the max load against the game mode's ENCUMBRANCE
+  /// multipliers; LIGHT when the "Apply Load Penalty to AC and Skills" rule
+  /// (SYS_LDPACSK) is off. As Java, nothing carried with a max load of 0 is
+  /// OVERLOAD (0/0). Before, always light.
+  String getLoadType() {
+    final info = _loadInfo;
+    if (info == null) return 'LIGHT';
+    final ratio = getCarriedWeight() / getMaxLoad();
+    if (!checkRule('SYS_LDPACSK')) return 'LIGHT';
+    for (final t in const ['LIGHT', 'MEDIUM', 'HEAVY']) {
+      final m = info.getLoadMultiplier(t);
+      if (m != null && ratio <= m) return t;
+    }
+    return 'OVERLOAD';
+  }
+
+  /// A weight in pounds in the game mode's unit set, as Java's
+  /// displayWeightInUnitSet (pattern "#.##"), with the unit ("98 lbs.") when
+  /// [unit] is set, as getWeightUnit.
+  String weightText(num lbs, {bool unit = false}) {
+    var factor = 1.0, u = 'lbs.';
+    try {
+      final us = SystemCollections.getGameModeNamed(getGameMode())?.getUnitSet();
+      if (us != null) {
+        factor = us.weightFactor;
+        u = us.weightUnit;
+      }
+    } catch (_) {}
+    final v = lbs * factor;
+    final n = v.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+    if (!unit) return n;
+    final shown = u == 'ftin' ? u : u.startsWith('~') ? u.substring(1) : ' $u';
+    return '$n$shown';
   }
 
   /// How many top-level equipment sets the character has.

@@ -139,7 +139,9 @@ class GameModeFileLoader extends PCGenTask {
     // Standard LST files
     _loadModeLstFile(gameMode, specDir, gameModeDir, 'statsandchecks.lst', StatsAndChecksLoader(gameMode.getModeContext()));
     _loadModeLstFile(gameMode, specDir, gameModeDir, 'sizeAdjustment.lst', SizeAdjustmentLoader(), required: false);
-    _loadModeLstFile(gameMode, specDir, gameModeDir, 'load.lst', LoadInfoLoader());
+    final loadLoader = LoadInfoLoader();
+    _loadModeLstFile(gameMode, specDir, gameModeDir, 'load.lst', loadLoader);
+    gameMode.loadInfo = loadLoader.info; // FP-105
     _loadModeLstFile(gameMode, specDir, gameModeDir, 'bio/biosettings.lst', BioSetLoader(BioSet()), required: false);
 
     // Point buy
@@ -162,7 +164,7 @@ class GameModeFileLoader extends PCGenTask {
       if (type == 'level') {
         xpTable = LevelLoader.parseLine(gameMode, line, i + 1, uri, xpTable);
       } else if (type == 'rules') {
-        _parseRuleCheckLine(line);
+        _parseRuleCheckLine(line, gameMode);
       }
     }
   }
@@ -171,7 +173,7 @@ class GameModeFileLoader extends PCGenTask {
   /// SettingsHandler unless the user has already overridden it.
   ///
   /// Format: NAME:displayName  VAR:key  DEFAULT:Yes/No  [EXCLUDE:key]  [DESC:...]
-  static void _parseRuleCheckLine(String line) {
+  static void _parseRuleCheckLine(String line, [GameMode? gameMode]) {
     String? varKey;
     bool? defaultOn;
     for (final tok in line.split('\t')) {
@@ -189,6 +191,7 @@ class GameModeFileLoader extends PCGenTask {
       }
     }
     if (varKey != null && defaultOn != null) {
+      gameMode?.ruleDefaults[varKey] = defaultOn; // FP-105
       // Only set if the user hasn't already configured this rule
       if (!SettingsHandler.hasRuleCheck(varKey)) {
         SettingsHandler.setRuleCheck(varKey, defaultOn);

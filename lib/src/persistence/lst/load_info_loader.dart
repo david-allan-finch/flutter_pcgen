@@ -4,6 +4,7 @@
 // Translation of pcgen.persistence.lst.LoadInfoLoader
 
 import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter_pcgen/src/core/system/load_info.dart';
 import 'package:flutter_pcgen/src/persistence/lst/lst_line_file_loader.dart';
 
 /// Loads encumbrance and carry capacity data from load.lst game mode files.
@@ -26,6 +27,19 @@ class LoadInfoLoader extends LstLineFileLoader {
   /// Encumbrance categories: name → {fraction, speedMod, skillPenalty}
   final Map<String, Map<String, String>> encumbranceCategories = {};
 
+  /// FP-105: the file as Java's LoadInfo (plugin.lsttokens.load), kept on
+  /// the game mode. Before, nothing read this loader's tables.
+  final LoadInfo info = LoadInfo();
+
+  /// Java EncumbranceToken: a decimal or one fraction ("2/3").
+  static double? _mult(String s) {
+    final d = s.indexOf('/');
+    if (d < 0) return double.tryParse(s);
+    if (d != s.lastIndexOf('/')) return null;
+    final a = double.tryParse(s.substring(0, d)), b = double.tryParse(s.substring(d + 1));
+    return a == null || b == null ? null : a / b;
+  }
+
   @override
   void parseLine(dynamic context, String lstLine, Uri sourceUri) {
     if (lstLine.isEmpty || lstLine.startsWith('#')) return;
@@ -44,6 +58,7 @@ class LoadInfoLoader extends LstLineFileLoader {
           final factor  = double.tryParse(rest.substring(pipe + 1).trim());
           if (sizeAbb.isNotEmpty && factor != null) {
             sizeMult[sizeAbb] = factor;
+            info.sizeMultByAbb[sizeAbb.toUpperCase()] = factor;
           }
         }
 
@@ -56,10 +71,20 @@ class LoadInfoLoader extends LstLineFileLoader {
           if (score != null && weight != null) {
             loadTable[score] = weight;
           }
+          final load = double.tryParse(rest.substring(pipe + 1).trim());
+          if (score != null && load != null) info.addLoadScoreValue(score, load);
         }
 
       case 'LOADMULT':
         loadMult = double.tryParse(rest) ?? loadMult;
+        info.setLoadScoreMultiplier(loadMult);
+
+      case 'LOADMULTSTEP':
+        final step = int.tryParse(rest);
+        if (step != null && step > 0) info.setLoadMultStep(step);
+
+      case 'MODIFIER':
+        info.setModifyFormula(rest);
 
       case 'ENCUMBRANCE':
         // ENCUMBRANCE:Light|1/3||0  — name|fractionOfMax|speedMod|skillPenalty
@@ -71,6 +96,14 @@ class LoadInfoLoader extends LstLineFileLoader {
             'speedMod':     parts.length > 2 ? parts[2].trim() : '',
             'skillPenalty': parts.length > 3 ? parts[3].trim() : '0',
           };
+          // Java: 2 or 4 parts; else the line is refused.
+          final m = parts.length > 1 ? _mult(parts[1].trim()) : null;
+          if (m != null && (parts.length == 2 || parts.length == 4)) {
+            final pen = parts.length == 4 ? int.tryParse(parts[3].trim()) : 0;
+            if (pen != null) {
+              info.addLoadMultiplier(name, m, parts.length == 4 ? parts[2] : '', pen);
+            }
+          }
         }
 
       default:

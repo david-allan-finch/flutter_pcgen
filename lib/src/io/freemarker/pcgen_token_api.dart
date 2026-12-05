@@ -441,8 +441,15 @@ class PcgenTokenContext extends FtlContext {
         final sub = parts.length > 1 ? parts[1].toUpperCase() : '';
         final gear = (_data('gear') as List? ?? []).whereType<Map>();
         if (sub == 'WEIGHT') {
-          // The active equipment set's weight (FP-45 review W1).
-          return _pc.getCarriedWeight().toStringAsFixed(1);
+          // The active equipment set's weight (FP-45 review W1), as Java's
+          // TotalToken.getWeightToken: "98 lbs." (FP-105; before "98.0").
+          return _pc.weightText(_pc.getCarriedWeight(), unit: true);
+        }
+        // FP-105, as Java's TotalToken: the max load, and the load carried.
+        if (sub == 'CAPACITY') return _pc.weightText(_pc.getMaxLoad());
+        if (sub == 'LOAD') {
+          final l = _pc.getLoadType();
+          return l[0] + l.substring(1).toLowerCase();
         }
         if (sub == 'VALUE') {
           double total = 0;
@@ -3335,12 +3342,12 @@ class PcgenTokenContext extends FtlContext {
   // ─── Biographical / misc tokens ───────────────────────────────────────────
 
   String _weightToken(List<String> parts) {
-    final sub = parts.length > 1 ? parts[1].toUpperCase() : '';
-    // Encumbrance limits: approximate from STR score (d20 table: STR×3.33/6.67/10 lbs)
-    final strScore = _pc.getStatModByAbb('STR') * 2 + 10;
-    if (sub == 'LIGHT')  return (strScore * 3.33).floor().toString();
-    if (sub == 'MEDIUM') return (strScore * 6.67).floor().toString();
-    if (sub == 'HEAVY')  return (strScore * 10).toString();
+    // WEIGHT.<load> (LIGHT, MEDIUM, HEAVY, OVERHEAD, OFFGROUND, PUSHDRAG),
+    // as Java's WeightToken: the max load times that load's multiplier, in
+    // whole pounds (FP-105). Before, guessed from the STR modifier.
+    if (parts.length > 1 && parts[1].toUpperCase() != 'NOUNIT') {
+      return _pc.weightText(_pc.loadLimit(parts.last));
+    }
     return _pc.getWeight().toString();
   }
 
