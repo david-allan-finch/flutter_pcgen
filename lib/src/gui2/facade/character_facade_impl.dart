@@ -1079,12 +1079,23 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// class level, a cost above 0 (an exclusive skill that is not a class
   /// skill cannot be bought) and enough points: Java compares the class's
   /// pool with the cost; the port has one pool for the ranks bought in the
-  /// app, so it compares the points left. Lowering is always allowed down to
-  /// 0. Before, a rank was bought with 1 point left at cost 2 (-1 left).
+  /// app, so it compares the points left. Lowering is refused as Java's
+  /// investSkillPoints when no level can take the points back
+  /// ([_skillLedger], review N5). Before, a rank was bought with 1 point
+  /// left at cost 2 (-1 left).
   String? rankChangeRefusal(String skill, int newRanks) {
     final now = getSkillRanks(skill);
     if (newRanks < 0) return 'Cannot lower rank below 0';
-    if (newRanks <= now) return null;
+    if (newRanks == now) return null;
+    if (newRanks < now) {
+      // FP-91 review N5: Java's investSkillPoints, when no level whose class
+      // has ranks in the skill has spent points to take them back.
+      final before = _skillLedger().refused.contains(skill);
+      if (!before && _skillLedger(skill: skill, rank: newRanks.toDouble()).refused.contains(skill)) {
+        return 'No ranks in $skill remain that were bought with skill points.';
+      }
+      return null;
+    }
     final levels = _data['classLevels'];
     if (levels is! List || levels.isEmpty) {
       return 'You must be at least level one before you can purchase skills.';
@@ -1484,41 +1495,124 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// FP-91: each level's skill points left (Java PCLevelInfo
   /// getSkillPointsRemaining), in level order: a level read from the file
   /// starts from its SKILLSREMAINING, one added in the app from the points
-  /// it gives. The points spent in the app come off as Java's Skills tab
-  /// spends them: from the first level with points left onward (it buys at
-  /// the selected level and selects the next one with points), any over
-  /// from the last level; points given back go to [skillBuyClass]'s level.
-  /// The save writes these as SKILLSREMAINING, and the sheet's pool of a
+  /// it gives. The ranks bought and given back in the app move them as
+  /// Java's Skills tab does ([_skillLedger]). The save writes these as SKILLSREMAINING, and the sheet's pool of a
   /// class (SKILLPOINTS.UNUSED.n) is its levels' sum, so the two agree; the
   /// save's SKILLPOOL moves with them. Before, the save took the points from
   /// the last levels and the sheet's pools from the last level's class.
-  List<int> skillRemainingByLevel() {
+  List<int> skillRemainingByLevel() => _skillLedger().left;
+
+  /// FP-91 review F1: each level's points left after the rank changes made
+  /// in the app, the class whose level pays for each skill's ranks bought in
+  /// the app (N1), and the skills whose lowered ranks found no level to go
+  /// back to (N5). With [skill] and [rank], as if [skill] had [rank] ranks.
+  ///
+  /// As Java's Skills tab (CharacterLevelsFacadeImpl), whose selected level
+  /// is the first with points left as read (else the last) and stays there:
+  /// - Per skill, the ranks taken off the read CLASSBOUGHT groups (the last
+  ///   groups first, as [skillGroupsNow]) give their points back, point by
+  ///   point, to a level whose class has ranks in the skill and that has
+  ///   spent points (left below its SKILLSGAINED), so never above its gain:
+  ///   the selected level, else the first such level of the selected
+  ///   level's class, else the first such level of any class
+  ///   (findNextLevelForSkill, scanForLevelToRefundSkill). With none, Java
+  ///   refuses ("No ranks in x remain that were bought with skill points");
+  ///   points the file still lost that way go to the last level.
+  /// - Then per skill, the ranks above the read groups are bought from the
+  ///   selected level onward, then from the first level with points, any
+  ///   still owed off the last level; the class of the first level that
+  ///   pays names the new CLASSBOUGHT group.
+  /// Buys and refunds are not netted: a rank bought and another given back
+  /// move two levels. Before, the net points spent came off the first
+  /// levels with points, and a refund went to the first level with points.
+  ({List<int> left, Map<String, String> buyClass, Set<String> refused}) _skillLedger(
+      {String? skill, double? rank}) {
+    final left = <int>[], gained = <int>[], cls = <String>[];
+    final buyClass = <String, String>{};
+    final refused = <String>{};
     final levels = _data['classLevels'];
-    final out = <int>[];
-    if (levels is! List) return out;
-    var n = 0;
-    final classLevel = <String, int>{};
-    for (final l in levels) {
-      if (l is! Map) continue;
-      n++;
-      final key = l['classKey']?.toString() ?? '';
-      final k = classLevel[key] = (classLevel[key] ?? 0) + 1;
-      out.add(levelRead(l) ? ((l['skillsRemaining'] as num?)?.toInt() ?? 0) : skillPointsForNewLevel(key, n, k));
+    if (levels is List) {
+      var n = 0;
+      final classLevel = <String, int>{};
+      for (final l in levels) {
+        if (l is! Map) continue;
+        n++;
+        final key = l['classKey']?.toString() ?? '';
+        final k = classLevel[key] = (classLevel[key] ?? 0) + 1;
+        final fresh = skillPointsForNewLevel(key, n, k);
+        final read = levelRead(l);
+        final g = l['skillsGained'];
+        left.add(read ? ((l['skillsRemaining'] as num?)?.toInt() ?? 0) : fresh);
+        gained.add(read && g is num ? g.toInt() : fresh);
+        cls.add(key);
+      }
     }
-    if (out.isEmpty) return out;
-    var spent = getSkillPointsSpent() - getSkillPointsSpentAsRead();
-    if (spent < 0) {
-      final i = out.indexWhere((p) => p > 0);
-      out[i < 0 ? out.length - 1 : i] -= spent;
-      return out;
+    if (left.isEmpty) return (left: left, buyClass: buyClass, refused: refused);
+    final last = left.length - 1;
+    final firstLeft = left.indexWhere((p) => p > 0);
+    final sel = firstLeft < 0 ? last : firstLeft;
+    final ranks = Map<String, dynamic>.of(
+        ((_data['skillRanks'] as Map?) ?? const {}).map((k, v) => MapEntry(k.toString(), v)));
+    if (skill != null) ranks[skill] = rank ?? 0;
+    final groups = (_data['skillClassGroups'] as Map?) ?? const {};
+    final names = <String>{for (final k in groups.keys) k.toString(), ...ranks.keys};
+    final buys = <String, int>{};
+    for (final s in names) {
+      final now = (ranks[s] as num?)?.toDouble() ?? 0;
+      final raws = groups[s] as List? ?? const [];
+      final has = <String>{};
+      var keep = now < 0 ? 0.0 : now, read = 0.0, back = 0.0, removed = 0.0;
+      for (final raw in raws) {
+        final g = _groupRanksAndCost([raw]);
+        if (g.ranks <= 0) continue;
+        read += g.ranks;
+        has.add(RegExp(r'CLASS:([^|\]]*)').firstMatch(raw.toString())?.group(1) ?? '');
+        final kept = keep >= g.ranks ? g.ranks : keep;
+        keep -= kept;
+        removed += g.ranks - kept;
+        back += (g.ranks - kept) * g.cost / g.ranks;
+      }
+      if (now > read) buys[s] = ((now - read) * skillCostFor(s).cost).round();
+      if (removed <= 0) continue;
+      bool spentAt(int i) => has.contains(cls[i]) && left[i] < gained[i];
+      var pts = back.round();
+      if (pts == 0 && !List.generate(left.length, spentAt).contains(true)) refused.add(s);
+      while (pts > 0) {
+        var i = spentAt(sel) ? sel : -1;
+        if (i < 0) {
+          for (var j = 0; j < left.length; j++) {
+            if (cls[j] == cls[sel] && spentAt(j)) { i = j; break; }
+          }
+        }
+        if (i < 0) {
+          for (var j = 0; j < left.length; j++) {
+            if (spentAt(j)) { i = j; break; }
+          }
+        }
+        if (i < 0) {
+          refused.add(s);
+          left[last] += pts;
+          break;
+        }
+        left[i]++;
+        pts--;
+      }
     }
-    for (var i = 0; i < out.length && spent > 0; i++) {
-      final take = out[i] <= 0 ? 0 : (out[i] < spent ? out[i] : spent);
-      out[i] -= take;
-      spent -= take;
+    for (final e in buys.entries) {
+      var owed = e.value;
+      int? payer;
+      for (final i in [for (var j = sel; j < left.length; j++) j, for (var j = 0; j < sel; j++) j]) {
+        if (owed <= 0) break;
+        if (left[i] <= 0) continue;
+        payer ??= i;
+        final take = left[i] < owed ? left[i] : owed;
+        left[i] -= take;
+        owed -= take;
+      }
+      left[last] -= owed;
+      buyClass[e.key] = cls[payer ?? sel];
     }
-    out[out.length - 1] -= spent;
-    return out;
+    return (left: left, buyClass: buyClass, refused: refused);
   }
 
   /// FP-91 (FP-84 review R1): the class whose level the ranks bought in the
@@ -1527,8 +1621,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// level (CharacterLevelsFacadeImpl.findNextLevelForSkill), so its
   /// CLASSBOUGHT group names that level's class and its pool pays. Before,
   /// the class the skill was first bought with (or the first class).
-  /// The port does not move the selection as points are spent: every rank
-  /// bought in the app goes to this one level.
+  /// The levels that pay, and so a new group's class, are [_skillLedger]'s
+  /// (review N1); this is the fallback for a skill it has no buy for.
   String skillBuyClass() {
     final levels = _data['classLevels'];
     if (levels is! List) return '';
@@ -1938,7 +2032,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
     }
     if (left > 0) {
-      final cls = skillBuyClass();
+      // FP-91 review N1: the class of the level that pays.
+      final cls = _skillLedger().buyClass[skill] ?? skillBuyClass();
       final c = skillCostFor(skill);
       out.add('CLASSBOUGHT:[CLASS:$cls|RANKS:${left.toStringAsFixed(1)}'
           '|COST:${c.cost}|CLASSSKILL:${c.classSkill ? 'Y' : 'N'}]');

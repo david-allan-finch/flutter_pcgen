@@ -322,6 +322,81 @@ void main() {
     expect(t.pcstring('SKILLPOINTS.UNUSED.1'), '4');
   });
 
+  // FP-91 review F1: a Fighter 1 / Rogue 2 read from a file. Fighter's 8
+  // points went on Climb and Swim; Rogue's on Listen and Spot.
+  CharacterFacadeImpl multi(List<int> left, {int fighterGained = 8}) => PCGCharacterIO.read([
+        for (final l in _pcg)
+          if (!l.startsWith('CLASS') && !l.startsWith('SKILL:')) l,
+        'CLASS:Fighter|LEVEL:1',
+        'CLASS:Rogue|LEVEL:2',
+        'CLASSABILITIESLEVEL:Fighter=1|HITPOINTS:10|SKILLSGAINED:$fighterGained|SKILLSREMAINING:${left[0]}',
+        'CLASSABILITIESLEVEL:Rogue=1|HITPOINTS:4|SKILLSGAINED:9|SKILLSREMAINING:${left[1]}',
+        'CLASSABILITIESLEVEL:Rogue=2|HITPOINTS:4|SKILLSGAINED:9|SKILLSREMAINING:${left[2]}',
+        'SKILL:Climb|OUTPUTORDER:1|CLASSBOUGHT:[CLASS:Fighter|RANKS:4.0|COST:1|CLASSSKILL:Y]',
+        'SKILL:Swim|OUTPUTORDER:2|CLASSBOUGHT:[CLASS:Fighter|RANKS:4.0|COST:1|CLASSSKILL:Y]',
+        'SKILL:Listen|OUTPUTORDER:3|CLASSBOUGHT:[CLASS:Rogue|RANKS:8.0|COST:1|CLASSSKILL:Y]',
+        'SKILL:Spot|OUTPUTORDER:4|CLASSBOUGHT:[CLASS:Rogue|RANKS:8.0|COST:1|CLASSSKILL:Y]',
+      ].join('\n'), dataset: ds)
+        ..restoreFromDataset(ds);
+  List<String> savedLeft(CharacterFacadeImpl c) => [
+        for (final l in PCGCharacterIO.write(c).split(RegExp(r'\r?\n')))
+          if (l.startsWith('CLASSABILITIESLEVEL:')) RegExp(r'SKILLSREMAINING:(-?\d+)').firstMatch(l)!.group(1)!,
+      ];
+
+  test('FP-91 review F1: a rank given back goes to a level of the class that bought it, as Java', () {
+    // Java's tab selects level 3 (the first with points), whose class
+    // (Rogue) has no Climb ranks, so the point goes to Fighter 1, which
+    // spent points on Climb. Before: to level 3 (0, 0, 3).
+    final c = multi([0, 0, 2])..setSkillRanks('Climb', 3);
+    expect(c.skillRemainingByLevel(), [1, 0, 2]);
+    expect(savedLeft(c), ['1', '0', '2']);
+    final t = PcgenTokenContext(c, ds);
+    expect(t.pcstring('SKILLPOINTS.UNUSED.0'), '1'); // Fighter
+    expect(t.pcstring('SKILLPOINTS.UNUSED.1'), '2'); // Rogue
+    // The selected level first, when its class bought the skill and it
+    // spent points: Listen goes back to level 3 (Rogue 2), not Rogue 1.
+    expect((multi([0, 0, 2])..setSkillRanks('Listen', 7)).skillRemainingByLevel(), [0, 0, 3]);
+    // Nothing left anywhere: still Fighter 1 (before: the last level).
+    expect((multi([0, 0, 0])..setSkillRanks('Climb', 3)).skillRemainingByLevel(), [1, 0, 0]);
+    // A refund never puts a level above its SKILLSGAINED: Fighter 1 has
+    // room for 1, the second point goes to no Fighter level, so it is
+    // refused (N5) and the file's point goes to the last level.
+    final full = multi([0, 0, 2], fighterGained: 1)..setSkillRanks('Climb', 2);
+    expect(full.skillRemainingByLevel(), [1, 0, 3]);
+  });
+
+  test('FP-91 review F1: a rank bought and one given back are not netted', () {
+    // Listen +1 is bought at the selected level 3 (Rogue), Climb -1 goes
+    // back to Fighter 1. Before, the two cancelled and nothing moved.
+    final c = multi([0, 0, 2])
+      ..setSkillRanks('Listen', 9)
+      ..setSkillRanks('Climb', 3);
+    expect(c.skillRemainingByLevel(), [1, 0, 1]);
+    expect(savedLeft(c), ['1', '0', '1']);
+  });
+
+  test('FP-91 review N1: a new CLASSBOUGHT group names the class of the level that pays', () {
+    // Fighter 1 has 1 left, level 3 (Rogue) 2. Climb +1 takes Fighter's
+    // point; Listen +1 is then paid by the next level with points, Rogue's.
+    // Before, both groups named Fighter (the first class with points read).
+    final c = multi([1, 0, 2])
+      ..setSkillRanks('Climb', 5)
+      ..setSkillRanks('Listen', 9);
+    expect(c.skillRemainingByLevel(), [0, 0, 1]);
+    final out = PCGCharacterIO.write(c).split(RegExp(r'\r?\n'));
+    expect(out.firstWhere((l) => l.startsWith('SKILL:Climb|')), contains('CLASSBOUGHT:[CLASS:Fighter|RANKS:1.0|'));
+    expect(out.firstWhere((l) => l.startsWith('SKILL:Listen|')), contains('CLASSBOUGHT:[CLASS:Rogue|RANKS:1.0|'));
+  });
+
+  test("FP-91 review N5: lowering a rank no level can take back is refused, with Java's message", () {
+    // Fighter 1 spent none of its 8 (the file's Climb ranks cost nothing
+    // there), and no Rogue level has Climb ranks.
+    final c = multi([8, 0, 2]);
+    expect(c.rankChangeRefusal('Climb', 3), 'No ranks in Climb remain that were bought with skill points.');
+    expect(c.rankChangeRefusal('Listen', 7), isNull);
+    expect(multi([0, 0, 2]).rankChangeRefusal('Climb', 3), isNull);
+  });
+
   test("FP-91: the sheet's SKILLPOINTS block as Java's SkillpointsToken", () {
     final t = PcgenTokenContext(load(), ds);
     // Used: Listen 4 + 3 at 1, Spot 2 at 2, Tumble 2 at 1. Unused: the
