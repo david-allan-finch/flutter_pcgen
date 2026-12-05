@@ -2173,6 +2173,10 @@ class PcgenTokenContext extends FtlContext {
       final classLevels = _data('classLevels') as List? ?? [];
       final counts = <String, int>{};
       final order  = <String>[];
+      // FP-129: first the classes a saved ADD:SPELLCASTER added at level 0
+      // (Java's class list has them, the race's before the classes).
+      final zero = _pc.spellcasterZeroLevelClasses;
+      order.addAll(zero);
       for (final l in classLevels) {
         if (l is Map) {
           final k = l['classKey'] as String? ?? '';
@@ -2196,7 +2200,7 @@ class PcgenTokenContext extends FtlContext {
           // Before, the class level was added to getCasterLevel, which with
           // BONUS:CASTERLEVEL|Wizard|CL already held it (twice).
           final ownLevel = counts[key] ?? 0;
-          if (ownLevel <= 0) break;
+          if (ownLevel <= 0 && !zero.contains(key)) break;
           final effLevel = _pc.getCasterLevel(key);
           final stat = (cls as dynamic).getSpellStat() as String? ?? 'INT';
           final type = (cls as dynamic).getSpellType() as String? ?? '';
