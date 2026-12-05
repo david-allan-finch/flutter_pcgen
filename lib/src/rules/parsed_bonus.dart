@@ -991,6 +991,50 @@ class ParsedBonus {
     this.prereqs = const [],
   });
 
+  /// FP-126: the categories whose `TYPE=x` targets Java stores as `TYPE.x`
+  /// (every '=' made '.'): each MultiTagBonusObj token (MultiTagBonusObj.
+  /// parseToken) and the BonusObj tokens that do it themselves (CasterLevel,
+  /// Concentration, ItemCapacity, ItemCost, ItemWeight, MoveAdd, MoveMult,
+  /// PCLevel, PostMoveAdd, Skill, SkillRank). The others (VAR, STAT, SAVE,
+  /// DC, ...) keep the target as written.
+  static const Set<String> typeDotCategories = {
+    'COMBAT', 'DOMAIN', 'EQM', 'EQMARMOR', 'EQMWEAPON', 'HD', 'HP', 'LANG',
+    'LANGUAGES', 'LOADMULT', 'MINCLASSSKILLPOINTS', 'MISC', 'MODSKILLPOINTS',
+    'MONNONSKILLHD', 'MONSKILLPTS', 'POSTRANGEADD', 'RANGEADD', 'RANGEMULT',
+    'SIZEMOD', 'SKILLPOINTS', 'SLOTS', 'SPELL', 'VISION', 'WEAPON',
+    'WIELDCATEGORY',
+    'CASTERLEVEL', 'CONCENTRATION', 'ITEMCAPACITY', 'ITEMCOST', 'ITEMWEIGHT',
+    'MOVEADD', 'MOVEMULT', 'PCLEVEL', 'POSTMOVEADD', 'SKILL', 'SKILLRANK',
+  };
+
+  /// FP-126: [target] of a [category] bonus as Java stores it (the
+  /// lookups ask for that form: SKILL|TYPE.Craft, SKILLRANK|TYPE.x,
+  /// PCLEVEL|TYPE.Arcane, ...). Before, `TYPE=x` was kept as written and
+  /// never found: the hill dwarf's BONUS:SKILL|TYPE=Craft... As Java:
+  /// - a `TYPE=` target in [typeDotCategories] and WEAPONPROF=x (a MultiTag
+  ///   token);
+  /// - SKILL's `STAT=` too (Skill.parseToken);
+  /// - SKILLPOOL's targets starting CLASS or LEVEL (SkillPool.parseToken);
+  /// - not LOADMULT's own tags TYPE.SIZE and TYPE=SIZE (MultiTagBonusObj
+  ///   keeps a tag as the tag).
+  /// Java (Bonus.newBonus) upper-cases the target first, except for SKILL
+  /// (Skill.requiresRealCaseTarget), so Pathfinder's LOADMULT|TYPE=Size is
+  /// the tag, and SKILL's `TYPE=` must be written in capitals. The
+  /// accumulator's keys are upper case anyway.
+  static String javaTarget(String category, String target) {
+    final t = category == 'SKILL' ? target : target.toUpperCase();
+    if (category == 'LOADMULT' && (t == 'TYPE.SIZE' || t == 'TYPE=SIZE')) return target;
+    if (typeDotCategories.contains(category) || category.startsWith('WEAPONPROF=')) {
+      if (t.startsWith('TYPE=') || (category == 'SKILL' && t.startsWith('STAT='))) {
+        return target.replaceAll('=', '.');
+      }
+    }
+    if (category == 'SKILLPOOL' && (t.startsWith('CLASS') || t.startsWith('LEVEL'))) {
+      return target.replaceAll('=', '.');
+    }
+    return target;
+  }
+
   /// Parse a BONUS: token value (everything after 'BONUS:').
   ///
   /// Format: category|targets|formula[|TYPE=bonusType][|PRExxx:...]
@@ -1011,7 +1055,9 @@ class ParsedBonus {
     if (parts.length < baseOffset + 3) return null;
 
     final category = parts[baseOffset].trim().toUpperCase();
-    final targets  = parts[baseOffset + 1].split(',').map((s) => s.trim()).toList();
+    final targets  = [
+      for (final s in parts[baseOffset + 1].split(',')) javaTarget(category, s.trim()),
+    ];
     final formula  = parts[baseOffset + 2].trim();
 
     String bonusType = '';
