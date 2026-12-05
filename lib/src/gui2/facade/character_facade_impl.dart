@@ -34,6 +34,7 @@ import 'package:flutter_pcgen/src/core/pc_stat.dart';
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/io/entity_encoder.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
+import 'package:flutter_pcgen/src/core/weapon_prof.dart';
 import 'package:flutter_pcgen/src/core/pc_template.dart';
 import 'package:flutter_pcgen/src/core/race.dart';
 import 'package:flutter_pcgen/src/core/sub_class.dart';
@@ -4088,48 +4089,53 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   /// Natural attacks from race (name:count:damage strings).
   /// All weapon proficiencies the character has from all sources.
+  /// FP-85: as Java's WeaponProfModelFacet: AUTO:WEAPONPROF grants from the
+  /// race, the classes and their level lines, the selected abilities and
+  /// every ability they grant (a class's "Weapon and Armor Proficiency"
+  /// grants Internal abilities by TYPE=, which hold AUTO:WEAPONPROF|TYPE=
+  /// Martial). TYPE=a.b gives every weapon proficiency of those types, ALL
+  /// every one, %LIST the granting ability's choices; names as the data's
+  /// WEAPONPROF lines. Before, TYPE= and %LIST were dropped and the level
+  /// lines' abilities not walked, so "all martial" gave nothing.
   Set<String> getWeaponProficiencies() {
     final profs = <String>{};
     try {
-      // Race AUTO_WEAPONPROF
-      final race = _raceRef.get();
-      if (race != null) {
-        _collectChainWeaponProfs(race, _dataset, profs, {});
-      }
-      // Classes AUTO_WEAPONPROF via PROFICIENCY token
       final dataset = _dataset;
+      final grants = _autoProfGrants('AUTO_WEAPONPROF');
+      final all = dataset is DataSet ? dataset.weaponProfs : const <WeaponProf>[];
+      String nameOf(String key) {
+        for (final w in all) {
+          if (w.getKeyName().toLowerCase() == key.toLowerCase()) return w.getDisplayName();
+        }
+        return key;
+      }
+
+      for (final g in grants) {
+        final u = g.toUpperCase();
+        if (u == 'ALL') {
+          profs.addAll(all.map((w) => w.getDisplayName()));
+        } else if (u.startsWith('TYPE=') || u.startsWith('TYPE.')) {
+          profs.addAll(_ofTypes(all, g.substring(5)).map((w) => w.getDisplayName()));
+        } else if (u == 'DEITYWEAPONS') {
+          // the deity's weapons, below
+        } else {
+          profs.add(nameOf(g));
+        }
+      }
       if (dataset != null) {
+        // PROFICIENCY:WEAPON|Simple etc stored in targetArea
         final classLevels = _data['classLevels'] as List? ?? [];
         final usedKeys = <String>{};
         for (final l in classLevels) {
           if (l is! Map) continue;
           final key = l['classKey'] as String? ?? '';
           if (!usedKeys.add(key)) continue;
-          final classes = (dataset as dynamic).classes as List? ?? [];
-          for (final cls in classes) {
+          for (final cls in (dataset as dynamic).classes as List? ?? []) {
             if ((cls as dynamic).getKeyName() != key) continue;
-            _collectChainWeaponProfs(cls, dataset, profs, {});
-            // FP-40: a level line's AUTO:WEAPONPROF, from that level.
-            if (cls is PCClass) {
-              final lvl = classLevels.where((x) => x is Map && x['classKey'] == key).length;
-              for (final l in cls.levelsUpTo(lvl)) {
-                profs.addAll(l.getSafeListFor(ListKey.getConstant<String>('AUTO_WEAPONPROF')));
-              }
-            }
-            // PROFICIENCY:WEAPON|Simple etc stored in targetArea
             try {
               final p = (cls as dynamic).getString(StringKey.targetArea) as String?;
               if (p != null && p.isNotEmpty) profs.add(p);
             } catch (_) {}
-          }
-        }
-        // Selected abilities (Weapon Proficiency feats)
-        final selectedAbilities = _data['selectedAbilities'] as Map? ?? {};
-        for (final e in selectedAbilities.entries) {
-          if (e.value is! List || dataset is! DataSet) continue;
-          for (final stored in e.value as List) {
-            final ab = dataset.findSelectedAbility(e.key as String, stored.toString());
-            if (ab != null) _collectChainWeaponProfs(ab, dataset, profs, {});
           }
         }
       }
@@ -4143,21 +4149,120 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return profs;
   }
 
-  void _collectChainWeaponProfs(
-      dynamic obj, dynamic dataset, Set<String> out, Set<String> seen) {
-    if (obj == null) return;
+  /// FP-85: the armour proficiencies granted (AUTO:ARMORPROF): names of
+  /// ARMORPROF lines, and `ARMORTYPE=x` for every armour of type x, as Java's
+  /// ArmorProfProvider.
+  Set<String> getArmorProficiencies() => _autoProfGrants('AUTO_ARMORPROF');
+
+  /// FP-85: the shield proficiencies granted (AUTO:SHIELDPROF), as
+  /// [getArmorProficiencies] with `SHIELDTYPE=x`.
+  Set<String> getShieldProficiencies() => _autoProfGrants('AUTO_SHIELDPROF');
+
+  /// FP-85: whether the character is proficient with armour or a shield
+  /// [eq], as Java's ArmorProfProvider / ShieldProfProvider: its
+  /// PROFICIENCY (the item's key when it names none) is granted by name, or
+  /// one granted ARMORTYPE= / SHIELDTYPE= types are all the item's types.
+  bool isProficientWithArmorOrShield(CDOMObject eq) {
+    final shield = eq.getSafeListFor(ListKey.getConstant<String>('TYPE'))
+        .any((t) => t.toString().toUpperCase() == 'SHIELD');
+    final grants = shield ? getShieldProficiencies() : getArmorProficiencies();
+    final typePrefix = shield ? 'SHIELDTYPE=' : 'ARMORTYPE=';
+    // PROFICIENCY:ARMOR|x / SHIELD|x is kept as targetArea (generic loader).
+    var prof = eq.getString(StringKey.targetArea) ?? '';
+    if (prof.isEmpty) prof = eq.getKeyName();
+    final types = {
+      for (final t in eq.getSafeListFor(ListKey.getConstant<String>('TYPE'))) t.toString().toUpperCase(),
+    };
+    for (final g in grants) {
+      final u = g.toUpperCase();
+      if (u == 'ALL') return true;
+      if (u.startsWith(typePrefix)) {
+        if (u.substring(typePrefix.length).split('.').every(types.contains)) return true;
+      } else if (u == prof.toUpperCase()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// FP-85: the `AUTO:<kind>PROF` entries ([listKey]) granted from the race,
+  /// the classes, their level lines up to the level held, the selected
+  /// abilities and every ability those grant (Java's ability grants on a
+  /// level line included). %LIST is the granting selection's choices.
+  Set<String> _autoProfGrants(String listKey) {
+    final out = <String>{};
+    final dataset = _dataset;
+    final seen = <String>{};
+    void walk(dynamic obj, List<String> choices) {
+      if (obj == null) return;
+      try {
+        final wp = (obj as dynamic).getSafeListFor(ListKey.getConstant<String>(listKey)) as List?;
+        for (final p in wp ?? const []) {
+          if (p is! String) continue;
+          if (p.toUpperCase() == '%LIST') {
+            out.addAll(choices);
+          } else {
+            out.add(p);
+          }
+        }
+      } catch (_) {}
+      try {
+        if (dataset is DataSet) {
+          for (final ability in _grantedAbilities(obj, dataset, seen)) {
+            walk(ability, const []);
+          }
+        }
+      } catch (_) {}
+    }
+
     try {
-      final wp = (obj as dynamic)
-          .getSafeListFor(ListKey.getConstant<String>('AUTO_WEAPONPROF')) as List?;
-      if (wp != null) for (final p in wp) { if (p is String) out.add(p); }
-    } catch (_) {}
-    try {
-      if (dataset is DataSet) {
-        for (final ability in _grantedAbilities(obj, dataset, seen)) {
-          _collectChainWeaponProfs(ability, dataset, out, seen);
+      walk(_raceRef.get(), const []);
+      if (dataset != null) {
+        final classLevels = _data['classLevels'] as List? ?? [];
+        final usedKeys = <String>{};
+        for (final l in classLevels) {
+          if (l is! Map) continue;
+          final key = l['classKey'] as String? ?? '';
+          if (!usedKeys.add(key)) continue;
+          for (final cls in (dataset as dynamic).classes as List? ?? []) {
+            if ((cls as dynamic).getKeyName() != key) continue;
+            walk(cls, const []);
+            if (cls is PCClass) {
+              final lvl = classLevels.where((x) => x is Map && x['classKey'] == key).length;
+              for (final cl in cls.levelsUpTo(lvl)) {
+                walk(cl, const []);
+              }
+            }
+          }
+        }
+        final selectedAbilities = _data['selectedAbilities'] as Map? ?? {};
+        for (final e in selectedAbilities.entries) {
+          if (e.value is! List || dataset is! DataSet) continue;
+          for (final stored in e.value as List) {
+            final st = stored.toString();
+            final ab = dataset.findSelectedAbility(e.key as String, st);
+            final bar = st.indexOf('|');
+            final choices = bar < 0
+                ? const <String>[]
+                : [for (final c in st.substring(bar + 1).split(',')) if (c.trim().isNotEmpty) c.trim()];
+            if (ab != null) walk(ab, choices);
+          }
         }
       }
     } catch (_) {}
+    return out;
+  }
+
+  /// FP-85: the proficiencies in [all] that have every type in [types]
+  /// (dot-separated), as Java's TYPE= reference.
+  static Iterable<CDOMObject> _ofTypes(List<CDOMObject> all, String types) {
+    final want = [for (final t in types.split('.')) if (t.isNotEmpty) t.toUpperCase()];
+    return all.where((w) {
+      final have = {
+        for (final t in w.getSafeListFor(ListKey.getConstant<String>('TYPE'))) t.toString().toUpperCase(),
+      };
+      return want.isNotEmpty && want.every(have.contains);
+    });
   }
 
   /// Whether the character is proficient with [weaponTypes] (TYPE list from the item).
