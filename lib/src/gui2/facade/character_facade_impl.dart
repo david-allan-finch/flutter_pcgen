@@ -755,8 +755,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   int getFortSave() {
     final acc = _bonusAcc;
     // totalIntWithAll already includes the SAVE|ALL bucket — don't add it again.
+    // FP-87: Java's getTotalCheck, the base plus SAVE|Fortitude (SAVE|ALL once;
+    // it was added to the BASE term as well, so twice).
     final base = acc.totalIntWithAll('SAVE', 'Fortitude') +
-                 acc.totalIntWithAll('SAVE', 'BASE.FORTITUDE') +
+                 acc.totalInt('SAVE', 'BASE.FORTITUDE') + acc.totalInt('SAVE', 'BASE.ALL') +
                  acc.totalIntWithAll('CHECKS', 'Fortitude');
     // FP-65 D1: the stat is the check line's own BONUS:SAVE|Fortitude|CON.
     if (base == 0) return (_data['fortSave'] as num?)?.toInt() ?? 0;
@@ -766,8 +768,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   @override
   int getRefSave() {
     final acc = _bonusAcc;
+    // FP-87: Java's getTotalCheck, the base plus SAVE|Reflex (SAVE|ALL once;
+    // it was added to the BASE term as well, so twice).
     final base = acc.totalIntWithAll('SAVE', 'Reflex') +
-                 acc.totalIntWithAll('SAVE', 'BASE.REFLEX') +
+                 acc.totalInt('SAVE', 'BASE.REFLEX') + acc.totalInt('SAVE', 'BASE.ALL') +
                  acc.totalIntWithAll('CHECKS', 'Reflex');
     // FP-65 D1: the stat is the check line's own BONUS:SAVE|Reflex|DEX.
     if (base == 0) return (_data['refSave'] as num?)?.toInt() ?? 0;
@@ -777,8 +781,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   @override
   int getWillSave() {
     final acc = _bonusAcc;
+    // FP-87: Java's getTotalCheck, the base plus SAVE|Will (SAVE|ALL once;
+    // it was added to the BASE term as well, so twice).
     final base = acc.totalIntWithAll('SAVE', 'Will') +
-                 acc.totalIntWithAll('SAVE', 'BASE.WILL') +
+                 acc.totalInt('SAVE', 'BASE.WILL') + acc.totalInt('SAVE', 'BASE.ALL') +
                  acc.totalIntWithAll('CHECKS', 'Will');
     // FP-65 D1: the stat is the check line's own BONUS:SAVE|Will|WIS.
     if (base == 0) return (_data['willSave'] as num?)?.toInt() ?? 0;
@@ -1300,6 +1306,56 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   /// Miscellaneous stat bonus (magic items, temp bonuses — not base score).
   int getStatMiscBonus(String abb) => _bonusAcc.totalIntWithAll('STAT', abb.toUpperCase());
+
+  BonusAccumulator _saveEquipAcc = BonusAccumulator();
+  BonusAccumulator _saveCheckAcc = BonusAccumulator();
+  BonusAccumulator _featAcc = BonusAccumulator();
+  BonusAccumulator _templateAcc = BonusAccumulator();
+
+  /// FP-87 W3: the FEAT abilities' BONUS:[cat]|[target] (Java getFeatBonusTo).
+  int featBonusTo(String cat, String target) => _featAcc.totalInt(cat.toUpperCase(), target.toUpperCase());
+
+  /// FP-87 W3: the templates' BONUS:[cat]|[target] (Java getTemplateBonusTo).
+  int templateBonusTo(String cat, String target) =>
+      _templateAcc.totalInt(cat.toUpperCase(), target.toUpperCase());
+  BonusAccumulator _saveRaceAcc = BonusAccumulator();
+
+  /// FP-87: a part of the save [saveName] (Fortitude, Reflex, Will) as Java's
+  /// calculateSaveBonus token parts, each from its source:
+  /// - BASE: SAVE|BASE.<save> (getBaseCheck);
+  /// - MISC: SAVE|<save>, with SAVE|ALL (getTotalBonusTo);
+  /// - MAGIC: the equipped items' SAVE|<save> (getEquipmentBonusTo: the name
+  ///   on the equipment only);
+  /// - STATMOD: the check line's own (CheckBonusFacet: SAVE|<save>|CON);
+  /// - FEATS: the FEAT abilities' (getFeatBonusTo); RACE: the race's
+  ///   SAVE|BASE.<save> and SAVE|<save> (calculateSaveBonusRace);
+  /// - EPIC: SAVE|<save> of type EPIC.
+  /// Java's SAVE token makes ALL (and BASE.ALL) a bonus to every check at
+  /// load, so each part takes the ALL ones too. The legacy BONUS:CHECKS
+  /// counts as SAVE. Null for an unknown part.
+  int? savePart(String saveName, String part) {
+    final n = saveName.toUpperCase();
+    int both(BonusAccumulator a, String cat) => a.totalInt(cat, n) + a.totalInt(cat, 'ALL');
+    switch (part.toUpperCase()) {
+      case 'BASE':
+        return _bonusAcc.totalInt('SAVE', 'BASE.$n') + _bonusAcc.totalInt('SAVE', 'BASE.ALL');
+      case 'MISC':
+        return both(_bonusAcc, 'SAVE') + both(_bonusAcc, 'CHECKS');
+      case 'MAGIC':
+        return both(_saveEquipAcc, 'SAVE');
+      case 'STATMOD':
+      case 'STAT':
+        return both(_saveCheckAcc, 'SAVE');
+      case 'FEATS':
+        return both(_featAcc, 'SAVE');
+      case 'RACE':
+        return _saveRaceAcc.totalInt('SAVE', 'BASE.$n') + _saveRaceAcc.totalInt('SAVE', 'BASE.ALL') +
+            both(_saveRaceAcc, 'SAVE');
+      case 'EPIC':
+        return _bonusAcc.totalIntOfType('SAVE', n, 'EPIC') + _bonusAcc.totalIntOfType('SAVE', 'ALL', 'EPIC');
+    }
+    return null;
+  }
 
   /// Magic (Resistance-typed) bonus to a named save.
   /// PCGen stores these as BONUS:CHECKS|<saveName>|N|TYPE=Resistance.
@@ -4567,6 +4623,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final allBonuses = <ParsedBonus>[];
     // FP-65 D1: the stat lines' own bonuses, for Java's getStatBonusTo.
     final statLineBonuses = <ParsedBonus>[];
+    final checkLineBonuses = <ParsedBonus>[]; // FP-87: the game mode's checks'
     // FP-75: the bonuses from equipped items and their EQMODs, left out of
     // the NOEQUIP stat columns (Java BonusManager.getPartialStatBonusFor).
     final equipBonuses = Set<ParsedBonus>.identity();
@@ -4702,6 +4759,19 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     });
     // (What a chosen ability grants, e.g. a chosen subrace's traits, is in
     // the granted walk above.)
+    // FP-87: the FEAT abilities' SAVE, WEAPON and WEAPONPROF bonuses, for
+    // the saves' FEATS part and the weapons' FEATHIT (Java getFeatBonusTo:
+    // normal, virtual and automatic feats).
+    bool featKind(ParsedBonus b) {
+      final c = b.category.toUpperCase();
+      return c == 'SAVE' || c == 'WEAPON' || c.startsWith('WEAPONPROF=');
+    }
+    final featBonuses = <ParsedBonus>[
+      for (final a in {...grantedList, ...chosenAbilities})
+        if (a.getCategory().toUpperCase() == 'FEAT')
+          for (final b in a.getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS')))
+            if (featKind(b)) b,
+    ];
 
     // FP-65 step B: the other objects the character has, as Java's
     // getBonusContainerList (CDOMObjectConsolidationFacet). Before, only the
@@ -4734,6 +4804,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         for (final b in o.getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'))) {
           allBonuses.add(b);
           if (o is PCStat) statLineBonuses.add(b);
+          if (o is! PCStat) checkLineBonuses.add(b); // FP-87: the saves' STATMOD
         }
       }
     }
@@ -5516,6 +5587,18 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     ];
     // FP-65 D1: Java's getStatBonusTo (StatBonusFacet): the stat lines' bonuses.
     _statLineAcc = CharacterBonusEngine.compute(state, statLineBonuses, bonusStacks: bonusStacks);
+    // FP-87: the saves' parts by source, as Java's calculateSaveBonus.
+    List<ParsedBonus> saves(Iterable<ParsedBonus> l) => [for (final b in l) if (b.category.toUpperCase() == 'SAVE') b];
+    _saveEquipAcc = CharacterBonusEngine.compute(state, saves(equipBonuses), bonusStacks: bonusStacks);
+    _saveCheckAcc = CharacterBonusEngine.compute(state, saves(checkLineBonuses), bonusStacks: bonusStacks);
+    _featAcc = CharacterBonusEngine.compute(state, featBonuses, bonusStacks: bonusStacks);
+    // FP-87 W3: the templates' WEAPON and WEAPONPROF (Java getTemplateBonusTo).
+    _templateAcc = CharacterBonusEngine.compute(state, [
+      for (final t in bonusTemplates)
+        for (final b in t.getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS')))
+          if (b.category.toUpperCase() == 'WEAPON' || b.category.toUpperCase().startsWith('WEAPONPROF=')) b,
+    ], bonusStacks: bonusStacks);
+    _saveRaceAcc = CharacterBonusEngine.compute(state, saves(raceBonuses), bonusStacks: bonusStacks);
     _itemWeaponAcc = {
       for (final e in itemWeapon.entries)
         e.key: CharacterBonusEngine.compute(state, e.value, bonusStacks: bonusStacks),

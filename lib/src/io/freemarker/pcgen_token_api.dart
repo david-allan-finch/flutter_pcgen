@@ -699,38 +699,31 @@ class PcgenTokenContext extends FtlContext {
     if (parts.length < 3) return '';
     final idx = int.tryParse(parts[1]);
     if (idx == null || idx >= _saveNames.length) return '';
-    // Stat abbreviation for each save
-    const saveStats = ['CON', 'DEX', 'WIS'];
     final saveName  = _saveNames[idx]; // Fortitude / Reflex / Will
-    final statAbb   = saveStats[idx];
-    final statMod   = _pc.getStatModByAbb(statAbb);
     final total     = idx == 0 ? _pc.getFortSave()
                     : idx == 1 ? _pc.getRefSave()
                     :            _pc.getWillSave();
-    // Base = total − stat mod (approximation; magic items roll into total)
-    final base  = total - statMod;
-    final magic = _pc.getSaveMagicBonus(saveName);
-    final misc  = _pc.getSaveMiscBonus(saveName, total, base, statMod);
-    switch (parts[2]) {
-      case 'NAME':  return saveName;
-      case 'TOTAL': return _signed(total);
-      case 'BASE':  return base.toString();
-      case 'STATMOD':
-      case 'STAT':  return _signed(statMod);
-      case 'MAGIC': return _signed(magic);
-      case 'EPIC':  return '0';
-      case 'MISC.NOMAGIC.NOSTAT':
-      case 'MISC':  return _signed(misc);
-      // Compound sub-token: parts[2] is e.g. "MISC" but parts contains more
-      // (e.g. SAVE.0.MISC.NOMAGIC.NOSTAT parsed as parts[2]="MISC")
-      // Already handled above via join(".") matching.
+    // FP-87: Java's CheckToken: the parts after the index are
+    // calculateSaveBonus's, added (TOTAL, BASE, MISC, MAGIC, STATMOD, FEATS,
+    // RACE, EPIC) or taken off (NOMAGIC, NOSTAT, NORACE, NOFEATS, NOEPIC),
+    // signed unless .NOSIGN. Before, BASE was the total less the stat (no
+    // sign), MISC the rest less a Resistance-typed "magic" (so the negative
+    // of it), FEATS and RACE empty and EPIC "0".
+    final mods = parts.sublist(2).where((p) => p.toUpperCase() != 'NOSIGN').toList();
+    final noSign = parts.length != mods.length + 2;
+    if (mods.length == 1 && mods.first.toUpperCase() == 'NAME') return saveName;
+    var v = 0;
+    for (final m in mods.isEmpty ? const ['TOTAL'] : mods) {
+      final u = m.toUpperCase();
+      if (u == 'TOTAL') {
+        v += total;
+      } else if (u.startsWith('NO')) {
+        v -= _pc.savePart(saveName, u == 'NOSTATMOD' ? 'STATMOD' : u.substring(2)) ?? 0;
+      } else {
+        v += _pc.savePart(saveName, u) ?? 0;
+      }
     }
-    // Try joining remaining parts in case the dot split separated compound tokens
-    if (parts.length > 3) {
-      final compound = parts.sublist(2).join('.');
-      if (compound == 'MISC.NOMAGIC.NOSTAT') return _signed(misc);
-    }
-    return _stub('SAVE field: ${parts.join(".")}');
+    return noSign ? v.toString() : _signed(v);
   }
 
   // ─── AC tokens: AC.TOTAL / .FLAT / .TOUCH / .ARMOR / .SHIELD / .DEX ──────
@@ -1040,6 +1033,10 @@ class PcgenTokenContext extends FtlContext {
       case 'SIZE':    return w['size'] as String? ?? 'M';
       case 'ISRANGED': return (w['isRanged'] as bool? ?? false) ? '1' : '0';
       case 'WEIGHT':  return '0';
+      case 'FEATHIT':        return _featTemplateWeapon(w, feat: true, target: 'TOHIT');
+      case 'FEATDAMAGE':     return _featTemplateWeapon(w, feat: true, target: 'DAMAGE');
+      case 'TEMPLATEHIT':    return _featTemplateWeapon(w, feat: false, target: 'TOHIT');
+      case 'TEMPLATEDAMAGE': return _featTemplateWeapon(w, feat: false, target: 'DAMAGE');
       case 'ATTACKS':
       case 'BASEHIT':
       case 'TOTALHIT':    return w['tohit'] as String? ?? '+0';
@@ -1148,10 +1145,12 @@ class PcgenTokenContext extends FtlContext {
   /// (a melee line leaves out Thrown and Ranged, a ranged one Melee;
   /// Finesseable is not a type here), and COMBAT|TOHIT.Finesseable for a
   /// melee weapon that is finesseable (TYPE Finesseable, or wielded Light:
-  /// Weapon Finesse). Plus WEAPON|TOHIT, as the port's melee and ranged
-  /// totals have it. Before, only TOHIT.Melee or TOHIT.Ranged counted.
+  /// Weapon Finesse). Before, only TOHIT.Melee or TOHIT.Ranged counted.
+  /// No character-wide WEAPON|TOHIT (review R5, W3): Java's total takes the
+  /// item's own WEAPON bonus only; a feat's or template's shows in FEATHIT
+  /// and TEMPLATEHIT ([_featTemplateWeapon]), not in the total.
   int _weaponTypeTohit(List<String> types, {required bool ranged, required bool finesse}) {
-    var b = _pc.getBonusTo('COMBAT', 'TOHIT') + _pc.getBonusTo('TOHIT', 'TOHIT') + _pc.getBonusTo('WEAPON', 'TOHIT');
+    var b = _pc.getBonusTo('COMBAT', 'TOHIT') + _pc.getBonusTo('TOHIT', 'TOHIT');
     for (final t in {for (final t in types) t.toUpperCase()}) {
       if (t == 'FINESSEABLE') continue;
       if (ranged && t == 'MELEE') continue;
@@ -1160,6 +1159,26 @@ class PcgenTokenContext extends FtlContext {
     }
     if (!ranged && finesse) b += _pc.getBonusTo('COMBAT', 'TOHIT.FINESSEABLE');
     return b;
+  }
+
+  /// FP-87 W3: Java's WeaponToken FEATHIT / FEATDAMAGE / TEMPLATEHIT /
+  /// TEMPLATEDAMAGE: the FEAT abilities' (or the templates') WEAPON|<target>,
+  /// WEAPONPROF=<prof>|<target> and WEAPONPROF=TYPE.<type>|<target> for each
+  /// of the proficiency's types (a ranged and melee weapon leaves out the
+  /// Ranged type); FEATDAMAGE takes off WEAPON|DAMAGE-SHORTRANGE. Signed.
+  /// Before, empty.
+  String _featTemplateWeapon(Map<String, dynamic> w, {required bool feat, required String target}) {
+    int f(String cat, String t) => feat ? _pc.featBonusTo(cat, t) : _pc.templateBonusTo(cat, t);
+    final prof = (w['profKey'] as String? ?? '').toUpperCase();
+    var v = f('WEAPON', target);
+    if (feat && target == 'DAMAGE') v -= f('WEAPON', 'DAMAGE-SHORTRANGE');
+    if (prof.isNotEmpty) v += f('WEAPONPROF=$prof', target);
+    final hasBoth = w['hasBoth'] as bool? ?? false;
+    for (final t in (w['profTypes'] as List?)?.cast<String>() ?? const <String>[]) {
+      if (hasBoth && t.toUpperCase() == 'RANGED') continue;
+      v += f('WEAPONPROF=TYPE.${t.toUpperCase()}', target);
+    }
+    return _signed(v);
   }
 
   /// FP-87: Java's WEAPONH, the unarmed strike WeaponhToken makes (types
@@ -1275,7 +1294,24 @@ class PcgenTokenContext extends FtlContext {
       'range':    isRanged ? '60 ft.' : 'melee',
       'type':     typeList.join('.'),
       'typeList': typeList,
+      // FP-87 W3: for FEATHIT / TEMPLATEHIT.
+      'profKey':  profKey,
+      'profTypes': _weaponProfTypes(profKey),
+      'hasBoth':  typeList.any((t) => t.toLowerCase() == 'melee') && typeList.any((t) => t.toLowerCase() == 'ranged'),
     };
+  }
+
+  /// FP-87 W3: the TYPE list of the weapon proficiency [profKey].
+  List<String> _weaponProfTypes(String profKey) {
+    if (profKey.isEmpty) return const [];
+    try {
+      for (final p in (_dataset as dynamic).weaponProfs as List) {
+        if ((p as dynamic).getKeyName().toString().toLowerCase() == profKey.toLowerCase()) {
+          return [for (final t in (p as dynamic).getSafeListFor(ListKey.getConstant<String>('TYPE')) as List) t.toString()];
+        }
+      }
+    } catch (_) {}
+    return const [];
   }
 
   // ─── SKILLSIT tokens: SKILLSIT.N / .NAME / .TOTAL / .RANK / .ABILITY etc. ──

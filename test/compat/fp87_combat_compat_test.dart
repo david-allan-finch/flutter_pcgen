@@ -196,4 +196,42 @@ void main() {
       }
     }
   });
+
+  test("part 2: the save parts are Java's calculateSaveBonus parts, as the csheets", () {
+    const tags = {
+      'total': 'TOTAL', 'base': 'BASE', 'feats': 'FEATS', 'magic_mod': 'MAGIC',
+      'misc_mod': 'MISC.NOMAGIC.NOSTAT', 'race': 'RACE', 'epic_mod': 'EPIC',
+    };
+    final chars = {
+      '35e_Quasvin': quasvin, '3e_CleElf': cleElf, '35e_Bob': bob, 'pf_Paladin': paladin,
+      'pf_Rogue': rogue, 'pf_Cleric': cleric, '3e_MonKee': monKee,
+    };
+    for (final e in chars.entries) {
+      final x = File('${pcgenJavaDir()}/code/testsuite/csheets/${e.key}.xml').readAsStringSync();
+      final saves = RegExp(r'<saving_throw>(.*?)</saving_throw>', dotAll: true).allMatches(x).toList();
+      expect(saves, hasLength(3));
+      for (var i = 0; i < 3; i++) {
+        for (final t in tags.entries) {
+          final java = RegExp('<${t.key}>([^<]*)</${t.key}>').firstMatch(saves[i].group(1)!)!.group(1)!;
+          expect(tok(e.value, 'CHECK.$i.${t.value}'), java, reason: '${e.key} save $i ${t.key}');
+        }
+      }
+    }
+    expect(tok(rogue, 'CHECK.1.NOSIGN'), '18');
+  });
+
+  test("part 2 W3: FEATHIT / TEMPLATEHIT are the feats' and templates' weapon bonuses, as the csheets", () {
+    // Every csheet weapon has +0 in all four (no test character has a feat's
+    // or template's WEAPON bonus); the port printed nothing.
+    var rows = 0;
+    for (final c in [cleElf, quasvin, bob, paladin, rogue, cleric, monKee]) {
+      for (var i = 0; i < 10; i++) {
+        if (tok(c, 'WEAPON.$i.NAME').isEmpty) break;
+        rows++;
+        expect([for (final t in ['FEATHIT', 'FEATDAMAGE', 'TEMPLATEHIT', 'TEMPLATEDAMAGE']) tok(c, 'WEAPON.$i.$t')],
+            ['+0', '+0', '+0', '+0']);
+      }
+    }
+    expect(rows, greaterThan(5));
+  });
 }
