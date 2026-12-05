@@ -374,18 +374,22 @@ class ParsedPrereq {
   }
 
   bool _evalSkill(PrereqContext ctx) {
-    // PRESKILL:1,SkillName=ranks
+    // PRESKILL:N,SkillName=ranks,... (Java PreSkillTester): at least N of the
+    // skills listed have those ranks. FP-115: N counted, as Java; before,
+    // every skill listed had to.
     final parts = raw.split(',');
     if (parts.length < 2) return true;
+    final n = int.tryParse(parts[0].trim()) ?? 1;
+    var listed = 0, met = 0;
     for (int i = 1; i < parts.length; i++) {
       final eq = parts[i].indexOf('=');
       if (eq < 0) continue;
+      listed++;
       final skillName = parts[i].substring(0, eq).trim().toLowerCase();
       final needed = double.tryParse(parts[i].substring(eq + 1).trim()) ?? 0;
-      final actual = ctx.getSkillRanks(skillName);
-      if (actual < needed) return false;
+      if (ctx.getSkillRanks(skillName) >= needed) met++;
     }
-    return true;
+    return listed == 0 || met >= n;
   }
 
   bool _evalPcLevel(PrereqContext ctx) {

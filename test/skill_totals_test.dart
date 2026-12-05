@@ -60,6 +60,7 @@ Recital\tKEYSTAT:CHA\tUSEUNTRAINED:YES\tBONUS:SKILLRANK|Recital|SKILLRANK=Tumble
 Riddles\tKEYSTAT:INT\tUSEUNTRAINED:NO\tBONUS:SKILL|Riddles|3|TYPE=ClassSkill|PRECSKILL:1,Riddles
 Arcana\tKEYSTAT:INT\tUSEUNTRAINED:NO\tCLASSES:ALL|!Rogue
 Basketry\tKEYSTAT:INT\tUSEUNTRAINED:YES\tTYPE:Intelligence.Craft
+Folklore\tKEYSTAT:INT\tUSEUNTRAINED:NO\tBONUS:SKILL|Folklore|3|TYPE=ClassSkill|PRESKILL:1,Folklore=1
 Veiling\tKEYSTAT:INT\tUSEUNTRAINED:YES\tEXCLUSIVE:YES\tTYPE:Intelligence.Secret
 Folk Lore\tKEYSTAT:INT\tUSEUNTRAINED:YES\tBONUS:SKILLRANK|Folk Lore|var("SKILLRANK=Craft {Pottery}")+var("SKILLRANK=Climb")+SKILLRANK.Spot
 ''',
@@ -79,6 +80,8 @@ Prodigy\tBONUS:SKILLRANK|Riddles|20
 Potter\tBONUS:SKILL|Craft ~ Pottery|3
 Puzzler\tCSKILL:Riddles
 Artisan\tCSKILL:TYPE=Craft
+Folk Gift\tBONUS:SKILLRANK|Folklore|1
+Keen\tBONUS:SKILL|Spot|2|PRESKILL:1,Listen=99,Spot=1
 Polymath\tCSKILL:ALL
 Hermit\tCCSKILL:TYPE.Secret
 Riddler Born\tCSKILL:Ridd%
@@ -344,6 +347,26 @@ void main() {
     expect(load([feat('Skill Focus', 'Listen')]).getSkillModifier(skill('Spot')), none);
     // Taken with no choice recorded (as a grant is kept): the key counts.
     expect(load([feat('Skill Focus')]).getSkillModifier(skill('Spot')), none + 3);
+  });
+
+  // FP-115: PRESKILL as Java's PreSkillTester: the total rank
+  // (SkillRankControl.getTotalRank), and N of the skills listed.
+  test('FP-115: PRESKILL reads the total rank; a skill with bonus ranks only takes its own bonuses', () {
+    // Folklore: USEUNTRAINED:NO, no ranks bought; its own +3 needs PRESKILL:1,Folklore=1.
+    final c = load(['TEMPLATESAPPLIED:[NAME:Folk Gift]']);
+    expect(c.getSkillTotalRank(skill('Folklore')), 1);
+    expect(c.getSkillModifier(skill('Folklore')), load().getSkillModifier(skill('Folklore')) + 3);
+    // Taken in the app: one rebuild; the pass runs again once the bonus rank is there.
+    final later = load();
+    ((later.toJson()['appliedTemplates'] ??= <String>[]) as List).add('Folk Gift');
+    later.rebuildBonuses(ds);
+    expect(later.getSkillModifier(skill('Folklore')), load().getSkillModifier(skill('Folklore')) + 3);
+  });
+
+  test('FP-115: PRESKILL:N needs N of the skills listed, not all', () {
+    const spot = 'SKILL:Spot|OUTPUTORDER:9|CLASSBOUGHT:[CLASS:Rogue|RANKS:1.0|COST:1|CLASSSKILL:Y]';
+    final none = load([spot]).getSkillModifier(skill('Spot'));
+    expect(load([spot, 'TEMPLATESAPPLIED:[NAME:Keen]']).getSkillModifier(skill('Spot')), none + 2);
   });
 
   test("FP-112: a template's CSKILL and a granted ability's CSKILL make a class skill", () {

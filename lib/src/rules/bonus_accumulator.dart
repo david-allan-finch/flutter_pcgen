@@ -214,6 +214,8 @@ class CharacterBonusState {
   /// skillinfo(prop, skill).
   final double? Function(String term)? skillTerm;
   final double Function(String prop, String skill)? skillInfo;
+  /// FP-115: a skill's total rank for PRESKILL (null: the ranks bought).
+  final double Function(String skill)? totalRank;
 
   const CharacterBonusState({
     required this.statMods,
@@ -230,6 +232,7 @@ class CharacterBonusState {
     this.moves,
     this.skillTerm,
     this.skillInfo,
+    this.totalRank,
   });
 }
 
@@ -275,7 +278,7 @@ class _PrereqCtx implements PrereqContext {
 
   @override
   double getSkillRanks(String skillName) =>
-      _state.skillRanks[skillName.toLowerCase()] ?? 0.0;
+      _state.totalRank?.call(skillName) ?? _state.skillRanks[skillName.toLowerCase()] ?? 0.0;
 
   @override
   int getStatScore(String statAbb) =>

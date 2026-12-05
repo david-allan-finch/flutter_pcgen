@@ -1979,6 +1979,19 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return v;
   }
 
+  /// FP-115: the ranks PRESKILL judges, as Java's PreSkillTester
+  /// (SkillRankControl.getTotalRank): the total rank, bonus ranks
+  /// (BONUS:SKILLRANK) and all, of a skill the character has by them too
+  /// (TotalSkillRankFacet). As the last pass left them; kept, so the passes
+  /// run again while one changes. Before, the ranks bought only: pf_Cleric's
+  /// Knowledge (Planes), one bonus rank, missed its class-skill +3
+  /// (PRESKILL:1,Knowledge (Planes)=1).
+  double _prereqTotalRank(String skill) {
+    final v = skillInfo('TOTALRANK', skill, mustHave: false);
+    _skillTermsUsed['T|TOTALRANK|$skill'] = v;
+    return v;
+  }
+
   /// FP-107: the skill values the last bonus pass used, to run it again
   /// while they change (as the speeds, FP-84).
   final Map<String, double> _skillTermsUsed = {};
@@ -4250,7 +4263,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // the settled grants. FP-107: and while the skill values a formula used
     // (skillinfo, var("SKILL.x.MISC")) change.
     for (var i = 0;
-        i < 3 && (!mapEquals(getMovementValues(), _movesForPass) || _skillTermsChanged());
+        i < 3 &&
+            (!mapEquals(getMovementValues(), _movesForPass) ||
+                _skillTermsChanged() ||
+                !setEquals(_bonusAcc.targetsOf('SKILLRANK'), _skillRankTargetsUsed));
         i++) {
       _rebuildBonusesFrom(dataset, granted);
     }
@@ -4265,13 +4281,22 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   List<Skill> _skillsForBonuses(DataSet dataset) {
     // FP-107: ranks by key ([getSkillBaseRank]); before, a skill whose name
     // was a ranked key counted too (the display skills "Craft ~ X").
+    // FP-115: and those with ranks from BONUS:SKILLRANK only, as the last
+    // pass left them (TotalSkillRankFacet): pf_Cleric's Knowledge (Planes)
+    // had its own class-skill bonus left out. The pass runs again while the
+    // SKILLRANK targets change.
+    _skillRankTargetsUsed = _bonusAcc.targetsOf('SKILLRANK');
     return [
       for (final s in dataset.skills)
         if ((s.isUntrained() && (!s.isExclusive() || isClassSkill(s.getKeyName()))) ||
-            getSkillBaseRank(s) > 0)
+            getSkillBaseRank(s) > 0 ||
+            (_skillRankTargetsUsed.isNotEmpty && getSkillTotalRank(s) > 0))
           s,
     ];
   }
+
+  /// FP-115: the SKILLRANK targets [_skillsForBonuses] last saw.
+  Set<String> _skillRankTargetsUsed = const {};
 
   /// Java's cap on calcActiveBonuses rounds.
   static const maxGrantRounds = 31;
@@ -5223,6 +5248,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         for (final e in ((_data['skillRanks'] as Map?) ?? {}).entries)
           e.key.toString().toLowerCase(): (e.value as num?)?.toDouble() ?? 0.0
       },
+      totalRank: _prereqTotalRank, // FP-115
       moves: _movesForPass, // FP-84
       skillTerm: _skillTerm, // FP-107
       skillInfo: _skillInfoForPass,
@@ -5303,6 +5329,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           for (final e in ((_data['skillRanks'] as Map?) ?? {}).entries)
             e.key.toString().toLowerCase(): (e.value as num?)?.toDouble() ?? 0.0
         },
+        totalRank: _prereqTotalRank, // FP-115
         knownSpellNamesLower: knownSpellNamesLower,
         spellSchools:    spellSchoolMap,
         spellSubSchools: spellSubSchoolMap,
@@ -6753,6 +6780,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         for (final e in ((_data['skillRanks'] as Map?) ?? {}).entries)
           e.key.toString().toLowerCase(): (e.value as num?)?.toDouble() ?? 0.0
       },
+      totalRank: _prereqTotalRank, // FP-115
       dataset: dataset,
       variables: variables,
       knownSpellNamesLower: knownSpellNamesLower,
@@ -6931,6 +6959,7 @@ class _SimplePrereqCtxFacade implements PrereqContext {
     required Map<String, int> statScores,
     required Map<String, List<String>> selectedAbilities,
     required Map<String, double> skillRanks,
+    this.totalRank,
     Set<String>? knownSpellNamesLower,
     Map<String, String>? spellSchools,
     Map<String, String>? spellSubSchools,
@@ -6980,9 +7009,12 @@ class _SimplePrereqCtxFacade implements PrereqContext {
     return 0.0;
   }
 
+  /// FP-115: the total rank, when the facade gives it.
+  final double Function(String skill)? totalRank;
+
   @override
   double getSkillRanks(String skillName) =>
-      _skillRanks[skillName.toLowerCase()] ?? 0.0;
+      totalRank?.call(skillName) ?? _skillRanks[skillName.toLowerCase()] ?? 0.0;
 
   @override
   int getStatScore(String statAbb) =>
