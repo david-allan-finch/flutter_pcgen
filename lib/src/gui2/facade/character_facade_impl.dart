@@ -2667,6 +2667,46 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   List<Map<String, dynamic>>? _autoKnownCache;
 
+  /// FP-89 5c: [objectSpellEntries] by list, until the next bonus rebuild.
+  final Map<String, List<({String owner, int level, String spell})>> _objectSpellCache = {};
+
+  /// FP-89 5c: the `Class|level|Spell` entries of [listKey]
+  /// (SPELLLEVEL_CLASS, SPELLKNOWN_CLASS) on the objects the character has:
+  /// race, templates, deity, domains, classes, chosen and granted abilities
+  /// (Java's SPELLLEVEL and SPELLKNOWN apply while the character has them).
+  List<({String owner, int level, String spell})> objectSpellEntries(String listKey) {
+    final cached = _objectSpellCache[listKey];
+    if (cached != null) return cached;
+    final out = <({String owner, int level, String spell})>[];
+    final ds = _dataset;
+    if (ds is DataSet) {
+      final seen = <Object>{};
+      for (final o in [..._grantRoots(ds), ...getShownGrantedAbilities()]) {
+        if (o is! CDOMObject || !seen.add(o)) continue;
+        for (final e in o.getSafeListFor(ListKey.getConstant<String>(listKey))) {
+          final p = e.split('|');
+          final l = p.length < 3 ? null : int.tryParse(p[1]);
+          if (l != null) out.add((owner: p[0], level: l, spell: p.sublist(2).join('|')));
+        }
+      }
+    }
+    return _objectSpellCache[listKey] = out;
+  }
+
+  /// FP-89 5c: the level of [spell] on [cls]'s list: its CLASSES token, or a
+  /// SPELLLEVEL:CLASS on an object the character has.
+  int? classSpellLevel(Spell spell, PCClass cls) {
+    final own = spellLevelForClass(spell, cls.getKeyName(), cls.getDisplayName(), spellEntryQualifies);
+    if (own != null) return own;
+    final ck = cls.getKeyName().toUpperCase(), cn = cls.getDisplayName().toUpperCase();
+    final sk = spell.getKeyName().toUpperCase(), sn = spell.getDisplayName().toUpperCase();
+    for (final e in objectSpellEntries('SPELLLEVEL_CLASS')) {
+      final o = e.owner.toUpperCase(), sp = e.spell.toUpperCase();
+      if ((o == ck || o == cn) && (sp == sk || sp == sn)) return e.level;
+    }
+    return null;
+  }
+
   /// FP-89: the spells Java adds as known for each class with KNOWNSPELLS
   /// (PlayerCharacter.calculateKnownSpellsForClassLevel, run after a load
   /// and at each level): every spell on the class's list at a level up to
@@ -2718,10 +2758,22 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         final prohibited = _spellProhibition(cls, ds);
         final qualifies = spellEntryQualifies;
         for (final s in filters.isEmpty ? const <Spell>[] : ds.spells) {
-          final level = spellLevelForClass(s, cls.getKeyName(), cls.getDisplayName(), qualifies);
+          final level = classSpellLevel(s, cls);
           if (level == null || level > maxLevel || slots[level] <= 0) continue;
           if (prohibited(s) && !_isSpecialtySpell(cls, s)) continue;
           if (filters.any((f) => _knownFilterMatches(f, s, level))) add(s, level);
+        }
+        // FP-89 5c: SPELLKNOWN:CLASS on an object the character has: known
+        // at that level (Java addBonusKnownSpellsToList; 35e_Alice).
+        final ck = cls.getKeyName().toUpperCase(), cn = cls.getDisplayName().toUpperCase();
+        for (final e in objectSpellEntries('SPELLKNOWN_CLASS')) {
+          final o = e.owner.toUpperCase();
+          if (o != ck && o != cn) continue;
+          final sp = e.spell.toUpperCase();
+          final s = ds.spells
+              .where((x) => x.getKeyName().toUpperCase() == sp || x.getDisplayName().toUpperCase() == sp)
+              .firstOrNull;
+          if (s != null) add(s, e.level);
         }
         for (final d in getSelectedDomainKeys()) {
           if (domainSourceClass(d)?.getKeyName() != cls.getKeyName()) continue;
@@ -3504,7 +3556,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       };
       for (final c in ds.classes) {
         if (!keys.contains(c.getKeyName())) continue;
-        final lvl = spellLevelForClass(spell, c.getKeyName(), c.getDisplayName(), spellEntryQualifies);
+        final lvl = classSpellLevel(spell, c);
         if (lvl == null) continue;
         final abb = c.getAbbrev() ?? '';
         // Java PCClass.getAbbrev: FACT Abb, else the name's first 3 letters.
@@ -5228,6 +5280,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     _bonusDirty = false;
     _shownGrantedCache = null;
     _autoKnownCache = null;
+    _objectSpellCache.clear();
   }
 
   void _applySpellcasterAdvancements(dynamic dataset, Map<String, int> counts) {

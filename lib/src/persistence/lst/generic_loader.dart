@@ -798,8 +798,12 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           } catch (_) {}
           return;
         case 'SPELLKNOWN':
-          // SPELLKNOWN:CLASS.ClassName|0=4|1=2 — spells known per level
-          // These supplement spontaneous caster tables already set by the class loader.
+          // FP-89 5c: SPELLKNOWN:CLASS|Wizard=1|Spell,Spell|... (Java's
+          // global SpellknownLst): the spells are known in that class while
+          // the character has the object. Other forms stay as before.
+          if (value.toUpperCase().startsWith('CLASS|')) {
+            _addObjectSpellEntries(obj, 'SPELLKNOWN_CLASS', value.split('|').sublist(1));
+          }
           return; // handled by class loader; ignore extra entries
         case 'SPELLLIST':
           // SPELLLIST:1|CLASS.ClassName — extra spell lists
@@ -1316,10 +1320,34 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           ..putInt(IntegerKey.hdMax, max));
   }
 
+  /// FP-89 5c: `Name=level|Spell,Spell|Name=level|...` pairs as
+  /// `Name|level|Spell` entries of [listKey]; a trailing PRE is left out.
+  void _addObjectSpellEntries(T obj, String listKey, List<String> parts) {
+    for (var i = 0; i + 1 < parts.length; i += 2) {
+      final lp = parts[i].trim();
+      final eq = lp.indexOf('=');
+      if (eq <= 0 || RegExp(r'^!?PRE[A-Z]+:').hasMatch(lp)) break;
+      final level = int.tryParse(lp.substring(eq + 1).trim());
+      if (level == null) continue;
+      for (final sp in parts[i + 1].split(',')) {
+        if (sp.trim().isEmpty) continue;
+        try {
+          obj.addToListFor(ListKey.getConstant<String>(listKey), '${lp.substring(0, eq).trim()}|$level|${sp.trim()}');
+        } catch (_) {}
+      }
+    }
+  }
+
   void _parseSpellLevel(T obj, String value) {
     final parts = value.split('|');
     if (parts.isEmpty) return;
 
+    // FP-89 5c: SPELLLEVEL:CLASS|Wizard=3|Spell,Spell|... (Java's global
+    // SpelllevelLst) puts the spells on the class's list while the
+    // character has the object (35e_Alice's feat ALICE ~ SPELLLEVEL Test).
+    if (parts[0].toUpperCase() == 'CLASS') {
+      _addObjectSpellEntries(obj, 'SPELLLEVEL_CLASS', parts.sublist(1));
+    }
     if (parts[0].toUpperCase() == 'DOMAIN') {
       // Domain spell list: alternating DomainName=Level, SpellName pairs
       // e.g.: DOMAIN|Fire=1|Burning Hands|Fire=2|Produce Flame

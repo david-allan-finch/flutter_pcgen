@@ -74,9 +74,16 @@ void main() {
         'Glow.MOD\tRANGE:.CLEAR|Touch',
         'Flare\tCLASSES:Mage=1\tRANGE:Medium\tDURATION:Instantaneous',
       ].join('\n'));
+    final domains = File(p.join(tmp.path, 'domains.lst'))
+      ..writeAsStringSync([
+        'Arcana\tSPELLLEVEL:CLASS|Mage=1|Bless\tSPELLKNOWN:CLASS|Mage=1|Glow,Flare'
+            '\tSPELLLEVEL:DOMAIN|Arcana=1|Aid',
+      ].join('\n'));
     final c = Campaign()..setName('FP89 Test');
     c.addToListFor(ListKey.getConstant<CampaignSourceEntry>('FILE_CLASS'),
         CampaignSourceEntry(c, classes.uri.toString()));
+    c.addToListFor(ListKey.getConstant<CampaignSourceEntry>('FILE_DOMAIN'),
+        CampaignSourceEntry(c, domains.uri.toString()));
     c.addToListFor(ListKey.getConstant<CampaignSourceEntry>('FILE_SPELL'),
         CampaignSourceEntry(c, spells.uri.toString()));
     final loader = SourceFileLoader(_QuietDelegate(), [c], 'FP89Mode');
@@ -267,6 +274,24 @@ void main() {
     expect(known(c), ['1:Heat Metal (Sun)', '1:Sunbeam (Sun)'], reason: 'no whole-list spells');
     expect(known(character('Knight', 1, domains: ['Sun'])), isEmpty,
         reason: 'the Knight casts nothing at level 0, so applyDomain gives nothing');
+  });
+
+  // FP-89 5c: Java's SPELLLEVEL:CLASS, SPELLKNOWN:CLASS and
+  // SPELLLEVEL:DOMAIN on an object apply while the character has it (here
+  // a domain; 35e_Alice has them on feats, 35e_Bob on a domain).
+  test('SPELLLEVEL and SPELLKNOWN on an object the character has', () {
+    final withArcana = CharacterFacadeImpl({
+      'name': 'A',
+      'gameMode': 'FP89Mode',
+      'classLevels': [{'classKey': 'Mage'}],
+      'selectedDomains': ['Arcana'],
+      'domainSources': {'Arcana': 'Mage'},
+    })..restoreFromDataset(ds);
+    expect(known(withArcana), ['0:Light', '0:Ray (Greater)', '1:Aid (Arcana)', '1:Flare', '1:Glow']);
+    expect(withArcana.spellFields(spell('Bless'), classKey: 'Mage')['SOURCELEVEL'], 'Mag1',
+        reason: 'SPELLLEVEL:CLASS|Mage=1|Bless puts it on the Mage list');
+    expect(character('Mage', 1).spellFields(spell('Bless'), classKey: 'Mage')['SOURCELEVEL'], '',
+        reason: 'without the domain, not on the list');
   });
 
   test('a specialist (a subclass with a CHOICE) gets "+" and its '

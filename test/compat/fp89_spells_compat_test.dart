@@ -58,7 +58,7 @@ Future<CharacterFacadeImpl> _open(String file, Directory tmp) async {
 }
 
 void main() {
-  late CharacterFacadeImpl cleElf, sWizSam, wizShar, ivan, bob;
+  late CharacterFacadeImpl cleElf, sWizSam, wizShar, ivan, bob, alice;
   late Directory tmp;
 
   setUpAll(() async {
@@ -73,6 +73,7 @@ void main() {
       wizShar = await _open('3e_WizShar.pcg', tmp);
       ivan = await _open('35e_Ivan.pcg', tmp);
       bob = await _open('35e_Bob.pcg', tmp);
+      alice = await _open('35e_Alice.pcg', tmp);
     }, printed: printed, refused: refused);
     expect(refused, isEmpty, reason: 'the check touched a real user folder');
   });
@@ -176,6 +177,20 @@ void main() {
     expect(bob.getCastString('MonKee', 1), '8');
     final fireball = bob.dataSet!.spells.firstWhere((s) => s.getKeyName() == 'Fireball');
     expect(bob.spellFields(fireball, classKey: 'MonKee')['SOURCELEVEL'], 'Bar Ball1, Mon1');
+  });
+
+  // FP-89 5c: Alice's feats ALICE ~ SPELLLEVEL Test (SPELLLEVEL:CLASS|Alice
+  // Class=5|Alice Adds Spell Through SPELLLEVEL|...) and ALICE ~ SPELLKNOWN
+  // Test (SPELLKNOWN:CLASS|Alice Class=1|Alice Known Spell). With the
+  // class's KNOWNSPELLS:Alice Class Known Spell|LEVEL=5, Java knows three
+  // (csheets/35e_Alice.xml): two at level 1, one at 5; not the level 8 one.
+  test('35e_Alice: SPELLLEVEL and SPELLKNOWN on her feats, as Java', () {
+    expect([
+      for (final s in alice.getKnownSpellEntries())
+        if (s['class'] == 'Alice Class') '${s['level']}:${s['name']}',
+    ]..sort(), ['1:Alice Class Known Spell', '1:Alice Known Spell', '5:Alice Adds Spell Through SPELLLEVEL']);
+    final sp = alice.dataSet!.spells.firstWhere((s) => s.getKeyName() == 'Alice Adds Spell Through SPELLLEVEL');
+    expect(alice.spellFields(sp, classKey: 'Alice Class')['SOURCELEVEL'], 'Ali5');
   });
 
   test("3e_SWizSam: the class's SPECIALTIES is saved back as read", () {
