@@ -12,6 +12,7 @@ import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/pc_stat.dart';
+import 'package:flutter_pcgen/src/core/skill.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
@@ -50,6 +51,7 @@ void main() {
         'FOLLOWER:Druid=1\tTYPE:Bonded\tCOPYMASTERBAB:MASTER\tCOPYMASTERCHECK:MASTER+1\tCOPYMASTERHP:max(1,MASTER/2)',
         'FOLLOWER:Druid=1\tTYPE:Bonded\tBONUS:SKILL|Listen|MASTERVAR("CompanionLevel")*10',
         'FOLLOWER:Druid=1\tTYPE:Bonded\tDEFINESTAT:MINVALUE|INT|4+MASTERVAR("CompanionLevel")*5',
+        'FOLLOWER:Druid=1\tTYPE:Linked\tUSEMASTERSKILL:YES',
       ]),
     };
     final c = Campaign()..setName('FP63B');
@@ -171,6 +173,31 @@ void main() {
       final intStat = PCStat()..setName('INT');
       expect(pet.getBaseStatFor(intStat), 14, reason: '4 + 2*5; the base is lower');
       expect(read(companion(type: 'Bonded')).getBaseStatFor(intStat), lessThan(14), reason: 'alone: no mod');
+    });
+
+    test("B5: USEMASTERSKILL: the master's total rank where its whole number is higher (Java setMaster)", () {
+      final m = read(write('mara.pcg', [
+        'CHARACTERNAME:Mara',
+        'RACE:Human',
+        'CLASS:Druid|LEVEL:1',
+        'CLASSABILITIESLEVEL:Druid=1|HITPOINTS:5',
+        'SKILL:Spot|OUTPUTORDER:1|CLASSBOUGHT:[CLASS:Druid|RANKS:4.0|COST:1|CLASSSKILL:Y]',
+        'SKILL:Listen|OUTPUTORDER:2|CLASSBOUGHT:[CLASS:Druid|RANKS:1.0|COST:1|CLASSSKILL:Y]',
+      ]));
+      Skill sk(String n) => ds.skills.firstWhere((s) => s.getKeyName() == n);
+      String pet(String type) => write('pet.pcg', [
+            'CHARACTERNAME:Pet',
+            'RACE:Wolf',
+            'SKILL:Listen|OUTPUTORDER:1|CLASSBOUGHT:[CLASS:None|RANKS:3.0|COST:1|CLASSSKILL:N]',
+            'MASTER:Mara|TYPE:$type|HITDICE:0|FILE:mara.pcg|ADJUSTMENT:0',
+          ]);
+      final linked = read(pet('Linked'), open: [m]);
+      expect(linked.getSkillBaseRank(sk('Spot')), 4, reason: 'only the master has it');
+      expect(linked.getSkillBaseRank(sk('Listen')), 3, reason: 'its own is higher');
+      expect(linked.getSkillPointsSpent(), read(pet('Linked')).getSkillPointsSpent(),
+          reason: 'no class: no points (modRanks with a null class)');
+      expect(read(pet('Animal Companion'), open: [m]).getSkillBaseRank(sk('Spot')), 0, reason: 'no USEMASTERSKILL');
+      expect(read(pet('Linked')).getSkillBaseRank(sk('Spot')), 0, reason: 'alone');
     });
 
     test('opened alone: its own numbers', () {

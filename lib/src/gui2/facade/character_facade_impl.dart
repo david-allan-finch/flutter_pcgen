@@ -2294,6 +2294,16 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// skill has it as its key, so the display skill "Craft (Alchemy)" (KEY
   /// "Craft ~ Alchemy") does not take the real Craft (Alchemy)'s ranks.
   double getSkillBaseRank(Skill skill) {
+    final own = _ownSkillBaseRank(skill);
+    // FP-63 B5: Java setMaster with USEMASTERSKILL: the master's total rank
+    // when its whole number is above the companion's own (modRanks with no
+    // class: no points spent; not saved here).
+    final copied = _masterSkillRanks()[skill.getKeyName()];
+    if (copied != null && copied.toInt() > own.toInt()) return copied;
+    return own;
+  }
+
+  double _ownSkillBaseRank(Skill skill) {
     final ranks = _data['skillRanks'];
     if (ranks is! Map) return 0;
     final byKey = ranks[skill.getKeyName()];
@@ -2303,6 +2313,39 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       return byName.toDouble();
     }
     return 0;
+  }
+
+  Map<String, double> _masterRanks = const {};
+  String? _masterRanksSig;
+  bool _masterRanksBusy = false;
+
+  /// FP-63 B5: the open master's total ranks by skill key (Java
+  /// SkillRankControl.getTotalRank on getMasterPC), when one of this
+  /// character's companion mods has USEMASTERSKILL:YES; else none.
+  Map<String, double> _masterSkillRanks() {
+    final m = masterCharacter;
+    final ds = _dataset;
+    if (m == null || ds is! DataSet || _masterRanksBusy) return const {};
+    final sig = '${identityHashCode(m)}|${m._passGen}|${m._skillsVersion}';
+    if (sig == _masterRanksSig) return _masterRanks;
+    _masterRanksBusy = true;
+    try {
+      final use = masterCompanionMods(ds)
+          .any((mod) => mod.getSafeObject(CompanionMod.useMasterSkillKey) == true);
+      final out = <String, double>{};
+      if (use) {
+        final mds = m._dataset;
+        for (final s in mds is DataSet ? mds.skills : const <Skill>[]) {
+          final r = m.getSkillTotalRank(s);
+          if (r > 0) out[s.getKeyName()] = r;
+        }
+      }
+      _masterRanks = out;
+      _masterRanksSig = sig;
+      return out;
+    } finally {
+      _masterRanksBusy = false;
+    }
   }
 
   Object? _skillKeysFor;
