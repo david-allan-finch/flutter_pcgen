@@ -102,17 +102,11 @@ void main() {
     return out;
   }
 
-  // Not yet as Java: the flask of oil's to-hit (FP-116 report); the damage
-  // die of a Small sling and dagger and of the Beretta (FP-121); the
-  // cavitation pistol's TOTALHIT, +1 already outside the range rows; a natural Both weapon's 0 ft. rows (Fran); the
-  // shortspear's +1 (FP-116 report).
+  // Not yet as Java: the cavitation pistol's TOTALHIT, +1 already outside
+  // the range rows; a natural Both weapon's 0 ft. rows (Fran).
   bool known(String f, String name, int col) =>
-      (f == 'pf_Rogue' && name == 'Oil' && col == 1) ||
-      (f == 'pf_Rogue' && (name.contains('Dagger') || name.contains('Sling')) && col == 2) ||
-      (f == 'msrd_Ilyana' && name.contains('Beretta') && col == 2) ||
       (f == 'sf_mechanic' && name.contains('Cavitation') && col == 1) ||
-      (f == '35e_Fran' && col == 1) ||
-      (f == '35e_Quasvin' && name == '*Shortspear' && col == 1);
+      (f == '35e_Fran' && col == 1);
 
   test("each weapon with Java's range block has one, in the same order", () {
     for (final f in files) {

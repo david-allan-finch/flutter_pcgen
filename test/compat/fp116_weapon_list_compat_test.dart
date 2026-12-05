@@ -94,14 +94,12 @@ void main() {
     ];
   }
 
-  // Rows not yet as Java (FP-116 report): the halfling's flask of oil (-2
-  // in Java, source not found), the cleric's shield bash (-2), the
-  // shortspear (+2), and the Power Attack copy of a weapon with a
-  // temporary bonus (its name and -2).
+  // Rows not yet as Java (FP-116 report): the cleric's shield bash (-2) and
+  // the Power Attack copy of a weapon with a temporary bonus (its name and
+  // -2). FP-121 fixed the oil (EQSIZEPENALTY) and the shortspear (the
+  // buckler worn without proficiency).
   const known = {
-    'pf_Rogue': {'Oil'},
     'pf_Cleric': {'*Light Steel Shield'},
-    '35e_Quasvin': {'*Shortspear'},
   };
 
   test('the weapon rows are Java\'s: every weapon of the equip set, carried and natural too, in its order', () {

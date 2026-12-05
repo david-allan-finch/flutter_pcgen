@@ -765,6 +765,12 @@ final class GameMode implements Comparable<Object> {
   void addBaseDice(String entry) { _baseDice.add(entry); }
   List<String> getBaseDice() => List.unmodifiable(_baseDice);
 
+  // FP-121: EQSIZEPENALTY's BONUS fields (without "BONUS:"), Java's
+  // EqSizePenalty: every item gets them while SYS_35WP is on.
+  final List<String> _eqSizePenaltyBonuses = [];
+  void addEqSizePenaltyBonus(String b) { _eqSizePenaltyBonuses.add(b); }
+  List<String> getEqSizePenaltyBonuses() => List.unmodifiable(_eqSizePenaltyBonuses);
+
   void addInfoSheet(String type, String path) { _infoSheets[type] = path; }
   Map<String, String> getAllInfoSheets() => Map.unmodifiable(_infoSheets);
 

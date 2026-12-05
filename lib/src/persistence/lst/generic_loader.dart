@@ -696,8 +696,10 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           try { obj.putObject(CDOMObjectKey.getConstant<dynamic>('ARMOR_TYPE'), value.trim().toUpperCase()); } catch (_) {}
           return;
         case 'QUALITY':
-          // QUALITY:Name|description — item quality tag
-          try { obj.putString(StringKey.nameText, value.split('|').first.trim()); } catch (_) {}
+          // QUALITY:Name|value, as Java's MapKey.QUALITY (its own list here).
+          // FP-121: it wrote StringKey.nameText, where WIELD is kept, so a
+          // Starfinder weapon's QUALITY:Bulk|2 replaced WIELD:TwoHanded.
+          try { obj.addToListFor(ListKey.getConstant<String>('QUALITY'), value.trim()); } catch (_) {}
           return;
         case 'CHARGES':
           // CHARGES:min|max — item charge limits (e.g. a wand)

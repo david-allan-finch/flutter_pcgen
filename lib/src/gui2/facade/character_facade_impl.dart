@@ -19,6 +19,7 @@
 
 import 'dart:math';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_pcgen/src/core/settings_handler.dart';
 import 'package:flutter_pcgen/src/core/spell/prepared_spells.dart' as prep;
 import 'package:flutter_pcgen/src/io/equip_sets.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
@@ -1093,6 +1094,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   /// FP-117: the item's own BONUS:EQMWEAPON|[target] (Java Equipment.bonusTo
   /// "EQMWEAPON": RANGEADD, RANGEMULT ... from its EQMODs).
+  /// FP-121: the item's own BONUS:WEAPON|[target] without truncating.
+  double getItemWeaponBonusDouble(String gearKey, String target) =>
+      _itemWeaponAcc[gearKey]?.total('WEAPON', target.toUpperCase()) ?? 0;
+
   int getItemEqmWeaponBonus(String gearKey, String target) =>
       _itemWeaponAcc[gearKey]?.totalInt('EQMWEAPON', target.toUpperCase()) ?? 0;
 
@@ -1285,6 +1290,14 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   int getBonusTo(String category, String target) =>
       _bonusAcc.totalInt(category, target);
 
+  /// FP-121: [getBonusTo] without truncating (DAMAGEMULT:0 is 0.5).
+  double getBonusToDouble(String category, String target) => _bonusAcc.total(category, target);
+
+  /// FP-121: Java's getSizeAdjustmentBonusTo: the size line's bonuses (the
+  /// data types them Size).
+  int getSizeAdjustmentBonusTo(String category, String target) =>
+      _bonusAcc.totalIntOfType(category, target, 'Size');
+
   /// Total point-buy cost for the character's ability scores.
   /// Uses standard 3.5e/Pathfinder purchase costs where score 10 = 0 pts.
   int getStatBuyCost() {
@@ -1452,6 +1465,96 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// each item's own, its EQMODs' BONUS:EQMARMOR|ACCHECK counted, as Java
   /// SkillArmorCheck.calculateMaxOld).
   int getArmorCheckPenalty() => _itemAcChecks.fold(0, (a, b) => a + b);
+
+  /// FP-121: the equipped armour and shields, in [_itemAcChecks]' order.
+  List<dynamic> _itemAcCheckItems = const [];
+  Map<String, Set<String>>? _armorProfCache;
+
+  /// FP-121: Java WeaponToken.modFromArmorOnWeaponRolls: each equipped
+  /// armour and shield the character is not proficient with puts its armour
+  /// check penalty on every weapon's to-hit (a psion with a buckler: -1).
+  int armorNonProficiencyToHit() {
+    var sum = 0;
+    for (var i = 0; i < _itemAcCheckItems.length && i < _itemAcChecks.length; i++) {
+      if (!isProficientWithArmor(_itemAcCheckItems[i])) sum += _itemAcChecks[i];
+    }
+    return sum;
+  }
+
+  /// FP-121: Java PlayerCharacter.isProficientWith for armour and shields:
+  /// an AUTO:ARMORPROF (AUTO:SHIELDPROF) of the item's PROFICIENCY, or of a
+  /// type it has (ARMORTYPE=Light, SHIELDTYPE=Buckler), from the race, the
+  /// classes and their levels, the templates and every granted ability.
+  bool isProficientWithArmor(dynamic item) {
+    bool shield;
+    List<String> types;
+    String prof;
+    try {
+      shield = (item as dynamic).isShield() as bool? ?? false;
+      types = [for (final t in (item as dynamic).getSafeListFor(ListKey.getConstant<String>('TYPE')) as List) t.toString().toUpperCase()];
+      prof = ((item as dynamic).getString(StringKey.targetArea) as String? ?? '').toUpperCase();
+    } catch (_) {
+      return true;
+    }
+    final have = _armorProfs(shield ? 'AUTO_SHIELDPROF' : 'AUTO_ARMORPROF');
+    for (final p in have) {
+      final m = RegExp(r'^(?:ARMOR|SHIELD)?TYPE[=.](.*)$').firstMatch(p);
+      if (m != null) {
+        if (m.group(1)!.split('.').every(types.contains)) return true;
+      } else if (prof.isNotEmpty && p == prof) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  Set<String> _armorProfs(String listKey) {
+    final cache = _armorProfCache ??= {};
+    return cache[listKey] ??= () {
+      final out = <String>{};
+      void add(dynamic o) {
+        try {
+          for (final p in (o as dynamic).getSafeListFor(ListKey.getConstant<String>(listKey)) as List) {
+            out.add(p.toString().toUpperCase());
+          }
+        } catch (_) {}
+      }
+      final dataset = _dataset;
+      add(_raceRef.get());
+      if (dataset is DataSet) {
+        final classLevels = _data['classLevels'] as List? ?? [];
+        final done = <String>{};
+        for (final l in classLevels) {
+          if (l is! Map) continue;
+          final key = l['classKey'] as String? ?? '';
+          if (!done.add(key)) continue;
+          for (final cls in dataset.classes) {
+            if (cls.getKeyName() != key) continue;
+            add(cls);
+            final lvl = classLevels.where((x) => x is Map && x['classKey'] == key).length;
+            for (final cl in cls.levelsUpTo(lvl)) {
+              add(cl);
+            }
+          }
+        }
+        final byKey = {for (final t in dataset.templates) t.getKeyName(): t};
+        for (final k in getAppliedTemplateKeys()) {
+          add(byKey[k]);
+        }
+        final selected = _data['selectedAbilities'] as Map? ?? {};
+        for (final e in selected.entries) {
+          if (e.value is! List) continue;
+          for (final stored in e.value as List) {
+            add(dataset.findSelectedAbility(e.key as String, stored.toString()));
+          }
+        }
+        for (final a in walkGrantedAbilities(dataset)) {
+          add(a);
+        }
+      }
+      return out;
+    }();
+  }
 
   /// The armour check penalty [skill] takes (FP-22; FP-84 as Java
   /// SkillArmorCheck.calculateBonus): ACHECK:YES gives min(0, the items'
@@ -4836,6 +4939,42 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final equipBonuses = Set<ParsedBonus>.identity();
     // FP-75 rework: each equipped item's own BONUS:WEAPON, by gear key.
     final itemWeapon = <String, List<ParsedBonus>>{};
+    // FP-121: each of those items' types (and its EQMODs' as EQMODTYPE=),
+    // for a bonus's PRETYPE (Java Equipment.bonusTo judges it on the item:
+    // Alchemical Silver's WEAPON|DAMAGE|-1|PRETYPE:1,PIERCING,SLASHING).
+    final itemWeaponTypes = <String, List<String>>{};
+    // FP-121: Java Equipment.bonusTo adds the game mode's EQSIZEPENALTY
+    // bonuses to an item while SYS_35WP is on, with EQUIP.SIZE.INT the
+    // item's size and PC.SIZE.INT the character's (a Medium flask of oil
+    // thrown by a Small rogue: -2).
+    final sizePenalty = SystemCollections.getGameModeNamed(getGameMode())?.getEqSizePenaltyBonuses() ?? const <String>[];
+    final sizePenaltyOn = !SettingsHandler.hasRuleCheck('SYS_35WP') || SettingsHandler.getRuleCheck('SYS_35WP');
+    List<ParsedBonus> sizePenaltyFor(Map? g, dynamic item) {
+      if (sizePenalty.isEmpty || !sizePenaltyOn) return const [];
+      String letter(Object? s) => s is String && s.isNotEmpty ? s.substring(0, 1).toUpperCase() : 'M';
+      final custom = g?['customSize'] as String? ?? '';
+      Object? dataSize;
+      try {
+        dataSize = (item as dynamic).getSafeObject(CDOMObjectKey.getConstant<String>('RACE_SIZE'));
+      } catch (_) {}
+      final eq = sizeLetters.indexOf(custom.isNotEmpty ? letter(custom) : letter(dataSize));
+      final pc = sizeLetters.indexOf(letter(getRaceSize()));
+      if (eq < 0 || pc < 0) return const [];
+      return [
+        for (final t in sizePenalty)
+          ?ParsedBonus.parse(t.replaceAll('EQUIP.SIZE.INT', '$eq').replaceAll('PC.SIZE.INT', '$pc')),
+      ];
+    }
+    List<String> weaponTypesOf(dynamic item, List<dynamic> mods) {
+      List<String> of(dynamic o) {
+        try {
+          return [for (final t in (o as dynamic).getSafeListFor(ListKey.getConstant<String>('TYPE')) as List) t.toString()];
+        } catch (_) {
+          return const [];
+        }
+      }
+      return [...of(item), for (final m in mods) for (final t in of(m)) 'EQMODTYPE=$t'];
+    }
 
     // Helper: collect ParsedBonus from any CDOMObject
     // FP-75: DEFINESTAT of everything collected (Java's NonStatStatFacet,
@@ -5055,7 +5194,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // BONUS:STAT|CHA|+2|TYPE=Enhancement.
     final equippedKeys = _equippedDatasetKeys(); // FP-22
     final equipStart = allBonuses.length;
-    final itemAcChecks = <({int acCheck, List<ParsedBonus> bonuses, List<String> types, int? maxDex, List<ParsedBonus> maxDexBonuses})>[];
+    final itemAcChecks = <({dynamic item, int acCheck, List<ParsedBonus> bonuses, List<String> types, int? maxDex, List<ParsedBonus> maxDexBonuses})>[];
     try {
       final equipment = (dataset as dynamic).equipment as List? ?? [];
       final itemByKey = <String, dynamic>{}, modByKey = <String, dynamic>{};
@@ -5156,6 +5295,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
               }
             }
             itemAcChecks.add((
+              item: item,
               acCheck: (item as dynamic).getAcCheck() as int? ?? 0,
               bonuses: [
                 for (final b in allBonuses.sublist(itemStart))
@@ -5200,14 +5340,19 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         // damage, ...) belongs to that weapon only (Java Equipment.bonusTo
         // "WEAPON"); Java's attack totals (AttackInfo) never read WEAPON. So
         // they leave the character's list and are kept per item.
-        final own = <ParsedBonus>[];
+        final own = <ParsedBonus>[
+          if (((item as dynamic).isWeapon() as bool? ?? false)) ...sizePenaltyFor(g, item),
+        ];
         for (var i = allBonuses.length - 1; i >= itemStart; i--) {
           final cat = allBonuses[i].category.toUpperCase();
           if (cat == 'WEAPON' || cat == 'EQMWEAPON') { // FP-117: EQMWEAPON too
             own.insert(0, allBonuses.removeAt(i));
           }
         }
-        if (own.isNotEmpty) itemWeapon[v] = own;
+        if (own.isNotEmpty) {
+          itemWeapon[v] = own;
+          itemWeaponTypes[v] = weaponTypesOf(item, usedMods);
+        }
       }
       // FP-116 point 2: every other weapon's own BONUS:WEAPON (a carried
       // masterwork weapon's +1 to hit), for its row in the weapon list (Java
@@ -5226,11 +5371,15 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         usedMods.clear();
         collectItemMods(e.value, item);
         final own = [
+          ...sizePenaltyFor(e.value, item),
           for (final b in allBonuses.sublist(start))
             if (b.category.toUpperCase() == 'WEAPON' || b.category.toUpperCase() == 'EQMWEAPON') b,
         ];
         allBonuses.removeRange(start, allBonuses.length);
-        if (own.isNotEmpty) itemWeapon[e.key] = own;
+        if (own.isNotEmpty) {
+          itemWeapon[e.key] = own;
+          itemWeaponTypes[e.key] = weaponTypesOf(item, usedMods);
+        }
       }
     } catch (_) {}
     equipBonuses.addAll(allBonuses.sublist(equipStart));
@@ -5813,6 +5962,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     }
     _bonusAcc = CharacterBonusEngine.compute(state, allBonuses, bonusStacks: bonusStacks);
     // FP-84: each equipped armour and shield's penalty (see above).
+    _itemAcCheckItems = [for (final i in itemAcChecks) i.item];
+    _armorProfCache = null;
     _itemAcChecks = [
       for (final i in itemAcChecks)
         min(0, i.acCheck + CharacterBonusEngine.itemBonus(state, i.bonuses, 'EQMARMOR', 'ACCHECK',
@@ -5844,7 +5995,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     _saveRaceAcc = CharacterBonusEngine.compute(state, saves(raceBonuses), bonusStacks: bonusStacks);
     _itemWeaponAcc = {
       for (final e in itemWeapon.entries)
-        e.key: CharacterBonusEngine.compute(state, e.value, bonusStacks: bonusStacks),
+        e.key: CharacterBonusEngine.compute(state, e.value,
+            bonusStacks: bonusStacks, objectTypes: itemWeaponTypes[e.key]),
     };
     // FP-75: the race's own stat bonuses (Java getRaceBonusTo).
     final raceAcc = CharacterBonusEngine.compute(state, [

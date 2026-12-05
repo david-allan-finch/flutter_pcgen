@@ -390,6 +390,7 @@ class CharacterBonusEngine {
     CharacterBonusState state,
     List<ParsedBonus> allBonuses, {
     String bonusStacks = '',
+    List<String>? objectTypes, // FP-121: an item's types, for its bonuses' PRETYPE
   }) {
     final formulaCtx = FormulaContext(
       statMods:    state.statMods,
@@ -420,7 +421,7 @@ class CharacterBonusEngine {
       termFn: (term) => moveTerm(state.moves, term) ?? state.skillTerm?.call(term),
     );
 
-    final prereqCtx = _PrereqCtx(state);
+    final prereqCtx = _PrereqCtx(state, objectTypes: objectTypes);
     final acc = BonusAccumulator()..saveChecks = state.saveChecks;
     if (bonusStacks.isNotEmpty) acc.setStackingTypes(bonusStacks);
     acc.applyAll(allBonuses, formulaCtxWithCallbacks, prereqCtx);
