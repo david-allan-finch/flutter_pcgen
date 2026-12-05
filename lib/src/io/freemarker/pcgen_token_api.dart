@@ -735,6 +735,10 @@ class PcgenTokenContext extends FtlContext {
 
   String _ac(List<String> parts) {
     if (parts.length == 1) return _pc.getAC().toString();
+    // FP-87: as Java's ACToken, AC.<name> is the game mode's ACTYPE line of
+    // that name (calcACOfType); the port's own sums only without one.
+    final byLine = _pc.acOfTypeNamed(parts[1]);
+    if (byLine != null) return byLine.toString();
     switch (parts[1].toUpperCase()) {
       case 'TOTAL':        return _pc.getAC().toString();
       case 'FLATFOOTED':   return _pc.getFlatFootedAC().toString();

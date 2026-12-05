@@ -829,22 +829,47 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   // ---- AC -----------------------------------------------------------------
 
-  // Bonus types excluded from touch AC (physical protection that touch ignores).
+  // Bonus types excluded from touch AC when the game mode has no Touch line.
   static const _touchACExclude = {'ARMOR', 'ARMORENHANCEMENT', 'NATURALARMOR', 'SHIELD', 'SHIELDENHANCEMENT'};
-  // Flat-footed additionally loses Dodge and DEX.
 
-  @override
-  int getAC() {
-    // FP-65 D1: AC 10 and DEX are the Dexterity line's bonuses (Base and
-    // Ability), as Java; the port added its own 10 and DEX.
-    return _bonusAcc.totalIntWithAll('COMBAT', 'AC');
+  /// Every COMBAT|AC bonus: ACTYPE's TOTAL. FP-65 D1: AC 10 and DEX are the
+  /// Dexterity line's bonuses (Base and Ability), as Java.
+  int _acAllBonuses() => _bonusAcc.totalIntWithAll('COMBAT', 'AC');
+
+  /// The game mode's ACTYPE line [name] (Total, Touch, Flatfooted), or null.
+  ACType? _acTypeLine(String name) {
+    final ds = _dataset;
+    final gm = ds is DataSet ? SystemCollections.getGameModeNamed(ds.gameModeStr) : null;
+    for (final e in (gm?.getAllACTypes() ?? const <String, ACType>{}).entries) {
+      if (e.key.toLowerCase() == name.toLowerCase()) return e.value;
+    }
+    return null;
   }
 
+  int _acOfTypeLine(ACType line) {
+    final ds = _dataset;
+    return acOfControls(line, ds is DataSet ? _acTypePrereqCtx(ds) : null);
+  }
+
+  /// FP-87: as Java's AC token, the game mode's ACTYPE:Total line
+  /// (ArmorClassFacet.calcACOfType): in Pathfinder every bonus less
+  /// TouchMisc and CMD, which the port counted. Every COMBAT|AC bonus when
+  /// the game mode has no Total line.
+  @override
+  int getAC() {
+    final line = _acTypeLine('Total');
+    return line == null ? _acAllBonuses() : _acOfTypeLine(line);
+  }
+
+  /// FP-87: the game mode's ACTYPE:Touch line, as Java: the total less
+  /// armour, shield and natural armour (and Pathfinder's CMD), with the
+  /// shield back when ShieldAddsToTouchAC is 1 or more. Before, the port's
+  /// own exclusions plus COMBAT|ALL. Without a Touch line, those exclusions.
   @override
   int getTouchAC() {
-    // Touch AC: excludes Armor, NaturalArmor, Shield typed bonuses.
-    return _bonusAcc.totalIntExcluding('COMBAT', 'AC', _touchACExclude) +
-        _bonusAcc.totalInt('COMBAT', 'ALL');
+    final line = _acTypeLine('Touch');
+    if (line != null) return _acOfTypeLine(line);
+    return _bonusAcc.totalIntExcluding('COMBAT', 'AC', _touchACExclude);
   }
 
   /// Flat-footed AC as Java (FP-106): the game mode's ACTYPE:Flatfooted
@@ -855,16 +880,18 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// those out (the touch exclusions) and took DEX off a sum that never had
   /// it. A game mode with no Flatfooted line gives 0, as Java (calcACOfType
   /// logs "Invalid ACType" and returns 0; review P1: Killshot, default).
+  /// FP-87: Java's AC.<name> token, ArmorClassFacet.calcACOfType(name):
+  /// the game mode's ACTYPE line of that name (Misc, Base, CMD...); null
+  /// when it has none.
+  int? acOfTypeNamed(String name) {
+    final line = _acTypeLine(name);
+    return line == null ? null : _acOfTypeLine(line);
+  }
+
   @override
   int getFlatFootedAC() {
-    final ds = _dataset;
-    final gm = ds is DataSet ? SystemCollections.getGameModeNamed(ds.gameModeStr) : null;
-    ACType? line;
-    for (final e in (gm?.getAllACTypes() ?? const <String, ACType>{}).entries) {
-      if (e.key.toLowerCase() == 'flatfooted') line = e.value;
-    }
-    if (line == null) return 0;
-    return acOfControls(line, ds is DataSet ? _acTypePrereqCtx(ds) : null);
+    final line = _acTypeLine('Flatfooted');
+    return line == null ? 0 : _acOfTypeLine(line);
   }
 
   /// Java's calcACOfType over [line]'s ADD and REMOVE tokens (FP-106): each
@@ -878,7 +905,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         c.pres.every((t) => ParsedPrereq.parse(t)?.evaluate(ctx) ?? true);
     int value(String type) {
       final u = type.toUpperCase();
-      if (u == 'TOTAL') return getAC();
+      if (u == 'TOTAL') return _acAllBonuses(); // FP-87: getAC is the Total line
       final typed = _bonusAcc.totalIntOfType('COMBAT', 'AC', u);
       return typed; // FP-65 D1 (review P2): DEX is the Ability bonus itself
     }
@@ -893,24 +920,27 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   }
 
   /// The context ACTYPE PREs are judged in (FP-106): the abilities the
-  /// character has, chosen and granted, and its stat scores (PRESTAT).
+  /// character has, chosen and granted, its stat scores (PRESTAT) and
+  /// variables (PREVAR, FP-87).
   PrereqContext _acTypePrereqCtx(DataSet ds) {
     final granted = <String, Set<String>>{};
     for (final a in _bonusGrantedAbilities) {
       (granted[a.getCategory()] ??= <String>{}).add(a.getKeyName());
     }
+    // FP-87: and its variables, for the Touch line's
+    // PREVARGTEQ:ShieldAddsToTouchAC,1.
+    final vars = _data['charVariables'] as Map? ?? const {};
     return _grantCtxWith(ds, granted, statScores: {
       for (final st in ds.stats) st.getAbb().toUpperCase(): getEffectiveScore(st),
+    }, variables: {
+      for (final e in vars.entries)
+        if (e.value is num) e.key.toString().toUpperCase(): (e.value as num).toDouble(),
     });
   }
 
   /// The stat lines' own bonuses (FP-65 D1), for Java's getStatBonusTo.
   BonusAccumulator _statLineAcc = BonusAccumulator();
 
-  /// Java's MODEQUIPMAXDEX term (processOldMaxDex) at light load, which is
-  /// all the port knows (FP-65 D1, review P2: it replaces the port's own
-  /// DEX-to-AC cap): the lowest MAXDEX of the equipped items that have one,
-  /// else 100; plus BONUS:MISC|MAXDEX from other than the stats; 0 to 100.
   /// FP-87: the equipped weapons by Java's EquipmentLocation (EquipSet's
   /// slot names: Primary Hand and Natural-Primary are PRIMARY, Secondary
   /// Hand... and Natural-Secondary SECONDARY, Both Hands BOTH, Double Weapon
@@ -957,6 +987,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return (location) => at[location] ?? const [];
   }
 
+  /// Java's MODEQUIPMAXDEX term (processOldMaxDex) at light load, which is
+  /// all the port knows (FP-65 D1, review P2: it replaces the port's own
+  /// DEX-to-AC cap): the lowest MAXDEX of the equipped items that have one,
+  /// else 100; plus BONUS:MISC|MAXDEX from other than the stats; 0 to 100.
   int _modEquipMaxDex() {
     const maxMaxDex = 100;
     int? cap;
