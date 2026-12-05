@@ -531,11 +531,15 @@ final class GameMode implements Comparable<Object> {
   // ---------------------------------------------------------------------------
 
   ClassType? getClassTypeByName(String aClassKey) {
+    // Java: the reference context, case ignored (FP-132 R2).
+    final k = aClassKey.toUpperCase();
     for (final ct in _classTypes) {
-      if (ct.name == aClassKey) return ct;
+      if (ct.name.toUpperCase() == k) return ct;
     }
     return null;
   }
+
+  bool get hasClassTypes => _classTypes.isNotEmpty;
 
   void addClassType(ClassType ct) { _classTypes.add(ct); }
 

@@ -32,7 +32,13 @@ void main() {
   final sets = <String, DataSet>{};
 
   setUpAll(() async {
-    SystemCollections.addToGameModeList(GameMode('FP132Epic')..setMaxNonEpicLevel(19));
+    // As every game mode's miscinfo.lst: Monster and Companion are
+    // ISMONSTER:YES (FP-132 R2).
+    SystemCollections.addToGameModeList(GameMode('FP132Epic')
+      ..setMaxNonEpicLevel(19)
+      ..addClassType(ClassType('PC'))
+      ..addClassType(ClassType('Monster', isMonster: true))
+      ..addClassType(ClassType('Companion', isMonster: true)));
     SystemCollections.addToGameModeList(GameMode('FP132NoEpic'));
     tmp = Directory.systemTemp.createTempSync('fp132_bab_');
     File write(String name, List<String> lines) =>
@@ -47,6 +53,8 @@ void main() {
             '\tBONUS:SAVE|BASE.Will|classlevel("APPLIEDAS=NONEPIC")/3',
         'CLASS:Giant\tHD:8\tTYPE:Monster\tMAXLEVEL:NOLIMIT'
             '\tBONUS:COMBAT|BASEAB|classlevel()*3/4|TYPE=Base.REPLACE',
+        'CLASS:Drake\tHD:8\tTYPE:Companion\tMAXLEVEL:NOLIMIT',
+        'CLASS:Tamed\tHD:8\tTYPE:Monster\tISMONSTER:NO\tMAXLEVEL:NOLIMIT',
       ]),
       'FILE_RACE': write('races.lst', ['Gnome\tSIZE:S\tBONUS:SAVE|Will|max(((TL-HD)-20)/2,0)|TYPE=Epic']),
     };
@@ -113,6 +121,17 @@ void main() {
     final c = character('FP132Epic', [for (var i = 0; i < 4; i++) 'Giant', ...order]);
     expect(c.monsterLevelCount(), 4);
     expect(epic(c), (27 - 4 - 20) ~/ 2);
+  });
+
+  test("a TYPE:Companion class is a monster class (the game mode's CLASSTYPE ISMONSTER)", () {
+    final c = character('FP132Epic', [for (var i = 0; i < 4; i++) 'Drake', ...order]);
+    expect(c.monsterLevelCount(), 4);
+    expect(epic(c), (27 - 4 - 20) ~/ 2);
+  });
+
+  test("the class's ISMONSTER token wins over its TYPE", () {
+    final c = character('FP132Epic', [for (var i = 0; i < 4; i++) 'Tamed', ...order]);
+    expect(c.monsterLevelCount(), 0);
   });
 
   test('no MAXNONEPICLEVEL: no limit', () {

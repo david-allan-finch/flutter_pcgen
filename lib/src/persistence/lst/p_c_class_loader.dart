@@ -681,6 +681,10 @@ class PCClassLoader extends GenericLoader<PCClass> {
       case 'ADDDOMAINS':
         try { pcClass.addToListFor(ListKey.getConstant<String>('DOMAIN_GRANTS_CONDITIONAL'), '0:$value'); } catch (_) {}
         return true;
+      case 'ISMONSTER':
+        // Java IsmonsterToken: ObjectKey.IS_MONSTER (FP-132 R2).
+        if (value.isNotEmpty) pcClass.isMonsterFlag = value.toUpperCase().startsWith('Y');
+        return true;
       case 'MAXLEVEL':
         // Java MaxlevelToken: LEVEL_LIMIT, NOLIMIT as NO_LEVEL_LIMIT.
         final lim = value.toUpperCase() == 'NOLIMIT' ? Constants.noLevelLimit : int.tryParse(value);

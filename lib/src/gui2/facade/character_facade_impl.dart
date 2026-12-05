@@ -1275,11 +1275,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   int monsterLevelCount() {
     final ds = dataSet;
     if (ds is! DataSet) return -1;
+    final gm = SystemCollections.getGameModeNamed(getGameMode());
     var n = 0;
     for (final l in (_data['classLevels'] as List?) ?? const []) {
       if (l is! Map) continue;
       final cls = ds.findClass(l['classKey'] as String? ?? '');
-      if (cls != null && cls.isMonster()) n++;
+      if (cls != null && cls.isMonster(gm)) n++;
     }
     return n;
   }
