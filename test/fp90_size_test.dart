@@ -17,6 +17,7 @@ import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/core/pc_template.dart';
 import 'package:flutter_pcgen/src/core/race.dart';
+import 'package:flutter_pcgen/src/core/size_adjustment.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
@@ -74,6 +75,11 @@ Future<CharacterFacadeImpl> character({
   ds.addTemplate(withTokens(PCTemplate()..setName('By Formula'), ['SIZE:SizeVar']));
   ds.addTemplate(withTokens(PCTemplate()..setName('Shrink'), ['BONUS:SIZEMOD|NUMBER|-1']));
   ds.addTemplate(withTokens(PCTemplate()..setName('Grow Lots'), ['BONUS:SIZEMOD|NUMBER|9']));
+  // FP-105: the size lines' AC (3.5e rsrd__size.lst), where the AC size
+  // bonus comes from; before, a table in the code.
+  for (final (k, ac) in [('F', 8), ('D', 4), ('T', 2), ('S', 1), ('L', -1), ('H', -2), ('G', -4), ('C', -8)]) {
+    ds.sizeAdjustments.add(withTokens(SizeAdjustment()..setName(k), ['BONUS:COMBAT|AC|$ac|TYPE=Size']));
+  }
   final c = PCGCharacterIO.read([
     'PCGVERSION:2.0',
     'CHARACTERNAME:Size Test',

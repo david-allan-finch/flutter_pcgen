@@ -1544,10 +1544,31 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       _bonusAcc.totalIntWithAll('SAVE',   saveName) +
       _bonusAcc.totalIntWithAll('CHECKS', saveName);
 
-  /// Size modifier to AC: Fine +8 … Colossal −8.
-  int getSizeACModifier() {
-    const mods = {'F': 8, 'D': 4, 'T': 2, 'S': 1, 'M': 0, 'L': -1, 'H': -2, 'G': -4, 'C': -8};
-    return mods[getRaceSize().toUpperCase()] ?? 0;
+  /// The size modifier to AC: the COMBAT|AC bonuses of type Size (the
+  /// current size line's, 3.5e S.MOD `BONUS:COMBAT|AC|1|TYPE=Size`), as
+  /// Java's AC.Size. FP-105: before, a 3.5e table, for every game mode.
+  int getSizeACModifier() => _bonusAcc.totalIntOfType('COMBAT', 'AC', 'SIZE');
+
+  /// FP-105: the character's legs, as Java LegsFacet: the race's LEGS (2 if
+  /// it does not say), a template's LEGS in its place.
+  int getLegs() {
+    final race = _raceRef.get();
+    var legs = 2;
+    if (race != null) {
+      final l = (race as dynamic).getSafeObject(CDOMObjectKey.getConstant<int>('LEGS'));
+      if (l is int) legs = l;
+    }
+    final ds = _dataset;
+    if (ds is DataSet) {
+      final byKey = {for (final t in ds.templates) t.getKeyName(): t};
+      final templates = _walkedTemplates ??
+          [for (final k in getAppliedTemplateKeys()) if (byKey[k] case final PCTemplate t) t];
+      for (final t in templates) {
+        final l = t.getSafeObject(CDOMObjectKey.getConstant<int>('LEGS'));
+        if (l is int) legs = l;
+      }
+    }
+    return legs;
   }
 
   /// Lowest MAXDEX cap from all equipped armor/shield items.
@@ -5207,16 +5228,20 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
     }
 
-    // FP-84: the current size's skill bonuses (3.5e S.MOD BONUS:SKILL|Hide|4|
-    // TYPE=SIZE; Java takes the size from getSizeAdjustment). The size's AC
-    // and attack parts are still _applySizeModifiers' (FP-105). (The stats'
-    // VAR bonuses, 3.5e's SynergyBonus, are FP-65 B's, above.)
+    // FP-84, FP-105: the current size line's bonuses, as Java, where the
+    // size (getSizeAdjustment) is one of the character's objects: AC, attack
+    // and grapple (3.5e S.MOD `BONUS:COMBAT|AC|1|TYPE=Size`,
+    // `TOHIT.GRAPPLE|-5`), Hide, LOADMULT (PRELEGSGTEQ:4), and the STR, DEX
+    // and CON of a size change (PREBASESIZELT). Not ITEMWEIGHT, ITEMCOST and
+    // ITEMCAPACITY: those size an item (Java's Equipment), not the
+    // character. Before, the SKILL bonuses only, and a 3.5e table
+    // (_applySizeModifiers) for AC, attack and grapple in every game mode.
     if (dataset is DataSet) {
       final sizeNow = getRaceSize().toUpperCase();
       for (final z in dataset.sizeAdjustments) {
         if (z.getKeyName().toUpperCase() != sizeNow) continue;
         for (final b in z.getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'))) {
-          if (b.category.toUpperCase() == 'SKILL') allBonuses.add(b);
+          if (!b.category.toUpperCase().startsWith('ITEM')) allBonuses.add(b);
         }
       }
     }
@@ -5650,6 +5675,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final statTerms = <String, double>{
       if (dataset is DataSet) ...statIndexTerms(dataset),
       'ENCUMBERANCE': _loadIndex(_loadForPass).toDouble(),
+      // FP-105: Java's LEGS term (PRELEGS: the size lines' quadruped LOADMULT).
+      'LEGS': getLegs().toDouble(),
     };
     var lastRound = Map<String, double>.of(charVars);
     // FP-79: count("ABILITIES", ...) over the character's abilities, chosen
@@ -5948,6 +5975,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       },
       totalRank: _prereqTotalRank, // FP-115
       moves: _movesForPass, // FP-84
+      sizeKey: getRaceSize(), // FP-105
+      baseSizeKey: _raceBaseSize(),
       skillTerm: _skillTerm, // FP-107
       skillInfo: _skillInfoForPass,
       weaponsAt: weaponsAt, // FP-87
@@ -6100,9 +6129,6 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // pass above); adding them here again counted each twice (an untyped
     // STR -7 of ability damage gave -14). Java counts each once.
 
-    // Apply size modifiers (standard 3.5e/PF table).
-    _applySizeModifiers();
-
     // ---- ADD:SPELLCASTER advancement (prestige classes) ----------------------
     // For each class with ADD:SPELLCASTER level entries, accumulate the count
     // of advancements per type up to the character's level in that class, then
@@ -6220,63 +6246,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     }
   }
 
-  // Standard 3.5e size modifier table: size abbreviation → (AC/Attack bonus, Grapple bonus)
-  // (AC and TOHIT, TOHIT.GRAPPLE): the size lines' COMBAT bonuses of 3e and
-  // 3.5e (rsrd__size.lst S.MOD: AC 1, TOHIT 1, TOHIT.GRAPPLE -5). FP-65 D1
-  // review N1: the second column was not used, and held other numbers.
-  static const _sizeMods = {
-    'F': (8,  -24), // Fine
-    'D': (4,  -16), // Diminutive
-    'T': (2,  -10), // Tiny
-    'S': (1,   -5), // Small
-    'M': (0,    0), // Medium
-    'L': (-1,   5), // Large
-    'H': (-2,  10), // Huge
-    'G': (-4,  16), // Gargantuan
-    'C': (-8,  24), // Colossal
-  };
-
-  /// The size line's COMBAT|TOHIT.GRAPPLE (FP-65 D1 review N1): 3e's and
-  /// 3.5e's size lines have it, Pathfinder's (CMB in place of grapple) do
-  /// not. The port does not load the size lines, so it is the table's.
-  int getSizeGrappleModifier() {
-    final mode = _str('gameMode').toLowerCase();
-    if (mode != '35e' && mode != '3e') return 0;
-    return _sizeMods[getRaceSize().toUpperCase()]?.$2 ?? 0;
-  }
-
-  void _applySizeModifiers() {
-    final sizeKey = getRaceSize().toUpperCase(); // FP-90: the current size
-    final mods = _sizeMods[sizeKey];
-    if (mods == null || mods.$1 == 0) return; // Medium has no modifier
-
-    final acAttackBonus = mods.$1.toDouble();
-
-    // AC size modifier
-    final acBonus = ParsedBonus(
-      category: 'COMBAT', targets: ['AC'],
-      formula: acAttackBonus.toString(), bonusType: 'Size', stack: BonusStack.normal,
-    );
-    _bonusAcc.add(acBonus, acAttackBonus);
-
-    // Attack size modifier
-    final hitBonus = ParsedBonus(
-      category: 'COMBAT', targets: ['TOHIT'],
-      formula: acAttackBonus.toString(), bonusType: 'Size', stack: BonusStack.normal,
-    );
-    _bonusAcc.add(hitBonus, acAttackBonus);
-
-    // Grapple size modifier (review N1), as Java's TOHIT.GRAPPLE size bonus.
-    final grapple = getSizeGrappleModifier().toDouble();
-    if (grapple != 0) {
-      _bonusAcc.add(
-          ParsedBonus(
-            category: 'COMBAT', targets: ['TOHIT.GRAPPLE'],
-            formula: grapple.toString(), bonusType: 'Size', stack: BonusStack.normal,
-          ),
-          grapple);
-    }
-  }
+  /// The size line's COMBAT|TOHIT.GRAPPLE (FP-65 D1 review N1; FP-105):
+  /// the grapple bonuses of type Size. 3e's and 3.5e's size lines have
+  /// them, Modern's and Spycraft's their own, Pathfinder's (CMB in place
+  /// of grapple) none. Before, a 3.5e table for "35e" and "3e" only.
+  int getSizeGrappleModifier() => _bonusAcc.totalIntOfType('COMBAT', 'TOHIT.GRAPPLE', 'SIZE');
 
   double _evalTempFormula(String formula) {
     final clean = formula.trim().replaceAll('+', '');

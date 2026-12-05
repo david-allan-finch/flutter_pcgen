@@ -235,6 +235,11 @@ class CharacterBonusState {
   /// FP-87: the weapons equipped at a location, for PREEQUIPBOTH and the
   /// others; null when not known (they then pass).
   final List<EquippedWeapon>? Function(String location)? weaponsAt;
+  /// FP-105: the current and the base size letters, for PRESIZE and
+  /// PREBASESIZE (the size lines' STAT bonuses of a size change). Before,
+  /// Medium for both.
+  final String sizeKey;
+  final String baseSizeKey;
 
   const CharacterBonusState({
     required this.statMods,
@@ -254,6 +259,8 @@ class CharacterBonusState {
     this.totalRank,
     this.weaponsAt,
     this.saveChecks = const [],
+    this.sizeKey = 'M',
+    this.baseSizeKey = 'M',
   });
 
   /// FP-87 review R2: the game mode's checks, for Java's BONUS:SAVE|ALL
@@ -318,8 +325,8 @@ class _PrereqCtx implements PrereqContext {
   @override List<String> get visionTypes => const [];
   @override List<String> get templateKeys => const [];
   @override List<String> get weaponProficiencies => const [];
-  @override String get sizeKey => 'M';
-  @override String get baseSizeKey => sizeKey;
+  @override String get sizeKey => _state.sizeKey;
+  @override String get baseSizeKey => _state.baseSizeKey;
   @override List<String> get raceTypes => const [];
   @override int get ageSetIndex => 0;
   @override int ageSetNamed(String name) => -1;

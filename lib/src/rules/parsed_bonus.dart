@@ -95,6 +95,14 @@ class ParsedPrereq {
       case 'PRECHECK':
       case 'PRECHECKBASE':    result = _evalPreCheck(ctx); break;
       // FP-64: base size as Java's PreBaseSizeTester (the race's size).
+      // FP-105: PRELEGSx:N, the character's legs against N (Java
+      // PreLegsTester; LegsFacet), read from the pass's LEGS term.
+      case 'PRELEGSEQ':       result = _evalPreLegs(ctx, (a, b) => a == b); break;
+      case 'PRELEGSNEQ':      result = _evalPreLegs(ctx, (a, b) => a != b); break;
+      case 'PRELEGSGT':       result = _evalPreLegs(ctx, (a, b) => a > b);  break;
+      case 'PRELEGSGTEQ':     result = _evalPreLegs(ctx, (a, b) => a >= b); break;
+      case 'PRELEGSLT':       result = _evalPreLegs(ctx, (a, b) => a < b);  break;
+      case 'PRELEGSLTEQ':     result = _evalPreLegs(ctx, (a, b) => a <= b); break;
       case 'PREBASESIZEEQ':   result = _evalPreBaseSize(ctx, (a, b) => a == b); break;
       case 'PREBASESIZENEQ':  result = _evalPreBaseSize(ctx, (a, b) => a != b); break;
       case 'PREBASESIZELT':   result = _evalPreBaseSize(ctx, (a, b) => a < b);  break;
@@ -628,6 +636,13 @@ class ParsedPrereq {
   /// order (Java PreBaseSizeTester).
   bool _evalPreBaseSize(PrereqContext ctx, bool Function(int, int) op) =>
       op(_sizeOrdinal(ctx.baseSizeKey), _sizeOrdinal(raw.trim()));
+
+  /// PRELEGSx:N (FP-105, Java PreLegsTester): the LEGS term against N.
+  bool _evalPreLegs(PrereqContext ctx, bool Function(int, int) op) {
+    final n = int.tryParse(raw.trim());
+    if (n == null) return false; // Java: PrerequisiteException
+    return op(ctx.getVariable('LEGS').toInt(), n);
+  }
 
   /// PREAGESETx:N,Name (FP-64, Java PreAgeSetTester): the character's age
   /// set index against the named set's index. A name the bio set does not
