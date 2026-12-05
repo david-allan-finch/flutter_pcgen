@@ -65,7 +65,9 @@ ABILITYCATEGORY:Theme	VISIBLE:YES	EDITABLE:YES	EDITPOOL:NO	CATEGORY:Theme
 ABILITYCATEGORY:Pilot Benefit	VISIBLE:QUALIFY	EDITABLE:YES	EDITPOOL:NO	CATEGORY:Theme	TYPE:Pilot Benefit
 ''',
   'FILE_ABILITY': '''
-Default\tCATEGORY:Internal\tVISIBLE:NO\tABILITY:Special Ability|AUTOMATIC|Keen Eyes\tBONUS:VAR|DefaultSeen|1	DEFINE:DefaultSeen|0
+Default\tCATEGORY:Internal\tVISIBLE:NO\tABILITY:Special Ability|AUTOMATIC|Keen Eyes\tBONUS:VAR|DefaultSeen|1	DEFINE:DefaultSeen|0\tABILITY:Special Ability|AUTOMATIC|Wing Drag|PREMOVE:1,Fly=1\tABILITY:Special Ability|AUTOMATIC|Sprinter|PREMOVE:1,Walk=40
+Wing Drag\tCATEGORY:Special Ability\tBONUS:VAR|WingDrag|1\tDEFINE:WingDrag|0
+Sprinter\tCATEGORY:Special Ability\tBONUS:VAR|Sprinter|1\tDEFINE:Sprinter|0
 Keen Eyes\tCATEGORY:Special Ability\tBONUS:VAR|KeenEyes|1	DEFINE:KeenEyes|0
 Stout Traits\tCATEGORY:Internal\tBONUS:VAR|StoutTraits|1\tDEFINE:SizeUp|0\tBONUS:VAR|NatArmor|2|PREVARGTEQ:SizeUp,1\tBONUS:VAR|TraitEcho|1|PREVARGTEQ:StoutTraits,1	DEFINE:StoutTraits|0	DEFINE:NatArmor|0	DEFINE:TraitEcho|0
 Stonesense\tCATEGORY:Special Ability\tBONUS:VAR|Stonesense|1	DEFINE:Stonesense|0
@@ -85,6 +87,7 @@ Test Buckler\tTYPE:Shield.Armor.Medium
 Stout Endurance\tCATEGORY:FEAT
 Night Eyes\tCATEGORY:FEAT\tVISION:Darkvision (120')
 Fleet Foot\tCATEGORY:FEAT\tBONUS:MOVEADD|TYPE.Walk|10
+Wings\tCATEGORY:FEAT\tBONUS:MOVEADD|TYPE.Fly|30
 Swim Pack\tCATEGORY:FEAT\tABILITY:FEAT|AUTOMATIC|TYPE=SwimPack
 Swim Clone\tCATEGORY:FEAT\tTYPE:SwimPack\tMOVECLONE:Walk,Swim,/2
 Swim Add\tCATEGORY:FEAT\tTYPE:SwimPack\tBONUS:MOVEADD|TYPE.Swim|1
@@ -149,6 +152,32 @@ void main() {
     expect(ds.stats.map((s) => s.getAbb()), ['STR', 'CON', 'CHA']);
     expect(ds.findRace('Stoutling'), isNotNull);
     expect(ds.classes.map((x) => x.getKeyName()), contains('Wizard'));
+  });
+
+  // FP-115: PREMOVE in the grant walk is judged on the character's speeds,
+  // as Java's PreMoveTester. Before, it passed there: every Pathfinder
+  // character took Core Essentials' "Flight Maneuverability" (Fly -8).
+  group('FP-115: PREMOVE in the grant walk', () {
+    test('a grant gated by a speed the character lacks is not granted', () {
+      final c = make('Plainfolk'); // Walk 30, no Fly
+      expect(v(c, 'WingDrag'), 0);
+      expect(v(c, 'Sprinter'), 0);
+      expect(keys(c.bonusGrantedAbilitiesForTest), isNot(contains('Special Ability|Wing Drag')));
+    });
+
+    test('a speed from a MOVEADD grants it: Walk 30 + 10, a Fly 30 added', () {
+      expect(v(make('Plainfolk', chosen: [('FEAT', 'Fleet Foot')]), 'Sprinter'), 1);
+      expect(v(make('Plainfolk', chosen: [('FEAT', 'Wings')]), 'WingDrag'), 1);
+    });
+
+    test('the grants are walked again when a pass changes the speeds (one rebuild)', () {
+      final c = make('Plainfolk');
+      final sel = (c.toJson()['selectedAbilities'] ??= <String, dynamic>{}) as Map;
+      ((sel['FEAT'] ??= <String>[]) as List).add('Wings');
+      c.rebuildBonuses(ds);
+      expect(c.getMovementValues()['Fly'], 30);
+      expect(v(c, 'WingDrag'), 1);
+    });
   });
 
   group('review F1: BONUS:VAR PREs judged only where the context knows them', () {

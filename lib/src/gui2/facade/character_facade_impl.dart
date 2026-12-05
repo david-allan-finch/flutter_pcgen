@@ -4262,18 +4262,34 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // from those it used (a MOVEADD; the first pass of a character), with
     // the settled grants. FP-107: and while the skill values a formula used
     // (skillinfo, var("SKILL.x.MISC")) change.
-    for (var i = 0;
-        i < 3 &&
-            (!mapEquals(getMovementValues(), _movesForPass) ||
-                _skillTermsChanged() ||
-                !setEquals(_bonusAcc.targetsOf('SKILLRANK'), _skillRankTargetsUsed));
-        i++) {
+    // FP-115: when the speeds changed, the grants are judged again first
+    // (PREMOVE, var("MOVE[Fly]")), as Java's next calcActiveBonuses round.
+    for (var i = 0; i < 3; i++) {
+      final movesChanged = !mapEquals(getMovementValues(), _movesForPass);
+      if (!movesChanged &&
+          !_skillTermsChanged() &&
+          setEquals(_bonusAcc.targetsOf('SKILLRANK'), _skillRankTargetsUsed)) {
+        break;
+      }
+      if (movesChanged) {
+        _movesForGrants = getMovementValues();
+        final next = walkGrantedAbilities(dataset, granted: granted);
+        _movesForGrants = null;
+        if (!_sameAbilities(next, granted)) {
+          granted = next;
+          _shownGrantedCache = List.unmodifiable(granted);
+        }
+      }
       _rebuildBonusesFrom(dataset, granted);
     }
   }
 
   /// FP-84: the speeds the bonus pass used.
   Map<String, int> _movesForPass = const {};
+
+  /// FP-115: the speeds a pass left, for the grant walk run before the next
+  /// pass (null: [_movesForPass]).
+  Map<String, int>? _movesForGrants;
 
   /// FP-84: the skills Java's SkillFacet holds: those usable untrained and
   /// not exclusive, or exclusive and a class skill (UsableSkillsFacet, review
@@ -5330,6 +5346,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
             e.key.toString().toLowerCase(): (e.value as num?)?.toDouble() ?? 0.0
         },
         totalRank: _prereqTotalRank, // FP-115
+        moves: _movesForPass, // FP-115
         knownSpellNamesLower: knownSpellNamesLower,
         spellSchools:    spellSchoolMap,
         spellSubSchools: spellSubSchoolMap,
@@ -6781,6 +6798,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           e.key.toString().toLowerCase(): (e.value as num?)?.toDouble() ?? 0.0
       },
       totalRank: _prereqTotalRank, // FP-115
+      // FP-115: the speeds the pass used, or after a pass that changed them
+      // the new ones ([_movesForGrants]); none known before the first pass
+      // (PREMOVE passes, as before). Not getMovementValues() here: it walks
+      // the grants itself. Before, never known: PREMOVE passed in the grant
+      // walk, so every Pathfinder character took Core Essentials' "Flight
+      // Maneuverability" (PREMULT:1,[PREMOVE:1,Fly=1],...), Clumsy: Fly -8.
+      moves: _movesForGrants ?? (_passGen == 0 ? null : _movesForPass),
       dataset: dataset,
       variables: variables,
       knownSpellNamesLower: knownSpellNamesLower,
@@ -6901,8 +6925,20 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 // ---------------------------------------------------------------------------
 
 class _SimplePrereqCtxFacade implements PrereqContext {
+  /// FP-115: the character's speeds, for PREMOVE (null: not known here,
+  /// and PREMOVE passes, as before).
+  final Map<String, int>? moves;
+
   @override
-  int? moveOf(String kind) => null; // FP-84: speeds not known here
+  int? moveOf(String kind) {
+    final m = moves;
+    if (m == null) return null;
+    final k = kind.toUpperCase();
+    for (final e in m.entries) {
+      if (e.key.toUpperCase() == k) return e.value;
+    }
+    return 0;
+  }
 
   @override final String alignmentKey;
   @override final String raceKey;
@@ -6960,6 +6996,7 @@ class _SimplePrereqCtxFacade implements PrereqContext {
     required Map<String, List<String>> selectedAbilities,
     required Map<String, double> skillRanks,
     this.totalRank,
+    this.moves,
     Set<String>? knownSpellNamesLower,
     Map<String, String>? spellSchools,
     Map<String, String>? spellSubSchools,
