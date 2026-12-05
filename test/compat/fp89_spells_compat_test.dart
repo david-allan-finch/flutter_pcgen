@@ -151,6 +151,19 @@ void main() {
     expect([for (var l = 0; l < 3; l++) wizShar.getCastString('Wizard', l)], ['3', '2', '0']);
   });
 
+  // FP-89 part 2 (review R2): the CLASS line's PROHIBITED:Enchantment,Illusion
+  // takes those schools' cantrips off the Transmuter's whole-list cantrips
+  // (Daze, Ghost Sound), as csheets/3e_SWizSam.xml's 14.
+  test("3e_SWizSam: the prohibited schools' cantrips are not known, as Java", () {
+    expect([
+      for (final s in sWizSam.getKnownSpellEntries())
+        if (s['class'] == 'Wizard' && s['level'] == 0) s['name'] as String,
+    ]..sort(), ['Arcane Mark', 'Dancing Lights', 'Detect Magic', 'Detect Poison', 'Disrupt Undead',
+        'Flare', 'Light', 'Mage Hand', 'Mending', 'Open/Close', 'Prestidigitation', 'Ray of Frost',
+        'Read Magic', 'Resistance']);
+    expect(PCGCharacterIO.write(sWizSam), contains('|PROHIBITED:Enchantment,Illusion'));
+  });
+
   test("3e_SWizSam: the class's SPECIALTIES is saved back as read", () {
     expect(PCGCharacterIO.write(sWizSam),
         contains('CLASSABILITIESLEVEL:Wizard=1|HITPOINTS:4|SPECIALTIES:[SPECIALTY:Transmutation]|SKILLSGAINED:'));

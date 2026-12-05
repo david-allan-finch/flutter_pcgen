@@ -2659,7 +2659,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         for (final s in ds.spells) {
           final level = spellLevelForClass(s, cls.getKeyName(), cls.getDisplayName(), qualifies);
           if (level == null || level > maxLevel || slots[level] <= 0) continue;
-          if (prohibited(s)) continue;
+          if (prohibited(s) && !_isSpecialtySpell(cls, s)) continue;
           if (filters.any((f) => _knownFilterMatches(f, s, level))) add(s, level);
         }
         for (final d in getSelectedDomainKeys()) {
@@ -2738,8 +2738,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// DESCRIPTOR: its descriptors; SCHOOL; SUBSCHOOL; SPELL: its key). The
   /// game modes' PROHIBITSPELLS rule is on by default. PREALIGN and
   /// PREDEITYALIGN are judged here on the character's and its deity's
-  /// alignment; other PREs as the grant context does. The specialist's
-  /// chosen prohibited schools are not done yet.
+  /// alignment; other PREs as the grant context does. FP-89 part 2: the
+  /// specialist's chosen prohibited schools (the PCG's PROHIBITED) count
+  /// too, each as a SCHOOL and a SUBSCHOOL rule, as Java's PCGVer2Parser.
   bool Function(Spell) _spellProhibition(PCClass cls, DataSet ds) {
     final align = getAlignmentKey().toUpperCase();
     final deityKey = _str('deityKey');
@@ -2776,6 +2777,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       ];
       if (values.isNotEmpty) rules.add((type: type, values: values));
     }
+    for (final school in prohibitedSchoolsOf(cls)) {
+      rules
+        ..add((type: 'SCHOOL', values: [school.toUpperCase()]))
+        ..add((type: 'SUBSCHOOL', values: [school.toUpperCase()]));
+    }
     if (rules.isEmpty) return (_) => false;
     List<String> split(String? v) => [
           for (final x in (v ?? '').split(RegExp(r'[|,]')))
@@ -2795,6 +2801,29 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
       return false;
     };
+  }
+
+  /// FP-89 part 2: [cls]'s chosen prohibited schools (the PCG's
+  /// CLASS PROHIBITED, None left out).
+  List<String> prohibitedSchoolsOf(PCClass cls) {
+    final m = _data['classProhibited'] as Map? ?? const {};
+    final raw = (m[cls.getKeyName()] ?? m[cls.getDisplayName()] ?? '').toString();
+    return [
+      for (final v in raw.split(','))
+        if (v.trim().isNotEmpty && v.trim().toUpperCase() != 'NONE') v.trim(),
+    ];
+  }
+
+  /// Java SpellCountCalc.isSpecialtySpell: the class's specialty is among
+  /// the spell's schools, subschools or descriptors. Such a spell is kept
+  /// even when prohibited (SpellSupportForPCClass.isAutoKnownSpell).
+  bool _isSpecialtySpell(PCClass cls, Spell s) {
+    final spec = getSpecialtyOf(cls);
+    if (spec == null || spec.isEmpty) return false;
+    final up = spec.toUpperCase();
+    bool has(StringKey k) =>
+        (s.getString(k) ?? '').split(RegExp(r'[|,]')).any((x) => x.trim().toUpperCase() == up);
+    return has(StringKey.genre) || has(StringKey.setting) || has(StringKey.dataFormat);
   }
 
   void removeDomainKey(String key) {

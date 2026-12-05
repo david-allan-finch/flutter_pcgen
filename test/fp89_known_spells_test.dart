@@ -52,12 +52,12 @@ void main() {
       ].join('\n'));
     final spells = File(p.join(tmp.path, 'spells.lst'))
       ..writeAsStringSync([
-        'Light\tCLASSES:Priest,Mage,Bard=0',
+        'Light\tCLASSES:Priest,Mage,Bard=0\tSCHOOL:Evocation',
         'Bless\tCLASSES:Priest=1',
         'Desecrate\tCLASSES:Priest=1\tDESCRIPTOR:Evil',
         'Holy Smite\tCLASSES:Priest=1\tDESCRIPTOR:Good',
         'Magic Missile\tCLASSES:Mage=1',
-        'Ray (Greater)\tOUTPUTNAME:Ray, Greater\tCLASSES:Mage=0',
+        'Ray (Greater)\tOUTPUTNAME:Ray, Greater\tCLASSES:Mage=0\tSCHOOL:Illusion',
         'Aid\tCLASSES:Priest=2',
         'Blessed Rite\tCLASSES:Priest=1[PREDEITY:1,Nobody]',
         'Lawful Rite\tCLASSES:Priest=1[PREALIGN:LG]',
@@ -204,6 +204,24 @@ void main() {
     expect(tok('SPELLMEM.0.0.1.0.DURATION'), '30 minutes [D]');
     expect(tok('SPELLMEM.0.0.1.0.RANGE'), 'Touch');
     expect(tok('SPELLMEM.0.0.1.0.SR'), 'Yes (harmless)');
+  });
+
+  // FP-89 part 2 (review R2): Java's PCGVer2Parser makes each PROHIBITED
+  // school a SCHOOL and a SUBSCHOOL prohibitor of the class;
+  // isAutoKnownSpell keeps a prohibited spell of the specialty.
+  test("a specialist's prohibited schools are not known; a specialty spell is kept", () {
+    CharacterFacadeImpl mage(String prohibited, [String? sub]) => CharacterFacadeImpl({
+          'name': 'P',
+          'gameMode': 'FP89Mode',
+          'classLevels': [{'classKey': 'Mage'}],
+          'classSubClass': {'Mage': ?sub},
+          'classProhibited': {'Mage': prohibited},
+        })..restoreFromDataset(ds);
+    expect(known(mage('Illusion')), ['0:Light']);
+    expect(known(mage('None')), ['0:Light', '0:Ray (Greater)']);
+    expect(known(mage('Evocation,Illusion', 'Evoker')), ['0:Light'],
+        reason: 'Light is Evocation, the Evoker specialty');
+    expect(PCGCharacterIO.write(mage('Illusion')), contains('|PROHIBITED:Illusion'));
   });
 
   test('a specialist (a subclass with a CHOICE) gets "+" and its '

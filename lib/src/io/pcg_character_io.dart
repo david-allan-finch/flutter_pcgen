@@ -186,6 +186,7 @@ class PCGCharacterIO {
       final classSpellPart = data['classSpellPart'] as Map? ?? {};
       final classSkillPool = data['classSkillPool'] as Map? ?? {};
       final classSubClass = data['classSubClass'] as Map? ?? {};
+      final classProhibited = data['classProhibited'] as Map? ?? {};
       // FP-84 (review F2): each level's skill points. A level read from a
       // file keeps its SKILLSGAINED; one the app added gets the points it
       // gave (skillPointsForNewLevel), as Java writes pcl.getSkillPointsGained.
@@ -242,8 +243,13 @@ class PCGCharacterIO {
         // as Java: only when the class cannot cast.
         final spell = classSpellPart[entry.key] as String? ??
             (character.classCastsSpells(entry.key) ? '' : '|SPELLBASE:None|CANCASTPERDAY:');
+        // FP-89 part 2 (FP-111 point 1): the specialist's prohibited
+        // schools, written back as read after the spell part (Java
+        // PCGVer2Creator: PROHIBITED, encoded).
+        final prohibited = classProhibited[entry.key];
         buf.writeln('CLASS:${entry.key}${sub.isEmpty ? '' : '|SUBCLASS:$sub'}|LEVEL:${entry.value}'
-            '|SKILLPOOL:$pool$spell');
+            '|SKILLPOOL:$pool$spell'
+            '${prohibited == null ? '' : '|PROHIBITED:${EntityEncoder.encode(prohibited.toString())}'}');
       }
       final levelNums = <String, int>{};
       var levelIndex = 0;
@@ -1041,6 +1047,12 @@ class PCGCharacterIO {
         // FP-74: the subclass taken (Java PCGVer2Parser), kept as written
         // and written back; before, it was dropped.
         ((data['classSubClass'] ??= <String, String>{}) as Map)[className] = p.substring(9);
+      } else if (up.startsWith('PROHIBITED:')) {
+        // FP-89 part 2 (FP-111 point 1): the specialist's prohibited
+        // schools (Java PCGVer2Parser: each one but None is a SCHOOL and a
+        // SUBSCHOOL SpellProhibitor of the class). Before, dropped.
+        ((data['classProhibited'] ??= <String, String>{}) as Map)[className] =
+            EntityEncoder.decode(p.substring(11));
       } else if (up.startsWith('SKILLPOOL:')) {
         final pool = int.tryParse(p.substring(10).trim());
         if (pool != null) {
