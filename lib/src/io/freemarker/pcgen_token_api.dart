@@ -1029,7 +1029,7 @@ class PcgenTokenContext extends FtlContext {
       case 'TOHIT':   return w['tohit'] as String? ?? '+0';
       case 'DAMAGE':  return w['damage'] as String? ?? '1d4';
       // FP-116: Java's CRIT is the range only ("19-20"), MULT the number.
-      case 'CRIT':    return w['javaCrit'] as String? ?? '20';
+      case 'CRIT':    return _weaponCrit(w);
       case 'CRITRANGE': return w['critRange'] as String? ?? '20';
       case 'CRITMULT':  return w['critMult'] as String? ?? '×2';
       // FP-117: Java's RANGE (EqToken.getRange, with units; NOUNITS without).
@@ -1066,7 +1066,7 @@ class PcgenTokenContext extends FtlContext {
       case 'LONGNAME':    return '$star${w['longName'] as String? ?? fullName}';
       case 'PROFICIENCY': return w['name'] as String? ?? '';
       case 'REACHUNIT':   return 'ft.';
-      case 'MULT':    return '${w['javaMult'] ?? 2}';
+      case 'MULT':    return _weaponMult(w);
       case 'ISTYPE': {
         // WEAPON.N.ISTYPE.TypeName
         if (parts.length < 4) return '0';
@@ -1223,7 +1223,10 @@ class PcgenTokenContext extends FtlContext {
         continue;
       }
       var values = [for (final v in (w['attackValues'] as List).cast<int>()) v + mod];
-      if (secondary.contains(w) && values.length > secondaries) values = values.sublist(0, secondaries);
+      // Review N4: with no primary weapon Java does not cut TOTALHIT.
+      if (secondary.contains(w) && primary.isNotEmpty && values.length > secondaries) {
+        values = values.sublist(0, secondaries);
+      }
       if (mod == 0 && values.length == (w['attackValues'] as List).length) continue;
       w['attackValues'] = values;
       w['tohit'] = values.map(_signed).join('/');
@@ -1349,6 +1352,44 @@ class PcgenTokenContext extends FtlContext {
     final mod = (w['dmgMod'] as int? ?? 0) + extra;
     if (dice.isEmpty) return _signed(mod);
     return mod > 0 ? '$dice+$mod' : mod < 0 ? '$dice$mod' : dice;
+  }
+
+  /// Review F1: the character's `WEAPONPROF=<prof>|[target]` and, for each of
+  /// the proficiency's types, `WEAPONPROF=TYPE.<type>|[target]` (Java's
+  /// getTotalBonusTo plus getWeaponProfTypeBonuses, WPTYPEBONUS_PC).
+  int _profBonus(Map<String, dynamic> w, String target) {
+    final prof = w['profKey'] as String? ?? '';
+    if (prof.isEmpty) return 0;
+    var v = _pc.getBonusTo('WEAPONPROF=${prof.toUpperCase()}', target);
+    for (final t in (w['profTypes'] as List?)?.cast<String>() ?? const <String>[]) {
+      v += _pc.getBonusTo('WEAPONPROF=TYPE.${t.toUpperCase()}', target);
+    }
+    return v;
+  }
+
+  /// Review F1: Java WeaponToken.getCritToken: the raw threat range times
+  /// (CRITRANGEDOUBLE + the item's EQMWEAPON|CRITRANGEDOUBLE + 1), plus
+  /// CRITRANGEADD and the item's EQMWEAPON|CRITRANGEADD; shown as 21 less
+  /// that, "-20" after it when below 20; "none" for a raw range of 0
+  /// (Improved Critical and Keen: a longsword 17-20).
+  String _weaponCrit(Map<String, dynamic> w) {
+    final raw = w['critRaw'] as int?;
+    if (raw == null) return w['javaCrit'] as String? ?? '20';
+    if (raw == 0) return 'none';
+    final key = w['ownKey'] as String? ?? '';
+    final dbl = _profBonus(w, 'CRITRANGEDOUBLE') + _pc.getItemEqmWeaponBonus(key, 'CRITRANGEDOUBLE');
+    final add = _profBonus(w, 'CRITRANGEADD') + _pc.getItemEqmWeaponBonus(key, 'CRITRANGEADD');
+    final c = 21 - (raw * (dbl + 1) + add);
+    return c < 20 ? '$c-20' : '$c';
+  }
+
+  /// Review F1: Java WeaponToken.getMultToken: the item's multiplier plus
+  /// CRITMULTADD (just the bonus for an item with none).
+  String _weaponMult(Map<String, dynamic> w) {
+    final raw = w['multRaw'] as int?;
+    if (raw == null) return '${w['javaMult'] ?? 2}';
+    final add = _profBonus(w, 'CRITMULTADD');
+    return '${raw <= 0 ? add : raw + add}';
   }
 
   /// FP-116: Java WeaponToken.getHandToken: the item's location name inside
@@ -1538,6 +1579,7 @@ class PcgenTokenContext extends FtlContext {
     // FP-116: Java's CRIT (the range, "19-20") and MULT (the number).
     var javaCrit = '20';
     var javaMult = 2;
+    int? critRaw, multRaw;
     List<String> typeList = [];
     // FP-87: the weapon's proficiency (PROFICIENCY:WEAPON|x), for Java's
     // WEAPONPROF=<prof> TOHIT and DAMAGE bonuses (Weapon Focus and
@@ -1560,6 +1602,9 @@ class PcgenTokenContext extends FtlContext {
               critStr = critM.isNotEmpty ? '$thrRange/$critM' : thrRange;
               javaCrit = critR <= 1 ? '20' : '${21 - critR}-20';
               javaMult = int.tryParse(critM.replaceAll(RegExp(r'[^0-9]'), '')) ?? 2;
+              // Review F1: the raw values, for Java's getCritToken/getMultToken.
+              critRaw = (eq as dynamic).getSafeObject(CDOMObjectKey.getConstant<int>('CRITRANGE')) as int? ?? 0;
+              multRaw = int.tryParse(critM.replaceAll(RegExp(r'[^0-9-]'), '')) ?? 0;
             } catch (_) {}
             typeList = ((eq as dynamic).getSafeListFor(
                 ListKey.getConstant<String>('TYPE')) as List?)
@@ -1712,6 +1757,8 @@ class PcgenTokenContext extends FtlContext {
       'javaCrit': javaCrit,
       'wield':    wield,
       'javaMult': javaMult,
+      'critRaw':  critRaw,
+      'multRaw':  multRaw,
       'ownKey':   ownKey,
       'natCount': natural?.count ?? 1,
       'natFixed': natural?.fixed ?? false,
