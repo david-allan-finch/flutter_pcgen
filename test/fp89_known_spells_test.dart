@@ -13,6 +13,7 @@ import 'dart:io';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/core/spell/spell.dart';
 import 'package:flutter_pcgen/src/core/spell/spell_lists.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
@@ -42,8 +43,10 @@ void main() {
             '\tKNOWNSPELLS:LEVEL=0|LEVEL=1\tKNOWNSPELLS:LEVEL=2'
             '\tPROHIBITSPELL:ALIGNMENT.Evil|PREALIGN:LG,NG,CG'
             '\tPROHIBITSPELL:ALIGNMENT.Good|PREALIGN:LE,NE,CE',
-        '1\tCAST:3,1',
+        '1\tCAST:3,1\tBONUS:DOMAIN|NUMBER|2',
         '2\tCAST:4,2,1',
+        'CLASS:Knight\tHD:10\tTYPE:Base.PC\tFACT:SpellType|Divine\tMEMORIZE:YES',
+        '1\tCAST:0,1',
         'CLASS:Mage\tHD:4\tTYPE:Base.PC\tFACT:SpellType|Arcane\tMEMORIZE:YES\tKNOWNSPELLS:LEVEL=0',
         '1\tCAST:3,1',
         'SUBCLASS:Evoker\tCOST:4\tCHOICE:SCHOOL|Evocation\tKNOWNSPELLSFROMSPECIALTY:1',
@@ -222,6 +225,30 @@ void main() {
     expect(known(mage('Evocation,Illusion', 'Evoker')), ['0:Light'],
         reason: 'Light is Evocation, the Evoker specialty');
     expect(PCGCharacterIO.write(mage('Illusion')), contains('|PROHIBITED:Illusion'));
+  });
+
+  // FP-89 review R1: Java's default domain source. A level that opens a
+  // domain slot (BONUS:DOMAIN|NUMBER) is it; with none, the last class
+  // level. Before, a domain chosen here went to the first divine class.
+  test('a domain chosen here comes from the class level that opened the slot, as Java', () {
+    PCClass cls(String k) => ds.classes.firstWhere((c) => c.getKeyName() == k);
+    final c = CharacterFacadeImpl({'name': 'D', 'gameMode': 'FP89Mode', 'alignmentKey': 'LG'})
+      ..restoreFromDataset(ds)
+      ..addCharacterLevels([cls('Knight')])
+      ..addCharacterLevels([cls('Priest')])
+      ..addCharacterLevels([cls('Knight')])
+      ..addDomainKey('Sun');
+    expect(c.domainSourceClass('Sun')?.getKeyName(), 'Priest', reason: 'not the first divine class (Knight)');
+    expect(c.getCastString('Priest', 1), '1+1');
+    expect(c.getCastString('Knight', 1), '1');
+    expect(PCGCharacterIO.write(c), contains('DOMAIN:Sun|SOURCE:[TYPE:PCClass|NAME:Priest|LEVEL:1]'));
+
+    final noSlot = CharacterFacadeImpl({'name': 'E', 'gameMode': 'FP89Mode'})
+      ..restoreFromDataset(ds)
+      ..addCharacterLevels([cls('Knight')])
+      ..addCharacterLevels([cls('Bard')])
+      ..addDomainKey('Fire');
+    expect(noSlot.domainSourceClass('Fire')?.getKeyName(), 'Bard', reason: 'the last class level');
   });
 
   test('a specialist (a subclass with a CHOICE) gets "+" and its '

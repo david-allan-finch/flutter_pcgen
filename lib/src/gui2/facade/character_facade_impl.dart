@@ -2336,6 +2336,17 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         'classKey':  cls.getKeyName(),
         'hp': hd,
       });
+      // FP-89 review R1: Java PCClass.addLevel: a level that opens a domain
+      // slot (BONUS:DOMAIN|NUMBER over the domains chosen) becomes the
+      // default domain source, once.
+      if (_data['defaultDomainSource'] == null) {
+        _rebuild();
+        final open = _bonusAcc.totalInt('DOMAIN', 'NUMBER') -
+            ((_data['selectedDomains'] as List?)?.length ?? 0);
+        if (open > 0) {
+          _data['defaultDomainSource'] = {'class': cls.getKeyName(), 'level': getClassLevel(cls)};
+        }
+      }
 
       // FP-79 review F1: the level's AUTOMATIC abilities are not copied into
       // the chosen abilities. The granted-abilities walk grants them (up to
@@ -2513,6 +2524,23 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final list = (_data['selectedDomains'] ??= <String>[]) as List;
     if (!list.contains(key)) {
       list.add(key);
+      // FP-89 review R1: the domain's source is the default domain source
+      // (Java CharacterFacadeImpl.addDomain: when there is none, the last
+      // class level added), saved as Java's PCGVer2Creator writes it.
+      final levels = (_data['classLevels'] as List?) ?? const [];
+      if (_data['defaultDomainSource'] == null && levels.isNotEmpty && levels.last is Map) {
+        final k = ((levels.last as Map)['classKey'] ?? '').toString();
+        _data['defaultDomainSource'] = {
+          'class': k,
+          'level': levels.where((l) => l is Map && l['classKey'] == k).length,
+        };
+      }
+      final src = _data['defaultDomainSource'];
+      if (src is Map) {
+        ((_data['domainSources'] ??= <String, dynamic>{}) as Map)[key] = src['class'];
+        final rest = (_data['domainLineRest'] ??= <String, dynamic>{}) as Map;
+        rest[key] ??= 'SOURCE:[TYPE:PCClass|NAME:${src['class']}|LEVEL:${src['level']}]';
+      }
       _grantDomainBenefits(key);
       _rebuild();
       notifyListeners();
@@ -2520,7 +2548,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   }
 
   /// FP-89: the class [domainKey] is from (Java getDomainSource): the
-  /// class its PCG SOURCE names, else, for a domain chosen here, the
+  /// class its PCG SOURCE names, or, for a domain chosen here, the default
+  /// domain source (review R1); else, for a file with no SOURCE, the
   /// character's first divine class. Null when there is none.
   PCClass? domainSourceClass(String domainKey) {
     final ds = _dataset;
