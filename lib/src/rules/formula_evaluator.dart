@@ -319,6 +319,26 @@ class _Parser {
     }
     final name = _src.substring(start, _pos);
 
+    // FP-91: the Java term SKILLRANK=<skill> / SKILLRANK.<skill> written
+    // bare (BONUS:SKILLRANK|x|SKILLRANK=Poetry): the skill name runs to the
+    // end of the formula or an unmatched ')', spaces included.
+    final nameUp = name.toUpperCase();
+    if (nameUp.startsWith('SKILLRANK') &&
+        ((nameUp.length == 9 && _cur() == '=') || (nameUp.length > 9 && nameUp[9] == '.'))) {
+      _pos = start + 10;
+      final from = _pos;
+      var depth = 0;
+      while (_pos < _src.length) {
+        final ch = _src[_pos];
+        if (ch == '(') depth++;
+        if (ch == ')' && depth-- == 0) break;
+        _pos++;
+      }
+      final v = _ctx.termFn?.call('SKILLRANK=${_src.substring(from, _pos).trim()}');
+      if (v == null) _unknown = true;
+      return v ?? 0.0;
+    }
+
     // FP-65 C: a Java term with brackets, e.g. COUNT[EQTYPE.ARMOR.EQUIPPED].
     if (_cur() == '[') {
       var depth = 0;

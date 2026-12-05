@@ -56,6 +56,9 @@ Hide\tKEYSTAT:DEX\tUSEUNTRAINED:YES\tACHECK:YES
 Craft (Pottery)\tKEYSTAT:INT\tUSEUNTRAINED:NO\tVISIBLE:DISPLAY
 Craft (Pottery)\tKEY:Craft ~ Pottery\tKEYSTAT:INT\tUSEUNTRAINED:NO\tVISIBLE:EXPORT
 Secret Lore\tKEYSTAT:INT\tUSEUNTRAINED:NO\tVISIBLE:NO
+Recital\tKEYSTAT:CHA\tUSEUNTRAINED:YES\tBONUS:SKILLRANK|Recital|SKILLRANK=Tumble
+Riddles\tKEYSTAT:INT\tUSEUNTRAINED:NO
+Folk Lore\tKEYSTAT:INT\tUSEUNTRAINED:YES\tBONUS:SKILLRANK|Folk Lore|var("SKILLRANK=Craft {Pottery}")+var("SKILLRANK=Climb")+SKILLRANK.Spot
 ''',
   'FILE_RACE': '''
 Swiftling\tSIZE:M\tMOVE:Walk,40\tBONUS:SKILL|Listen,Spot|2|TYPE=Racial\tBONUS:STAT|DEX|2
@@ -68,6 +71,7 @@ Clever\tBONUSSKILLPOINTS:1
 Studious\tBONUS:SKILLPOINTS|NUMBER|2
 Nimble\tBONUS:MISC|ACCHECK|1
 Skilled\tBONUS:VAR|ExtraSkillPoint|1
+Riddler\tBONUS:SKILLRANK|Riddles|2
 ''',
   'FILE_CLASS': '''
 CLASS:Bard\tHD:6\tTYPE:Base.PC\tSTARTSKILLPTS:6\tCSKILL:Listen|Tumble
@@ -213,6 +217,37 @@ void main() {
       ..restoreFromDataset(ds);
     expect(none.rankChangeRefusal('Climb', 1),
         'You must be at least level one before you can purchase skills.');
+  });
+
+  test("FP-91: the term SKILLRANK=<skill> is the skill's ranks, as Java (35e_Bob Uber Scripting)", () {
+    final c = load();
+    // Bare: Tumble's 2 ranks. var() and bare SKILLRANK.: Craft (Pottery) and
+    // Climb have none, Spot 2 (a cross-class skill here, its total rank is
+    // capped at 3).
+    expect(c.getSkillTotalRank(skill('Recital')), 2);
+    expect(c.getSkillTotalRank(skill('Folk Lore')), 2);
+    // {} stand for (): a rank in Craft (Pottery) counts.
+    final potter = load(['SKILL:Craft (Pottery)|OUTPUTORDER:9|CLASSBOUGHT:[CLASS:Bard|RANKS:1.0|COST:1|CLASSSKILL:Y]']);
+    expect(potter.getSkillTotalRank(skill('Folk Lore')), 3);
+    final noTumble = PCGCharacterIO.read(
+        [..._pcg.where((l) => !l.startsWith('SKILL:Tumble'))].join('\n'),
+        dataset: ds)
+      ..restoreFromDataset(ds);
+    expect(noTumble.getSkillTotalRank(skill('Recital')), 0);
+  });
+
+  test("FP-91: a skill with ranks from BONUS:SKILLRANK only is on the sheet, as Java (35e_Jango Test96f)", () {
+    List<String> names(CharacterFacadeImpl c) {
+      final t = PcgenTokenContext(c, ds);
+      return [for (var i = 0; i < 30; i++) t.pcstring('SKILL.$i')].where((n) => n.isNotEmpty).toList();
+    }
+    // Riddles cannot be used untrained and has no ranks bought.
+    expect(names(load()), isNot(contains('Riddles')));
+    final riddler = load(['TEMPLATESAPPLIED:[NAME:Riddler]']);
+    expect(names(riddler), contains('Riddles'));
+    final t = PcgenTokenContext(riddler, ds);
+    final i = names(riddler).indexOf('Riddles');
+    expect(t.pcstring('SKILL.$i.RANK'), '2.0');
   });
 
   test('FP-91: a stacked %LIST bonus counts once per choice (Fria Listen)', () {

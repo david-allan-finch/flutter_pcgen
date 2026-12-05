@@ -944,7 +944,10 @@ class PcgenTokenContext extends FtlContext {
     final out = <Skill>[];
     for (final s in (dataset.skills as List).whereType<Skill>()) {
       final usable = hasClass && s.isUntrained() && (!s.isExclusive() || _pc.isClassSkill(s.getKeyName()));
-      if ((_skillRankOf(s, ranks) > 0 || usable) && _visibleOnExport(s)) out.add(s);
+      // FP-91: a skill with ranks from BONUS:SKILLRANK only is in Java's set
+      // too (TotalSkillRankFacet; 35e_Jango Test96f).
+      final ranked = _skillRankOf(s, ranks) > 0 || _pc.getSkillTotalRank(s) > 0;
+      if ((ranked || usable) && _visibleOnExport(s)) out.add(s);
     }
     return out;
   }
@@ -961,7 +964,9 @@ class PcgenTokenContext extends FtlContext {
     if (s.isExclusive() && !_pc.isClassSkill(s.getKeyName())) return false;
     final qualifies = _pc.skillQualifies(s);
     if (!qualifies) return false;
-    final rank = _skillRankOf(s, ranks);
+    // FP-91: Java's filter reads the total rank (SkillRankControl.getTotalRank).
+    final base = _skillRankOf(s, ranks), total = _pc.getSkillTotalRank(s);
+    final rank = total > base ? total : base;
     switch (filter) {
       case 0: return rank > 0; // Ranks
       case 1: return rank > 0 || _pc.getSkillMiscBonus(s.getKeyName()) != 0; // NonDefault

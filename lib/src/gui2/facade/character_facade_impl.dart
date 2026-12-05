@@ -1846,6 +1846,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// (Alchemy).MISC")); null for any other term. Each value given is kept,
   /// so the passes can run again while one changes.
   double? _skillTerm(String term) {
+    // FP-91: Java's SKILLRANK=<skill> (PCSkillRankTermEvaluator): the ranks
+    // of a skill the character has, else 0; {} in the name stand for ().
+    final r = RegExp(r'^SKILLRANK[.=](.+)$', caseSensitive: false).firstMatch(term.trim());
+    if (r != null) {
+      return _skillInfoForPass('RANK', r.group(1)!.trim().replaceAll('{', '(').replaceAll('}', ')'));
+    }
     final m = RegExp(r'^SKILL\.(.+)\.([A-Za-z]+)$', caseSensitive: false).firstMatch(term.trim());
     if (m == null) return null;
     final v = skillInfo(m.group(2)!, m.group(1)!, mustHave: false);
