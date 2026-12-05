@@ -1124,7 +1124,7 @@ class PcgenTokenContext extends FtlContext {
   /// equip set, carried, in containers and not carried too, sorted and
   /// merged by name), each as its row; a melee and ranged weapon (a dagger)
   /// is two rows, the melee one (types less Ranged and Thrown, plus Both)
-  /// and then "<name> (Thrown)" (less Melee, plus Ranged, Thrown and Both).
+  /// and then "`<name>` (Thrown)" (less Melee, plus Ranged, Thrown and Both).
   /// Before, the weapons in the hand slots only. Without set lines, those.
   /// (A double weapon's Head 1 / Head 2 rows are not made.)
   List<Map<String, dynamic>> _equippedWeapons() {
@@ -1288,7 +1288,7 @@ class PcgenTokenContext extends FtlContext {
 
   /// FP-87: the character's to-hit bonuses for a weapon of [types], as
   /// Java's WeaponToken.getToHit: COMBAT|TOHIT (and TOHIT|TOHIT), then for
-  /// each of the weapon's types COMBAT|TOHIT.<type> and TOHIT|TYPE.<type>
+  /// each of the weapon's types `COMBAT|TOHIT.<type>` and `TOHIT|TYPE.<type>`
   /// (a melee line leaves out Thrown and Ranged, a ranged one Melee;
   /// Finesseable is not a type here), and COMBAT|TOHIT.Finesseable for a
   /// melee weapon that is finesseable (TYPE Finesseable, or wielded Light:
@@ -1309,8 +1309,8 @@ class PcgenTokenContext extends FtlContext {
   }
 
   /// FP-87 W3: Java's WeaponToken FEATHIT / FEATDAMAGE / TEMPLATEHIT /
-  /// TEMPLATEDAMAGE: the FEAT abilities' (or the templates') WEAPON|<target>,
-  /// WEAPONPROF=<prof>|<target> and WEAPONPROF=TYPE.<type>|<target> for each
+  /// TEMPLATEDAMAGE: the FEAT abilities' (or the templates') `WEAPON|<target>`,
+  /// `WEAPONPROF=<prof>|<target>` and `WEAPONPROF=TYPE.<type>|<target>` for each
   /// of the proficiency's types (a ranged and melee weapon leaves out the
   /// Ranged type); FEATDAMAGE takes off WEAPON|DAMAGE-SHORTRANGE. Signed.
   /// Before, empty.
@@ -1837,7 +1837,7 @@ class PcgenTokenContext extends FtlContext {
   /// The character's abilities as Java's AbilityToken.getAbilityList: those
   /// of [category] (its pools, e.g. "Rogue Talent" under "Special Ability";
   /// every category for null), of the given [natures], one row per ability
-  /// (Java's MapToList<Ability, CNAbility>), its PCG lines together. An
+  /// (Java's `MapToList<Ability, CNAbility>`), its PCG lines together. An
   /// ability the data set lacks is left out, as Java's PCG reader drops it.
   /// The PCG has NORMAL and VIRTUAL lines. AUTOMATIC ones (FP-64) are those
   /// the character has from its race, its chosen abilities and the game

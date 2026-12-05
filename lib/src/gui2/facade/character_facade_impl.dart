@@ -72,7 +72,7 @@ import 'package:flutter_pcgen/src/core/system_collections.dart';
 /// for every aspect of the character (stats, levels, equipment, spells, etc.).
 ///
 /// This is a translation of the 4000-line Java CharacterFacadeImpl. The Dart
-/// version centralises all character data in a Map<String, dynamic> and lazily
+/// version centralises all character data in a `Map<String, dynamic>` and lazily
 /// constructs sub-facades on first access.
 class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   final Map<String, dynamic> _data;
@@ -886,7 +886,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// those out (the touch exclusions) and took DEX off a sum that never had
   /// it. A game mode with no Flatfooted line gives 0, as Java (calcACOfType
   /// logs "Invalid ACType" and returns 0; review P1: Killshot, default).
-  /// FP-87: Java's AC.<name> token, ArmorClassFacet.calcACOfType(name):
+  /// FP-87: Java's `AC.<name>` token, ArmorClassFacet.calcACOfType(name):
   /// the game mode's ACTYPE line of that name (Misc, Base, CMD...); null
   /// when it has none.
   int? acOfTypeNamed(String name) {
@@ -1100,8 +1100,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       _bonusAcc.totalInt('WEAPON', 'TOHIT');
 
   /// FP-87 W1: the attack total's bonus for [type] (MELEE, RANGED, UNARMED,
-  /// GRAPPLE), as Java's AttackInfo.getTotalToken: TOHIT|TOHIT, TOHIT|TYPE.<type>,
-  /// COMBAT|TOHIT and COMBAT|TOHIT.<type>. The weapon lines have their own.
+  /// GRAPPLE), as Java's AttackInfo.getTotalToken: TOHIT|TOHIT, `TOHIT|TYPE.<type>`,
+  /// COMBAT|TOHIT and `COMBAT|TOHIT.<type>`. The weapon lines have their own.
   int attackTotalBonus(String type) {
     final t = type.toUpperCase();
     return _bonusAcc.totalInt('TOHIT', 'TOHIT') + _bonusAcc.totalInt('TOHIT', 'TYPE.$t') +
@@ -1322,14 +1322,14 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   /// FP-87: a part of the save [saveName] (Fortitude, Reflex, Will) as Java's
   /// calculateSaveBonus token parts, each from its source:
-  /// - BASE: SAVE|BASE.<save> (getBaseCheck);
-  /// - MISC: SAVE|<save>, with SAVE|ALL (getTotalBonusTo);
-  /// - MAGIC: the equipped items' SAVE|<save> (getEquipmentBonusTo: the name
+  /// - BASE: `SAVE|BASE.<save>` (getBaseCheck);
+  /// - MISC: `SAVE|<save>`, with SAVE|ALL (getTotalBonusTo);
+  /// - MAGIC: the equipped items' `SAVE|<save>` (getEquipmentBonusTo: the name
   ///   on the equipment only);
-  /// - STATMOD: the check line's own (CheckBonusFacet: SAVE|<save>|CON);
+  /// - STATMOD: the check line's own (CheckBonusFacet: `SAVE|<save>|CON`);
   /// - FEATS: the FEAT abilities' (getFeatBonusTo); RACE: the race's
-  ///   SAVE|BASE.<save> and SAVE|<save> (calculateSaveBonusRace);
-  /// - EPIC: SAVE|<save> of type EPIC.
+  ///   `SAVE|BASE.<save>` and `SAVE|<save>` (calculateSaveBonusRace);
+  /// - EPIC: `SAVE|<save>` of type EPIC.
   /// Java's SAVE token makes ALL (and BASE.ALL) a bonus to every check at
   /// load, so each part takes the ALL ones too. The legacy BONUS:CHECKS
   /// counts as SAVE. Null for an unknown part.
@@ -1358,7 +1358,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   }
 
   /// Magic (Resistance-typed) bonus to a named save.
-  /// PCGen stores these as BONUS:CHECKS|<saveName>|N|TYPE=Resistance.
+  /// PCGen stores these as `BONUS:CHECKS|<saveName>|N|TYPE=Resistance`.
   int getSaveMagicBonus(String saveName) =>
       _bonusAcc.totalIntOfType('CHECKS', saveName, 'Resistance') +
       _bonusAcc.totalIntOfType('SAVE',   saveName, 'Resistance') +
@@ -3298,7 +3298,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   /// FP-87: Java's Globals.adjustDamage: [dice] moved [sizeDiff] sizes up
   /// (or down) the game mode's BASEDICE steps ("1d3" one up is "1d4"); a
-  /// roll the table does not list goes by its "1d<sides>" line, its dice
+  /// roll the table does not list goes by its "`1d<sides>`" line, its dice
   /// multiplied ("2d4"... as "1d4" times 2). Past the last step, the last.
   /// Unchanged when no line fits or [sizeDiff] is 0.
   String adjustDamage(String dice, int sizeDiff) {
@@ -3357,7 +3357,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   /// FP-87: Java's UnarmedDamageDisplay.getUnarmedDamageString(pc, false,
   /// [adjustForPCSize]): the best (most sides) of 1d2; each class's UDAM at
-  /// its level (Java getUdamForLevel: the level plus BONUS:UDAM|CLASS.<key>;
+  /// its level (Java getUdamForLevel: the level plus `BONUS:UDAM|CLASS.<key>`;
   /// the last level line with a UDAM, else the class line's, else 1d3 moved
   /// to the size); the race's and the templates' UDAM; and the race's 1d3
   /// moved to its size. A UDAM list is by size (Fine first).
@@ -3847,8 +3847,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   }
 
   /// Java SpellMemToken's SOURCELEVEL: each spell list of the character's
-  /// classes and domains the spell is on, "`<class abbreviation or domain
-  /// key><level>`", sorted (a TreeSet) and joined with ", ".
+  /// classes and domains the spell is on, the class abbreviation or domain
+  /// key then the level (`<key><level>`), sorted (a TreeSet) and joined
+  /// with ", ".
   String spellSourceLevel(Spell spell) {
     final out = <String>{};
     final ds = _dataset;
@@ -6839,7 +6840,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   @visibleForTesting
   static final Set<String> varGateUnjudged = {};
 
-  /// Java's STAT.<n>[.MOD][.NOEQUIP][.NOTEMP] terms (FP-65 D1 review F2),
+  /// Java's `STAT.<n>[.MOD][.NOEQUIP][.NOTEMP]` terms (FP-65 D1 review F2),
   /// upper case, n the stat's place in the game mode's stat list: the score
   /// (Java getPartialStatFor without equipment or temporary bonuses when
   /// asked) and, with .MOD, its modifier.
@@ -7570,7 +7571,7 @@ class _SimplePrereqCtxFacade implements PrereqContext {
     this.classSkillNames = const [],
     this.objectTypes = const [],
     List<EquippedWeapon> Function(String location)? weaponsAt,
-  })  : _weaponsAt = weaponsAt,
+  })  : _weaponsAt = weaponsAt, // ignore: prefer_initializing_formals
         _statMods = statMods,
         _statScores = statScores,
         _selectedAbilities = selectedAbilities,

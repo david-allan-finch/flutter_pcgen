@@ -183,7 +183,7 @@ void main() {
   test('part 2 W1: ATTACK.<type>.TOTAL is COMBAT and TOHIT only, as the csheets', () {
     String javaTotal(String sheet, String block) {
       final x = File('${pcgenJavaDir()}/code/testsuite/csheets/$sheet.xml').readAsStringSync();
-      final b = RegExp('<attack>.*?<' + block + r'>\s*<total>([^<]*)</total>', dotAll: true).firstMatch(x)!;
+      final b = RegExp('<attack>.*?<$block' r'>\s*<total>([^<]*)</total>', dotAll: true).firstMatch(x)!;
       return b.group(1)!;
     }
     final chars = {
