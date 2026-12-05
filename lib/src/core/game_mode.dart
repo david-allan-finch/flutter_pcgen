@@ -654,6 +654,10 @@ final class GameMode implements Comparable<Object> {
   void addWeaponCategoryName(String name) { _weaponCategoryNames.add(name); }
   List<String> getWeaponCategoryNames() => List.unmodifiable(_weaponCategoryNames);
 
+  /// FP-116: WEAPONNONPROFPENALTY (Java GameMode.getNonProfPenalty, -4 when
+  /// not set).
+  int nonProfPenalty = -4;
+
   // ---------------------------------------------------------------------------
   // Wield categories (named with HANDS/SIZEDIFF)
   // ---------------------------------------------------------------------------

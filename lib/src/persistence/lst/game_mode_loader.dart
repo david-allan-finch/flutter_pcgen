@@ -217,11 +217,9 @@ final class GameModeLoader {
         gm.addWeaponCategoryName(value);
 
       case 'WEAPONNONPROFPENALTY':
-        // TODO: store on GameMode and apply as attack penalty for non-proficiency
-        if (kDebugMode && _reportedStubs.add('WEAPONNONPROFPENALTY')) {
-          // ignore: avoid_print
-          print('PCGen STUB: game mode WEAPONNONPROFPENALTY=$value (not yet applied to combat rolls)');
-        }
+        // FP-116: a weapon row's to-hit without the proficiency (WeaponToken).
+        final v = int.tryParse(value.trim());
+        if (v != null) gm.nonProfPenalty = v;
 
       case 'WEAPONTYPE':
         // WEAPONTYPE:Name|Abbrev

@@ -1019,9 +1019,11 @@ class PcgenTokenContext extends FtlContext {
     // each after a '*' when the item is equipped (NAME.NOSTAR: none). The
     // port lists the equipped weapons only, so each gets the '*'.
     final fullName = w['name'] as String? ?? '';
+    // FP-116: the list has carried weapons too; only an equipped one has '*'.
+    final star = (w['equipped'] as bool? ?? true) ? '*' : '';
     switch (parts[2]) {
-      case 'NAME':    return '${parts.length > 3 && parts[3] == 'NOSTAR' ? '' : '*'}${_naturalBaseName(fullName)}';
-      case 'OUTPUTNAME': return '*${_naturalBaseName(fullName)}';
+      case 'NAME':    return '${parts.length > 3 && parts[3] == 'NOSTAR' ? '' : star}${_naturalBaseName(fullName)}';
+      case 'OUTPUTNAME': return '$star${_naturalBaseName(fullName)}';
       case 'TOHIT':   return w['tohit'] as String? ?? '+0';
       case 'DAMAGE':  return w['damage'] as String? ?? '1d4';
       case 'CRIT':    return w['crit'] as String? ?? '20/×2';
@@ -1050,8 +1052,8 @@ class PcgenTokenContext extends FtlContext {
       case 'OHDAMAGE':    return w['damage'] as String? ?? '1d6';
       case 'THDAMAGE':    return w['damage'] as String? ?? '1d6';
       case 'SPROP':       return w['sprop'] as String? ?? '';
-      case 'CATEGORY':    return (w['isRanged'] as bool? ?? false) ? 'Ranged' : 'Melee';
-      case 'LONGNAME':    return '*$fullName';
+      case 'CATEGORY':    return _weaponCategory(w);
+      case 'LONGNAME':    return '$star$fullName';
       case 'PROFICIENCY': return w['name'] as String? ?? '';
       case 'REACHUNIT':   return 'ft.';
       case 'MULT': {
@@ -1115,9 +1117,80 @@ class PcgenTokenContext extends FtlContext {
   }
 
   List<Map<String, dynamic>>? _weaponCache;
+  Set<String>? _profKeys; // FP-116: the weapon proficiencies, lower case
 
+  /// FP-116: Java's weapon list, PlayerCharacter.getExpandedWeapons(MERGE_ALL):
+  /// the weapons of the equipment list ([_eqRows], every line of the active
+  /// equip set, carried, in containers and not carried too, sorted and
+  /// merged by name), each as its row; a melee and ranged weapon (a dagger)
+  /// is two rows, the melee one (types less Ranged and Thrown, plus Both)
+  /// and then "<name> (Thrown)" (less Melee, plus Ranged, Thrown and Both).
+  /// Before, the weapons in the hand slots only. Without set lines, those.
+  /// (A double weapon's Head 1 / Head 2 rows are not made.)
   List<Map<String, dynamic>> _equippedWeapons() {
     if (_weaponCache != null) return _weaponCache!;
+    final rows = _eqRows('MERGEALL');
+    if (rows == null) return _weaponCache = _slotWeapons();
+    final result = <Map<String, dynamic>>[];
+    for (final r in rows) {
+      final g = r['gear'] as Map;
+      final e = _eqByKey(g['baseItem'] as String? ?? '') ?? _eqByKey(g['key'] as String? ?? '');
+      if (e == null || !e.isType('Weapon')) continue;
+      final extra = {
+        'equipped': r['equipped'] == true,
+        'slot': r['slot'] as String? ?? '',
+        'qty': r['qty'],
+        'temporary': r['temporary'] == true,
+      };
+      final out = r['out'] as String? ?? '';
+      if (e.isMelee() && e.isRanged()) {
+        result.add({..._weaponStats(g, '', mode: 'melee'), ...extra, 'name': out});
+        result.add({
+          ..._weaponStats(g, '', mode: 'thrown'),
+          ...extra,
+          'name': out.contains('Thrown') ? out : _appendToName(out, 'Thrown'),
+        });
+      } else {
+        result.add({..._weaponStats(g, ''), ...extra, 'name': out});
+      }
+    }
+    return _weaponCache = result;
+  }
+
+  /// Java EquipmentUtilities.appendToName: "Dagger" and "Thrown" give
+  /// "Dagger (Thrown)", "Dagger (Small)" gives "Dagger (Small/Thrown)".
+  static String _appendToName(String name, String what) =>
+      name.endsWith(')') ? '${name.substring(0, name.length - 1)}/$what)' : '$name ($what)';
+
+  /// FP-116: Java WeaponToken's CATEGORY: the game mode's weapon categories
+  /// the weapon is (Simple, Martial ...; none: Non-Standard), '-', Natural,
+  /// and Both (Melee), Both (Ranged), Melee or Ranged.
+  String _weaponCategory(Map<String, dynamic> w) {
+    final types = {for (final t in (w['typeList'] as List?)?.cast<String>() ?? const <String>[]) t.toUpperCase()};
+    final cats = [for (final c in _pc.weaponCategoryNames()) if (types.contains(c.toUpperCase())) c];
+    final sb = StringBuffer(cats.isEmpty ? 'Non-Standard' : cats.join('/'))..write('-');
+    final natural = types.contains('NATURAL'), both = types.contains('BOTH');
+    final melee = types.contains('MELEE'), ranged = types.contains('RANGED');
+    if (natural) sb.write('Natural');
+    if (natural && (both || melee || ranged)) sb.write(',');
+    if (both) {
+      if (melee) {
+        sb.write('Both (Melee)');
+      } else if (ranged) {
+        sb.write('Both (Ranged)');
+      }
+    } else if (melee) {
+      sb.write('Melee');
+    } else if (ranged) {
+      sb.write('Ranged');
+    }
+    if (!(natural || both || melee || ranged)) sb.write('Non-Standard');
+    return sb.toString();
+  }
+
+  /// The weapons in the hand slots (the list before FP-116), for a
+  /// character without equip set lines.
+  List<Map<String, dynamic>> _slotWeapons() {
     final gear          = _data('gear')          as List? ?? [];
     final equippedSlots = _data('equippedSlots') as Map?  ?? {};
     final result = <Map<String, dynamic>>[];
@@ -1136,7 +1209,7 @@ class PcgenTokenContext extends FtlContext {
       if (item == null) continue;
       result.add(_weaponStats(item as Map, slotKey.toString()));
     }
-    return _weaponCache = result;
+    return result;
   }
 
   /// FP-87: the character's to-hit bonuses for a weapon of [types], as
@@ -1195,7 +1268,7 @@ class PcgenTokenContext extends FtlContext {
     return [for (final a in _pc.attackCycle(type: 'UNARMED')) _signed(a + bonus)].join('/');
   }
 
-  Map<String, dynamic> _weaponStats(Map item, String slot) {
+  Map<String, dynamic> _weaponStats(Map item, String slot, {String? mode}) {
     final name = item['name'] as String? ?? '';
 
     // Determine melee vs ranged — check stored flag first, then dataset TYPE list.
@@ -1236,6 +1309,22 @@ class PcgenTokenContext extends FtlContext {
         }
       }
     } catch (_) {}
+    // FP-116: Java getExpandedWeapons' two rows of a melee and ranged weapon.
+    final hasBoth = typeList.any((t) => t.toLowerCase() == 'melee') && typeList.any((t) => t.toLowerCase() == 'ranged');
+    if (mode == 'melee') {
+      typeList = [
+        for (final t in typeList) if (t.toLowerCase() != 'ranged' && t.toLowerCase() != 'thrown') t,
+        if (!typeList.any((t) => t.toLowerCase() == 'both')) 'Both',
+      ];
+      isRanged = false;
+    } else if (mode == 'thrown') {
+      typeList = [
+        for (final t in typeList) if (t.toLowerCase() != 'melee') t,
+        for (final t in const ['Ranged', 'Thrown', 'Both'])
+          if (!typeList.any((x) => x.toLowerCase() == t.toLowerCase())) t,
+      ];
+      isRanged = true;
+    }
 
     // Attack = BAB + the TOHIT bonuses (FP-65 D1: STR / DEX are the stat
     // lines' own TOHIT bonuses in them).
@@ -1248,7 +1337,14 @@ class PcgenTokenContext extends FtlContext {
             ranged: isRanged, finesse: typeList.any((t) => t.toLowerCase() == 'finesseable') || wield.toLowerCase() == 'light') +
         _pc.getItemWeaponBonus(ownKey, 'TOHIT') +
         (profKey.isEmpty ? 0 : _pc.getWeaponTypeTohitBonus(profKey)); // FP-87: Java WEAPONPROF=<prof>|TOHIT
-    final tohit = bab + tohitBonus; // FP-65 D1: STR / DEX are the stat lines' TOHIT bonuses
+    // FP-116: Java WeaponToken: a weapon that is not natural and whose
+    // proficiency the character lacks takes the game mode's penalty (-4).
+    final natural = typeList.any((t) => t.toLowerCase() == 'natural');
+    final nonProf = !natural && !(_profKeys ??= {for (final p in _pc.getWeaponProficiencies()) p.toLowerCase()})
+            .contains(profKey.toLowerCase())
+        ? _pc.nonProficiencyPenalty()
+        : 0;
+    final tohit = bab + tohitBonus + nonProf; // FP-65 D1: STR / DEX are the stat lines' TOHIT bonuses
 
     // FP-87: as Java's WeaponToken.getToHit, the attacks are the base attack
     // bonus's cycle (getAttackString(MELEE, 0, WEAPONBAB)), each plus the
@@ -1297,7 +1393,7 @@ class PcgenTokenContext extends FtlContext {
       // FP-87 W3: for FEATHIT / TEMPLATEHIT.
       'profKey':  profKey,
       'profTypes': _weaponProfTypes(profKey),
-      'hasBoth':  typeList.any((t) => t.toLowerCase() == 'melee') && typeList.any((t) => t.toLowerCase() == 'ranged'),
+      'hasBoth':  hasBoth,
     };
   }
 
@@ -2722,6 +2818,7 @@ class PcgenTokenContext extends FtlContext {
         // Java Equipment.getParentName.
         'location': parentName ?? (equipped ? 'Equipped' : carried > 0 ? 'Carried' : ''),
         'place': place,
+        'slot': path.length > 3 ? '' : line['slot'] as String? ?? '', // FP-116
         'qty': qty,
         'carried': carried,
         'equipped': equipped,

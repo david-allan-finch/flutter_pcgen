@@ -1419,7 +1419,8 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
       case 'WEAPONPROF':
         for (final prof in autoValue.split('|')) {
           final p = prof.trim();
-          if (p.isNotEmpty && !p.startsWith('%') && !p.startsWith('TYPE=')) {
+          // FP-116: TYPE=x kept; the facade makes it the profs of type x.
+          if (p.isNotEmpty && !p.startsWith('%')) {
             try { obj.addToListFor(ListKey.getConstant<String>('AUTO_WEAPONPROF'), p); } catch (_) {}
           }
         }

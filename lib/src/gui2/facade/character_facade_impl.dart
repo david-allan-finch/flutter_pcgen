@@ -3277,6 +3277,25 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// The size letters by Java's SIZEORDER (3.5e and Pathfinder sizeAdjustment.lst).
   static const sizeLetters = ['F', 'D', 'T', 'S', 'M', 'L', 'H', 'G', 'C'];
 
+  /// FP-116: Java's getNonProficiencyPenalty: the game mode's
+  /// WEAPONNONPROFPENALTY (-4).
+  int nonProficiencyPenalty() {
+    try {
+      return SystemCollections.getGameModeNamed(getGameMode())?.nonProfPenalty ?? -4;
+    } catch (_) {
+      return -4;
+    }
+  }
+
+  /// FP-116: the game mode's WEAPONCATEGORY names (Simple, Martial ...).
+  List<String> weaponCategoryNames() {
+    try {
+      return SystemCollections.getGameModeNamed(getGameMode())?.getWeaponCategoryNames() ?? const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
   /// FP-87: Java's Globals.adjustDamage: [dice] moved [sizeDiff] sizes up
   /// (or down) the game mode's BASEDICE steps ("1d3" one up is "1d4"); a
   /// roll the table does not list goes by its "1d<sides>" line, its dice
@@ -3934,6 +3953,30 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       // Explicit proficiency list stored in the PCG file (WEAPONPROF: line)
       final pcgProfs = _data['weaponProfs'] as List? ?? [];
       profs.addAll(pcgProfs.cast<String>());
+      // FP-116: what every granted ability gives (a class level's Special
+      // Ability grants "Weapon Prof ~ Auto" in turn), as Java's
+      // WeaponProfFacet.
+      if (dataset is DataSet) {
+        for (final a in walkGrantedAbilities(dataset)) {
+          profs.addAll(a.getSafeListFor(ListKey.getConstant<String>('AUTO_WEAPONPROF')));
+        }
+      }
+      // FP-116: AUTO:WEAPONPROF|TYPE=x (TYPE.x) is every weapon proficiency
+      // of type x, as Java's reference ("Weapon Prof ~ Auto" gives TYPE=Auto:
+      // Splash Weapon, so a flask of oil takes no non-proficiency penalty).
+      final byType = [for (final p in profs) if (RegExp(r'^TYPE[=.]', caseSensitive: false).hasMatch(p)) p];
+      if (byType.isNotEmpty) {
+        profs.removeAll(byType);
+        if (dataset is DataSet) {
+          for (final t in byType) {
+            final want = t.substring(5).split('.').map((x) => x.toUpperCase()).toList();
+            for (final wp in dataset.weaponProfs) {
+              final types = {for (final x in wp.getSafeListFor(ListKey.getConstant<String>('TYPE'))) x.toString().toUpperCase()};
+              if (want.every(types.contains)) profs.add(wp.getKeyName());
+            }
+          }
+        }
+      }
     } catch (_) {}
     return profs;
   }
@@ -5015,18 +5058,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         } catch (_) {}
       }
 
-      final seen = <String>{};
-      for (final v in [
-        ...(_data['equippedSlots'] as Map? ?? const {}).values,
-        ...?(_data['equippedOther'] as List?), // FP-75: location "Equipped"
-      ]) {
-        if (v is! String || !seen.add(v)) continue;
-        final g = gearByKey[v];
-        final item = itemByKey[(g?['dsKey'] as String?) ?? v];
-        if (item == null) continue;
-        final itemStart = allBonuses.length; // FP-75 rework
-        usedMods.clear();
-        collect(item);
+      // An item's EQMODs' bonuses (a customized item's own list, with their
+      // choices; else the data item's EQMOD keys).
+      void collectItemMods(Map? g, dynamic item) {
         try {
           if (g != null && g.containsKey('baseItem')) {
             final args = g['eqmodArgs'] as Map? ?? const {};
@@ -5046,6 +5080,21 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
             }
           }
         } catch (_) {}
+      }
+
+      final seen = <String>{};
+      for (final v in [
+        ...(_data['equippedSlots'] as Map? ?? const {}).values,
+        ...?(_data['equippedOther'] as List?), // FP-75: location "Equipped"
+      ]) {
+        if (v is! String || !seen.add(v)) continue;
+        final g = gearByKey[v];
+        final item = itemByKey[(g?['dsKey'] as String?) ?? v];
+        if (item == null) continue;
+        final itemStart = allBonuses.length; // FP-75 rework
+        usedMods.clear();
+        collect(item);
+        collectItemMods(g, item);
         // FP-84: an equipped armour or shield's own armour check penalty
         // (Java Equipment.preFormulaAcCheck: ACCHECK plus the item's
         // BONUS:EQMARMOR|ACCHECK, judged on the item and its EQMODs' types,
@@ -5116,6 +5165,29 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           }
         }
         if (own.isNotEmpty) itemWeapon[v] = own;
+      }
+      // FP-116 point 2: every other weapon's own BONUS:WEAPON (a carried
+      // masterwork weapon's +1 to hit), for its row in the weapon list (Java
+      // Equipment.bonusTo works on any item). Its other bonuses do not count.
+      for (final e in gearByKey.entries) {
+        if (seen.contains(e.key) || itemWeapon.containsKey(e.key)) continue;
+        final item = itemByKey[(e.value['dsKey'] as String?) ?? e.key] ??
+            itemByKey[e.value['baseItem'] as String? ?? ''];
+        if (item == null || !((item as dynamic).isWeapon() as bool? ?? false)) continue;
+        final start = allBonuses.length;
+        try {
+          for (final b in (item as dynamic).getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS')) as List) {
+            if (b is ParsedBonus) allBonuses.add(b);
+          }
+        } catch (_) {}
+        usedMods.clear();
+        collectItemMods(e.value, item);
+        final own = [
+          for (final b in allBonuses.sublist(start))
+            if (b.category.toUpperCase() == 'WEAPON') b,
+        ];
+        allBonuses.removeRange(start, allBonuses.length);
+        if (own.isNotEmpty) itemWeapon[e.key] = own;
       }
     } catch (_) {}
     equipBonuses.addAll(allBonuses.sublist(equipStart));
