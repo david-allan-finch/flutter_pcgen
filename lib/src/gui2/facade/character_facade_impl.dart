@@ -381,9 +381,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// - `RACE:<race>|ADD:[SPELLCASTER:<list>|CHOICE:<class>]`: BONUS:PCLEVEL
   ///   `|<class>|1` per choice (SpellCasterToken.applyChoice), when the race
   ///   has that ADD (parseAddTokenInfo matches the data's list);
-  /// - a CLASSABILITIESLEVEL line: the same for its ADD, and each saved
-  ///   `SAVES:[SAVE:BONUS|...]` bonus. Java keeps one of equal bonuses per
-  ///   object (SaveableBonusFacet), so the ADD and its saved bonus count once.
+  /// - a CLASSABILITIESLEVEL line: each saved `SAVES:[SAVE:BONUS|...]`
+  ///   bonus, one of equal ones (SaveableBonusFacet). Its ADD choice adds
+  ///   nothing (restoreChoice returns for a class level, review N1); it only
+  ///   stops the guess on that level.
   /// Before, the race's choice was not read and a class level's was guessed
   /// (the caster class with most levels; none at level 0).
   List<ParsedBonus> _savedSpellcasterGrants(dynamic dataset) {
@@ -445,11 +446,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       if (parts.isEmpty) continue;
       final cls = classByKey[key];
       final bonuses = <String>{}; // one of equal bonuses (upper case)
+      // FP-129 N1: Java's SpellCasterToken.restoreChoice returns at once for
+      // a class level (PCClassLevel owner): the level's ADD choice adds no
+      // bonus and no level-0 class; its saved SAVE:BONUS is what counts. The
+      // choice still marks the level as saved, so the guess skips it.
       final picked = cls == null ? const <String>[] : choices(parts, cls.spellcasterAdvancementsAt(lv));
-      for (final c in picked) {
-        bonuses.add('PCLEVEL|${c.toUpperCase()}|1');
-        choose(c);
-      }
       for (final p in parts) {
         if (!p.toUpperCase().startsWith('SAVES:[') || !p.endsWith(']')) continue;
         for (final sv in _splitTopLevel(p.substring(7, p.length - 1))) {

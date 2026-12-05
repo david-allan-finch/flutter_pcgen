@@ -128,9 +128,10 @@ void main() {
     expect(tok(c, 'SPELLLISTCAST.0.2'), '4');
   });
 
-  test("a class level's ADD and its SAVES bonus count once; either alone counts too", () {
-    expect(read(aranea(levelSave: false)).getBonusTo('PCLEVEL', 'Sorcerer'), 4);
+  test("a class level's saved SAVES bonus counts once; its ADD choice adds nothing (review N1)", () {
     expect(read(aranea(levelAdd: false)).getBonusTo('PCLEVEL', 'Sorcerer'), 4);
+    expect(read(aranea(levelSave: false)).getBonusTo('PCLEVEL', 'Sorcerer'), 3,
+        reason: 'Java restoreChoice returns for a class level: the ADD alone gives no bonus');
     expect(read(aranea(levelAdd: false, levelSave: false)).getBonusTo('PCLEVEL', 'Sorcerer'), 3,
         reason: 'no saved choice for the level: the guess finds no caster with levels');
   });
@@ -174,15 +175,15 @@ void main() {
     expect([table(c, 'Wizard'), table(c, 'Sorcerer')], [2, 4]);
   });
 
-  test("a count in the class level's ADD (ADD:SPELLCASTER|1|Sorcerer) is not part of the list", () {
+  test("a class level's ADD choice makes no level-0 class; its count (ADD:SPELLCASTER|1|Sorcerer) is not part of the list (review N1)", () {
     final c = read([
       'RACE:Plainfolk',
       'CLASS:Spider Shaper|LEVEL:1',
-      'CLASS:Sorcerer|LEVEL:0',
-      'CLASSABILITIESLEVEL:Spider Shaper=1|HITPOINTS:8|ADD:[SPELLCASTER:Sorcerer|CHOICE:Sorcerer]',
+      'CLASSABILITIESLEVEL:Spider Shaper=1|HITPOINTS:8|SAVES:[SAVE:BONUS&pipe;PCLEVEL&pipe;SORCERER&pipe;1]|ADD:[SPELLCASTER:Sorcerer|CHOICE:Sorcerer]',
     ]);
-    expect(c.getBonusTo('PCLEVEL', 'Sorcerer'), 1);
-    expect(table(c, 'Sorcerer'), 1);
+    expect(c.getBonusTo('PCLEVEL', 'Sorcerer'), 1, reason: 'the SAVES bonus; the choice is recognised, so no guess on top');
+    expect(c.spellcasterZeroLevelClasses, isEmpty, reason: 'restoreChoice returns for a class level');
+    expect(table(c, 'Sorcerer'), 0);
   });
 
   test('a class with no levels and no saved choice has no table level, whatever its PCLEVEL', () {
