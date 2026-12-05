@@ -34,7 +34,7 @@ void main() {
         File(p.join(tmp.path, name))..writeAsStringSync(lines.join('\n'));
     final files = <String, File>{
       'FILE_CLASS': lst('classes.lst', [
-        'CLASS:Druid\tHD:8\tTYPE:Base.PC',
+        'CLASS:Druid\tHD:8\tTYPE:Base.PC\tBONUS:COMBAT|BASEAB|CL*3/4\tBONUS:SAVE|BASE.Will|CL',
         '1\tDEFINE:CompanionLevel|2',
       ]),
       'FILE_RACE': lst('races.lst', ['Human\tSIZE:M', 'Wolf\tSIZE:M', 'Cat\tSIZE:T']),
@@ -46,6 +46,7 @@ void main() {
         'FOLLOWER:Druid=1\tTYPE:Animal Companion\tPRERACE:1,Cat\tBONUS:SKILL|Swim|16',
         'FOLLOWER:Druid=1\tTYPE:Familiar\tBONUS:SKILL|Swim|32',
         'FOLLOWER:CompanionLevel=2\tTYPE:Mount\tBONUS:SKILL|Hide|64',
+        'FOLLOWER:Druid=1\tTYPE:Bonded\tCOPYMASTERBAB:MASTER\tCOPYMASTERCHECK:MASTER+1\tCOPYMASTERHP:max(1,MASTER/2)',
       ]),
     };
     final c = Campaign()..setName('FP63B');
@@ -130,6 +131,40 @@ void main() {
         reason: 'neither the file nor the name match');
     final byName = druid(6, name: 'Mara', file: 'mara3.pcg');
     expect(read(companion(file: 'mara.pcg'), open: [byName]).masterCharacter, same(byName));
+  });
+
+  group('B2: COPYMASTERBAB, COPYMASTERCHECK, COPYMASTERHP (Java baseAttackBonus, getBaseCheck, hitPoints)', () {
+    test("the master's BAB, the higher base check, the master's HP through the formula", () {
+      final m = druid(4);
+      expect([m.getBABInt(), m.savePart('Will', 'BASE'), m.getMaxHP()], [3, 4, 20], reason: 'the master');
+      final pet = read(companion(type: 'Bonded'), open: [m]);
+      expect(pet.getBABInt(), 3);
+      expect(pet.savePart('Will', 'BASE'), 5, reason: 'max(own 0, MASTER+1)');
+      expect(pet.getWillSave(), 5);
+      expect(pet.getMaxHP(), 10, reason: 'max(1, 20/2)');
+    });
+
+    test("the check copy is a max: the companion's own higher base stays", () {
+      final m = druid(4);
+      final pet = read(write('pet8.pcg', [
+        'CHARACTERNAME:Pet',
+        'RACE:Wolf',
+        'CLASS:Druid|LEVEL:8',
+        for (var i = 1; i <= 8; i++) 'CLASSABILITIESLEVEL:Druid=$i|HITPOINTS:1',
+        'MASTER:Mara|TYPE:Bonded|HITDICE:0|FILE:mara.pcg|ADJUSTMENT:0',
+      ]), open: [m]);
+      expect(pet.savePart('Will', 'BASE'), 8);
+    });
+
+    test('opened alone: its own numbers', () {
+      final pet = read(companion(type: 'Bonded'));
+      expect([pet.getBABInt(), pet.savePart('Will', 'BASE'), pet.getMaxHP()], [0, 0, 0]);
+    });
+
+    test("a list without COPYMASTER mods keeps the companion's own", () {
+      final pet = read(companion(), open: [druid(4)]);
+      expect([pet.getBABInt(), pet.savePart('Will', 'BASE')], [0, 0]);
+    });
   });
 
   test('the MASTER line is written back as read', () {

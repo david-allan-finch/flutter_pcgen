@@ -823,6 +823,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// plus BONUS:HP bonuses (Toughness feat, temporary effects, etc.).
   @override
   int getMaxHP() {
+    // FP-63 B2: Java's hitPoints: with an open master and a COPYMASTERHP,
+    // the formula with MASTER as the master's hit points.
+    final copyHp = _copyMasterFormula(StringKey.masterHpFormula);
+    if (copyHp != null) return _copyMasterValue(copyHp, masterCharacter!.getMaxHP());
     final levels = _data['classLevels'] as List? ?? [];
     int total = 0;
     for (final l in levels) {
@@ -911,6 +915,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   @override
   int getFortSave() {
     final acc = _bonusAcc;
+    final copied = _copiedBaseCheck('FORTITUDE'); // FP-63 B2
     // totalIntWithAll already includes the SAVE|ALL bucket — don't add it again.
     // FP-87: Java's getTotalCheck, the base plus SAVE|Fortitude (SAVE|ALL once;
     // it was added to the BASE term as well, so twice).
@@ -918,34 +923,36 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
                  acc.totalInt('SAVE', 'BASE.FORTITUDE') + acc.totalInt('SAVE', 'BASE.ALL') +
                  acc.totalIntWithAll('CHECKS', 'Fortitude');
     // FP-65 D1: the stat is the check line's own BONUS:SAVE|Fortitude|CON.
-    if (base == 0) return (_data['fortSave'] as num?)?.toInt() ?? 0;
-    return base;
+    if (base == 0 && copied == 0) return (_data['fortSave'] as num?)?.toInt() ?? 0;
+    return base + copied;
   }
 
   @override
   int getRefSave() {
     final acc = _bonusAcc;
+    final copied = _copiedBaseCheck('REFLEX'); // FP-63 B2
     // FP-87: Java's getTotalCheck, the base plus SAVE|Reflex (SAVE|ALL once;
     // it was added to the BASE term as well, so twice).
     final base = acc.totalIntWithAll('SAVE', 'Reflex') +
                  acc.totalInt('SAVE', 'BASE.REFLEX') + acc.totalInt('SAVE', 'BASE.ALL') +
                  acc.totalIntWithAll('CHECKS', 'Reflex');
     // FP-65 D1: the stat is the check line's own BONUS:SAVE|Reflex|DEX.
-    if (base == 0) return (_data['refSave'] as num?)?.toInt() ?? 0;
-    return base;
+    if (base == 0 && copied == 0) return (_data['refSave'] as num?)?.toInt() ?? 0;
+    return base + copied;
   }
 
   @override
   int getWillSave() {
     final acc = _bonusAcc;
+    final copied = _copiedBaseCheck('WILL'); // FP-63 B2
     // FP-87: Java's getTotalCheck, the base plus SAVE|Will (SAVE|ALL once;
     // it was added to the BASE term as well, so twice).
     final base = acc.totalIntWithAll('SAVE', 'Will') +
                  acc.totalInt('SAVE', 'BASE.WILL') + acc.totalInt('SAVE', 'BASE.ALL') +
                  acc.totalIntWithAll('CHECKS', 'Will');
     // FP-65 D1: the stat is the check line's own BONUS:SAVE|Will|WIS.
-    if (base == 0) return (_data['willSave'] as num?)?.toInt() ?? 0;
-    return base;
+    if (base == 0 && copied == 0) return (_data['willSave'] as num?)?.toInt() ?? 0;
+    return base + copied;
   }
 
   int _statModByAbb(String abb) {
@@ -1203,7 +1210,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   @override
   String getBAB() {
-    final bab = _bonusAcc.totalInt('COMBAT', 'BASEAB');
+    final bab = _babTotal(); // FP-63 B2
     if (bab == 0) return _str('bab');
     if (bab < 6) return '+$bab';
 
@@ -1246,7 +1253,49 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   }
 
   /// Raw integer BAB (before attack sequence expansion). Use getBAB() for display.
-  int getBABInt() => _bonusAcc.totalInt('COMBAT', 'BASEAB');
+  int getBABInt() => _babTotal();
+
+  /// FP-63 B2: Java's baseAttackBonus: with an open master and a
+  /// COPYMASTERBAB, the formula with MASTER as the master's BAB (it
+  /// replaces the character's own); else COMBAT|BASEAB.
+  int _babTotal() {
+    final copy = _copyMasterFormula(StringKey.masterBabFormula);
+    if (copy != null) return _copyMasterValue(copy, masterCharacter!._babTotal());
+    return _bonusAcc.totalInt('COMBAT', 'BASEAB');
+  }
+
+  /// FP-63 B2: the first COPYMASTER formula ([key]) of the companion mods
+  /// this character gets from its open master (Java MasterFacet
+  /// getCopyMasterBAB/Check/HP); null without a master or a formula.
+  String? _copyMasterFormula(StringKey key) {
+    final ds = _dataset;
+    if (masterCharacter == null || ds is! DataSet) return null;
+    for (final m in masterCompanionMods(ds)) {
+      final f = m.getString(key);
+      if (f != null && f.isNotEmpty) return f;
+    }
+    return null;
+  }
+
+  /// FP-63 B2: Java's replaceMasterString (each MASTER is [masterValue]),
+  /// then the formula worked out for this character.
+  int _copyMasterValue(String formula, int masterValue) =>
+      FormulaEvaluator.evaluate(formula.replaceAll('MASTER', '$masterValue'), _buildFormulaCtx()).toInt();
+
+  /// FP-63 B2: what Java's getBaseCheck adds for a COPYMASTERCHECK: the
+  /// base is max(own, the formula with MASTER as the master's base), so
+  /// this is how much the copy raises it (0 without one).
+  int _copiedBaseCheck(String check) {
+    final copy = _copyMasterFormula(StringKey.masterCheckFormula);
+    if (copy == null) return 0;
+    final n = check.toUpperCase();
+    final own = _bonusAcc.totalInt('SAVE', 'BASE.$n') + _bonusAcc.totalInt('SAVE', 'BASE.ALL');
+    final m = masterCharacter!;
+    final masterBase = m._bonusAcc.totalInt('SAVE', 'BASE.$n') + m._bonusAcc.totalInt('SAVE', 'BASE.ALL') +
+        m._copiedBaseCheck(n);
+    final v = _copyMasterValue(copy, masterBase);
+    return v > own ? v - own : 0;
+  }
 
   /// Universal to-hit bonus (BONUS:COMBAT|TOHIT — applies to all attacks).
   int getTohitBonus() => _bonusAcc.totalInt('COMBAT', 'TOHIT');
@@ -1507,7 +1556,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     int both(BonusAccumulator a, String cat) => a.totalInt(cat, n) + a.totalInt(cat, 'ALL');
     switch (part.toUpperCase()) {
       case 'BASE':
-        return _bonusAcc.totalInt('SAVE', 'BASE.$n') + _bonusAcc.totalInt('SAVE', 'BASE.ALL');
+        return _bonusAcc.totalInt('SAVE', 'BASE.$n') + _bonusAcc.totalInt('SAVE', 'BASE.ALL') +
+            _copiedBaseCheck(n); // FP-63 B2
       case 'MISC':
         return both(_bonusAcc, 'SAVE') + both(_bonusAcc, 'CHECKS');
       case 'MAGIC':
@@ -4635,7 +4685,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   }
 
   /// BAB as a plain integer (first attack only).
-  int getBABAsInt() => _bonusAcc.totalInt('COMBAT', 'BASEAB');
+  int getBABAsInt() => _babTotal();
 
   /// Stat modifier by abbreviation string (e.g. 'STR', 'DEX').
   int getStatModByAbb(String abb) => _statModByAbb(abb);
