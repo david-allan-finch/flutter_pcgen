@@ -1895,7 +1895,9 @@ class PCGCharacterIO {
   static void _readNote(Map<String, dynamic> data, String value, bool legacyPort) {
     // NOTE:name|ID:n|PARENTID:n|VALUE:text
     // FP-111 point 4: each line kept as read, for the save.
-    ((data['noteLines'] ??= <String>[]) as List).add(value);
+    // Not for a legacy port file (VERSION:8.00.00): its VALUE has a literal
+    // \n the save (as Java's version) would keep (FP-111 review F1).
+    if (!legacyPort) ((data['noteLines'] ??= <String>[]) as List).add(value);
     final valueMatch = RegExp(r'VALUE:(.*)$').firstMatch(value);
     if (valueMatch != null) {
       final text = _text(valueMatch.group(1) ?? '', legacyPort);

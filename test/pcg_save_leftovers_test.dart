@@ -109,6 +109,15 @@ void main() {
         ['NOTE:Character Sheet Notes|ID:1|PARENTID:-1|VALUE:Rewritten'], reason: 'edited in the app');
   });
 
+  test("review F1: a legacy port file's multi-line note keeps its newline after a save and reload", () {
+    // The port's old files (VERSION:8.00.00) wrote a newline as a literal
+    // backslash-n; the save writes Java's version, so the raw line can't go back.
+    final legacy = PCGCharacterIO.read(['VERSION:8.00.00', ..._head, r'NOTE:Notes|ID:1|PARENTID:-1|VALUE:line one\nline two'].join('\n'));
+    expect(legacy.toJson()['notes'], 'line one\nline two');
+    final again = PCGCharacterIO.read(PCGCharacterIO.write(legacy));
+    expect(again.toJson()['notes'], 'line one\nline two');
+  });
+
   test('point 6: SKILL OUTPUTORDER as read, not renumbered', () {
     const lines = [
       'SKILL:Craft (Untrained)|OUTPUTORDER:7|',
