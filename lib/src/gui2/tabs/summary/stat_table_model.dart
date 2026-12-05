@@ -108,5 +108,6 @@ class _StatRow {
   });
 
   int get total => base + racial + other;
-  int get modifier => (total - 10) ~/ 2;
+  // As the data's STATMOD floor(SCORE/2)-5: 7 gives -2 (~/ gave -1).
+  int get modifier => ((total - 10) / 2).floor();
 }

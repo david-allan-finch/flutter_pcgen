@@ -21,10 +21,13 @@ import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/gui2/tabs/summary_info_tab.dart';
 import 'package:flutter_pcgen/src/io/character_file_io.dart';
+import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
+import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_pcgen/src/persistence/campaign_file_loader.dart';
 import 'package:flutter_pcgen/src/persistence/game_mode_file_loader.dart';
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
+import 'package:flutter_pcgen/src/system/character_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'compat_support.dart';
@@ -73,6 +76,9 @@ const _java = {
 void main() {
   final chars = <String, CharacterFacadeImpl>{};
   late Directory tmp;
+  // 35e_Bard's data set (SRD 3.5 for Players); Jango's replaces it in the
+  // registry.
+  late DataSet srd;
 
   setUpAll(() async {
     tmp = Directory.systemTemp.createTempSync('fp92_compat_');
@@ -83,6 +89,7 @@ void main() {
       await CampaignFileLoader().run();
       for (final f in _java.keys) {
         chars[f] = await _open(f, tmp);
+        if (f == '35e_Bard.pcg') srd = datasetRegistry['35e'] as DataSet;
       }
     }, printed: printed, refused: refused);
     expect(refused, isEmpty, reason: 'the check touched a real user folder');
@@ -145,4 +152,58 @@ void main() {
       expect(c.getMaxHP(), greaterThan(0));
     });
   }
+
+  // ac-check of FP-92: Bard and Jango cannot tell these breakages apart. A
+  // Human Fighter 4 (STR 16, DEX 12, Improved Initiative), made in memory on
+  // the same 3.5e data: BAB +4, one attack; melee +4 +3 = +7 (attacks
+  // counted from the total would give +7/+2; the base line reads +4);
+  // initiative +1 DEX +4 feat = +5 (DEX alone: +1); ranged +4 +1 = +5.
+  CharacterFacadeImpl fighter4() {
+    final ds = srd;
+    return PCGCharacterIO.read([
+      'PCGVERSION:2.0', 'GAMEMODE:35e', 'CAMPAIGN:SRD 3.5 for Players', 'CHARACTERNAME:FP92 Fighter',
+      'STAT:STR|SCORE:16', 'STAT:DEX|SCORE:12', 'STAT:CON|SCORE:10',
+      'STAT:INT|SCORE:10', 'STAT:WIS|SCORE:10', 'STAT:CHA|SCORE:10',
+      'RACE:Human', 'CLASS:Fighter|SUBCLASS:None|LEVEL:4',
+      'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:Improved Initiative',
+    ].join('\n'), dataset: ds)
+      ..restoreFromDataset(ds);
+  }
+
+  testWidgets('Fighter 4 with STR 16 and Improved Initiative: one attack at +7, initiative +5 (ac-check)',
+      (tester) async {
+    final c = fighter4();
+    final tok = PcgenTokenContext(c, c.dataSet);
+    tester.view.physicalSize = const Size(1600, 4000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    currentCharacter.value = c;
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: SummaryInfoTabWidget())));
+    await tester.pump();
+    expect(chip(tester, 'BAB'), '+4');
+    expect(chip(tester, 'Melee Atk'), '+7', reason: 'one attack (BAB +4), STR +3');
+    expect(chip(tester, 'Ranged Atk'), '+5');
+    expect(chip(tester, 'Initiative'), '+5', reason: 'DEX +1 and Improved Initiative +4');
+    expect(chip(tester, 'Melee Atk'), tok.pcstring('ATTACK.MELEE.TOTAL'));
+    expect(chip(tester, 'Initiative'), tok.pcstring('INITIATIVEMOD'));
+  });
+
+  testWidgets('a new character shows its maximum HP as current HP, not 0 (A4)', (tester) async {
+    final ds = srd;
+    final c = CharacterManager.createNewCharacter(null, ds) as CharacterFacadeImpl
+      ..restoreFromDataset(ds);
+    addTearDown(() => CharacterManager.closeCharacter(c));
+    c.addCharacterLevels([ds.classes.firstWhere((k) => k.getKeyName() == 'Fighter')]);
+    expect(c.getMaxHP(), greaterThan(0));
+    expect(c.getHP(), c.getMaxHP());
+    tester.view.physicalSize = const Size(1600, 4000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    currentCharacter.value = c;
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: SummaryInfoTabWidget())));
+    await tester.pump();
+    final hpBox = tester.widgetList<TextField>(find.byType(TextField))
+        .where((t) => t.decoration?.hintText == 'cur').single;
+    expect(hpBox.controller!.text, '${c.getMaxHP()}');
+  });
 }

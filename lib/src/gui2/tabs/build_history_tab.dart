@@ -691,7 +691,8 @@ class _CreationSummaryRow extends StatelessWidget {
   // Standard 3.5e stat order
   static const _statOrder = ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'];
 
-  int _mod(int score) => (score - 10) ~/ 2;
+  // As the data's STATMOD floor(SCORE/2)-5: 7 gives -2 (~/ gave -1).
+  int _mod(int score) => ((score - 10) / 2).floor();
   String _fmtMod(int m) => m >= 0 ? '+$m' : '$m';
 
   @override
