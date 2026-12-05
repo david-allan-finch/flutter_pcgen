@@ -11,6 +11,7 @@
 //   ABILITY.FEAT.0.NAME → first feat name
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter_pcgen/src/core/game_mode.dart';
 import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/core/analysis/output_name_formatting.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/source_format.dart';
@@ -1031,7 +1032,10 @@ class PcgenTokenContext extends FtlContext {
       case 'CRIT':    return w['javaCrit'] as String? ?? '20';
       case 'CRITRANGE': return w['critRange'] as String? ?? '20';
       case 'CRITMULT':  return w['critMult'] as String? ?? '×2';
-      case 'RANGE':   return w['range'] as String? ?? '—';
+      // FP-117: Java's RANGE (EqToken.getRange, with units; NOUNITS without).
+      case 'RANGE':   return parts.length > 3 && parts[3] == 'NOUNITS'
+          ? '${_weaponRange(w)}'
+          : _pc.distanceText(_weaponRange(w));
       case 'TYPE':    return _weaponDamageTypes(w);
       case 'HAND':    return _weaponHand(w);
       case 'MAGICHIT': return _signed(_pc.getItemWeaponBonus(w['ownKey'] as String? ?? '', 'TOHIT'));
@@ -1076,32 +1080,13 @@ class PcgenTokenContext extends FtlContext {
         return types.any((t) => t.toLowerCase() == 'reach') ? '10' : '5';
       }
       case 'RANGELIST': {
-        // WEAPON.N.RANGELIST.M — range at increment M (0-based).
-        // WEAPON.N.RANGELIST.M.TOTALHIT — to-hit with -2 per increment.
-        // WEAPON.N.RANGELIST.M.DAMAGE — damage (no penalty).
-        final rangeStr = w['range'] as String? ?? '0';
-        final rangeIncFt = int.tryParse(rangeStr.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
-        if (parts.length >= 4) {
-          final increment = int.tryParse(parts[3]) ?? 0;
-          final sub = parts.length > 4 ? parts[4].toUpperCase() : '';
-          if (sub.isEmpty) {
-            // Return the range distance at this increment
-            return rangeIncFt > 0 ? '${(increment + 1) * rangeIncFt}' : '—';
-          }
-          // Handle RANGELIST.M.CONTENTS.N.TOTALHIT / .DAMAGE (ammo variant)
-          final isContents = sub == 'CONTENTS' && parts.length > 6;
-          final finalSub = isContents ? (parts.length > 6 ? parts[6].toUpperCase() : '') : sub;
-          switch (finalSub) {
-            case 'TOTALHIT': {
-              final base = w['tohit'] as String? ?? '+0';
-              // Apply -2 per range increment beyond first
-              if (increment == 0) return base;
-              final firstHit = int.tryParse(base.replaceAll('+', '')) ?? 0;
-              return _signed(firstHit - increment * 2);
-            }
-            case 'DAMAGE':   return w['damage'] as String? ?? '1d4';
-          }
-        }
+        // FP-117: Java's RANGELIST.<i> (the distance), .TOTALHIT and .DAMAGE.
+        final list = _weaponRangeList(w);
+        final i = parts.length > 3 ? int.tryParse(parts[3]) ?? 0 : 0;
+        final sub = parts.length > 4 ? parts[4].toUpperCase() : '';
+        if (sub.isEmpty) return i < list.length ? _pc.distanceText(list[i]) : '';
+        if (sub == 'TOTALHIT') return _rangeHit(w, i < list.length ? list[i] : null);
+        if (sub == 'DAMAGE') return _rangeDamage(w, i < list.length ? list[i] : null);
         return _stub('WEAPON.RANGELIST: ${parts.join(".")}');
       }
       case 'CONTENTS': {
@@ -1277,6 +1262,93 @@ class PcgenTokenContext extends FtlContext {
       _ => 0,
     };
     return cut([for (final v in base) v + mod]).map(_signed).join('/');
+  }
+
+  GameMode? get _gameMode => SystemCollections.getGameModeNamed(_pc.getGameMode());
+
+  /// FP-117: Java EqToken.getRange: the item's RANGE plus its EQMWEAPON
+  /// RANGEADD, times its RANGEMULT (n: n times); a thrown weapon adds the
+  /// character's RANGEADD|THROWN, RANGEMULT|THROWN (percent) and then
+  /// POSTRANGEADD|THROWN, a projectile one the same with PROJECTILE.
+  int _weaponRange(Map<String, dynamic> w) {
+    final key = w['ownKey'] as String? ?? '';
+    final types = {for (final t in (w['typeList'] as List?)?.cast<String>() ?? const <String>[]) t.toLowerCase()};
+    var r = (w['baseRange'] as int? ?? 0) + _pc.getItemEqmWeaponBonus(key, 'RANGEADD');
+    final i = _pc.getItemEqmWeaponBonus(key, 'RANGEMULT');
+    var mult = 1.0 + (i > 0 ? i - 1 : 0);
+    var postAdd = 0;
+    final kind = types.contains('thrown') ? 'THROWN' : types.contains('projectile') ? 'PROJECTILE' : null;
+    if (kind != null) {
+      r += _pc.getBonusTo('RANGEADD', kind);
+      postAdd = _pc.getBonusTo('POSTRANGEADD', kind);
+      mult += _pc.getBonusTo('RANGEMULT', kind) / 100.0;
+    }
+    return (r * mult).truncate() + postAdd;
+  }
+
+  /// FP-117: Java WeaponToken.getRangeList(eq, true): for a ranged weapon,
+  /// 5 increments (thrown) or 10, each the range more; the game mode's
+  /// short range (SHORTRANGE) first when the range is longer than it.
+  List<int> _weaponRangeList(Map<String, dynamic> w) {
+    final types = {for (final t in (w['typeList'] as List?)?.cast<String>() ?? const <String>[]) t.toLowerCase()};
+    if (!types.contains('ranged')) return const [];
+    final base = _weaponRange(w);
+    final short = _gameMode?.getShortRangeDistance() ?? 30;
+    final out = <int>[];
+    var addShort = true;
+    var r = base;
+    for (var n = 0; n < (types.contains('thrown') ? 5 : 10); n++) {
+      if (r == short) addShort = false;
+      if (r > short && addShort) {
+        out.add(short);
+        addShort = false;
+      }
+      out.add(r);
+      r += base;
+    }
+    return out;
+  }
+
+  /// FP-117: Java getToHit at a range: the row's attacks, plus the
+  /// short-range to-hit bonuses within SHORTRANGE (COMBAT|TOHIT-SHORTRANGE,
+  /// TOHIT|SHORTRANGE, WEAPONPROF=<prof>|TOHIT-SHORTRANGE, the item's
+  /// WEAPON|TOHIT-SHORTRANGE), plus the range penalty (RANGEPENALTY and
+  /// COMBAT|RANGEPENALTY) for each increment past the first. Empty past
+  /// the list.
+  String _rangeHit(Map<String, dynamic> w, int? at) {
+    if (at == null) return '';
+    final values = ((w['attackValues'] as List?)?.cast<int>()) ?? const <int>[];
+    var mod = 0;
+    final prof = w['profKey'] as String? ?? '';
+    if (at <= (_gameMode?.getShortRangeDistance() ?? 30)) {
+      mod += _pc.getBonusTo('COMBAT', 'TOHIT-SHORTRANGE') + _pc.getBonusTo('TOHIT', 'SHORTRANGE') +
+          (prof.isEmpty ? 0 : _pc.getBonusTo('WEAPONPROF=${prof.toUpperCase()}', 'TOHIT-SHORTRANGE')) +
+          _pc.getItemWeaponBonus(w['ownKey'] as String? ?? '', 'TOHIT-SHORTRANGE');
+    }
+    final range = _weaponRange(w);
+    if (range > 0) {
+      final penalty = (_gameMode?.getRangePenalty() ?? 0) + _pc.getBonusTo('COMBAT', 'RANGEPENALTY');
+      final steps = (at / range).ceil() - 1;
+      mod += penalty * (steps > 0 ? steps : 0);
+    }
+    return [for (final v in values) _signed(v + mod)].join('/');
+  }
+
+  /// FP-117: the row's damage at a range: within SHORTRANGE plus the item's
+  /// WEAPON|DAMAGE-SHORTRANGE, DAMAGE|SHORTRANGE, COMBAT|DAMAGE-SHORTRANGE
+  /// and WEAPONPROF=<prof>|DAMAGE-SHORTRANGE. Empty past the list.
+  String _rangeDamage(Map<String, dynamic> w, int? at) {
+    if (at == null) return '';
+    if (at > (_gameMode?.getShortRangeDistance() ?? 30)) return w['damage'] as String? ?? '';
+    final prof = w['profKey'] as String? ?? '';
+    final extra = _pc.getItemWeaponBonus(w['ownKey'] as String? ?? '', 'DAMAGE-SHORTRANGE') +
+        _pc.getBonusTo('DAMAGE', 'SHORTRANGE') + _pc.getBonusTo('COMBAT', 'DAMAGE-SHORTRANGE') +
+        (prof.isEmpty ? 0 : _pc.getBonusTo('WEAPONPROF=${prof.toUpperCase()}', 'DAMAGE-SHORTRANGE'));
+    if (extra == 0) return w['damage'] as String? ?? '';
+    final dice = w['dmgDice'] as String? ?? '';
+    final mod = (w['dmgMod'] as int? ?? 0) + extra;
+    if (dice.isEmpty) return _signed(mod);
+    return mod > 0 ? '$dice+$mod' : mod < 0 ? '$dice$mod' : dice;
   }
 
   /// FP-116: Java WeaponToken.getHandToken: the item's location name inside
@@ -1472,6 +1544,7 @@ class PcgenTokenContext extends FtlContext {
     // Specialization); the item's key when it names none.
     var profKey = '';
     var wield = '';
+    var itemRange = 0;
     try {
       final dataset = _dataset;
       if (dataset != null) {
@@ -1494,6 +1567,7 @@ class PcgenTokenContext extends FtlContext {
             if (typeList.any((t) => t.toUpperCase() == 'RANGED')) isRanged = true;
             profKey = ((eq as dynamic).getString(StringKey.targetArea) as String?) ?? '';
             wield = ((eq as dynamic).getString(StringKey.nameText) as String?) ?? ''; // WIELD:
+            itemRange = ((eq as dynamic).getRange() as int?) ?? 0; // FP-117
             if (profKey.isEmpty) profKey = dsKey;
             break;
           }
@@ -1607,6 +1681,8 @@ class PcgenTokenContext extends FtlContext {
     }
     dmgMod += _pc.getItemWeaponBonus(ownKey, 'DAMAGE'); // FP-75 rework
     if (profKey.isNotEmpty) dmgMod += _pc.getWeaponTypeDamageBonus(profKey); // FP-87: WEAPONPROF=<prof>|DAMAGE
+    // FP-117: the item's RANGE (a Both weapon's melee row has none).
+    final baseRange = mode == 'melee' ? 0 : itemRange;
     final dmgStr = dmg.isNotEmpty
         ? (dmgMod > 0 ? '$dmg+$dmgMod' : dmgMod < 0 ? '$dmg$dmgMod' : dmg)
         : (dmgMod != 0 ? _signed(dmgMod) : '—');
@@ -1615,6 +1691,9 @@ class PcgenTokenContext extends FtlContext {
       'name':     name,
       'tohit':    attacks.join('/'),
       'damage':   dmgStr,
+      'dmgDice':  dmg,
+      'dmgMod':   dmgMod,
+      'baseRange': baseRange,
       'crit':     critStr,
       'isRanged': isRanged,
       'attackValues': attackValues, // FP-116: for the hit mode

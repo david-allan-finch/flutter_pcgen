@@ -1091,6 +1091,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   int getItemWeaponBonus(String gearKey, String target) =>
       _itemWeaponAcc[gearKey]?.totalInt('WEAPON', target.toUpperCase()) ?? 0;
 
+  /// FP-117: the item's own BONUS:EQMWEAPON|[target] (Java Equipment.bonusTo
+  /// "EQMWEAPON": RANGEADD, RANGEMULT ... from its EQMODs).
+  int getItemEqmWeaponBonus(String gearKey, String target) =>
+      _itemWeaponAcc[gearKey]?.totalInt('EQMWEAPON', target.toUpperCase()) ?? 0;
+
   /// Melee-specific to-hit. Includes COMBAT|TOHIT, COMBAT|TOHIT.MELEE, and
   /// WEAPON|TOHIT from abilities and templates. An item's own WEAPON bonus is
   /// not here (FP-75 rework): see [getItemWeaponBonus].
@@ -5197,7 +5202,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         // they leave the character's list and are kept per item.
         final own = <ParsedBonus>[];
         for (var i = allBonuses.length - 1; i >= itemStart; i--) {
-          if (allBonuses[i].category.toUpperCase() == 'WEAPON') {
+          final cat = allBonuses[i].category.toUpperCase();
+          if (cat == 'WEAPON' || cat == 'EQMWEAPON') { // FP-117: EQMWEAPON too
             own.insert(0, allBonuses.removeAt(i));
           }
         }
@@ -5221,7 +5227,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         collectItemMods(e.value, item);
         final own = [
           for (final b in allBonuses.sublist(start))
-            if (b.category.toUpperCase() == 'WEAPON') b,
+            if (b.category.toUpperCase() == 'WEAPON' || b.category.toUpperCase() == 'EQMWEAPON') b,
         ];
         allBonuses.removeRange(start, allBonuses.length);
         if (own.isNotEmpty) itemWeapon[e.key] = own;
