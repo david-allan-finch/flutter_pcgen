@@ -58,7 +58,7 @@ Future<CharacterFacadeImpl> _open(String file, Directory tmp) async {
 }
 
 void main() {
-  late CharacterFacadeImpl cleElf, sWizSam, wizShar;
+  late CharacterFacadeImpl cleElf, sWizSam, wizShar, ivan;
   late Directory tmp;
 
   setUpAll(() async {
@@ -71,6 +71,7 @@ void main() {
       cleElf = await _open('3e_CleElf.pcg', tmp);
       sWizSam = await _open('3e_SWizSam.pcg', tmp);
       wizShar = await _open('3e_WizShar.pcg', tmp);
+      ivan = await _open('35e_Ivan.pcg', tmp);
     }, printed: printed, refused: refused);
     expect(refused, isEmpty, reason: 'the check touched a real user folder');
   });
@@ -130,5 +131,14 @@ void main() {
     expect(PCGCharacterIO.write(sWizSam),
         contains('CLASSABILITIESLEVEL:Wizard=1|HITPOINTS:4|SPECIALTIES:[SPECIALTY:Transmutation]|SKILLSGAINED:'));
     expect(PCGCharacterIO.write(wizShar), isNot(contains('SPECIALTIES')));
+  });
+
+  // Feat Test-77 (ADD:SPELLCASTER|Sorcerer) is saved as
+  // SAVE:BONUS&pipe;PCLEVEL&pipe;SORCERER&pipe;1: the Sorcerer 1 casts as a
+  // Sorcerer 2, so level 1 is 4 + 1 (CHA 12) = 5 (csheets/35e_Ivan.xml).
+  test('35e_Ivan: the saved ADD:SPELLCASTER bonus counts, level 1 per day 5 as Java', () {
+    expect(ivan.getCastString('Sorcerer', 1), '5');
+    expect(PCGCharacterIO.write(ivan),
+        contains('|KEY:Test-77|TYPE:Test77|SAVE:BONUS&pipe;PCLEVEL&pipe;SORCERER&pipe;1|'));
   });
 }

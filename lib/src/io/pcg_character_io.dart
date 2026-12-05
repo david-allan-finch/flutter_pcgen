@@ -375,8 +375,12 @@ class PCGCharacterIO {
         final abilDesc = abilityDescs[abilKey] as String? ?? '';
         final typePart = abilType.isNotEmpty ? '|TYPE:$abilType' : '|TYPE:';
         final nature = abilityNatures['$category|$s'] as String? ?? 'NORMAL';
+        // FP-89: the line's SAVE: entries, as read (Java writes them after
+        // TYPE).
+        final saves = ((data['abilitySaves'] as Map?)?['$category|$s'] as List?) ?? const [];
+        final savePart = saves.map((v) => '|SAVE:$v').join();
         buf.writeln('ABILITY:$pool|TYPE:$nature|CATEGORY:$category'
-            '|KEY:$abilKey$appliedToPart$typePart|DESC:$abilDesc');
+            '|KEY:$abilKey$appliedToPart$typePart$savePart|DESC:$abilDesc');
       }
       buf.writeln('USERPOOL:$pool|POOLPOINTS:0.0');
     }
@@ -1290,8 +1294,12 @@ class PCGCharacterIO {
     String abilType   = '';
     String abilDesc   = '';
     bool typeFound = false;
+    final saves = <String>[];
     for (final p in parts.skip(1)) {
       final up = p.toUpperCase();
+      // FP-89: SAVE:BONUS&pipe;PCLEVEL&pipe;SORCERER&pipe;1, what Java saves
+      // for a choice such as ADD:SPELLCASTER (PCGVer2Parser applies it).
+      if (up.startsWith('SAVE:')) saves.add(p.substring(5));
       if (up.startsWith('CATEGORY:'))  category   = p.substring(9).trim();
       if (up.startsWith('KEY:'))       abilityKey = p.substring(4).trim();
       if (up.startsWith('APPLIEDTO:')) appliedTo  = p.substring(10).trim();
@@ -1334,6 +1342,10 @@ class PCGCharacterIO {
     // back (FP-50: `ABILITY:Combat Feat|...|CATEGORY:FEAT` came back as FEAT).
     if (pool != category) {
       ((data['abilityPools'] ??= <String, String>{}) as Map)['$category|$storeKey'] = pool;
+    }
+
+    if (saves.isNotEmpty) {
+      ((data['abilitySaves'] ??= <String, dynamic>{}) as Map)['$category|$storeKey'] = saves;
     }
 
     // Preserve TYPE and DESC for round-trip

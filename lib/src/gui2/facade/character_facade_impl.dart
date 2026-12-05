@@ -4395,6 +4395,30 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     } catch (_) {}
     equipBonuses.addAll(allBonuses.sublist(equipStart));
 
+    // FP-89: the bonuses an ability line saved (SAVE:BONUS|...), as Java's
+    // PCGVer2Parser applies them: ADD:SPELLCASTER|Sorcerer's choice is
+    // SAVE:BONUS|PCLEVEL|SORCERER|1 (35e_Ivan). Only for abilities the
+    // character still has.
+    try {
+      final saves = _data['abilitySaves'];
+      final selected = _data['selectedAbilities'];
+      if (saves is Map && selected is Map) {
+        for (final e in saves.entries) {
+          final key = e.key.toString();
+          final bar = key.indexOf('|');
+          if (bar <= 0) continue;
+          final list = selected[key.substring(0, bar)];
+          if (list is! List || !list.contains(key.substring(bar + 1))) continue;
+          for (final v in (e.value as List? ?? const [])) {
+            final text = v.toString().replaceAll('&pipe;', '|');
+            if (!text.toUpperCase().startsWith('BONUS|')) continue;
+            final b = ParsedBonus.parse(text.substring(6));
+            if (b != null) allBonuses.add(b);
+          }
+        }
+      }
+    } catch (_) {}
+
     // Active temporary bonuses (manually added or from abilities)
     final tempStart = allBonuses.length; // FP-75
     try {
