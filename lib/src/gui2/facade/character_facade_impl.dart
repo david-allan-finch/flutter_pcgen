@@ -7514,6 +7514,50 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return true;
   }
 
+  /// FP-138: the PREs of [ability] this character fails, as `TYPE:value`
+  /// (empty: it qualifies). Judged as [skillQualifies] judges a skill's: the
+  /// full prerequisite context (race, alignment, levels, stats, variables,
+  /// size, age set, deity, domains, templates, proficiencies, abilities
+  /// chosen and granted), every kind ([judgePre]). An ability another one
+  /// QUALIFYs for passes (the Abilities tab's rule, moved here). The
+  /// Abilities tab asks this; it built a context of its own before.
+  List<String> abilityPrereqFailures(Ability ability) {
+    final pres = ability.getSafeListFor(ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ'));
+    if (pres.isEmpty) return const [];
+    final ds = _dataset;
+    if (ds is! DataSet) return const [];
+    if (_qualifiedByAnother(ds, ability)) return const [];
+    final ctx = _grantPrereqCtx(ds);
+    final operand = _operand();
+    return [
+      for (final p in pres)
+        if (!judgePre(p, ctx, operand)) '${p.type}:${p.raw}',
+    ];
+  }
+
+  /// FP-138: whether a chosen ability's QUALIFY names [ability]
+  /// (`QUALIFY:FEAT|Name`, `QUALIFY:ABILITY|Cat|Name`: the last part, name
+  /// or key, any case), as the Abilities tab judged it.
+  bool _qualifiedByAnother(DataSet ds, Ability ability) {
+    final name = ability.getDisplayName().toLowerCase();
+    final key = ability.getKeyName().toLowerCase();
+    final selected = _data['selectedAbilities'];
+    if (selected is! Map) return false;
+    for (final e in selected.entries) {
+      final list = e.value;
+      if (list is! List) continue;
+      for (final stored in list) {
+        final ab = ds.findSelectedAbility(e.key.toString(), stored.toString());
+        if (ab == null) continue;
+        for (final q in ab.getSafeListFor(ListKey.getConstant<String>('QUALIFY_LIST'))) {
+          final last = q.split('|').last.toLowerCase();
+          if (last == name || last == key) return true;
+        }
+      }
+    }
+    return false;
+  }
+
   String? _grantCtxSig;
   PrereqContext? _grantCtx;
 
