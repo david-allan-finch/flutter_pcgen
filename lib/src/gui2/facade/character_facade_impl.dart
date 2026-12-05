@@ -1328,61 +1328,30 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       total += sum('CCSKILL');
     }
 
-    // Resolve LIST bonuses: check abilityChoices for any that match this skill
-    try {
-      final choices = _data['abilityChoices'] as Map? ?? {};
-      final selectedAbilities = _data['selectedAbilities'] as Map? ?? {};
-      final allSelected = <(String, String)>[];
-      for (final e in selectedAbilities.entries) {
-        if (e.value is List) {
-          for (final k in (e.value as List).cast<String>()) {
-            allSelected.add((e.key as String, k));
-          }
-        }
-      }
-      // FP-91: once per choice that names the skill. APPLIEDTO holds the
-      // choices with commas; a STACK:YES ability may name a skill several
-      // times (Fria's "+1 Skill Bonus" on Listen ten times: Java +10). Before,
-      // the whole list had to equal the skill's name.
-      for (final (abilityCategory, storedKey) in allSelected) {
-        final choice = choices[storedKey] as String?;
-        if (choice == null) continue;
-        final times = choice.split(',').where((c) {
-          final n = c.trim().toLowerCase();
-          return n == displayName.toLowerCase() || n == keyName.toLowerCase();
-        }).length;
-        if (times == 0) continue;
-        total += times * _listBonusForAbility(abilityCategory, storedKey, 'SKILL');
-      }
-    } catch (_) {}
-
+    // FP-112: a chosen ability's BONUS:SKILL|%LIST is in the bonuses, once
+    // per choice ([bonusForChoice]); FP-91's own count here is gone.
     return total;
   }
 
-  int _listBonusForAbility(String abilityCategory, String storedKey, String category) {
-    try {
-      final dataset = _dataset;
-      if (dataset is! DataSet) return 0;
-      // storedKey may be "AbilityName|Choice"; looked up in its category.
-      final found = dataset.findSelectedAbility(abilityCategory, storedKey);
-      for (final ab in [?found]) {
-        // Sum BONUS:SKILL|%LIST|N entries on this ability (FP-91: the parsed
-        // target is `%LIST`; only `LIST` was taken, so none counted).
-        final bonuses = (ab as dynamic)
-            .getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS')) as List?;
-        if (bonuses == null) return 0;
-        int sum = 0;
-        for (final b in bonuses) {
-          if (b is! ParsedBonus) continue;
-          if (b.category != category) continue;
-          if (!b.targets.any((t) => const {'LIST', '%LIST'}.contains(t.toUpperCase()))) continue;
-          // Evaluate the formula with current character context
-          sum += b.evaluate(_buildFormulaCtx()).truncate();
-        }
-        return sum;
-      }
-    } catch (_) {}
-    return 0;
+  /// FP-112: [b] for one choice of its ability, as Java's
+  /// BonusManager.getStringListFromBonus: `%LIST` in the bonus name, in a
+  /// target and in the value becomes [choice], a target `LIST` is [choice],
+  /// an empty value is 0. Without a `%LIST` or `LIST`, [b] itself.
+  static ParsedBonus bonusForChoice(ParsedBonus b, String choice) {
+    const token = '%LIST';
+    final inName = b.category.contains(token);
+    final inTargets = b.targets.any((t) => t.contains(token) || t == 'LIST');
+    final inValue = b.formula.contains(token);
+    if (!inName && !inTargets && !inValue) return b;
+    final value = b.formula.replaceAll(token, choice);
+    return ParsedBonus(
+      category: b.category.replaceAll(token, choice),
+      targets: [for (final t in b.targets) t == 'LIST' ? choice : t.replaceAll(token, choice)],
+      formula: value.trim().isEmpty ? '0' : value,
+      bonusType: b.bonusType,
+      stack: b.stack,
+      prereqs: b.prereqs,
+    );
   }
 
   FormulaContext _buildFormulaCtx() {
@@ -4432,21 +4401,35 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
     // Selected feats / abilities
     final selectedAbilities = _data['selectedAbilities'] as Map? ?? {};
+    // FP-112: found by key and choice ("Key" or "Key|a,b", as the ABILITY
+    // line's APPLIEDTO), and each bonus applied once per choice, as Java's
+    // BonusManager.getStringListFromBonus over getConsolidatedAssociationList
+    // (every selection of the ability; none: once). Before, a "Key|Choice"
+    // entry found nothing, so no bonus of an ability taken with a choice
+    // counted, in any category.
     final chosenAbilities = <Ability>{};
+    final choicesOf = Map<Ability, List<String>>.identity();
     try {
       for (final cat in selectedAbilities.keys) {
         final keys = (selectedAbilities[cat] as List?)?.cast<String>() ?? [];
         for (final key in keys) {
-          // Exact stored key, as before ("Key|Choice" entries do not match).
-          final ab = dataset is DataSet ? dataset.findAbility(cat as String, key) : null;
+          final ab = dataset is DataSet ? dataset.findSelectedAbility(cat as String, key) : null;
           // FP-21: one the race's chain already granted is not counted twice.
-          if (ab != null && !chainAbilities.contains(ab)) {
-            collect(ab);
-            chosenAbilities.add(ab);
-          }
+          if (ab == null || chainAbilities.contains(ab)) continue;
+          final sep = key.indexOf('|');
+          (choicesOf[ab] ??= <String>[]).addAll((sep < 0 ? '' : key.substring(sep + 1)).split(','));
         }
       }
     } catch (_) {}
+    choicesOf.forEach((ab, choices) {
+      defineStats(ab);
+      chosenAbilities.add(ab);
+      for (final b in ab.getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'))) {
+        for (final c in choices) {
+          allBonuses.add(bonusForChoice(b, c.trim()));
+        }
+      }
+    });
     // (What a chosen ability grants, e.g. a chosen subrace's traits, is in
     // the granted walk above.)
 

@@ -90,10 +90,14 @@ Chain Shirt\tTYPE:Armor.Light.Suit\tACCHECK:-4\tCOST:100\tWT:25
 ''',
   'FILE_ABILITY_CATEGORY': '''
 ABILITYCATEGORY:Special Ability\tVISIBLE:NO\tEDITABLE:NO\tEDITPOOL:NO\tFRACTIONALPOOL:NO\tCATEGORY:Special Ability
+ABILITYCATEGORY:FEAT\tVISIBLE:YES\tEDITABLE:YES\tEDITPOOL:YES\tFRACTIONALPOOL:NO\tCATEGORY:FEAT
 ''',
   // FP-91: the GM award (rsrd_abilities.lst), taken several times on a skill.
   'FILE_ABILITY': '''
 +1 Skill Bonus\tCATEGORY:Special Ability\tTYPE:GM_Award.SpecialQuality\tSTACK:YES\tMULT:YES\tCHOOSE:SKILL|TYPE=Base\tBONUS:SKILL|%LIST|1
+Gifted\tCATEGORY:FEAT\tTYPE:General\tMULT:YES\tSTACK:YES\tCHOOSE:PCSTAT|ALL\tBONUS:STAT|%LIST|2\tBONUS:SKILL|Listen|1
+Weapon Focus\tCATEGORY:FEAT\tTYPE:General\tMULT:YES\tCHOOSE:WEAPONPROFICIENCY|ALL\tBONUS:WEAPONPROF=%LIST|TOHIT|1
+Steady\tCATEGORY:FEAT\tTYPE:General\tBONUS:SKILL|Spot|1
 ''',
   'FILE_EQUIP_MOD': '''
 Masterwork\tKEY:MWORKA\tTYPE:Armor\tBONUS:EQMARMOR|ACCHECK|1|TYPE=Enhancement
@@ -248,6 +252,37 @@ void main() {
     final t = PcgenTokenContext(riddler, ds);
     final i = names(riddler).indexOf('Riddles');
     expect(t.pcstring('SKILL.$i.RANK'), '2.0');
+  });
+
+  // FP-112: a chosen ability's bonuses count, once per choice, in every
+  // category (Java BonusManager.getStringListFromBonus).
+  String feat(String key, [String? applied]) =>
+      'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:$key${applied == null ? '' : '|APPLIEDTO:$applied'}|TYPE:General';
+
+  test('FP-112: a feat taken with choices: its STAT and SKILL bonuses count once per choice', () {
+    final none = load();
+    final c = load([feat('Gifted', 'STR,DEX')]);
+    // STR 10 + 2 = 12 (mod +1); DEX 12 + race 2 + 2 = 16 (mod +3); WIS as before.
+    expect(none.getStatModByAbb('STR'), 0);
+    expect(c.getStatModByAbb('STR'), 1);
+    expect(c.getStatModByAbb('DEX'), 3);
+    expect(c.getStatModByAbb('WIS'), none.getStatModByAbb('WIS'));
+    // BONUS:SKILL|Listen|1 has no %LIST: Java still applies it per choice.
+    expect(c.getSkillModifier(skill('Listen')), none.getSkillModifier(skill('Listen')) + 2);
+    expect(load([feat('Gifted', 'STR')]).getSkillModifier(skill('Listen')), none.getSkillModifier(skill('Listen')) + 1);
+  });
+
+  test('FP-112: BONUS:WEAPONPROF=%LIST (Weapon Focus) counts for the weapon chosen', () {
+    final c = load([feat('Weapon Focus', 'Longsword')]);
+    expect(c.getWeaponTypeTohitBonus('Longsword'), 1);
+    expect(c.getWeaponTypeTohitBonus('Dagger'), 0);
+    expect(load().getWeaponTypeTohitBonus('Longsword'), 0);
+  });
+
+  test('FP-112: a feat with no choice counts once, with or without an empty APPLIEDTO', () {
+    final spot = load().getSkillModifier(skill('Spot'));
+    expect(load([feat('Steady')]).getSkillModifier(skill('Spot')), spot + 1);
+    expect(load([feat('Steady', '')]).getSkillModifier(skill('Spot')), spot + 1);
   });
 
   test('FP-91: a stacked %LIST bonus counts once per choice (Fria Listen)', () {
