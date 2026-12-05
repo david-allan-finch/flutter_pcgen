@@ -460,8 +460,10 @@ class PcgenTokenContext extends FtlContext {
       case 'DR':           return _data('dr') ?? '';
       case 'SPELLFAILURE': return _pc.getSpellFailureTotal().toString();
       case 'MAXDEX':
-        final cap = _pc.getMaxDexCapFromArmor();
-        return cap != null ? '+$cap' : '+99';
+        // FP-87: Java's MaxDexToken, processOldMaxDex: the equipment's lowest
+        // MAXDEX with its EQMARMOR bonuses and MISC|MAXDEX; none (100) is ''.
+        final cap = _pc.equipmentMaxDex();
+        return cap >= 100 ? '' : _signed(cap);
       case 'ACCHECK':      return _pc.getArmorCheckPenalty().toString();
       case 'ARMORCHECK':   return _pc.getArmorCheckPenalty().toString();
 

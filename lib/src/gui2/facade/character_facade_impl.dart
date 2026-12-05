@@ -945,7 +945,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// slot names: Primary Hand and Natural-Primary are PRIMARY, Secondary
   /// Hand... and Natural-Secondary SECONDARY, Both Hands BOTH, Double Weapon
   /// and Two Weapons TWO_HANDS; the app's Off Hand counts as SECONDARY for
-  /// a weapon that is not a shield). Only items of TYPE Weapon have one.
+  /// a weapon that is not a shield). Only items of TYPE Weapon have one, as
+  /// in Java: EquipSet.equipItem puts any other equipped item, a shield or a
+  /// torch in a hand too, at EQUIPPED_NEITHER (FP-87 review R4, checked).
   /// The result looks a location up; it is built once per call.
   List<EquippedWeapon> Function(String location) _weaponLocations() {
     final at = <String, List<EquippedWeapon>>{};
@@ -991,6 +993,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// all the port knows (FP-65 D1, review P2: it replaces the port's own
   /// DEX-to-AC cap): the lowest MAXDEX of the equipped items that have one,
   /// else 100; plus BONUS:MISC|MAXDEX from other than the stats; 0 to 100.
+  /// FP-87: [_modEquipMaxDex] for the export's MAXDEX (Java MaxDexToken).
+  int equipmentMaxDex() => _modEquipMaxDex();
+
   int _modEquipMaxDex() {
     const maxMaxDex = 100;
     int? cap;
@@ -1002,6 +1007,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         for (final item in equipment) {
           final key = (item as dynamic).getKeyName() as String? ?? '';
           if (!equippedKeys.contains(key)) continue;
+          // FP-87: armour and shields are in [_itemMaxDexes], with bonuses.
+          if (((item as dynamic).isArmor() as bool? ?? false) || ((item as dynamic).isShield() as bool? ?? false)) continue;
           final maxDex = (item as dynamic).getMaxDex() as int?;
           if (maxDex != null && maxDex < maxMaxDex) {
             cap = cap == null ? maxDex : maxDex < cap ? maxDex : cap;
@@ -1009,6 +1016,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         }
       }
     } catch (_) {}
+    for (final m in _itemMaxDexes) {
+      if (m < maxMaxDex) cap = cap == null ? m : min(cap, m);
+    }
     final v = (cap ?? maxMaxDex) +
         _bonusAcc.totalInt('MISC', 'MAXDEX') - _statLineAcc.totalInt('MISC', 'MAXDEX');
     return v.clamp(0, maxMaxDex);
@@ -1363,6 +1373,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// FP-84: each equipped armour and shield's armour check penalty, from
   /// the last bonus pass (Java EqToken.getAcCheckTokenInt).
   List<int> _itemAcChecks = const [];
+
+  /// FP-87: each equipped armour and shield's MAXDEX with its EQMARMOR
+  /// bonuses, from the last bonus pass (Java EqToken.getMaxDexTokenInt).
+  List<int> _itemMaxDexes = const [];
 
   /// Total armor check penalty from all equipped armor and shields (FP-84:
   /// each item's own, its EQMODs' BONUS:EQMARMOR|ACCHECK counted, as Java
@@ -4748,7 +4762,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // BONUS:STAT|CHA|+2|TYPE=Enhancement.
     final equippedKeys = _equippedDatasetKeys(); // FP-22
     final equipStart = allBonuses.length;
-    final itemAcChecks = <({int acCheck, List<ParsedBonus> bonuses, List<String> types})>[];
+    final itemAcChecks = <({int acCheck, List<ParsedBonus> bonuses, List<String> types, int? maxDex, List<ParsedBonus> maxDexBonuses})>[];
     try {
       final equipment = (dataset as dynamic).equipment as List? ?? [];
       final itemByKey = <String, dynamic>{}, modByKey = <String, dynamic>{};
@@ -4848,6 +4862,14 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
                 for (final b in allBonuses.sublist(itemStart))
                   if (b.category.toUpperCase() == 'EQMARMOR' &&
                       b.targets.any((t) => t.toUpperCase() == 'ACCHECK'))
+                    b,
+              ],
+              // FP-87: and its MAXDEX with BONUS:EQMARMOR|MAXDEX (Mithral +2).
+              maxDex: (item as dynamic).getMaxDex() as int?,
+              maxDexBonuses: [
+                for (final b in allBonuses.sublist(itemStart))
+                  if (b.category.toUpperCase() == 'EQMARMOR' &&
+                      b.targets.any((t) => t.toUpperCase() == 'MAXDEX'))
                     b,
               ],
               types: [
@@ -5471,6 +5493,16 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       for (final i in itemAcChecks)
         min(0, i.acCheck + CharacterBonusEngine.itemBonus(state, i.bonuses, 'EQMARMOR', 'ACCHECK',
             objectTypes: i.types, bonusStacks: bonusStacks).truncate()),
+    ];
+    // FP-87: each equipped armour and shield's MAXDEX, as Java's
+    // EqToken.getMaxDexTokenInt: MAXDEX (none: 100) plus the item's own
+    // BONUS:EQMARMOR|MAXDEX (its EQMODs': Mithral +2), 0 to 100. Before, the
+    // bonus was left out: Elven Chain (MAXDEX 2, Mithral) capped DEX at +2.
+    _itemMaxDexes = [
+      for (final i in itemAcChecks)
+        ((i.maxDex ?? 100) + CharacterBonusEngine.itemBonus(state, i.maxDexBonuses, 'EQMARMOR', 'MAXDEX',
+                objectTypes: i.types, bonusStacks: bonusStacks).truncate())
+            .clamp(0, 100),
     ];
     // FP-65 D1: Java's getStatBonusTo (StatBonusFacet): the stat lines' bonuses.
     _statLineAcc = CharacterBonusEngine.compute(state, statLineBonuses, bonusStacks: bonusStacks);

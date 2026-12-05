@@ -168,4 +168,15 @@ void main() {
     expect(bob.attackCycle(), [12, 7, 2]);
     expect(tok(paladin, 'WEAPONH.TOTALHIT'), '+10/+5');
   });
+
+  test("part 2: an armour's MAXDEX takes its EQMARMOR|MAXDEX (Mithral +2), and MAXDEX is Java's", () {
+    // csheets/*.xml <max_dex>: pf_Rogue's Mithral chain shirt 4 + 2.
+    expect(tok(rogue, 'MAXDEX'), '+6');
+    expect(tok(quasvin, 'MAXDEX'), '+6');
+    expect(tok(cleElf, 'MAXDEX'), '+1');
+    expect(tok(paladin, 'MAXDEX'), '+1');
+    expect(tok(cleric, 'MAXDEX'), '+3');
+    expect(tok(bob, 'MAXDEX'), '', reason: 'no cap: Java prints nothing (the port had +99)');
+    expect(rogue.getAC(), int.parse(tok(rogue, 'AC.Total')));
+  });
 }
