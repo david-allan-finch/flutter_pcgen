@@ -2516,9 +2516,62 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     }
   }
 
+  /// FP-89: the class [domainKey] is from (Java getDomainSource): the
+  /// class its PCG SOURCE names, else, for a domain chosen here, the
+  /// character's first divine class. Null when there is none.
+  PCClass? domainSourceClass(String domainKey) {
+    final ds = _dataset;
+    if (ds is! DataSet) return null;
+    final named = (_data['domainSources'] as Map?)?[domainKey];
+    final keys = <String>[
+      for (final l in (_data['classLevels'] as List?) ?? const [])
+        if (l is Map && l['classKey'] is String) l['classKey'] as String,
+    ];
+    final mine = [
+      for (final k in {...keys})
+        if (ds.classes.where((c) => c.getKeyName() == k).firstOrNull case final PCClass c) c,
+    ];
+    if (named is String) {
+      // Java writes the key, in upper case (NAME:CLERIC).
+      final n = named.toUpperCase();
+      for (final c in mine) {
+        if (c.getKeyName().toUpperCase() == n || c.getDisplayName().toUpperCase() == n) return c;
+      }
+      return null;
+    }
+    return mine.where((c) => c.getSpellType().trim().toUpperCase() == 'DIVINE').firstOrNull;
+  }
+
+  /// FP-89: Java's SpellSupportForPCClass.getBonusCastForLevelString: when
+  /// the class has slots at [level] (limited by the stat), "+1" for a
+  /// divine class at level 1 or more with a domain from it. ("+n" for a
+  /// specialty is not done yet.) Empty otherwise.
+  String getBonusCastString(String classKey, int level) {
+    final slots = getSpellsPerDay(classKey);
+    if (level < 0 || level >= slots.length || slots[level] <= 0) return '';
+    final ds = _dataset;
+    if (ds is! DataSet || level == 0) return '';
+    final cls = ds.classes.where((c) => c.getKeyName() == classKey || c.getDisplayName() == classKey).firstOrNull;
+    if (cls == null || cls.getSpellType().trim().toUpperCase() != 'DIVINE') return '';
+    for (final d in getSelectedDomainKeys()) {
+      if (domainSourceClass(d)?.getKeyName() == cls.getKeyName()) return '+1';
+    }
+    return '';
+  }
+
+  /// FP-89: Java's SPELLLISTCAST: the spells per day at [level] (0 when the
+  /// class has none there) followed by [getBonusCastString], e.g. "3+1".
+  String getCastString(String classKey, int level) {
+    final slots = getSpellsPerDay(classKey);
+    final n = level >= 0 && level < slots.length && slots[level] > 0 ? slots[level] : 0;
+    return '$n${getBonusCastString(classKey, level)}';
+  }
+
   void removeDomainKey(String key) {
     final list = _data['selectedDomains'];
     if (list is List && list.remove(key)) {
+      (_data['domainLineRest'] as Map?)?.remove(key);
+      (_data['domainSources'] as Map?)?.remove(key);
       _revokeDomainBenefits(key);
       _rebuild();
       notifyListeners();

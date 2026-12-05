@@ -754,8 +754,9 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
                     Text('SL$sl',
                         style: const TextStyle(fontSize: 10, color: Colors.grey)),
                     Container(
-                      width: 26,
-                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      // FP-89: room for "3+1".
+                      constraints: const BoxConstraints(minWidth: 26),
+                      padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 2),
                       decoration: BoxDecoration(
                           border: Border.all(
                               color: entry.slots[sl] > 0
@@ -765,7 +766,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
                           color: entry.slots[sl] > 0
                               ? color.withValues(alpha: 0.08)
                               : null),
-                      child: Text('${entry.slots[sl]}',
+                      child: Text(entry.labels[sl],
                           textAlign: TextAlign.center,
                           style: TextStyle(
                               fontSize: 11,
@@ -808,6 +809,10 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
         className:   cls.getDisplayName(),
         spellStat:   spellStat.isEmpty ? '—' : spellStat,
         slots:       totalSlots,
+        labels: [
+          for (var sl = 0; sl < totalSlots.length; sl++)
+            (character as dynamic).getCastString(cls.getKeyName(), sl) as String,
+        ],
         casterLevel: cl,
         // FP-86: the facade's DC, as Java (was the stored score's modifier,
         // clamped to 0..10, with no bonuses).
@@ -1145,12 +1150,16 @@ class _ClassSlotEntry {
   final String className;
   final String spellStat;
   final List<int> slots;
+  /// FP-89: each level's number as the export prints it (Java's
+  /// SPELLLISTCAST, e.g. "3+1" with a domain slot).
+  final List<String> labels;
   final int casterLevel;
   final int baseDc;
   const _ClassSlotEntry({
     required this.className,
     required this.spellStat,
     required this.slots,
+    required this.labels,
     this.casterLevel = 0,
     this.baseDc = 10,
   });

@@ -453,7 +453,13 @@ class PCGCharacterIO {
     buf.writeln('# Character Deity/Domain');
     if (deityKey.isNotEmpty) buf.writeln('DEITY:$deityKey');
     final selectedDomains = data['selectedDomains'] as List? ?? [];
-    for (final d in selectedDomains) buf.writeln('DOMAIN:$d');
+    // FP-89: the rest of a read DOMAIN line (DOMAINGRANTS, SOURCE, ...) is
+    // written back as read; before, only the name was kept.
+    final domainRest = data['domainLineRest'] as Map? ?? const {};
+    for (final d in selectedDomains) {
+      final rest = domainRest[d];
+      buf.writeln(rest is String && rest.isNotEmpty ? 'DOMAIN:$d|$rest' : 'DOMAIN:$d');
+    }
     buf.writeln();
 
     // Spells
@@ -1718,6 +1724,17 @@ class PCGCharacterIO {
     if (domainName.isEmpty) return;
     final domains = (data['selectedDomains'] ??= <String>[]) as List;
     if (!domains.contains(domainName)) domains.add(domainName);
+    // FP-89: the rest of the line, kept for the save, and the class the
+    // domain is from (SOURCE:[TYPE:PCClass|NAME:x|...], Java's
+    // getDomainSource: its "+1" slot is that class's).
+    if (nameEnd > 0) {
+      final rest = value.substring(nameEnd + 1);
+      ((data['domainLineRest'] ??= <String, dynamic>{}) as Map)[domainName] = rest;
+      final m = RegExp(r'SOURCE:\[TYPE:PCCLASS\|NAME:([^|\]]+)', caseSensitive: false).firstMatch(rest);
+      if (m != null) {
+        ((data['domainSources'] ??= <String, dynamic>{}) as Map)[domainName] = m.group(1)!.trim();
+      }
+    }
   }
 
   static void _readFollower(Map<String, dynamic> data, String value) {

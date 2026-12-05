@@ -2181,9 +2181,8 @@ class PcgenTokenContext extends FtlContext {
     // FP-86: the facade's rule, the one the Spells tab shows (the table at
     // the class level, bonus spells 1 + (mod - level) / 4). Before, a copy
     // here read the table at the caster level and gave at most 1 bonus.
-    final slots = _pc.getSpellsPerDay(sc.key);
-    if (level >= slots.length || slots[level] < 0) return '0';
-    return slots[level].toString();
+    // FP-89: with Java's bonus string, the domain "+1" (getCastString).
+    return _pc.getCastString(sc.key, level);
   }
 
   // SPELLLISTMEMORIZE.classIdx — 1 if class prepares spells, 0 if spontaneous.
@@ -3129,7 +3128,7 @@ class PcgenTokenContext extends FtlContext {
       // COUNT[SPELLLISTCAST.class.level] — used for rendering spell slot boxes (☐)
       final parts = what.split('.');
       if (parts.length >= 3) {
-        final slots = int.tryParse(_spellListCast(parts)) ?? 0;
+        final slots = int.tryParse(_spellListCast(parts).split('+').first) ?? 0;
         return slots;
       }
       return 0;
