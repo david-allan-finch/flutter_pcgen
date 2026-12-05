@@ -3708,10 +3708,120 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// Returns the live data map directly so callers can mutate lists in-place.
   Map<String, dynamic> toJson() => _data;
 
+  /// FP-133: the keys a PCG file names, in the data's own case. Java's
+  /// PCGVer2Parser looks every one up through the reference context
+  /// (`silentlyGetConstructedCDOMObject`, `getManufacturerId(..)`
+  /// `.getActiveObject`), whose keys ignore case, and then holds the object:
+  /// "CLASS:Monstrous humanoid" is the data's "Monstrous Humanoid" class and
+  /// is written back with that key. The port compares many keys as written,
+  /// so 35e_JimDop's four Monstrous Humanoid levels gave no BAB. A key the
+  /// data does not have is left as it is.
+  void canonicalizeKeys(DataSet ds) {
+    String cls(String k) => ds.findClass(k)?.getKeyName() ?? k;
+    final levels = _data['classLevels'];
+    if (levels is List) {
+      for (final l in levels) {
+        if (l is! Map) continue;
+        final k = l['classKey'] as String? ?? '';
+        final c = cls(k);
+        if (c == k) continue;
+        l['classKey'] = c;
+        if ((l['className'] as String? ?? '').toLowerCase() == k.toLowerCase()) l['className'] = c;
+      }
+    }
+    for (final f in ['classSpellPart', 'classSkillPool', 'classSubClass', 'classProhibited', 'classSpecialty']) {
+      final m = _data[f];
+      if (m is! Map || m.isEmpty) continue;
+      // In place: the maps are typed (Map<String, String>, <String, int>).
+      for (final k in m.keys.toList()) {
+        final c = cls(k.toString());
+        if (c != k && !m.containsKey(c)) m[c] = m.remove(k);
+      }
+    }
+    for (final f in ['knownSpells', 'preparedSpells', 'bookSpells']) {
+      final l = _data[f];
+      if (l is! List) continue;
+      for (final s in l) {
+        if (s is Map && s['class'] is String) s['class'] = cls(s['class'] as String);
+      }
+    }
+    final fav = _data['favoredClass'];
+    if (fav is String && fav.isNotEmpty) _data['favoredClass'] = cls(fav);
+    String keep(String k, Object? found) {
+      try {
+        return found == null ? k : (found as dynamic).getKeyName() as String;
+      } catch (_) {
+        return k;
+      }
+    }
+    for (final (f, find) in <(String, Object? Function(String))>[
+      ('raceKey', ds.findRace),
+      ('deityKey', ds.findDeity),
+      ('alignmentKey', ds.findAlignment),
+    ]) {
+      final k = _data[f];
+      if (k is String && k.isNotEmpty) _data[f] = keep(k, find(k));
+    }
+    T? byKey<T>(List<T> list, String k) {
+      final lower = k.toLowerCase();
+      for (final o in list) {
+        if (((o as dynamic).getKeyName() as String).toLowerCase() == lower) return o;
+      }
+      return null;
+    }
+    // A template may be stored with its choice ("Name|..."): the key part.
+    final templates = _data['appliedTemplates'];
+    if (templates is List) {
+      for (var i = 0; i < templates.length; i++) {
+        final t = templates[i];
+        if (t is! String) continue;
+        final bar = t.indexOf('|');
+        final k = bar < 0 ? t : t.substring(0, bar);
+        final found = byKey(ds.templates, k.trim());
+        if (found != null && found.getKeyName() != k.trim()) templates[i] = found.getKeyName() + (bar < 0 ? '' : t.substring(bar));
+      }
+    }
+    final domains = _data['selectedDomains'];
+    if (domains is List) {
+      for (var i = 0; i < domains.length; i++) {
+        final d = domains[i];
+        if (d is String) domains[i] = keep(d, byKey(ds.domains, d));
+      }
+    }
+    final ranks = _data['skillRanks'];
+    if (ranks is Map) {
+      for (final k in ranks.keys.toList()) {
+        final c = keep(k.toString(), ds.findSkill(k.toString()));
+        if (c != k && !ranks.containsKey(c)) ranks[c] = ranks.remove(k);
+      }
+    }
+    // An ability is stored as "Key" or "Key (choice)" / with its choice
+    // after a separator; findSelectedAbility knows the split.
+    final selected = _data['selectedAbilities'];
+    if (selected is Map) {
+      for (final e in selected.entries) {
+        final list = e.value;
+        if (list is! List) continue;
+        for (var i = 0; i < list.length; i++) {
+          final stored = list[i];
+          if (stored is! String) continue;
+          final a = ds.findSelectedAbility(e.key.toString(), stored);
+          if (a == null) continue;
+          final key = a.getKeyName();
+          if (stored.length >= key.length && stored.substring(0, key.length) != key &&
+              stored.substring(0, key.length).toLowerCase() == key.toLowerCase()) {
+            list[i] = key + stored.substring(key.length);
+          }
+        }
+      }
+    }
+  }
+
   /// Reconstruct live object references (race, alignment, deity) from
   /// [dataset] after loading a character from disk.
   void restoreFromDataset(dynamic dataset) {
     if (dataset == null) return;
+    if (dataset is DataSet) canonicalizeKeys(dataset);
     try {
       final raceKey = _data['raceKey'] as String? ?? '';
       if (raceKey.isNotEmpty) {
