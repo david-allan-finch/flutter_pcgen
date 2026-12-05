@@ -1071,6 +1071,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   void setSkillRanks(Object skill, int ranks) {
     final key = skill is Map ? skill['name'] as String? : skill.toString();
     (_data['skillRanks'] ??= <String, dynamic>{})[key] = ranks;
+    _skillsVersion++; // FP-91 review R4: [_skillLedger]'s cache
     notifyListeners();
   }
 
@@ -1500,7 +1501,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// class (SKILLPOINTS.UNUSED.n) is its levels' sum, so the two agree; the
   /// save's SKILLPOOL moves with them. Before, the save took the points from
   /// the last levels and the sheet's pools from the last level's class.
-  List<int> skillRemainingByLevel() => _skillLedger().left;
+  List<int> skillRemainingByLevel() => List.of(_skillLedger().left);
 
   /// FP-91 review F1: each level's points left after the rank changes made
   /// in the app, the class whose level pays for each skill's ranks bought in
@@ -1526,6 +1527,30 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// move two levels. Before, the net points spent came off the first
   /// levels with points, and a refund went to the first level with points.
   ({List<int> left, Map<String, String> buyClass, Set<String> refused}) _skillLedger(
+      {String? skill, double? rank}) {
+    // FP-91 review R4: kept until the next bonus pass, rank change or level
+    // change ([skillGroupsNow] asks for it once per skill, the save and
+    // SKILLPOINTS.USED.n once per class). A "what if" call is not kept.
+    if (skill != null) return _skillLedgerFor(skill: skill, rank: rank);
+    final levels = _data['classLevels'];
+    final sig = '$_passGen|$_skillsVersion|${identityHashCode(_data['skillRanks'])}'
+        '|${identityHashCode(_data['skillClassGroups'])}|${identityHashCode(levels)}'
+        '|${levels is List ? levels.length : -1}';
+    final cached = _ledgerCache;
+    if (cached != null && sig == _ledgerSig) return cached;
+    final out = _skillLedgerFor();
+    _ledgerSig = sig;
+    _ledgerCache = out;
+    return out;
+  }
+
+  ({List<int> left, Map<String, String> buyClass, Set<String> refused})? _ledgerCache;
+  String? _ledgerSig;
+
+  /// Bumped by [setSkillRanks], so [_skillLedger] is worked out again.
+  int _skillsVersion = 0;
+
+  ({List<int> left, Map<String, String> buyClass, Set<String> refused}) _skillLedgerFor(
       {String? skill, double? rank}) {
     final left = <int>[], gained = <int>[], cls = <String>[];
     final buyClass = <String, String>{};

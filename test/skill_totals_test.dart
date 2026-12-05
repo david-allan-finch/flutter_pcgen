@@ -397,6 +397,20 @@ void main() {
     expect(multi([0, 0, 2]).rankChangeRefusal('Climb', 3), isNull);
   });
 
+  test('FP-91 review R4: the points left are kept, and worked out again after a rank or level change', () {
+    final c = multi([0, 0, 2]);
+    expect(c.skillRemainingByLevel(), [0, 0, 2]);
+    c.setSkillRanks('Climb', 3);
+    expect(c.skillRemainingByLevel(), [1, 0, 2]);
+    c.setSkillRanks('Climb', 4);
+    expect(c.skillRemainingByLevel(), [0, 0, 2]);
+    c.addCharacterLevels([ds.classes.firstWhere((k) => k.getKeyName() == 'Rogue')]);
+    expect(c.skillRemainingByLevel().length, 4);
+    // A copy: changing it does not change the next answer.
+    c.skillRemainingByLevel()[0] = 99;
+    expect(c.skillRemainingByLevel()[0], 0);
+  });
+
   test("FP-91: the sheet's SKILLPOINTS block as Java's SkillpointsToken", () {
     final t = PcgenTokenContext(load(), ds);
     // Used: Listen 4 + 3 at 1, Spot 2 at 2, Tumble 2 at 1. Unused: the
