@@ -326,7 +326,8 @@ class ParsedPrereq {
       // ability's choices ('%' a wildcard), or an ability keyed
       // "Name (choice)". Before, "Skill Focus (Perception)" took the prefix
       // rule below and passed for any Skill Focus: every Pathfinder skill
-      // with a rank had its Skill Focus +3.
+      // with a rank had its Skill Focus +3. Only where the port knows the
+      // choices (the abilities chosen).
       final sep = storedKey.indexOf('|');
       final choices = sep < 0
           ? const <String>[]
@@ -335,6 +336,10 @@ class ParsedPrereq {
         final (key, choice) = kc;
         if (baseKey == '$key ($choice)' || baseKey == '$key($choice)') return true;
         if (baseKey != key) return false;
+        // The port keeps no choice for an ability granted (its key alone
+        // here), and does not judge a TYPE= subkey (Java countSubKeyType,
+        // the types of the chosen objects): the key alone counts, as before.
+        if (sep < 0 || choice.startsWith('type')) return true;
         final wild = choice.indexOf('%');
         if (wild >= 0) {
           final pre = choice.substring(0, wild);

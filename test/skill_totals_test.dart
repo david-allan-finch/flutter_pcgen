@@ -335,6 +335,8 @@ void main() {
     expect(load([feat('Skill Focus', 'Listen,Spot')]).getSkillModifier(skill('Spot')), none + 3);
     // Skill Focus taken for another skill: no +3 on Spot.
     expect(load([feat('Skill Focus', 'Listen')]).getSkillModifier(skill('Spot')), none);
+    // Taken with no choice recorded (as a grant is kept): the key counts.
+    expect(load([feat('Skill Focus')]).getSkillModifier(skill('Spot')), none + 3);
   });
 
   test("FP-112: a template's CSKILL and a granted ability's CSKILL make a class skill", () {
