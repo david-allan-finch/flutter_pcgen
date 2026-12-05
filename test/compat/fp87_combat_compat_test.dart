@@ -234,4 +234,19 @@ void main() {
     }
     expect(rows, greaterThan(5));
   });
+
+  test("part 2: WEAPONH's damage is Java's unarmed damage (UDAM), as the csheets", () {
+    // csheets/*.xml <unarmed><damage>: 3e Monk 8 UDAM 1d10; Small 1d2.
+    final java = {
+      '35e_Quasvin': (quasvin, '1d3+1'), '3e_CleElf': (cleElf, '1d3'), '35e_Bob': (bob, '1d3+3'),
+      'pf_Paladin': (paladin, '1d3+4'), 'pf_Rogue': (rogue, '1d2+1'), 'pf_Cleric': (cleric, '1d3'),
+      '3e_MonKee': (monKee, '1d10+1'),
+    };
+    final got = {for (final e in java.entries) e.key: tok(e.value.$1, 'WEAPONH.DAMAGE')};
+    expect(got, {for (final e in java.entries) e.key: e.value.$2});
+    expect(monKee.adjustDamage('1d3', 1), '1d4');
+    expect(monKee.adjustDamage('2d4', 1), '2d6', reason: 'its own BASEDICE line');
+    expect(monKee.adjustDamage('3d4', 1), '3d6', reason: 'by 1d4 (UP 1d6) times 3');
+    expect(monKee.adjustDamage('1d6', -2), '1d3');
+  });
 }

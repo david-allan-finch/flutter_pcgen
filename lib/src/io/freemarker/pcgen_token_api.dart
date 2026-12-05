@@ -1186,7 +1186,7 @@ class PcgenTokenContext extends FtlContext {
   /// Light, so finesseable; proficiency Unarmed Strike; crit 20/x2): its
   /// attacks are the BAB cycle plus [_weaponTypeTohit] and the Unarmed
   /// Strike proficiency's bonuses. The port showed the first weapon's.
-  /// Its damage (UDAM) is not worked out here.
+  /// Its damage is [CharacterFacadeImpl.weaponHDamageDice] (UDAM).
   String _unarmedHit() {
     const types = ['Weapon', 'Melee', 'Simple', 'Unarmed', 'Subdual', 'Standard', 'Monk', 'Bludgeoning'];
     final bonus = _weaponTypeTohit(types, ranged: false, finesse: true) +
@@ -3044,6 +3044,15 @@ class PcgenTokenContext extends FtlContext {
       case 'HAND':      return 'Primary';
       case 'ISRANGED':  return '0';
       case 'CATEGORY':  return 'Melee';
+      case 'BASICDAMAGE':
+        return _pc.weaponHDamageDice();
+      case 'DAMAGE': {
+        // FP-87: the dice (UDAM, [weaponHDamageDice]) plus the melee damage
+        // bonuses and the Unarmed Strike proficiency's, as a melee weapon's.
+        final dice = _pc.weaponHDamageDice();
+        final mod = _pc.getDamageBonusMelee() + _pc.getWeaponTypeDamageBonus('Unarmed Strike');
+        return mod > 0 ? '$dice+$mod' : mod < 0 ? '$dice$mod' : dice;
+      }
     }
     final weapons = _equippedWeapons();
     if (weapons.isEmpty) return '';

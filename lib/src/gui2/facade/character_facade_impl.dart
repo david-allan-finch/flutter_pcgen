@@ -3277,6 +3277,123 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// The size letters by Java's SIZEORDER (3.5e and Pathfinder sizeAdjustment.lst).
   static const sizeLetters = ['F', 'D', 'T', 'S', 'M', 'L', 'H', 'G', 'C'];
 
+  /// FP-87: Java's Globals.adjustDamage: [dice] moved [sizeDiff] sizes up
+  /// (or down) the game mode's BASEDICE steps ("1d3" one up is "1d4"); a
+  /// roll the table does not list goes by its "1d<sides>" line, its dice
+  /// multiplied ("2d4"... as "1d4" times 2). Past the last step, the last.
+  /// Unchanged when no line fits or [sizeDiff] is 0.
+  String adjustDamage(String dice, int sizeDiff) {
+    if (dice.isEmpty || sizeDiff == 0) return dice;
+    final table = <String, ({List<String> up, List<String> down})>{};
+    try {
+      for (final raw in SystemCollections.getGameModeNamed(getGameMode())?.getBaseDice() ?? const <String>[]) {
+        String? key;
+        var up = const <String>[], down = const <String>[];
+        for (final f in raw.split('\t')) {
+          final t = f.trim();
+          if (t.startsWith('BASEDICE:')) key = t.substring(9).trim();
+          if (t.startsWith('UP:')) up = t.substring(3).split(',').map((e) => e.trim()).toList();
+          if (t.startsWith('DOWN:')) down = t.substring(5).split(',').map((e) => e.trim()).toList();
+        }
+        if (key != null) table[key] = (up: up, down: down);
+      }
+    } catch (_) {}
+    var mult = 1;
+    var bd = table[dice];
+    if (bd == null) {
+      final m = RegExp(r'^(\d+)d(\d+)$').firstMatch(dice.trim());
+      if (m == null) return dice;
+      bd = table['1d${m.group(2)}'];
+      if (bd == null) return dice;
+      mult = int.parse(m.group(1)!);
+    }
+    final steps = sizeDiff > 0 ? bd.up : bd.down;
+    if (steps.isEmpty) return dice;
+    final d = sizeDiff.abs();
+    var bi = steps[d < steps.length ? d - 1 : steps.length - 1];
+    if (mult > 1) {
+      final m = RegExp(r'^(\d+)d(\d+)$').firstMatch(bi);
+      if (m != null) bi = '${int.parse(m.group(1)!) * mult}d${m.group(2)}';
+    }
+    return bi;
+  }
+
+  /// Java getBestUDamString: [b] when its die has more sides than [a]'s.
+  static String _bestUDam(String a, String? b) {
+    int sides(String d) => int.tryParse(RegExp(r'd(\d+)').firstMatch(d)?.group(1) ?? '') ?? 0;
+    if (b == null || b.length < 2) return a;
+    return sides(b) > sides(a) ? b : a;
+  }
+
+  /// An object's UDAM list (the loader keeps it as its DAMAGE string), the
+  /// entry for size [sizeIdx] (one entry: that one), or null.
+  static String? _udamAt(Object? o, int sizeIdx) {
+    if (o is! CDOMObject) return null;
+    final raw = o.getString(StringKey.damage);
+    if (raw == null || raw.trim().isEmpty) return null;
+    final l = raw.split(',').map((e) => e.trim()).toList();
+    if (l.length == 1) return l.first;
+    return sizeIdx >= 0 && sizeIdx < l.length ? l[sizeIdx] : null;
+  }
+
+  /// FP-87: Java's UnarmedDamageDisplay.getUnarmedDamageString(pc, false,
+  /// [adjustForPCSize]): the best (most sides) of 1d2; each class's UDAM at
+  /// its level (Java getUdamForLevel: the level plus BONUS:UDAM|CLASS.<key>;
+  /// the last level line with a UDAM, else the class line's, else 1d3 moved
+  /// to the size); the race's and the templates' UDAM; and the race's 1d3
+  /// moved to its size. A UDAM list is by size (Fine first).
+  String unarmedDamageDice({required bool adjustForPCSize}) {
+    final sizeInt = sizeLetters.indexOf(getRaceSize().toUpperCase());
+    final racialInt = sizeLetters.indexOf(_raceBaseSize().toUpperCase());
+    final pcSize = adjustForPCSize ? sizeInt : racialInt;
+    const medium = 4;
+    var best = '1d2';
+    final ds = _dataset;
+    if (ds is DataSet) {
+      final counts = <String, int>{};
+      for (final l in _data['classLevels'] as List? ?? const []) {
+        if (l is Map) counts[l['classKey'] as String? ?? ''] = (counts[l['classKey'] as String? ?? ''] ?? 0) + 1;
+      }
+      for (final c in ds.classes) {
+        final n = counts[c.getKeyName()] ?? 0;
+        if (n == 0) continue;
+        final lvl = n + _bonusAcc.totalInt('UDAM', 'CLASS.${c.getKeyName().toUpperCase()}');
+        var dmg = adjustForPCSize ? adjustDamage('1d3', pcSize - medium) : '1d3';
+        final levels = [for (final l in c.levelsUpTo(lvl)) l].reversed;
+        for (final o in [...levels, c]) {
+          final u = _udamAt(o, pcSize);
+          if (u != null) { dmg = u; break; }
+        }
+        best = _bestUDam(best, dmg);
+      }
+      final byKey = {for (final t in ds.templates) t.getKeyName(): t};
+      final templates = _walkedTemplates ??
+          [for (final k in getAppliedTemplateKeys()) if (byKey[k] case final PCTemplate t) t];
+      for (final o in [_raceRef.get(), ...templates]) {
+        best = _bestUDam(best, _udamAt(o, pcSize));
+      }
+    }
+    final raceOwn = sizeLetters.indexOf(_raceSizeLetter().toUpperCase());
+    return _bestUDam(best, adjustDamage('1d3', raceOwn - medium));
+  }
+
+  /// FP-87: the dice of Java's WEAPONH damage (WeaponToken.getMonkUnarmed
+  /// on the made-up 1d1 unarmed strike): [unarmedDamageDice], sized for the
+  /// character when it is its race's size, then moved by the size less the
+  /// race's (or Medium's) plus BONUS:WEAPONPROF=Unarmed Strike|DAMAGESIZE and
+  /// COMBAT|DAMAGESIZE.
+  String weaponHDamageDice() {
+    final sizeInt = sizeLetters.indexOf(getRaceSize().toUpperCase());
+    var eqSize = sizeLetters.indexOf(_raceSizeLetter().toUpperCase());
+    final applySize = eqSize == sizeInt;
+    final u = unarmedDamageDice(adjustForPCSize: applySize);
+    final dmg = _bestUDam('1d1', u);
+    final iMod = sizeInt + _bonusAcc.totalInt('WEAPONPROF=UNARMED STRIKE', 'DAMAGESIZE') +
+        _bonusAcc.totalInt('COMBAT', 'DAMAGESIZE');
+    if (!applySize) eqSize = 4;
+    return adjustDamage(dmg, iMod - eqSize);
+  }
+
   /// The base and current size letters, as Java SizeFacet.calcRacialSizeInt
   /// and update (pcgen-java 798dca368e). A SIZE value is a size letter or a
   /// formula giving the size order (Pathfinder's `SIZE:DragonSizeTracker`).
