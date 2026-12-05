@@ -5267,6 +5267,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
       bonusTemplates.forEach(collect);
       followerCompanionMods(dataset).forEach(collect); // FP-63
+      masterCompanionMods(dataset).forEach(collect); // FP-63 part B
       collect(_alignmentRef.get());
       collect(_deityRef.get());
       final domains = {for (final k in getSelectedDomainKeys()) k.toLowerCase()};
@@ -7447,6 +7448,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     }
     // FP-63: the companion mods the followers give their master.
     yield* followerCompanionMods(ds);
+    // FP-63 part B: the mods its open master gives this companion.
+    yield* masterCompanionMods(ds);
   }
 
   /// FP-63 N5: Java's FollowerLimitFacet.getMaxFollowers: the highest
@@ -7483,6 +7486,64 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// Silently). Only a follower Java adds: one whose FILE was found when the
   /// character was read (PCGCharacterIO.followerFileFound); the follower's
   /// file itself is not read.
+  /// FP-63 part B: the open master (Java getMasterPC), set when the
+  /// character is read with the open characters; not saved.
+  CharacterFacadeImpl? masterCharacter;
+
+  List<CompanionMod>? _masterMods;
+  bool _masterModsBusy = false;
+
+  /// FP-63 part B: the companion mods this character gets from its open
+  /// master, as Java's setMaster: the mods of the MASTER TYPE's list that
+  /// pass their PREs (on this character) and whose FOLLOWER class level is
+  /// at most the master's level in that class plus the ADJUSTMENT (or at
+  /// most Java's total, which adds this character's own levels in the
+  /// classes the list names), or whose FOLLOWER variable is at most the
+  /// master's value plus the ADJUSTMENT. Worked out once (Java: on load).
+  List<CompanionMod> masterCompanionMods(DataSet ds) {
+    final cached = _masterMods;
+    if (cached != null) return cached;
+    final m = masterCharacter;
+    final info = _data['master'];
+    if (m == null || info is! Map || _masterModsBusy) return const [];
+    _masterModsBusy = true;
+    try {
+      final type = (info['type'] as String? ?? '').toLowerCase();
+      final adj = (info['adjustment'] as num?)?.toInt() ?? 0;
+      final mods = [
+        for (final c in ds.companionMods)
+          if ((c.getCompanionList() ?? '').toLowerCase() == type) c,
+      ];
+      final mLevels = m._saClassLevels(m._dataset is DataSet ? m._dataset as DataSet : ds);
+      final own = {for (final e in _saClassLevels(ds).entries) e.key.getKeyName().toLowerCase(): e.value};
+      var mTotal = 0;
+      for (final e in mLevels.entries) {
+        // Java: mTotalLevel += getLevel(mClass), this character's level.
+        if (mods.any((c) => c.getLevelApplied(e.key) > 0)) mTotal += own[e.key.getKeyName().toLowerCase()] ?? 0;
+      }
+      final ctx = _grantPrereqCtx(ds);
+      bool qualifies(CompanionMod c) => c
+          .getSafeListFor(ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ'))
+          .every((p) => judgePre(p, ctx, _operand()));
+      final out = <CompanionMod>[];
+      for (final c in mods) {
+        var applies = false;
+        for (final e in mLevels.entries) {
+          final compLev = c.getLevelApplied(e.key);
+          if (compLev < 0) continue;
+          if (compLev <= e.value + adj || compLev <= mTotal) applies = true;
+        }
+        for (final v in c.getMapFor(CompanionMod.appliedVariableKey).entries) {
+          if (m.getVariable(v.key).toInt() + adj >= v.value) applies = true;
+        }
+        if (applies && qualifies(c) && !out.contains(c)) out.add(c);
+      }
+      return _masterMods = out;
+    } finally {
+      _masterModsBusy = false;
+    }
+  }
+
   List<CompanionMod> followerCompanionMods(DataSet ds) {
     final out = <CompanionMod>[];
     for (final c in _data['companions'] as List? ?? const []) {

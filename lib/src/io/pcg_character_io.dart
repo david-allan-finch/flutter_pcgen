@@ -706,7 +706,12 @@ class PCGCharacterIO {
   /// [path] is the file's own path and [pcgDir] the characters folder, for
   /// finding a FOLLOWER's file as Java does (FP-63); without them no
   /// follower file is found.
-  static CharacterFacadeImpl read(String content, {dynamic dataset, String? path, String? pcgDir}) {
+  /// [openCharacters] are the characters already open (Java's
+  /// Globals.getPCList): a companion's MASTER is looked for among them, by
+  /// its FILE then by its name (Java getMasterPC), and the master's
+  /// companion mods apply to it only then (FP-63 part B).
+  static CharacterFacadeImpl read(String content,
+      {dynamic dataset, String? path, String? pcgDir, List<CharacterFacadeImpl>? openCharacters}) {
     final data = <String, dynamic>{
       'name': '', 'tabName': '', 'fileName': null, 'modified': false,
       'playerName': '', 'gender': '', 'age': 0,
@@ -949,6 +954,9 @@ class PCGCharacterIO {
         // Tags Java writes that the port does not model: kept as read and
         // written back unchanged in Java's place (see rawTags).
         case 'MASTER':
+          _readMaster(data, value);
+          ((data['pcgRaw'] as Map<String, List<String>>)[key] ??= <String>[]).add(value);
+          break;
         case 'KIT':
         case 'CHRONICLEENTRY':
         case 'SPELLLIST':
@@ -1065,7 +1073,11 @@ class PCGCharacterIO {
       if (c is Map) c['found'] = followerFileFound(c['file'] as String? ?? '', path, pcgDir);
     }
     data['notesRead'] = data['notes'] ?? ''; // FP-111 point 4
+    // FP-63 part B: the file's own path (Java's PlayerCharacter fileName,
+    // which getMasterPC matches a companion's MASTER FILE against).
+    if (path != null && path.isNotEmpty) data['fileName'] = File(path).absolute.path;
     final character = CharacterFacadeImpl(data);
+    character.masterCharacter = findMaster(data['master'], path, pcgDir, openCharacters ?? const []);
     if (dataset != null) character.restoreFromDataset(dataset);
     // The equipped state as built from the active set; a save writes the
     // set's lines as read until it changes (FP-45).
@@ -1886,8 +1898,13 @@ class PCGCharacterIO {
 
   /// FP-63: Java's makeFilenameAbsolute: [file] relative to the folder of
   /// [pcPath], then to [pcgDir], then as it is.
-  static bool followerFileFound(String file, String? pcPath, String? pcgDir) {
-    if (file.isEmpty) return false;
+  static bool followerFileFound(String file, String? pcPath, String? pcgDir) =>
+      resolvePcgFile(file, pcPath, pcgDir) != null;
+
+  /// FP-63 part B: Java's makeFilenameAbsolute: the absolute path of [file]
+  /// next to [pcPath], in [pcgDir], or as an absolute path; null if none.
+  static String? resolvePcgFile(String file, String? pcPath, String? pcgDir) {
+    if (file.isEmpty) return null;
     bool there(String p) {
       try {
         return File(p).existsSync();
@@ -1895,9 +1912,49 @@ class PCGCharacterIO {
         return false;
       }
     }
-    if (pcPath != null && pcPath.isNotEmpty && there('${File(pcPath).parent.path}${Platform.pathSeparator}$file')) return true;
-    if (pcgDir != null && pcgDir.isNotEmpty && there('$pcgDir${Platform.pathSeparator}$file')) return true;
-    return File(file).isAbsolute && there(file);
+    for (final p in [
+      if (pcPath != null && pcPath.isNotEmpty) '${File(pcPath).parent.path}${Platform.pathSeparator}$file',
+      if (pcgDir != null && pcgDir.isNotEmpty) '$pcgDir${Platform.pathSeparator}$file',
+      if (File(file).isAbsolute) file,
+    ]) {
+      if (there(p)) return File(p).absolute.path;
+    }
+    return null;
+  }
+
+  /// FP-63 part B: the MASTER line as Java's parseMasterLine: name, TYPE,
+  /// HITDICE (used HD), FILE and ADJUSTMENT, texts entity-decoded.
+  static void _readMaster(Map<String, dynamic> data, String value) {
+    final parts = value.split('|');
+    final m = <String, dynamic>{'name': EntityEncoder.decode(parts[0].trim()), 'type': '', 'hitDice': 0, 'file': '', 'adjustment': 0};
+    for (final p in parts.skip(1)) {
+      final up = p.toUpperCase();
+      if (up.startsWith('TYPE:')) m['type'] = EntityEncoder.decode(p.substring(5).trim());
+      if (up.startsWith('HITDICE:')) m['hitDice'] = int.tryParse(p.substring(8).trim()) ?? 0;
+      if (up.startsWith('FILE:')) m['file'] = EntityEncoder.decode(p.substring(5).trim());
+      if (up.startsWith('ADJUSTMENT:')) m['adjustment'] = int.tryParse(p.substring(11).trim()) ?? 0;
+    }
+    data['master'] = m;
+  }
+
+  /// FP-63 part B: Java's setMaster/getMasterPC. A MASTER counts only with
+  /// a name, a type and a FILE that is found (parseMasterLine); the master
+  /// is the open character whose file is that FILE, else the first whose
+  /// name is the MASTER name; null if none is open.
+  static CharacterFacadeImpl? findMaster(Object? master, String? pcPath, String? pcgDir, List<CharacterFacadeImpl> open) {
+    if (master is! Map || open.isEmpty) return null;
+    final name = master['name'] as String? ?? '';
+    final type = master['type'] as String? ?? '';
+    final file = resolvePcgFile(master['file'] as String? ?? '', pcPath, pcgDir);
+    if (name.isEmpty || type.isEmpty || file == null) return null;
+    for (final c in open) {
+      final f = c.getFilePath();
+      if (f != null && File(f).absolute.path == file) return c;
+    }
+    for (final c in open) {
+      if (c.getName() == name) return c;
+    }
+    return null;
   }
 
   static void _readFollower(Map<String, dynamic> data, String value) {

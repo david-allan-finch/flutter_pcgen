@@ -1,0 +1,139 @@
+// FP-63 part B: the companion side, as Java's PlayerCharacter.setMaster and
+// getMasterPC. A companion read while its master is open (openCharacters,
+// Java's Globals.getPCList) gets the companion mods of its MASTER TYPE whose
+// FOLLOWER class level is at most the master's level in that class plus the
+// ADJUSTMENT, or whose FOLLOWER variable is at most the master's value, and
+// whose PREs pass on the companion. Opened alone, it gets none (Java too).
+// Two characters open together, from LST text through the real loader;
+// the files are written to a temp folder only.
+import 'dart:io';
+
+import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/core/campaign.dart';
+import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
+import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
+import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+
+class _QuietDelegate implements UIDelegate {
+  @override
+  dynamic noSuchMethod(Invocation i) => null;
+}
+
+void main() {
+  late Directory tmp;
+  late DataSet ds;
+
+  setUpAll(() async {
+    tmp = Directory.systemTemp.createTempSync('fp63b_');
+    File lst(String name, List<String> lines) =>
+        File(p.join(tmp.path, name))..writeAsStringSync(lines.join('\n'));
+    final files = <String, File>{
+      'FILE_CLASS': lst('classes.lst', [
+        'CLASS:Druid\tHD:8\tTYPE:Base.PC',
+        '1\tDEFINE:CompanionLevel|2',
+      ]),
+      'FILE_RACE': lst('races.lst', ['Human\tSIZE:M', 'Wolf\tSIZE:M', 'Cat\tSIZE:T']),
+      'FILE_SKILL': lst('skills.lst', ['Listen\tKEYSTAT:WIS', 'Spot\tKEYSTAT:WIS', 'Hide\tKEYSTAT:DEX', 'Swim\tKEYSTAT:STR']),
+      'FILE_COMPANION_MOD': lst('mods.lst', [
+        'FOLLOWER:Druid=1\tTYPE:Animal Companion\tBONUS:SKILL|Listen|2',
+        'FOLLOWER:Druid=3\tTYPE:Animal Companion\tBONUS:SKILL|Spot|4',
+        'FOLLOWER:Druid=6\tTYPE:Animal Companion\tBONUS:SKILL|Hide|8',
+        'FOLLOWER:Druid=1\tTYPE:Animal Companion\tPRERACE:1,Cat\tBONUS:SKILL|Swim|16',
+        'FOLLOWER:Druid=1\tTYPE:Familiar\tBONUS:SKILL|Swim|32',
+        'FOLLOWER:CompanionLevel=2\tTYPE:Mount\tBONUS:SKILL|Hide|64',
+      ]),
+    };
+    final c = Campaign()..setName('FP63B');
+    for (final e in files.entries) {
+      c.addToListFor(ListKey.getConstant<CampaignSourceEntry>(e.key), CampaignSourceEntry(c, e.value.uri.toString()));
+    }
+    final loader = SourceFileLoader(_QuietDelegate(), [c], 'FP63BMode');
+    await loader.run();
+    ds = loader.getDataSetFacade() as DataSet;
+  });
+  tearDownAll(() {
+    try {
+      tmp.deleteSync(recursive: true);
+    } on FileSystemException {/* a load may still hold a file */}
+  });
+
+  String write(String name, List<String> lines) {
+    final f = File(p.join(tmp.path, 'chars', name))
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync(['PCGVERSION:2.0', ...lines].join('\n'));
+    return f.path;
+  }
+
+  CharacterFacadeImpl read(String path, {List<CharacterFacadeImpl> open = const []}) =>
+      PCGCharacterIO.read(File(path).readAsStringSync(), dataset: ds, path: path, openCharacters: open)
+        ..rebuildBonuses(ds);
+
+  CharacterFacadeImpl druid(int level, {String name = 'Mara', String file = 'mara.pcg'}) => read(write(file, [
+        'CHARACTERNAME:$name',
+        'RACE:Human',
+        'CLASS:Druid|LEVEL:$level',
+        for (var i = 1; i <= level; i++) 'CLASSABILITIESLEVEL:Druid=$i|HITPOINTS:5',
+      ]));
+
+  String companion({String race = 'Wolf', String type = 'Animal Companion', String master = 'Mara',
+          String file = 'mara.pcg', int adjustment = 0}) =>
+      write('pet.pcg', [
+        'CHARACTERNAME:Pet',
+        'RACE:$race',
+        'MASTER:$master|TYPE:$type|HITDICE:0|FILE:$file|ADJUSTMENT:$adjustment',
+      ]);
+
+  int bonus(CharacterFacadeImpl c, String skill) => c.getSkillBonus(skill, skill).toInt();
+
+  test('opened with its master open: the mods up to the master level apply', () {
+    final m = druid(3);
+    final pet = read(companion(), open: [m]);
+    expect(pet.masterCharacter, same(m));
+    expect([bonus(pet, 'Listen'), bonus(pet, 'Spot'), bonus(pet, 'Hide')], [2, 4, 0]);
+  });
+
+  test('opened alone, or with no MASTER line: no mods (Java: no master open)', () {
+    expect(bonus(read(companion()), 'Listen'), 0);
+    final m = druid(3);
+    expect(bonus(read(write('x.pcg', ['CHARACTERNAME:X', 'RACE:Wolf']), open: [m]), 'Listen'), 0);
+  });
+
+  test("a mod's PREs are judged on the companion; another list's mods do not apply", () {
+    final m = druid(3);
+    expect(bonus(read(companion(), open: [m]), 'Swim'), 0);
+    expect(bonus(read(companion(race: 'Cat'), open: [m]), 'Swim'), 16);
+  });
+
+  test('ADJUSTMENT adds to the master level', () {
+    final m = druid(3);
+    expect(bonus(read(companion(adjustment: 3), open: [m]), 'Hide'), 8);
+    expect(bonus(read(companion(adjustment: -2), open: [m]), 'Spot'), 0);
+  });
+
+  test("a FOLLOWER variable: the master's value counts", () {
+    final m = druid(1);
+    expect(bonus(read(companion(type: 'Mount'), open: [m]), 'Hide'), 64);
+  });
+
+  test('the master is found by its file, then by its name; the FILE must exist', () {
+    final m = druid(3);
+    final other = druid(6, name: 'Mara', file: 'other.pcg');
+    expect(read(companion(), open: [other, m]).masterCharacter, same(m), reason: 'by file first');
+    expect(read(companion(file: 'missing.pcg'), open: [m]).masterCharacter, isNull);
+    final renamed = druid(3, name: 'Someone', file: 'mara2.pcg');
+    expect(read(companion(file: 'mara.pcg'), open: [renamed]).masterCharacter, isNull,
+        reason: 'neither the file nor the name match');
+    final byName = druid(6, name: 'Mara', file: 'mara3.pcg');
+    expect(read(companion(file: 'mara.pcg'), open: [byName]).masterCharacter, same(byName));
+  });
+
+  test('the MASTER line is written back as read', () {
+    final pet = read(companion(adjustment: 1), open: [druid(3)]);
+    expect(PCGCharacterIO.write(pet), contains('MASTER:Mara|TYPE:Animal Companion|HITDICE:0|FILE:mara.pcg|ADJUSTMENT:1'));
+  });
+}
