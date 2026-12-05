@@ -79,11 +79,19 @@ void main() {
         'FILE_CLASS': lst('classes.lst', [
           'CLASS:Paladin\tHD:10\tTYPE:Base.PC',
           '5\tFOLLOWERS:Special Mount|1',
+          'CLASS:Druid\tHD:8\tTYPE:Base.PC',
         ]),
         'FILE_RACE': lst('races.lst', ['Human\tSIZE:M']),
         'FILE_TEMPLATE': lst('templates.lst', [
           'Two Mounts\tBONUS:FOLLOWERS|Special Mount|1',
           'Pack\tFOLLOWERS:Companion Pack|3\tFOLLOWERS:Companion Pack|2+3',
+          'Wizardly\tDEFINE:FamLvl|1',
+        ]),
+        // FP-63 N2: lists with no FOLLOWERS limit, for Java's old limit.
+        'FILE_COMPANION_MOD': lst('mods.lst', [
+          'FOLLOWER:FamLvl=1\tTYPE:Familiar',
+          'FOLLOWER:Paladin=2\tTYPE:Warhorse',
+          'FOLLOWER:Druid=1\tTYPE:Animal Companion',
         ]),
       };
       final c = Campaign()..setName('FP63 FL');
@@ -125,6 +133,14 @@ void main() {
 
     test('BONUS:FOLLOWERS alone gives nothing (Java: no limit for the list)', () {
       expect(read(1, ['Two Mounts']).getMaxFollowers('Special Mount'), 0);
+    });
+
+    test("N2: no FOLLOWERS limit: Java's old limit from the list's companion mods", () {
+      expect(read(5, ['Wizardly']).getMaxFollowers('Familiar'), -1, reason: 'a FOLLOWER variable above 0: no limit');
+      expect(read(5, []).getMaxFollowers('Familiar'), 0, reason: 'the variable is 0');
+      expect(read(1, []).getMaxFollowers('Warhorse'), 2, reason: "a FOLLOWER class it has: the mod's level, as Java");
+      expect(read(1, []).getMaxFollowers('Animal Companion'), 0, reason: 'a class it does not have');
+      expect(read(1, ['Two Mounts']).getMaxFollowers('Warhorse'), 2, reason: 'no BONUS:FOLLOWERS on the old limit');
     });
 
     test('two limits for one list: the highest, formulas worked out', () {

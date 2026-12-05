@@ -7600,17 +7600,37 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     for (final e in _saClassLevels(ds).entries) {
       objects.addAll(e.key.levelsUpTo(e.value));
     }
-    int? max;
+    var max = -1; // Java FollowerLimitFacet: -1 when no limit applies
     for (final o in objects) {
       if (o is! CDOMObject) continue;
       for (final fl in o.getSafeListFor(key)) {
         if (fl.getCompanionList().get().getKeyName().toLowerCase() != listName.toLowerCase()) continue;
         final v = FormulaEvaluator.evaluate(fl.getValue().toString(), _buildFormulaCtx()).toInt();
-        if (max == null || v > max) max = v;
+        if (v > max) max = v;
       }
     }
-    if (max == null) return 0;
+    // FP-63 N2: Java PlayerCharacter.getMaxFollowers: no FOLLOWERS limit
+    // (-1) falls back to getOldFollowerLimit.
+    if (max == -1) return _oldFollowerLimit(ds, listName);
     return max + _bonusAcc.totalInt('FOLLOWERS', listName);
+  }
+
+  /// FP-63 N2: Java's getOldFollowerLimit. For each companion mod of the
+  /// list, in data order: a FOLLOWER variable above 0 on this character
+  /// gives -1 (no limit); else a FOLLOWER class this character has gives
+  /// that mod's level (as Java returns it). None: 0.
+  int _oldFollowerLimit(DataSet ds, String listName) {
+    final classKeys = {for (final c in _saClassLevels(ds).keys) c.getKeyName().toLowerCase()};
+    for (final mod in ds.companionMods) {
+      if ((mod.getCompanionList() ?? '').toLowerCase() != listName.toLowerCase()) continue;
+      for (final v in mod.getMapFor(CompanionMod.appliedVariableKey).keys) {
+        if (getVariable(v).toInt() > 0) return -1;
+      }
+      for (final e in mod.getMapFor(CompanionMod.appliedClassKey).entries) {
+        if (classKeys.contains(e.key.toLowerCase())) return e.value;
+      }
+    }
+    return 0;
   }
 
   /// FP-63: the companion mods this character gets as a master, as Java's
