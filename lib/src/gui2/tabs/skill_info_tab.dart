@@ -335,6 +335,16 @@ class SkillInfoTabState extends State<SkillInfoTab> {
   }
 
   void _adjustRanks(dynamic character, Skill skill, int newRanks) {
+    // FP-91: a rank Java would refuse (not enough points, an exclusive
+    // skill, no class level) is refused, with Java's message.
+    String? refusal;
+    try {
+      refusal = (character as dynamic).rankChangeRefusal(skill.getKeyName(), newRanks) as String?;
+    } catch (_) {}
+    if (refusal != null) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(refusal)));
+      return;
+    }
     try {
       (character as dynamic).setSkillRanks(skill.getKeyName(), newRanks.clamp(0, 99));
       currentCharacter.notifyListeners();

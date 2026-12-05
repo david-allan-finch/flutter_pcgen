@@ -1074,6 +1074,27 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     notifyListeners();
   }
 
+  /// FP-91 (FP-84 app check S2): why [skill] cannot go to [newRanks], as
+  /// Java's SkillRankControl.modRanks, or null if it can. Raising needs a
+  /// class level, a cost above 0 (an exclusive skill that is not a class
+  /// skill cannot be bought) and enough points: Java compares the class's
+  /// pool with the cost; the port has one pool for the ranks bought in the
+  /// app, so it compares the points left. Lowering is always allowed down to
+  /// 0. Before, a rank was bought with 1 point left at cost 2 (-1 left).
+  String? rankChangeRefusal(String skill, int newRanks) {
+    final now = getSkillRanks(skill);
+    if (newRanks < 0) return 'Cannot lower rank below 0';
+    if (newRanks <= now) return null;
+    final levels = _data['classLevels'];
+    if (levels is! List || levels.isEmpty) {
+      return 'You must be at least level one before you can purchase skills.';
+    }
+    final cost = skillCostFor(skill).cost;
+    if (cost == 0) return 'You cannot purchase this exclusive skill.';
+    if (getSkillPointsRemaining() < cost * (newRanks - now)) return 'You do not have enough skill points.';
+    return null;
+  }
+
   /// Java's AC.Armor: the game mode's ACTYPE:Armor (Armor and
   /// ArmorEnhancement bonuses), not every AC bonus (FP-22).
   int getArmorBonus() => acOfType('Armor');
@@ -1409,7 +1430,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         if (l is! Map) continue;
         final key = l['classKey']?.toString() ?? '';
         final k = classLevel[key] = (classLevel[key] ?? 0) + 1;
-        if (l['skillsGained'] is num && l.containsKey('skillsRemaining')) {
+        if (levelRead(l)) {
           remaining += (l['skillsRemaining'] as num?)?.toInt() ?? 0;
         } else {
           remaining += skillPointsForNewLevel(key, n, k);
@@ -1427,6 +1448,67 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     var spent = 0.0;
     for (final raws in groups.values) {
       if (raws is List) spent += _groupRanksAndCost(raws).cost;
+    }
+    return spent.round();
+  }
+
+  /// FP-91: each class's skill pool now, as Java's PCClass.getSkillPool
+  /// after a load, in class order: the sum of its levels' SKILLSREMAINING
+  /// (0 for a level read without one, as PCGVer2Parser), the points of
+  /// levels added in the app; what rank changes in the app cost comes off
+  /// the last level's class, as the save writes the counters. Not the
+  /// SKILLPOOL read: Java's sheets give the levels' sum (35e_Bob reads
+  /// SKILLPOOL 5 and 4, its levels 5 and 0, and Java's sheet has 5 unused;
+  /// 31 of the 32 sheets).
+  Map<String, int> skillPoolsNow() {
+    final levels = _data['classLevels'];
+    final pools = <String, int>{};
+    final fromLevels = <String, int>{}, added = <String, int>{};
+    String last = '';
+    if (levels is List) {
+      var n = 0;
+      final classLevel = <String, int>{};
+      for (final l in levels) {
+        n++;
+        if (l is! Map) continue;
+        final key = l['classKey']?.toString() ?? '';
+        last = key;
+        final k = classLevel[key] = (classLevel[key] ?? 0) + 1;
+        pools.putIfAbsent(key, () => 0);
+        if (levelRead(l)) {
+          fromLevels[key] = (fromLevels[key] ?? 0) + ((l['skillsRemaining'] as num?)?.toInt() ?? 0);
+        } else {
+          added[key] = (added[key] ?? 0) + skillPointsForNewLevel(key, n, k);
+        }
+      }
+    }
+    for (final c in pools.keys) {
+      pools[c] = (fromLevels[c] ?? 0) + (added[c] ?? 0);
+    }
+    if (last.isNotEmpty) pools[last] = pools[last]! - (getSkillPointsSpent() - getSkillPointsSpentAsRead());
+    return pools;
+  }
+
+  /// FP-91 (FP-84 review R3): whether a level was read from the file (its
+  /// skill points are the counters read; a missing SKILLSREMAINING is 0, as
+  /// Java's PCGVer2Parser) or added in the app (its points are worked out).
+  /// Before, a level read with SKILLSGAINED and no SKILLSREMAINING (PCGen
+  /// 5.x files) counted as added.
+  static bool levelRead(Map l) =>
+      l['fromFile'] == true || (l['skillsGained'] is num && l.containsKey('skillsRemaining'));
+
+  /// FP-91: the points the ranks bought in class [classKey] cost (every
+  /// CLASSBOUGHT group of [skillGroupsNow] in that class, RANKS x COST).
+  int getSkillPointsSpentFor(String classKey) {
+    final ranks = _data['skillRanks'];
+    if (ranks is! Map) return 0;
+    var spent = 0.0;
+    for (final k in ranks.keys) {
+      final mine = [
+        for (final g in skillGroupsNow(k.toString()))
+          if (RegExp(r'CLASS:([^|\]]*)').firstMatch(g)?.group(1) == classKey) g,
+      ];
+      spent += _groupRanksAndCost(mine).cost;
     }
     return spent.round();
   }
@@ -1460,9 +1542,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       if (l is! Map) continue;
       final key = l['classKey']?.toString() ?? '';
       final k = classLevel[key] = (classLevel[key] ?? 0) + 1;
-      final read = (l['skillsGained'] as num?)?.toInt();
-      if (read != null && l.containsKey('skillsRemaining')) {
-        total += read;
+      // Java PCLevelInfo.getSkillPointsGained: as saved, else worked out
+      // (a level read with no SKILLSGAINED too); a level added in the app
+      // is worked out.
+      final saved = l['skillsGained'];
+      if (levelRead(l) && saved is num) {
+        total += saved.toInt();
         continue;
       }
       total += skillPointsForNewLevel(key, n, k);

@@ -410,6 +410,7 @@ class PcgenTokenContext extends FtlContext {
       // FP-84: the game mode's CSKILLMAX / CCSKILLMAX, as Java: an int, and
       // the cross-class one as a decimal ("8.5", "4.0").
       case 'MAXSKILLLEVEL':     return _pc.getMaxClassSkillRank().toInt().toString();
+      case 'SKILLPOINTS':       return _skillPoints(parts);
       case 'MAXCCSKILLLEVEL':   return _pc.getMaxCrossClassSkillRank().toDouble().toString();
       case 'MAXSPELLLEVEL':     return _maxSpellLevel(parts);
       case 'SPELLMEM':          return _spell(parts);
@@ -1252,6 +1253,27 @@ class PcgenTokenContext extends FtlContext {
     if (assoc == null || assoc.isEmpty) return out;
     assoc.sort();
     return '$out(${assoc.join(', ')})';
+  }
+
+  /// FP-91: SKILLPOINTS[.TOTAL|.USED|.UNUSED[.classNum]], as Java's
+  /// SkillpointsToken: UNUSED is the sum of the classes' pools above 0,
+  /// USED what the ranks cost, TOTAL both. With a class number, that class
+  /// only (the classes in the order taken). The sheet's block was empty.
+  String _skillPoints(List<String> parts) {
+    final what = parts.length > 1 ? parts[1].toUpperCase() : 'TOTAL';
+    final classNum = parts.length > 2 ? int.tryParse(parts[2]) : null;
+    final pools = _pc.skillPoolsNow();
+    final classes = pools.keys.toList();
+    if (classNum != null && (classNum < 0 || classNum >= classes.length)) return '0';
+    int unused() => classNum != null
+        ? (pools[classes[classNum]]! > 0 ? pools[classes[classNum]]! : 0)
+        : pools.values.fold<int>(0, (a, p) => a + (p > 0 ? p : 0));
+    int used() => classNum != null ? _pc.getSkillPointsSpentFor(classes[classNum]) : _pc.getSkillPointsSpent();
+    return switch (what) {
+      'USED' => '${used()}',
+      'UNUSED' => '${unused()}',
+      _ => '${used() + unused()}',
+    };
   }
 
   String _skillSit(List<String> parts) {

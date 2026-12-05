@@ -206,10 +206,10 @@ class PCGCharacterIO {
           charLevel++;
           final k = l['classKey'] as String? ?? '';
           final n = nums[k] = (nums[k] ?? 0) + 1;
-          final read = (l['skillsGained'] as num?)?.toInt();
-          final isRead = read != null && l.containsKey('skillsRemaining');
-          gainedOf.add(isRead ? read : character.skillPointsForNewLevel(k, charLevel, n));
-          readRemaining.add(isRead ? (l['skillsRemaining'] as num?)?.toInt() : null);
+          final isRead = CharacterFacadeImpl.levelRead(l);
+          gainedOf.add((isRead ? (l['skillsGained'] as num?)?.toInt() : null) ??
+              character.skillPointsForNewLevel(k, charLevel, n));
+          readRemaining.add(isRead ? (l['skillsRemaining'] as num?)?.toInt() ?? 0 : null);
         }
       }
       final remainingOf = <int>[for (final r in readRemaining) r ?? 0];
@@ -970,6 +970,7 @@ class PCGCharacterIO {
             'classKey': entry.key,
             'className': entry.key,
             'hp': 0,
+            'fromFile': true, // FP-91: read, not added in the app
           });
         }
       }
@@ -1115,6 +1116,7 @@ class PCGCharacterIO {
       'hp': hp,
       'skillsGained': skillsGained,
       if (skillsRemaining != null) 'skillsRemaining': skillsRemaining,
+      'fromFile': true, // FP-91: read, not added in the app
       if (statGains.isNotEmpty) 'statGains': statGains,
       if (statGainLines.isNotEmpty) 'statGainLines': statGainLines,
     });

@@ -51,19 +51,29 @@ Jump\tKEYSTAT:STR\tUSEUNTRAINED:YES\tACHECK:YES\tBONUS:SKILL|Jump|max(floor((var
 Tumble\tKEYSTAT:DEX\tUSEUNTRAINED:NO\tBONUS:SKILL|Balance|SynergyBonus
 Balance\tKEYSTAT:DEX\tUSEUNTRAINED:YES
 Lore\tKEYSTAT:INT\tUSEUNTRAINED:YES\tEXCLUSIVE:YES\tBONUS:SKILL|Climb|1
+Hide\tKEYSTAT:DEX\tUSEUNTRAINED:YES\tACHECK:YES
 ''',
   'FILE_RACE': '''
 Swiftling\tSIZE:M\tMOVE:Walk,40\tBONUS:SKILL|Listen,Spot|2|TYPE=Racial\tBONUS:STAT|DEX|2
 Human\tSIZE:M\tMOVE:Walk,30\tXTRASKILLPTSPERLVL:1
+Halfling\tSIZE:S\tMOVE:Walk,20
 ''',
   'FILE_TEMPLATE': '''
 Clever\tBONUSSKILLPOINTS:1
 Studious\tBONUS:SKILLPOINTS|NUMBER|2
+Nimble\tBONUS:MISC|ACCHECK|1
 ''',
   'FILE_CLASS': '''
 CLASS:Bard\tHD:6\tTYPE:Base.PC\tSTARTSKILLPTS:6\tCSKILL:Listen|Tumble
 CLASS:Rogue\tHD:6\tTYPE:Base.PC\tSTARTSKILLPTS:8\tCSKILL:Listen|Spot|Tumble
 CLASS:Fighter\tHD:10\tTYPE:Base.PC\tSTARTSKILLPTS:2\tCSKILL:Climb|Jump|Swim|Lore
+''',
+  // FP-91: the 3.5e sizes' lines (rsrd__size.lst): Small's skill bonus is
+  // on an S.MOD line, found because a size's ABB is its key.
+  'FILE_SIZE': '''
+Medium\tABB:M\tDISPLAYNAME:Medium\tISDEFAULTSIZE:Y
+Small\tABB:S\tDISPLAYNAME:Small
+S.MOD\tBONUS:SKILL|Hide|4|TYPE=SIZE
 ''',
   'FILE_EQUIP': '''
 Chain Shirt\tTYPE:Armor.Light.Suit\tACCHECK:-4\tCOST:100\tWT:25
@@ -164,6 +174,89 @@ void main() {
     final c = load();
     expect(c.getStatModByAbb('DEX'), 2); // 12 + race 2 = 14
     expect(c.getInitiative(), 2);
+  });
+
+  test('FP-91 (S2): a rank is refused without the points for it, as Java modRanks', () {
+    // Points left: 20 + 7 as read for the Bards, 1 for the Rogue.
+    final c = PCGCharacterIO.read([
+      for (final l in _pcg)
+        l.startsWith('CLASSABILITIESLEVEL:Bard') ? l.replaceFirst(RegExp(r'SKILLSREMAINING:\d+'), 'SKILLSREMAINING:0')
+        : l.startsWith('CLASSABILITIESLEVEL:Rogue=1') ? 'CLASSABILITIESLEVEL:Rogue=1|HITPOINTS:4|SKILLSGAINED:11|SKILLSREMAINING:1'
+        : l,
+    ].join('\n'), dataset: ds)
+      ..restoreFromDataset(ds);
+    expect(c.getSkillPointsRemaining(), 1);
+    // Climb is cross-class for Bard and Rogue: 2 a rank. Listen is a class skill: 1.
+    expect(c.rankChangeRefusal('Climb', 1), 'You do not have enough skill points.');
+    expect(c.rankChangeRefusal('Listen', 8), isNull);
+    expect(c.rankChangeRefusal('Listen', 9), 'You do not have enough skill points.');
+    // Lore is exclusive and no class skill of these classes: cost 0.
+    expect(c.rankChangeRefusal('Lore', 1), 'You cannot purchase this exclusive skill.');
+    // Lowering is always allowed.
+    expect(c.rankChangeRefusal('Listen', 2), isNull);
+    // No class level: nothing can be bought.
+    final none = PCGCharacterIO.read(
+        [for (final l in _pcg) if (!l.startsWith('CLASS')) l].join('\n'), dataset: ds)
+      ..restoreFromDataset(ds);
+    expect(none.rankChangeRefusal('Climb', 1),
+        'You must be at least level one before you can purchase skills.');
+  });
+
+  test("FP-91: the sheet's SKILLPOINTS block as Java's SkillpointsToken", () {
+    final t = PcgenTokenContext(load(), ds);
+    // Used: Listen 4 + 3 at 1, Spot 2 at 2, Tumble 2 at 1. Unused: the
+    // classes' pools, their levels' counters: Bard 20 + 7, Rogue 6.
+    expect(t.pcstring('SKILLPOINTS.USED'), '13');
+    expect(t.pcstring('SKILLPOINTS.UNUSED'), '33');
+    expect(t.pcstring('SKILLPOINTS.TOTAL'), '46');
+    expect(t.pcstring('SKILLPOINTS'), '46');
+    // By class number, in the order taken: 0 Bard, 1 Rogue; none past them.
+    expect(t.pcstring('SKILLPOINTS.USED.0'), '10');
+    expect(t.pcstring('SKILLPOINTS.UNUSED.0'), '27');
+    expect(t.pcstring('SKILLPOINTS.TOTAL.1'), '${3 + 6}');
+    expect(t.pcstring('SKILLPOINTS.UNUSED.2'), '0');
+    // The CLASS lines' SKILLPOOL is not what Java's sheet shows: 35e_Bob
+    // reads 5 and 4, its levels have 5 and 0, and Java prints 5 unused.
+    final pooled = PCGCharacterIO.read([
+      for (final l in _pcg) l.startsWith('CLASS:') ? '$l|SKILLPOOL:${l.contains('Bard') ? 30 : 9}' : l,
+    ].join('\n'), dataset: ds)
+      ..restoreFromDataset(ds);
+    expect(PcgenTokenContext(pooled, ds).pcstring('SKILLPOINTS.UNUSED'), '33');
+  });
+
+  test('FP-91 (R3): a level read with SKILLSGAINED and no SKILLSREMAINING has 0 left, as Java', () {
+    // PCGen 5.x files have no SKILLSREMAINING; Java's parser leaves the
+    // level's counter 0. The port took such a level as added in the app,
+    // with its points unspent (3e_BrdJoe: 20 unused where Java has 0).
+    final c = PCGCharacterIO.read([
+      for (final l in _pcg)
+        l.startsWith('CLASSABILITIESLEVEL:Rogue=1') ? 'CLASSABILITIESLEVEL:Rogue=1|HITPOINTS:4|SKILLSGAINED:11' : l,
+    ].join('\n'), dataset: ds)
+      ..restoreFromDataset(ds);
+    expect(c.getSkillPointsRemaining(), 27);
+    expect(c.getSkillPointsGained(), 28 + 7 + 11);
+    expect(PcgenTokenContext(c, ds).pcstring('SKILLPOINTS.UNUSED'), '27');
+  });
+
+  test("FP-91: the size's skill bonus (S.MOD BONUS:SKILL|Hide|4): a Small race's Hide +4", () {
+    // ac-check (FP-84): no test failed with the size bonuses left out, or
+    // with a size's ABB not its key (then S.MOD does not find Small).
+    final small = PCGCharacterIO.read(
+        [for (final l in _pcg) l.startsWith('RACE:') ? 'RACE:Halfling' : l].join('\n'),
+        dataset: ds)
+      ..restoreFromDataset(ds);
+    expect(ds.sizeAdjustments.map((z) => z.getKeyName()), containsAll(['M', 'S']));
+    expect(small.getSkillBonus('Hide', 'Hide'), 4);
+    expect(small.getSkillModifier(skill('Hide')), 4 + 1); // DEX 12: +1
+    expect(load().getSkillBonus('Hide', 'Hide'), 0); // Medium
+  });
+
+  test('FP-91: BONUS:MISC|ACCHECK lowers the armour check (Java SkillArmorCheck)', () {
+    final c = load([..._armour, 'TEMPLATESAPPLIED:[NAME:Nimble]']);
+    expect(c.getSkillArmorCheck(skill('Climb')), -3 + 1);
+    expect(c.getSkillArmorCheck(skill('Swim')), 2 * (-3 + 1));
+    // Never above 0: without armour the +1 gives nothing.
+    expect(load(['TEMPLATESAPPLIED:[NAME:Nimble]']).getSkillArmorCheck(skill('Climb')), 0);
   });
 
   test('the armour check: ACCHECK with masterwork, DOUBLE twice, none for a NO skill', () {
