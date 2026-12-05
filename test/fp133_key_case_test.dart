@@ -14,6 +14,7 @@ import 'package:flutter_pcgen/src/core/game_mode.dart';
 import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
@@ -40,11 +41,12 @@ void main() {
         'CLASS:Monstrous Humanoid\tHD:8\tTYPE:Monster\tBONUS:COMBAT|BASEAB|CL|TYPE=Base.REPLACE',
         'CLASS:Wizard\tHD:4\tTYPE:Base.PC',
       ]),
-      'FILE_RACE': write('races.lst', ['Half-Orc\tSIZE:M']),
-      'FILE_TEMPLATE': write('templates.lst', ['Half-Dragon']),
+      'FILE_RACE': write('races.lst', ['Half-Orc\tSIZE:M\tBONUS:COMBAT|BASEAB|COUNT[EQTYPE.WEAPON]']),
+      'FILE_TEMPLATE': write('templates.lst', ['Half-Dragon', 'Half-Dragon (Red)']),
       'FILE_DEITY': write('deities.lst', ['Storm Lord\tDOMAINS:Air']),
       'FILE_DOMAIN': write('domains.lst', ['Air']),
-      'FILE_SKILL': write('skills.lst', ['Climb\tKEYSTAT:STR']),
+      'FILE_SKILL': write('skills.lst', ['Climb\tKEYSTAT:STR', 'Speak Language\tKEYSTAT:INT']),
+      'FILE_EQUIP': write('equip.lst', ['Longsword\tTYPE:Weapon.Melee.Martial\tCOST:15\tWT:4']),
       'FILE_ABILITY': write('abilities.lst', ['Power Attack\tCATEGORY:FEAT\tTYPE:General']),
     };
     final c = Campaign()..setName('FP133 Test');
@@ -116,5 +118,50 @@ void main() {
       'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:power attack|TYPE:General',
     ]);
     expect(written(c, 'ABILITY').where((l) => l.contains('KEY:Power Attack')), hasLength(1));
+  });
+
+  // FP-133 R1 F1: what is kept beside a mis-cased key (the template's
+  // CHOSENTEMPLATE, an ability's nature, saved bonus and repeat, the
+  // domain's source, the skill's choices) is saved with it: the save is
+  // the file with only the keys' case changed.
+  test('a save keeps what goes with a mis-cased key: only the case changes', () {
+    const read = [
+      'TEMPLATESAPPLIED:[NAME:half-dragon|CHOSENTEMPLATE:[NAME:Half-Dragon (Red)]]',
+      'ABILITY:FEAT|TYPE:VIRTUAL|CATEGORY:FEAT|KEY:power attack|TYPE:General|SAVE:BONUS&pipe;COMBAT&pipe;TOHIT&pipe;1',
+      'DOMAIN:air|SOURCE:[TYPE:PCClass|NAME:wizard|LEVEL:1]',
+      'SKILL:speak language|OUTPUTORDER:0|ASSOCIATEDDATA:Draconic|CLASSBOUGHT:[CLASS:wizard|RANKS:1.0|COST:2|CLASSSKILL:N]',
+    ];
+    final c = character([
+      'RACE:Half-Orc',
+      'CLASS:Wizard|LEVEL:1',
+      'CLASSABILITIESLEVEL:Wizard=1|HITPOINTS:4',
+      ...read,
+    ]);
+    final out = PCGCharacterIO.write(c).split('\n').map((l) => l.trim()).toList();
+    expect(out, contains('TEMPLATESAPPLIED:[NAME:Half-Dragon|CHOSENTEMPLATE:[NAME:Half-Dragon (Red)]]'));
+    expect(out.where((l) => l.startsWith('ABILITY:') && l.contains('KEY:Power Attack')).single,
+        allOf(contains('|TYPE:VIRTUAL|'), contains('SAVE:BONUS&pipe;COMBAT&pipe;TOHIT&pipe;1')));
+    expect(out.where((l) => l.startsWith('DOMAIN:')).single, 'DOMAIN:Air|SOURCE:[TYPE:PCClass|NAME:wizard|LEVEL:1]');
+    // The skill's choices (not written back by the port; that is older) on the sheet.
+    final t = PcgenTokenContext(c, c.dataSet);
+    expect([for (var i = 0; i < 4; i++) t.pcstring('SKILL.$i.NAME')], contains('Speak Language(Draconic)'));
+    expect(out.where((l) => l.startsWith('SKILL:')).single, startsWith('SKILL:Speak Language|'));
+  });
+
+  // Java's parseEquipmentLine: getEquipmentNamed (equalsIgnoreCase), then
+  // the reference context; the port's dsKey lookup ignores case as well.
+  test('EQUIPNAME: an item named in another case is the data item', () {
+    final c = character([
+      'RACE:Half-Orc',
+      'CLASS:Wizard|LEVEL:1',
+      'CLASSABILITIESLEVEL:Wizard=1|HITPOINTS:4',
+      'EQUIPNAME:LONGSWORD|OUTPUTORDER:1|COST:15|WT:4.0|QUANTITY:1.0',
+      'EQUIPSET:Default Set|ID:0.1',
+      'EQUIPSET:Carried|ID:0.1.1|VALUE:LONGSWORD|QUANTITY:1.0',
+      'CALCEQUIPSET:0.1',
+    ]);
+    // The item's types come from the data item, found without case.
+    final t = PcgenTokenContext(c, c.dataSet);
+    expect(t.pcstring('EQ.0.TYPE'), 'WEAPON.MELEE.MARTIAL');
   });
 }
