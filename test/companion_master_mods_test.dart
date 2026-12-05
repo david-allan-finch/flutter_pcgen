@@ -47,6 +47,7 @@ void main() {
         'FOLLOWER:Druid=1\tTYPE:Familiar\tBONUS:SKILL|Swim|32',
         'FOLLOWER:CompanionLevel=2\tTYPE:Mount\tBONUS:SKILL|Hide|64',
         'FOLLOWER:Druid=1\tTYPE:Bonded\tCOPYMASTERBAB:MASTER\tCOPYMASTERCHECK:MASTER+1\tCOPYMASTERHP:max(1,MASTER/2)',
+        'FOLLOWER:Druid=1\tTYPE:Bonded\tBONUS:SKILL|Listen|MASTERVAR("CompanionLevel")*10',
       ]),
     };
     final c = Campaign()..setName('FP63B');
@@ -154,6 +155,12 @@ void main() {
         'MASTER:Mara|TYPE:Bonded|HITDICE:0|FILE:mara.pcg|ADJUSTMENT:0',
       ]), open: [m]);
       expect(pet.savePart('Will', 'BASE'), 8);
+    });
+
+    test("B3: MASTERVAR reads the open master's variable (Java MasterVarCommand)", () {
+      final m = druid(2);
+      expect(m.getVariable('CompanionLevel'), 2, reason: 'the master');
+      expect(bonus(read(companion(type: 'Bonded'), open: [m]), 'Listen'), 20);
     });
 
     test('opened alone: its own numbers', () {

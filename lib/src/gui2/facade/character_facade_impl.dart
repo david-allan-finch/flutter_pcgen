@@ -4896,6 +4896,23 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // size (PRESIZE grants, the AC and attack size bonus). Work the size out
     // after the passes and run them again while it changes (at most 3).
     // FP-65 B: the same for the stat totals the formulas read.
+    // FP-63 part B: MASTERVAR reads the open master's variables while this
+    // character's bonuses are worked out (Java getMasterPC).
+    final m = masterCharacter;
+    if (m != null) {
+      final before = FormulaEvaluator.masterVar;
+      FormulaEvaluator.masterVar = m.getVariable;
+      try {
+        _rebuildBonusesSized(dataset);
+      } finally {
+        FormulaEvaluator.masterVar = before;
+      }
+      return;
+    }
+    _rebuildBonusesSized(dataset);
+  }
+
+  void _rebuildBonusesSized(dynamic dataset) {
     _sizeNow ??= _raceSizeLetter();
     _sizeBase ??= _raceSizeLetter();
     for (var sizePass = 0; sizePass < 3; sizePass++) {
