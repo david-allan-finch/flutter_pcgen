@@ -4982,6 +4982,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   @visibleForTesting
   static int? passLimitForTest;
 
+  /// FP-105 ac-check, for tests: the character's bonus total for
+  /// [category] and [target], as the last pass left it (bonuses nothing in
+  /// the port reads, such as a size line's ITEMWEIGHT, can only be seen so).
+  @visibleForTesting
+  double bonusTotalForTest(String category, String target) => _bonusAcc.total(category, target);
+
   int _passesThisRebuild = 0;
 
   static bool _sameAbilities(List<Ability> a, List<Ability> b) {

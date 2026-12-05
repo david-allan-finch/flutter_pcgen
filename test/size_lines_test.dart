@@ -51,9 +51,12 @@ Pony\tSIZE:L\tMOVE:Walk,40\tLEGS:4
 Four Legged\tLEGS:4
 Grown\tBONUS:SIZEMOD|NUMBER|1
 Grown Twice\tBONUS:SIZEMOD|NUMBER|2
+Big Only\tBONUS:STAT|DEX|2|PRESIZEEQ:L
+Fast Only\tBONUS:STAT|CON|2|PREMOVE:1,Walk=40
 ''',
   'FILE_CLASS': '''
 CLASS:Fighter\tHD:10\tTYPE:Base.PC
+CLASS:Brute\tHD:12\tTYPE:Base.PC\tBONUS:STAT|DEX|2|PRESIZEEQ:L\tBONUS:STAT|CON|2|PREMOVE:1,Walk=40
 ''',
 };
 
@@ -129,7 +132,8 @@ void main() {
     } on FileSystemException {/* a load may still hold a file */}
   });
 
-  CharacterFacadeImpl make(DataSet ds, String mode, String race, {List<String> templates = const []}) {
+  CharacterFacadeImpl make(DataSet ds, String mode, String race,
+      {List<String> templates = const [], String cls = 'Fighter'}) {
     final c = PCGCharacterIO.read([
       'PCGVERSION:2.0',
       'GAMEMODE:$mode',
@@ -138,8 +142,8 @@ void main() {
       'STAT:DEX|SCORE:10',
       'STAT:CON|SCORE:10',
       'RACE:$race',
-      'CLASS:Fighter|LEVEL:1',
-      'CLASSABILITIESLEVEL:Fighter=1|HITPOINTS:10',
+      'CLASS:$cls|LEVEL:1',
+      'CLASSABILITIESLEVEL:$cls=1|HITPOINTS:10',
       for (final t in templates) 'TEMPLATESAPPLIED:[NAME:$t]',
     ].join('\n'), dataset: ds)
       ..restoreFromDataset(ds);
@@ -197,5 +201,37 @@ void main() {
     // Born Large: no change, no stat bonuses.
     final ogre = make(modern, _modern, 'Ogre');
     expect([ogre.getStatMiscBonus('STR'), ogre.getStatMiscBonus('DEX'), ogre.getStatMiscBonus('CON')], [0, 0, 0]);
+  });
+  test("FP-105 ac-check: the size line's ITEM* bonuses size an item, not the character", () {
+    // Modern's S.MOD has BONUS:ITEMWEIGHT|TYPE=Goods|0.25; Java's Equipment
+    // reads it for an item's weight. The character's own total stays 0.
+    final c = make(modern, _modern, 'Halfling');
+    expect(c.bonusTotalForTest('ITEMWEIGHT', 'TYPE=GOODS'), 0);
+    expect(c.getSizeACModifier(), 1, reason: 'the line itself is read');
+  });
+
+  test('FP-105 ac-check: PRESIZE in the bonus pass sees the real size, not Medium', () {
+    expect(make(modern, _modern, 'Ogre', templates: ['Big Only']).getStatMiscBonus('DEX'), 2);
+    expect(make(modern, _modern, 'Human', templates: ['Big Only']).getStatMiscBonus('DEX'), 0);
+  });
+
+  test("FP-105 ac-check: the bonus pass's PREs see the speeds (PREMOVE)", () {
+    expect(make(modern, _modern, 'Ogre', templates: ['Fast Only']).getStatMiscBonus('CON'), 2);
+    expect(make(modern, _modern, 'Human', templates: ['Fast Only']).getStatMiscBonus('CON'), 0,
+        reason: 'Walk 30; with no speeds PREMOVE passes');
+  });
+
+  test("FP-105 ac-check: a class line's bonus PREs see the real size and the speeds", () {
+    final ogre = make(modern, _modern, 'Ogre', cls: 'Brute');
+    expect([ogre.getStatMiscBonus('DEX'), ogre.getStatMiscBonus('CON')], [2, 2]);
+    final human = make(modern, _modern, 'Human', cls: 'Brute');
+    expect([human.getStatMiscBonus('DEX'), human.getStatMiscBonus('CON')], [0, 0]);
+  });
+
+  test("FP-105 ac-check: a Large character's size AC (-1) is counted once", () {
+    final ogre = make(modern, _modern, 'Ogre');
+    final human = make(modern, _modern, 'Human');
+    expect(ogre.getSizeACModifier(), -1);
+    expect(ogre.getAC() - human.getAC(), -1);
   });
 }
