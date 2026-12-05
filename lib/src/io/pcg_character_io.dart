@@ -183,19 +183,9 @@ class PCGCharacterIO {
           counts[k] = (counts[k] ?? 0) + 1;
         }
       }
-      final classSpellBase = data['classSpellBase'] as Map? ?? {};
+      final classSpellPart = data['classSpellPart'] as Map? ?? {};
       final classSkillPool = data['classSkillPool'] as Map? ?? {};
       final classSubClass = data['classSubClass'] as Map? ?? {};
-      for (final entry in counts.entries) {
-        final spellBase = classSpellBase[entry.key] as String? ?? 'None';
-        // SKILLPOOL: the class's unspent skill points as read (Java
-        // thePC.getSkillPool(pcClass)); 0 for a class the port added.
-        final pool = classSkillPool[entry.key] ?? 0;
-        // Java PCGVer2Creator: |SUBCLASS:<key> when the class has one.
-        final sub = classSubClass[entry.key] as String? ?? '';
-        buf.writeln('CLASS:${entry.key}${sub.isEmpty ? '' : '|SUBCLASS:$sub'}|LEVEL:${entry.value}'
-            '|SKILLPOOL:$pool|SPELLBASE:$spellBase|CANCASTPERDAY:');
-      }
       // FP-84 (review F2): each level's skill points. A level read from a
       // file keeps its SKILLSGAINED; one the app added gets the points it
       // gave (skillPointsForNewLevel), as Java writes pcl.getSkillPointsGained.
@@ -237,6 +227,34 @@ class PCGCharacterIO {
           left += r;
         }
         remainingOf[remainingOf.length - 1] += left;
+      }
+      // The CLASS lines (Java appendClassLines).
+      final levelClass = <String>[
+        for (final l in classLevels)
+          if (l is Map) l['classKey'] as String? ?? '',
+      ];
+      for (final entry in counts.entries) {
+        // SKILLPOOL: Java thePC.getSkillPool(pcClass), which buying a rank
+        // lowers. FP-109: the pool as read, moved as much as this class's
+        // levels' SKILLSREMAINING moved (before, it stayed as read, so a
+        // save after buying ranks wrote SKILLPOOL:0 beside -1); a class the
+        // port added: its levels' points remaining.
+        var moved = 0, remaining = 0;
+        for (var i = 0; i < levelClass.length; i++) {
+          if (levelClass[i] != entry.key) continue;
+          moved += remainingOf[i] - (readRemaining[i] ?? 0);
+          remaining += remainingOf[i];
+        }
+        final readPool = (classSkillPool[entry.key] as num?)?.toInt();
+        final pool = readPool == null ? remaining : readPool + moved;
+        // Java PCGVer2Creator: |SUBCLASS:<key> when the class has one.
+        final sub = classSubClass[entry.key] as String? ?? '';
+        // SPELLBASE and CANCASTPERDAY as read; for a class the port added,
+        // as Java: only when the class cannot cast.
+        final spell = classSpellPart[entry.key] as String? ??
+            (character.classCastsSpells(entry.key) ? '' : '|SPELLBASE:None|CANCASTPERDAY:');
+        buf.writeln('CLASS:${entry.key}${sub.isEmpty ? '' : '|SUBCLASS:$sub'}|LEVEL:${entry.value}'
+            '|SKILLPOOL:$pool$spell');
       }
       final levelNums = <String, int>{};
       var levelIndex = 0;
@@ -388,7 +406,11 @@ class PCGCharacterIO {
     final gear = data['gear'] as List? ?? [];
     final funds = (data['funds'] as num?)?.toDouble() ?? 0.0;
     buf.writeln('# Character Equipment');
-    buf.writeln('MONEY:${funds.toStringAsFixed(2)}');
+    // FP-109: as read while the amount is the same (Java writes its
+    // BigDecimal, e.g. 77.2699999999999960209606797434389591217041015625;
+    // rounded to 77.27, the sheet's gold changed after a reload).
+    final fundsText = data['fundsText'] as String?;
+    buf.writeln('MONEY:${fundsText != null && double.tryParse(fundsText) == funds ? fundsText : funds.toStringAsFixed(2)}');
     // EQUIPNAME — inventory definition
     if (gear.isNotEmpty) {
       int eqOrder = 1;
@@ -398,8 +420,27 @@ class PCGCharacterIO {
         final qty  = (item['qty']    as num?)?.toInt()    ?? 1;
         final cost = (item['cost']   as num?)?.toDouble() ?? 0.0;
         final wt   = (item['weight'] as num?)?.toDouble() ?? 0.0;
-        buf.writeln('EQUIPNAME:$name|OUTPUTORDER:${eqOrder++}'
-            '|COST:$cost|WT:$wt|QUANTITY:$qty.0|NOTE:');
+        // FP-109: as Java's appendEquipmentLines. OUTPUTORDER is the item's
+        // own (it was renumbered 1, 2, ...); COST, WT and QUANTITY as read
+        // while the value is the same (Java's BigDecimal cost "250" was
+        // written "250.0"); NOTE as read (it was written empty); and the
+        // CUSTOMIZATION:[BASEITEM:x|DATA:y] part as read, which was left
+        // out, so a customised item (magic armour, a stat item) lost its
+        // base item and gave nothing after a reload.
+        final order = (item['outputOrder'] as num?)?.toInt() ?? eqOrder;
+        eqOrder++;
+        String asRead(String key, num value, String written) {
+          final t = item[key] as String?;
+          return t != null && double.tryParse(t) == value.toDouble() ? t : written;
+        }
+        final note = item['note'] as String? ?? '';
+        final custom = item['customization'] as String?;
+        buf.writeln('EQUIPNAME:$name|OUTPUTORDER:$order'
+            '|COST:${asRead('costText', cost, '$cost')}'
+            '|WT:${asRead('weightText', wt, '$wt')}'
+            '|QUANTITY:${asRead('qtyText', qty, '$qty.0')}'
+            '|NOTE:$note'
+            '${custom == null ? '' : '|CUSTOMIZATION:[$custom]'}');
       }
     }
     // EQUIPSET lines: every set as read, the active one made again from the
@@ -496,9 +537,14 @@ class PCGCharacterIO {
           final targets   = (b['targets'] as List?)?.join(',') ?? b['target'] as String? ?? '';
           final formula   = b['formula'] as String? ?? '0';
           final bonusType = b['bonusType'] as String? ?? '';
-          final typeSuffix = bonusType.isNotEmpty ? '|TYPE=$bonusType' : '';
-          // Pipe chars inside the bonus value must be escaped as &pipe;
-          sb.write('|TBBONUS:${category}&pipe;${targets}&pipe;$formula$typeSuffix');
+          // Pipe chars inside the bonus value must be escaped as &pipe;,
+          // TYPE too (FP-109: it was written after a plain |, so a reload
+          // lost the type: Mage Armor's ARMOR bonus then counted in touch
+          // AC). A bonus read from a file is written back as read (the
+          // reader drops .REPLACE and .STACK from the type).
+          final typeSuffix = bonusType.isNotEmpty ? '&pipe;TYPE=$bonusType' : '';
+          final raw = b['raw'] as String?;
+          sb.write('|TBBONUS:${raw ?? '$category&pipe;$targets&pipe;$formula$typeSuffix'}');
         }
         buf.writeln(sb.toString());
       }
@@ -858,6 +904,7 @@ class PCGCharacterIO {
           break;
         case 'MONEY':
           data['funds'] = double.tryParse(value.trim()) ?? 0.0;
+          data['fundsText'] = value.trim(); // FP-109: written back as read
           break;
         case 'GOLD':
           data['funds'] = double.tryParse(value.trim()) ?? 0.0;
@@ -973,6 +1020,16 @@ class PCGCharacterIO {
     if (parts.isEmpty) return;
     final className = parts[0].trim();
     int level = 0;
+    // FP-109: the SPELLBASE and CANCASTPERDAY fields as read, written back
+    // as they were. Java writes them only for a class that cannot cast
+    // (PCGVer2Creator's isCaster is !canCastSpells), so a Cleric line has
+    // none, and the port wrote SPELLBASE:None on it.
+    final spellPart = StringBuffer();
+    for (final p in parts.skip(1)) {
+      final upf = p.toUpperCase();
+      if (upf.startsWith('SPELLBASE:') || upf.startsWith('CANCASTPERDAY:')) spellPart.write('|$p');
+    }
+    ((data['classSpellPart'] ??= <String, String>{}) as Map)[className] = spellPart.toString();
     for (final p in parts.skip(1)) {
       final up = p.toUpperCase();
       if (up.startsWith('LEVEL:')) {
@@ -1341,6 +1398,7 @@ class PCGCharacterIO {
         'targets':   targets,
         'formula':   formula,
         'bonusType': bonusType,
+        'raw':       p.substring(8),
       });
     }
   }
@@ -1373,6 +1431,7 @@ class PCGCharacterIO {
     String customName = ''; // from CUSTOMIZATION DATA:NAME=...
     String customSize = ''; // from CUSTOMIZATION DATA:...$SIZE=S
     int? outputOrder;
+    String? costText, weightText, qtyText, note, customization;
     List<String> eqmods = []; // from CUSTOMIZATION DATA:EQMOD=... (key names only)
     final Map<String, String> eqmodArgs = {}; // key → arg (e.g. BOWSTR → "7", PLUS2W → "")
     // Extract CUSTOMIZATION:[...] block BEFORE splitting on | because the block
@@ -1380,6 +1439,7 @@ class PCGCharacterIO {
     final custMatch = RegExp(r'CUSTOMIZATION:\[([^\]]+)\]', caseSensitive: false).firstMatch(value);
     if (custMatch != null) {
       final custContent = custMatch.group(1)!;
+      customization = custContent;
       final bm = RegExp(r'BASEITEM:([^|$]+)', caseSensitive: false).firstMatch(custContent);
       if (bm != null) baseItem = bm.group(1)!.trim();
       // DATA:NAME=x, the customized item's own name (Java
@@ -1406,14 +1466,20 @@ class PCGCharacterIO {
     }
     // Scan remaining simple key:value fields (safe to split on | here since
     // CUSTOMIZATION block has already been extracted above).
-    for (final p in value.split('|').skip(1)) {
+    final rest = custMatch == null ? value : value.replaceRange(custMatch.start, custMatch.end, '');
+    for (final p in rest.split('|').skip(1)) {
       final up = p.toUpperCase();
       if (up.startsWith('QUANTITY:') || up.startsWith('QTY:')) {
-        qty = double.tryParse(p.substring(p.indexOf(':') + 1).trim()) ?? 1;
+        qtyText = p.substring(p.indexOf(':') + 1).trim();
+        qty = double.tryParse(qtyText) ?? 1;
       } else if (up.startsWith('COST:')) {
-        cost = double.tryParse(p.substring(5).trim()) ?? 0;
+        costText = p.substring(5).trim();
+        cost = double.tryParse(costText) ?? 0;
       } else if (up.startsWith('WT:')) {
-        weight = double.tryParse(p.substring(3).trim()) ?? 0;
+        weightText = p.substring(3).trim();
+        weight = double.tryParse(weightText) ?? 0;
+      } else if (up.startsWith('NOTE:')) {
+        note = p.substring(5);
       } else if (up.startsWith('LOCATION:')) {
         location = p.substring(9).trim();
       } else if (up.startsWith('OUTPUTORDER:')) {
@@ -1436,6 +1502,12 @@ class PCGCharacterIO {
     if (outputOrder != null) entry['outputOrder'] = outputOrder;
     if (eqmods.isNotEmpty)   entry['eqmods']   = eqmods;
     if (eqmodArgs.isNotEmpty) entry['eqmodArgs'] = eqmodArgs;
+    // FP-109: kept to be written back as read.
+    if (customization != null) entry['customization'] = customization;
+    if (costText != null) entry['costText'] = costText;
+    if (weightText != null) entry['weightText'] = weightText;
+    if (qtyText != null) entry['qtyText'] = qtyText;
+    if (note != null && note.isNotEmpty) entry['note'] = note;
     (data['gear'] as List).add(entry);
     // Map PCGen Java location names to our slot names
     if (location.isNotEmpty) {

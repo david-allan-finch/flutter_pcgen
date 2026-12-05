@@ -100,6 +100,53 @@ bool onlyRecomputed(String a, String b) {
   return differs;
 }
 
+/// FP-109: the |-field names of each line of [orig] that the written line
+/// with the same head (the text before the first |) lacks, counted as
+/// `TAG.FIELD`. A [...] part counts as one field. The line counts above miss
+/// this: a line that lost a field is only "changed", like one whose cost
+/// moved (Save As dropped CUSTOMIZATION from every customised item).
+Map<String, int> fieldsLost(List<String> orig, List<String> written) {
+  final byHead = <String, List<String>>{};
+  for (final l in written) {
+    final i = l.indexOf('|');
+    if (i > 0) (byHead[l.substring(0, i)] ??= []).add(l);
+  }
+  Set<String> names(String l) => {
+        for (final p in l.replaceAll(RegExp(r'\[[^\]]*\]'), '[]').split('|').skip(1)) _fieldName(p),
+      };
+  final lost = <String, int>{};
+  for (final l in orig) {
+    final i = l.indexOf('|');
+    if (i <= 0) continue;
+    final list = byHead[l.substring(0, i)];
+    if (list == null || list.isEmpty) continue;
+    final w = list.removeAt(0);
+    final tag = _fieldName(l.substring(0, i));
+    for (final n in names(l).difference(names(w))) {
+      lost['$tag.$n'] = (lost['$tag.$n'] ?? 0) + 1;
+    }
+  }
+  return lost;
+}
+
+/// Lines of [b] not matched by a line of [a] (a multiset difference).
+int linesNotIn(List<String> a, List<String> b) {
+  final count = <String, int>{};
+  for (final l in a) {
+    count[l] = (count[l] ?? 0) + 1;
+  }
+  var off = 0;
+  for (final l in b) {
+    final n = count[l] ?? 0;
+    if (n > 0) {
+      count[l] = n - 1;
+    } else {
+      off++;
+    }
+  }
+  return off;
+}
+
 class PcgRow {
   final String file;
   String version = '', gameMode = '';
@@ -110,6 +157,11 @@ class PcgRow {
   int origLines = 0, outLines = 0, equal = 0, changed = 0, changedRecomputeOnly = 0;
   int lost = 0, added = 0;
   bool stable = false;
+  // FP-109: fields lost by the save, and the export of the character read
+  // back from the written file against the export before the save.
+  Map<String, int> fieldsLostByTag = {};
+  int reloadSheetLines = 0, reloadSheetOff = 0;
+  String reloadError = '';
   // Part 3: export with base-xml.ftl against csheets/<name>.xml.
   bool hasSheet = false;
   String sheetError = '';
@@ -129,6 +181,8 @@ class PcgRow {
         'changedByTag': changedByTag, 'samples': samples, 'hasSheet': hasSheet,
         'sheetError': sheetError, 'sheetLines': sheetLines, 'sheetEqual': sheetEqual,
         'sheetChanged': sheetChanged, 'sheetLost': sheetLost, 'sheetAdded': sheetAdded,
+        'fieldsLost': fieldsLostByTag, 'reloadSheetLines': reloadSheetLines,
+        'reloadSheetOff': reloadSheetOff, 'reloadError': reloadError,
       };
 }
 
@@ -186,7 +240,8 @@ void main() {
           row.loaded = true;
           final written = CharacterFileIO.saveText(character);
           File('${tmp.path}/${row.file}').writeAsStringSync(written);
-          final again = CharacterFileIO.saveText(PCGCharacterIO.read(written, dataset: loadedDataSet.value));
+          final reloaded = PCGCharacterIO.read(written, dataset: loadedDataSet.value);
+          final again = CharacterFileIO.saveText(reloaded);
           row.stable = normalise(again).join('\n') == normalise(written).join('\n');
 
           final a = normalise(content), b = normalise(written);
@@ -201,6 +256,23 @@ void main() {
           row.addedByTag = d.addedByTag;
           row.changedByTag = d.changedByTag;
           row.samples = d.samples;
+          row.fieldsLostByTag = fieldsLost(a, b);
+          // FP-109: "stable" compares the second write with the first, so a
+          // field both drop is not seen. Export the character as read and
+          // as read back from the written file: every line should be equal.
+          try {
+            List<String> export(dynamic c) => CharacterExportAction(c, dataset: loadedDataSet.value)
+                .executeFromTemplate('${pcgenJavaDir()}/code/testsuite/base-xml.ftl')
+                .split(RegExp(r'\r\n?|\n'))
+                .map((l) => l.trim())
+                .where((l) => l.isNotEmpty)
+                .toList();
+            final before = export(character), after = export(reloaded);
+            row.reloadSheetLines = before.length;
+            row.reloadSheetOff = linesNotIn(before, after);
+          } catch (e) {
+            row.reloadError = e.toString().split('\n').first;
+          }
           // How many changed lines differ only in fields Java recomputes.
           final dd = diffLines(a, b, maxSamples: 100000);
           for (final s in dd.samples.where((s) => s.startsWith('~ '))) {
@@ -285,6 +357,34 @@ void main() {
       }
       md.writeln();
     }
+    {
+      final loaded = rows.where((r) => r.loaded).toList();
+      final same = loaded.where((r) => r.reloadSheetOff == 0 && r.reloadError.isEmpty).length;
+      md
+        ..writeln('## Save and read back (FP-109)')
+        ..writeln()
+        ..writeln('Each loaded file exported with base-xml.ftl as read and as read back from the written file. '
+            'Same export after the reload: $same of ${loaded.length} files; '
+            '${loaded.fold<int>(0, (a, r) => a + r.reloadSheetOff)} lines differ in all.')
+        ..writeln()
+        ..writeln('| File | Export lines | Lines that differ after the reload | |-fields lost by the save |')
+        ..writeln('|---|---|---|---|');
+      for (final r in loaded.where((r) => r.reloadSheetOff > 0 || r.reloadError.isNotEmpty || r.fieldsLostByTag.isNotEmpty)) {
+        final f = (r.fieldsLostByTag.entries.toList()..sort((x, y) => y.value.compareTo(x.value)))
+            .map((e) => '${e.key} ${e.value}')
+            .join(', ');
+        md.writeln('| ${r.file} | ${r.reloadSheetLines} | ${r.reloadError.isEmpty ? r.reloadSheetOff : r.reloadError} | $f |');
+      }
+      final lostAll = <String, int>{};
+      for (final r in loaded) {
+        r.fieldsLostByTag.forEach((k, v) => lostAll[k] = (lostAll[k] ?? 0) + v);
+      }
+      md
+        ..writeln()
+        ..writeln('|-fields lost by the save, all files: ${lostAll.values.fold<int>(0, (a, v) => a + v)} '
+            '(${(lostAll.entries.toList()..sort((x, y) => y.value.compareTo(x.value))).map((e) => '${e.key} ${e.value}').join(', ')}).')
+        ..writeln();
+    }
     final withSheet = rows.where((r) => r.hasSheet).toList();
     md
       ..writeln('## Export with base-xml.ftl against csheets/*.xml: ${withSheet.length} files')
@@ -347,6 +447,9 @@ void main() {
     final eq = six.fold<int>(0, (a, r) => a + r.equal), tot = six.fold<int>(0, (a, r) => a + r.origLines);
     // ignore: avoid_print
     print('PCG round trip: ${rows.length} files (${six.length} 6.x); 6.x loaded '
-        '${six.where((r) => r.loaded).length}, lines equal $eq/$tot (${pct(eq, tot)}). Report: $out. Written files and sheets: ${tmp.path}');
+        '${six.where((r) => r.loaded).length}, lines equal $eq/$tot (${pct(eq, tot)}); '
+        'same export after a reload: ${rows.where((r) => r.loaded && r.reloadSheetOff == 0 && r.reloadError.isEmpty).length} '
+        'of ${rows.where((r) => r.loaded).length}; fields lost: '
+        '${rows.fold<int>(0, (a, r) => a + r.fieldsLostByTag.values.fold<int>(0, (x, v) => x + v))}. Report: $out. Written files and sheets: ${tmp.path}');
   }, timeout: const Timeout(Duration(minutes: 30)));
 }

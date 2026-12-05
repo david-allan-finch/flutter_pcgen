@@ -369,11 +369,16 @@ void main() {
            'SKILLSGAINED:8|SKILLSREMAINING:0']);
     });
 
-    test('a class with no value read gets SKILLPOOL 0; a level added in the app its own points', () {
+    test('a class added in the app: SKILLPOOL is its points left; a level added its own points', () {
       final c = PCGCharacterIO.read(pcg);
       (c.toJson()['classLevels'] as List).add({'classKey': 'Wizard', 'className': 'Wizard', 'hp': 4, 'skillsGained': 4});
       final out = PCGCharacterIO.write(c);
-      expect(linesFor(out, ['CLASS']).singleWhere((l) => l.startsWith('CLASS:Wizard')), contains('|SKILLPOOL:0|'));
+      // FP-109: Java adds a new level's points to the class's pool
+      // (getSkillPool), so the pool is the level's 1 unspent, not 0. No data
+      // loaded, so the Wizard is not known to cast: SPELLBASE:None, as Java
+      // writes for a class that cannot.
+      expect(linesFor(out, ['CLASS']).singleWhere((l) => l.startsWith('CLASS:Wizard')),
+          'CLASS:Wizard|LEVEL:1|SKILLPOOL:1|SPELLBASE:None|CANCASTPERDAY:');
       // FP-84 (review F2): the added level's points as Java's
       // recalcSkillPointMod (no data loaded here: the minimum, 1), unspent.
       // The levels read keep their values.

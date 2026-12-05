@@ -1474,6 +1474,18 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return total;
   }
 
+  /// Whether the class [classKey] can cast (Java
+  /// SpellSupportForPCClass.canCastSpells: a CAST row with a spell at some
+  /// level). FP-109: the writer leaves SPELLBASE off such a class's line, as
+  /// Java does.
+  bool classCastsSpells(String classKey) {
+    final ds = _dataset;
+    if (ds is! DataSet) return false;
+    final cls = ds.classes.where((c) => c.getKeyName() == classKey).firstOrNull;
+    if (cls == null) return false;
+    return cls.definedCastLevels.any((l) => cls.getCastSlotsAt(l).any((n) => n > 0));
+  }
+
   /// FP-84 (review F1): the points a level gives, as Java's
   /// PlayerCharacter.recalcSkillPointMod with updateBaseSkillMod, plus
   /// PCLevelInfo's SKILLPOOL bonuses:

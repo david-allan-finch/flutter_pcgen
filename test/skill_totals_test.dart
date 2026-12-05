@@ -227,6 +227,28 @@ void main() {
     expect(back.getSkillPointsSpent(), 12);
   });
 
+  test('FP-109: SKILLPOOL moves with the ranks bought, as Java getSkillPool', () {
+    // Java lowers the class's pool when a rank is bought; the port wrote the
+    // pool as read (SKILLPOOL:0 beside SKILLSREMAINING:-1).
+    final c = PCGCharacterIO.read([
+      for (final l in _pcg)
+        l.startsWith('CLASS:') ? '$l|SKILLPOOL:${l.contains('Bard') ? 3 : 0}' : l,
+    ].join('\n'), dataset: ds)
+      ..restoreFromDataset(ds);
+    c.setSkillRanks('Tumble', 1); // 1 class rank back: the last level's counter +1
+    final pools = [
+      for (final l in PCGCharacterIO.write(c).split(RegExp(r'\r?\n')))
+        if (l.startsWith('CLASS:')) l,
+    ];
+    expect(pools, ['CLASS:Bard|LEVEL:2|SKILLPOOL:3', 'CLASS:Rogue|LEVEL:1|SKILLPOOL:1']);
+    // A class read with no SKILLPOOL: its levels' points left.
+    final d = PCGCharacterIO.read(_pcg.join('\n'), dataset: ds)..restoreFromDataset(ds);
+    expect([
+      for (final l in PCGCharacterIO.write(d).split(RegExp(r'\r?\n')))
+        if (l.startsWith('CLASS:')) RegExp(r'SKILLPOOL:(-?\d+)').firstMatch(l)!.group(1),
+    ], ['27', '6']);
+  });
+
   test('a level with no SKILLSGAINED: class points + INT mod, x SKILLMULTIPLIER at level 1', () {
     final c = PCGCharacterIO.read(
         [for (final l in _pcg) if (!l.startsWith('CLASSABILITIESLEVEL') && !l.startsWith('SKILL:')) l].join('\n'),
