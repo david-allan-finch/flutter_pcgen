@@ -135,6 +135,11 @@ class ParsedPrereq {
       case 'PREAGERANGE':
       case 'PREGENDER':
       case 'PREDEITYALIGN':
+      // FP-87: Java's PreEquippedTester for the weapon locations.
+      case 'PREEQUIPPRIMARY':   result = _evalPreEquipAt(ctx, 'PRIMARY'); break;
+      case 'PREEQUIPSECONDARY': result = _evalPreEquipAt(ctx, 'SECONDARY'); break;
+      case 'PREEQUIPBOTH':      result = _evalPreEquipAt(ctx, 'BOTH'); break;
+      case 'PREEQUIPTWOWEAPON': result = _evalPreEquipAt(ctx, 'TWO_HANDS'); break;
       case 'PREITEM':
       case 'PREARMORTYPE':
       case 'PREPROFWITHARMOR':
@@ -151,6 +156,44 @@ class ParsedPrereq {
   }
 
   // ---- Evaluators ----------------------------------------------------------
+
+  /// FP-87: Java's PreEquippedTester.passesPreEquipHandleTokens for the
+  /// weapons equipped at [location] (PRIMARY, SECONDARY, BOTH, TWO_HANDS).
+  /// `n,item,item...`: at least n items pass. An item is `TYPE=a.b` (Java:
+  /// the first weapon at the location decides, all its types needed),
+  /// `BASEITEM=x`, or a name (`%` ends a wildcard); case ignored. A context
+  /// that doesn't know the equipment passes, as before.
+  bool _evalPreEquipAt(PrereqContext ctx, String location) {
+    final weapons = ctx.weaponsAt(location);
+    if (weapons == null) return true;
+    final parts = raw.split(',');
+    final need = int.tryParse(parts.first.trim()) ?? 1;
+    var count = 0;
+    for (final item in parts.skip(1)) {
+      final it = item.trim();
+      if (it.isEmpty) continue;
+      if (_equippedMatches(weapons, it)) count++;
+    }
+    return count >= need;
+  }
+
+  static bool _equippedMatches(List<EquippedWeapon> weapons, String item) {
+    final up = item.toUpperCase();
+    if (up.startsWith('WIELDCATEGORY')) return weapons.isNotEmpty; // not judged
+    if (up.startsWith('TYPE=') || up.startsWith('TYPE.')) {
+      if (weapons.isEmpty) return false;
+      final have = {for (final t in weapons.first.types) t.toUpperCase()};
+      return up.substring(5).split('.').where((t) => t.isNotEmpty).every(have.contains);
+    }
+    final byBase = up.startsWith('BASEITEM=');
+    final want = byBase ? up.substring(9) : up;
+    for (final w in weapons) {
+      final n = (byBase ? w.baseItem : w.name).toUpperCase();
+      final pct = want.indexOf('%');
+      if (pct >= 0 ? n.startsWith(want.substring(0, pct)) : n == want) return true;
+    }
+    return false;
+  }
 
   bool _evalVarOp(PrereqContext ctx, bool Function(double, double) op) {
     // raw: 'VarName,value[,VarName2,value2...]'. FP-64, as Java's
@@ -826,7 +869,16 @@ extension on String {
 // PrereqContext — what the prereq evaluator can query
 // ---------------------------------------------------------------------------
 
+/// FP-87: a weapon the character has equipped, for the PREEQUIP kinds.
+typedef EquippedWeapon = ({String name, String baseItem, List<String> types});
+
 abstract class PrereqContext {
+  /// FP-87: the weapons equipped at [location] (PRIMARY, SECONDARY, BOTH,
+  /// TWO_HANDS: Java's EquipmentLocation), for PREEQUIPPRIMARY and the
+  /// others; null when this context does not know the equipment (they then
+  /// pass, as before).
+  List<EquippedWeapon>? weaponsAt(String location) => null;
+
   String get alignmentKey;
   String get raceKey;
   int get totalLevel;

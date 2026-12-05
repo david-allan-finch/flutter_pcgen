@@ -216,6 +216,9 @@ class CharacterBonusState {
   final double Function(String prop, String skill)? skillInfo;
   /// FP-115: a skill's total rank for PRESKILL (null: the ranks bought).
   final double Function(String skill)? totalRank;
+  /// FP-87: the weapons equipped at a location, for PREEQUIPBOTH and the
+  /// others; null when not known (they then pass).
+  final List<EquippedWeapon>? Function(String location)? weaponsAt;
 
   const CharacterBonusState({
     required this.statMods,
@@ -233,6 +236,7 @@ class CharacterBonusState {
     this.skillTerm,
     this.skillInfo,
     this.totalRank,
+    this.weaponsAt,
   });
 }
 
@@ -248,6 +252,9 @@ class _PrereqCtx implements PrereqContext {
 
   _PrereqCtx(this._state, {List<String>? objectTypes})
       : objectTypes = objectTypes ?? const [];
+
+  @override
+  List<EquippedWeapon>? weaponsAt(String location) => _state.weaponsAt?.call(location);
 
   @override String get alignmentKey => _state.alignmentKey;
   @override String get raceKey => _state.raceKey;

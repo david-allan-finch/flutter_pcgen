@@ -884,6 +884,8 @@ class _ChoiceDialogState extends State<_ChoiceDialog> {
 
 class _SimplePrereqCtx implements PrereqContext {
   @override
+  List<EquippedWeapon>? weaponsAt(String location) => null; // FP-87: not known here
+  @override
   int? moveOf(String kind) => null; // FP-84: speeds not known here
 
   // FP-21: no data set here, so PREABILITY TYPE.x finds no types.

@@ -911,6 +911,52 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// all the port knows (FP-65 D1, review P2: it replaces the port's own
   /// DEX-to-AC cap): the lowest MAXDEX of the equipped items that have one,
   /// else 100; plus BONUS:MISC|MAXDEX from other than the stats; 0 to 100.
+  /// FP-87: the equipped weapons by Java's EquipmentLocation (EquipSet's
+  /// slot names: Primary Hand and Natural-Primary are PRIMARY, Secondary
+  /// Hand... and Natural-Secondary SECONDARY, Both Hands BOTH, Double Weapon
+  /// and Two Weapons TWO_HANDS; the app's Off Hand counts as SECONDARY for
+  /// a weapon that is not a shield). Only items of TYPE Weapon have one.
+  /// The result looks a location up; it is built once per call.
+  List<EquippedWeapon> Function(String location) _weaponLocations() {
+    final at = <String, List<EquippedWeapon>>{};
+    try {
+      final dataset = _dataset;
+      final byKey = <String, Equipment>{};
+      for (final e in ((dataset as dynamic)?.equipment as List? ?? const [])) {
+        if (e is Equipment && e is! EqModEquipment) byKey[e.getKeyName()] = e;
+      }
+      final gearOf = <String, Map>{
+        for (final g in (_data['gear'] as List? ?? const []))
+          if (g is Map && g['key'] is String) g['key'] as String: g,
+      };
+      final slots = _data['equippedSlots'] as Map? ?? const {};
+      for (final e in slots.entries) {
+        final slot = e.key.toString();
+        final key = e.value;
+        if (key is! String) continue;
+        final g = gearOf[key];
+        final eq = byKey[g?['dsKey'] as String? ?? key];
+        if (eq == null || !eq.isWeapon()) continue;
+        final loc = switch (slot) {
+          'Primary Hand' || 'Natural-Primary' => 'PRIMARY',
+          'Natural-Secondary' => 'SECONDARY',
+          'Both Hands' => 'BOTH',
+          'Double Weapon' || 'Two Weapons' => 'TWO_HANDS',
+          _ when slot.startsWith('Secondary Hand') => 'SECONDARY',
+          _ when slot.startsWith('Off Hand') && !eq.isShield() => 'SECONDARY',
+          _ => null,
+        };
+        if (loc == null) continue;
+        (at[loc] ??= []).add((
+          name: (g?['name'] as String?)?.isNotEmpty == true ? g!['name'] as String : eq.getDisplayName(),
+          baseItem: eq.getKeyName(),
+          types: eq.getSafeListFor<String>(ListKey.getConstant<String>('TYPE')),
+        ));
+      }
+    } catch (_) {}
+    return (location) => at[location] ?? const [];
+  }
+
   int _modEquipMaxDex() {
     const maxMaxDex = 100;
     int? cap;
@@ -5252,6 +5298,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // `BONUS:COMBAT|AC|min(DEX,min(MXDXEN,MODEQUIPMAXDEX))|TYPE=Ability`.
     charVars['MODEQUIPMAXDEX'] = _modEquipMaxDex().toDouble();
     charVars.putIfAbsent('ENCUMBERANCE', () => 0.0); // light load, as the movement
+    final weaponsAt = _weaponLocations(); // FP-87
     final state = CharacterBonusState(
       statMods: statMods,
       statScores: statScores,
@@ -5274,6 +5321,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       moves: _movesForPass, // FP-84
       skillTerm: _skillTerm, // FP-107
       skillInfo: _skillInfoForPass,
+      weaponsAt: weaponsAt, // FP-87
     );
 
     final gameModeForStacks = SystemCollections.getGameModeNamed(_str('gameMode'));
@@ -5360,6 +5408,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         baseSizeKey: _raceBaseSize(),
         sizeKey: getRaceSize(),
         raceTypes: dataset is DataSet ? _raceTypes(dataset) : const [],
+        weaponsAt: weaponsAt, // FP-87
       );
 
       // FP-40: each bonus by Java's stacking rule (BonusAccumulator.add); the
@@ -6946,6 +6995,11 @@ class _SimplePrereqCtxFacade implements PrereqContext {
     return 0;
   }
 
+  /// FP-87: the equipped weapons by location; null where not known.
+  final List<EquippedWeapon> Function(String location)? _weaponsAt;
+  @override
+  List<EquippedWeapon>? weaponsAt(String location) => _weaponsAt?.call(location);
+
   @override final String alignmentKey;
   @override final String raceKey;
   @override final int totalLevel;
@@ -7019,7 +7073,9 @@ class _SimplePrereqCtxFacade implements PrereqContext {
     this.visionTypes = const [],
     this.classSkillNames = const [],
     this.objectTypes = const [],
-  })  : _statMods = statMods,
+    List<EquippedWeapon> Function(String location)? weaponsAt,
+  })  : _weaponsAt = weaponsAt,
+        _statMods = statMods,
         _statScores = statScores,
         _selectedAbilities = selectedAbilities,
         _skillRanks = skillRanks,
