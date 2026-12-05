@@ -110,6 +110,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   /// Class skill names for this character (populated during rebuildBonuses).
   List<String> classSkillNames = const [];
+  /// FP-112: the CCSKILL skills that are not class skills (lower case).
+  List<String> crossClassSkillNames = const [];
 
   // Reference facades
   late final DefaultReferenceFacade<Object> _raceRef;
@@ -1254,6 +1256,14 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return classSkillNames.any((s) => s.toLowerCase() == lower);
   }
 
+  /// FP-112: a skill made cross-class by a CCSKILL (Java SkillCost
+  /// CROSS_CLASS): an exclusive skill so named can be bought at the
+  /// cross-class cost and is listed.
+  bool isCrossClassSkill(String skillName) {
+    final lower = skillName.toLowerCase();
+    return crossClassSkillNames.any((s) => s == lower);
+  }
+
   /// FP-84: each equipped armour and shield's armour check penalty, from
   /// the last bonus pass (Java EqToken.getAcCheckTokenInt).
   List<int> _itemAcChecks = const [];
@@ -1324,7 +1334,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // CSKILL for a class skill, CCSKILL for a cross-class one not exclusive.
     if (isClassSkill(displayName) || isClassSkill(keyName)) {
       total += sum('CSKILL');
-    } else if (!(skill?.isExclusive() ?? false)) {
+    } else if (!(skill?.isExclusive() ?? false) || isCrossClassSkill(keyName)) {
       total += sum('CCSKILL');
     }
 
@@ -1985,7 +1995,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         ds.skills.any((s) =>
             (s.getKeyName().toLowerCase() == skillName.toLowerCase() ||
                 s.getDisplayName().toLowerCase() == skillName.toLowerCase()) &&
-            s.isExclusive());
+            s.isExclusive()) &&
+        !isCrossClassSkill(skillName); // FP-112: CCSKILL
     return exclusive
         ? (cost: gm?.skillCostExclusive ?? 0, classSkill: false)
         : (cost: gm?.skillCostCrossClass ?? 2, classSkill: false);
@@ -5094,8 +5105,54 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
     } catch (_) {}
 
+    // FP-112: CSKILL and CCSKILL of every other object the character has,
+    // as Java's GlobalSkillCostFacet over CDOMObjectConsolidationFacet: the
+    // race, every template, the alignment, the deity, the chosen domains,
+    // the abilities granted and chosen; CSKILL:LIST / CCSKILL:LIST are an
+    // ability's choices (CskillLst/CcskillLst.applyChoice). Before, only the
+    // classes' CSKILL counted, so e.g. Pathfinder's class skills (granted
+    // by "Class Skills ~ Cleric", CATEGORY:Internal) were none. The
+    // classes' CCSKILL (Java LocalSkillCostFacet) counts too.
+    final crossClassSet = <String>{};
+    if (dataset is DataSet) {
+      final domainKeys = {for (final k in getSelectedDomainKeys()) k.toLowerCase()};
+      final sources = <(CDOMObject, List<String>)>[
+        if (_raceRef.get() case final CDOMObject r) (r, const <String>[]),
+        for (final t in bonusTemplates) (t, const <String>[]),
+        if (_alignmentRef.get() case final CDOMObject a) (a, const <String>[]),
+        if (_deityRef.get() case final CDOMObject d) (d, const <String>[]),
+        for (final d in dataset.domains)
+          if (domainKeys.contains(d.getKeyName().toLowerCase())) (d, const <String>[]),
+        for (final a in grantedList) (a, const <String>[]),
+        for (final e in choicesOf.entries) (e.key, e.value),
+      ];
+      void addFrom(CDOMObject o, List<String> choices) {
+        for (final (key, into) in [('CLASS_SKILLS', classSkillSet), ('CROSS_CLASS_SKILLS', crossClassSet)]) {
+          for (final v in o.getSafeListFor(ListKey.getConstant<String>(key))) {
+            if (v.toUpperCase() == 'LIST' || v.toUpperCase() == '%LIST') {
+              for (final c in choices) {
+                if (c.trim().isNotEmpty) into.add(c.trim().toLowerCase());
+              }
+            } else {
+              into.add(v.toLowerCase());
+            }
+          }
+        }
+      }
+      for (final (o, choices) in sources) {
+        addFrom(o, choices);
+      }
+      for (final cls in dataset.classes) {
+        if ((counts[cls.getKeyName()] ?? 0) == 0) continue;
+        for (final v in cls.getSafeListFor(ListKey.getConstant<String>('CROSS_CLASS_SKILLS'))) {
+          crossClassSet.add(v.toLowerCase());
+        }
+      }
+    }
+
     // Store for isClassSkill() lookups
     classSkillNames = classSkillSet.toList();
+    crossClassSkillNames = crossClassSet.difference(classSkillSet).toList();
 
     // FP-65 D1: Java terms the stat lines' formulas read. The DEX line's
     // `BONUS:COMBAT|AC|min(DEX,min(MXDXEN,MODEQUIPMAXDEX))|TYPE=Ability`.

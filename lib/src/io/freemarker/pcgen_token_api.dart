@@ -962,7 +962,9 @@ class PcgenTokenContext extends FtlContext {
 
   /// Java PlayerCharacter.includeSkill(skill, filter) && skill.qualifies.
   bool _includeSkill(Skill s, int filter, Map ranks) {
-    if (s.isExclusive() && !_pc.isClassSkill(s.getKeyName())) return false;
+    // Java includeSkill: an exclusive skill only as a class or cross-class
+    // skill (FP-112: CCSKILL counted).
+    if (s.isExclusive() && !_pc.isClassSkill(s.getKeyName()) && !_pc.isCrossClassSkill(s.getKeyName())) return false;
     final qualifies = _pc.skillQualifies(s);
     if (!qualifies) return false;
     // FP-91: Java's filter reads the total rank (SkillRankControl.getTotalRank).

@@ -57,7 +57,7 @@ Craft (Pottery)\tKEYSTAT:INT\tUSEUNTRAINED:NO\tVISIBLE:DISPLAY
 Craft (Pottery)\tKEY:Craft ~ Pottery\tKEYSTAT:INT\tUSEUNTRAINED:NO\tVISIBLE:EXPORT
 Secret Lore\tKEYSTAT:INT\tUSEUNTRAINED:NO\tVISIBLE:NO
 Recital\tKEYSTAT:CHA\tUSEUNTRAINED:YES\tBONUS:SKILLRANK|Recital|SKILLRANK=Tumble
-Riddles\tKEYSTAT:INT\tUSEUNTRAINED:NO
+Riddles\tKEYSTAT:INT\tUSEUNTRAINED:NO\tBONUS:SKILL|Riddles|3|TYPE=ClassSkill|PRECSKILL:1,Riddles
 Arcana\tKEYSTAT:INT\tUSEUNTRAINED:NO\tCLASSES:ALL|!Rogue
 Folk Lore\tKEYSTAT:INT\tUSEUNTRAINED:YES\tBONUS:SKILLRANK|Folk Lore|var("SKILLRANK=Craft {Pottery}")+var("SKILLRANK=Climb")+SKILLRANK.Spot
 ''',
@@ -75,6 +75,8 @@ Skilled\tBONUS:VAR|ExtraSkillPoint|1
 Riddler\tBONUS:SKILLRANK|Riddles|2
 Prodigy\tBONUS:SKILLRANK|Riddles|20
 Potter\tBONUS:SKILL|Craft ~ Pottery|3
+Puzzler\tCSKILL:Riddles
+Schooled\tABILITY:Special Ability|AUTOMATIC|Schooling
 ''',
   'FILE_CLASS': '''
 CLASS:Bard\tHD:6\tTYPE:Base.PC\tSTARTSKILLPTS:6\tCSKILL:Listen|Tumble
@@ -101,6 +103,9 @@ ABILITYCATEGORY:FEAT\tVISIBLE:YES\tEDITABLE:YES\tEDITPOOL:YES\tFRACTIONALPOOL:NO
 Gifted\tCATEGORY:FEAT\tTYPE:General\tMULT:YES\tSTACK:YES\tCHOOSE:PCSTAT|ALL\tBONUS:STAT|%LIST|2\tBONUS:SKILL|Listen|1
 Weapon Focus\tCATEGORY:FEAT\tTYPE:General\tMULT:YES\tCHOOSE:WEAPONPROFICIENCY|ALL\tBONUS:WEAPONPROF=%LIST|TOHIT|1
 Steady\tCATEGORY:FEAT\tTYPE:General\tBONUS:SKILL|Spot|1
+Lore Seeker\tCATEGORY:FEAT\tTYPE:General\tMULT:YES\tCHOOSE:SKILL|ALL\tCSKILL:LIST
+Outsider\tCATEGORY:FEAT\tTYPE:General\tMULT:YES\tCHOOSE:SKILL|ALL\tCCSKILL:LIST
+Schooling\tCATEGORY:Special Ability\tCSKILL:Riddles
 ''',
   'FILE_EQUIP_MOD': '''
 Masterwork\tKEY:MWORKA\tTYPE:Armor\tBONUS:EQMARMOR|ACCHECK|1|TYPE=Enhancement
@@ -319,6 +324,42 @@ void main() {
     final c = load(['TEMPLATESAPPLIED:[NAME:Potter]']);
     expect(c.getSkillBonus('Craft (Pottery)', 'Craft ~ Pottery'), 3);
     expect(c.getSkillBonus('Craft (Pottery)', 'Craft (Pottery)'), 0);
+  });
+
+  // FP-112: class skills from every object the character has, as Java's
+  // GlobalSkillCostFacet; CSKILL:LIST / CCSKILL:LIST are an ability's choices.
+  test("FP-112: a template's CSKILL and a granted ability's CSKILL make a class skill", () {
+    expect(load().isClassSkill('Riddles'), isFalse);
+    expect(load(['TEMPLATESAPPLIED:[NAME:Puzzler]']).isClassSkill('Riddles'), isTrue);
+    // Pathfinder's shape: the class skills are on an ability something grants.
+    final schooled = load(['TEMPLATESAPPLIED:[NAME:Schooled]']);
+    expect(schooled.isClassSkill('Riddles'), isTrue);
+    expect(schooled.skillCostFor('Riddles').cost, 1);
+    // A rank saved when it was cross-class keeps its COST and CLASSSKILL.
+    const saved = 'SKILL:Riddles|OUTPUTORDER:9|CLASSBOUGHT:[CLASS:Bard|RANKS:1.0|COST:2|CLASSSKILL:N]';
+    final out = PCGCharacterIO.write(load(['TEMPLATESAPPLIED:[NAME:Puzzler]', saved])).split(RegExp(r'\r?\n'));
+    expect(out.firstWhere((l) => l.startsWith('SKILL:Riddles|')), contains('CLASSBOUGHT:[CLASS:Bard|RANKS:1.0|COST:2|CLASSSKILL:N]'));
+  });
+
+  test('FP-112: CSKILL:LIST on a chosen feat makes its choices class skills, and PRECSKILL follows', () {
+    final c = load([feat('Lore Seeker', 'Riddles,Balance')]);
+    expect(c.isClassSkill('Riddles'), isTrue);
+    expect(c.isClassSkill('Balance'), isTrue);
+    expect(c.isClassSkill('Climb'), isFalse);
+    // Riddles' own BONUS ... TYPE=ClassSkill|PRECSKILL:1,Riddles now applies
+    // (with a rank, so the skill's bonuses are active, as Java's SkillFacet).
+    const rank = 'SKILL:Riddles|OUTPUTORDER:9|CLASSBOUGHT:[CLASS:Bard|RANKS:1.0|COST:2|CLASSSKILL:N]';
+    final none = load([rank]).getSkillModifier(skill('Riddles'));
+    expect(load([rank, feat('Lore Seeker', 'Riddles')]).getSkillModifier(skill('Riddles')), none + 3);
+  });
+
+  test('FP-112: CCSKILL:LIST makes an exclusive skill cross-class: bought at the cross-class cost', () {
+    // Lore is exclusive and only a Fighter class skill: 0 (exclusive) for a Bard/Rogue.
+    expect(load().skillCostFor('Lore').cost, 0);
+    final c = load([feat('Outsider', 'Lore')]);
+    expect(c.isCrossClassSkill('Lore'), isTrue);
+    expect(c.isClassSkill('Lore'), isFalse);
+    expect(c.skillCostFor('Lore').cost, 2);
   });
 
   test('FP-91: a stacked %LIST bonus counts once per choice (Fria Listen)', () {
