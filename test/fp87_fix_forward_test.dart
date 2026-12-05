@@ -59,6 +59,8 @@ Future<CharacterFacadeImpl> character({String gameMode = 'FP87FF', List<String> 
     ('Iron Will', ['BONUS:SAVE|Will|2']),
     ('Weapon Knack', ['BONUS:WEAPON|TOHIT|1']),
     ('Sword Focus', ['BONUS:WEAPONPROF=Longsword|TOHIT|1', 'BONUS:WEAPONPROF=Longsword|DAMAGE|2']),
+    ('Improved Critical', ['BONUS:WEAPONPROF=Longsword|CRITRANGEDOUBLE|1']),
+    ('Brutal Blows', ['BONUS:WEAPONPROF=Longsword|CRITMULTADD|1']),
   ]) {
     ds.addAbility(AbilityCategory.feat, withTokens(Ability()
       ..setName(name)
@@ -66,6 +68,11 @@ Future<CharacterFacadeImpl> character({String gameMode = 'FP87FF', List<String> 
   }
   ds.addEquipment(withTokens(Equipment()..setName('Longsword'),
       ['TYPE:Weapon.Melee.Martial.Standard.Slashing', 'PROFICIENCY:WEAPON|Longsword', 'DAMAGE:1d8', 'CRITRANGE:2', 'CRITMULT:x2']));
+  ds.addEquipment(withTokens(Equipment()..setName('Keen Sword'),
+      ['TYPE:Weapon.Melee.Martial.Standard.Slashing', 'PROFICIENCY:WEAPON|Keen Sword', 'DAMAGE:1d8', 'CRITRANGE:2', 'CRITMULT:x2',
+       'BONUS:EQMWEAPON|CRITRANGEDOUBLE|1']));
+  ds.addEquipment(withTokens(Equipment()..setName('Rock'),
+      ['TYPE:Weapon.Melee.Simple.Standard.Bludgeoning', 'PROFICIENCY:WEAPON|Rock', 'DAMAGE:1d3']));
   ds.addEquipment(withTokens(Equipment()..setName('Cloak of Warding'),
       ['TYPE:Magic.Wondrous', 'SLOTS:1', 'BONUS:SAVE|Fortitude|3|TYPE=Resistance']));
   final c = PCGCharacterIO.read([
@@ -150,5 +157,28 @@ void main() {
     final withProf = PcgenTokenContext(c, c.dataSet);
     int first(String hit) => int.parse(hit.split('/').first.replaceAll('+', ''));
     expect(first(withProf.pcstring('WEAPONH.TOTALHIT')) - first(without.pcstring('WEAPONH.TOTALHIT')), 4);
+  });
+
+  test('FP-116 review F1: CRIT and MULT take Improved Critical, a keen weapon and CRITMULTADD; no range is none', () async {
+    final plain = await character();
+    final t0 = PcgenTokenContext(plain, plain.dataSet);
+    expect(t0.pcstring('WEAPON.0.NAME'), '*Longsword');
+    expect(t0.pcstring('WEAPON.0.CRIT'), '19-20');
+    expect(t0.pcstring('WEAPON.0.MULT'), '2');
+    final ic = await character(feats: ['Improved Critical', 'Brutal Blows']);
+    final t1 = PcgenTokenContext(ic, ic.dataSet);
+    expect(t1.pcstring('WEAPON.0.CRIT'), '17-20', reason: 'WEAPONPROF=Longsword|CRITRANGEDOUBLE|1');
+    expect(t1.pcstring('WEAPON.0.MULT'), '3', reason: 'WEAPONPROF=Longsword|CRITMULTADD|1');
+    final kc = await character(extra: [
+      'EQUIPNAME:Keen Sword|OUTPUTORDER:3|COST:0|WT:0.0|QUANTITY:1.0',
+      'EQUIPNAME:Rock|OUTPUTORDER:4|COST:0|WT:0.0|QUANTITY:1.0',
+      'EQUIPSET:Carried|ID:0.1.3|VALUE:Keen Sword|QUANTITY:1.0|USETEMPMODS:Y',
+      'EQUIPSET:Carried|ID:0.1.4|VALUE:Rock|QUANTITY:1.0|USETEMPMODS:Y',
+    ]);
+    final t2 = PcgenTokenContext(kc, kc.dataSet);
+    expect(t2.pcstring('WEAPON.1.NAME'), 'Keen Sword');
+    expect(t2.pcstring('WEAPON.1.CRIT'), '17-20', reason: "the item's EQMWEAPON|CRITRANGEDOUBLE");
+    expect(t2.pcstring('WEAPON.2.NAME'), 'Rock');
+    expect(t2.pcstring('WEAPON.2.CRIT'), 'none', reason: 'no CRITRANGE');
   });
 }
