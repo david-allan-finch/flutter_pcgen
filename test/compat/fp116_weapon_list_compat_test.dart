@@ -164,6 +164,29 @@ void main() {
     expect(checked, greaterThan(100));
   });
 
+  test("the melee block's hit modes (BASEHIT, OHHIT, THHIT, TWPHITH, TWPHITL, TWOHIT) are Java's", () {
+    const tags = {'w1_h1_p': 'BASEHIT', 'w1_h1_o': 'OHHIT', 'w1_h2': 'THHIT', 'w2_p_oh': 'TWPHITH', 'w2_p_ol': 'TWPHITL', 'w2_o': 'TWOHIT'};
+    var checked = 0;
+    for (final f in files) {
+      final c = pcs[f]!;
+      final x = XmlDocument.parse(File('${pcgenJavaDir()}/code/testsuite/csheets/$f.xml').readAsStringSync());
+      final n = int.parse(tok(c, 'COUNT[EQTYPE.WEAPON]'));
+      final idx = [for (var i = 0; i < n; i++) if (!tok(c, 'WEAPON.$i.CATEGORY').contains('Both (Ranged)')) i];
+      final ws = x.findAllElements('weapons').first.findElements('weapon').toList();
+      for (var k = 0; k < ws.length && k < idx.length; k++) {
+        final name = ws[k].findElements('common').first.findElements('name').first.findElements('short').first.innerText.trim();
+        final melee = ws[k].findElements('melee').firstOrNull;
+        if (melee == null || (known[f]?.contains(name) ?? false) || name.contains('[')) continue;
+        for (final e in tags.entries) {
+          final want = melee.findElements(e.key).first.findElements('to_hit').first.innerText.trim();
+          expect(tok(c, 'WEAPON.${idx[k]}.${e.value}'), want, reason: '$f $name ${e.value}');
+          checked++;
+        }
+      }
+    }
+    expect(checked, greaterThan(60));
+  });
+
   test('a melee and ranged weapon is two rows, Both (Melee) and Both (Ranged) "(Thrown)"', () {
     final c = pcs['pf_Paladin']!;
     final n = int.parse(tok(c, 'COUNT[EQTYPE.WEAPON]'));

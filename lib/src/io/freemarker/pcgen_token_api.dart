@@ -1045,15 +1045,15 @@ class PcgenTokenContext extends FtlContext {
       case 'TEMPLATEHIT':    return _featTemplateWeapon(w, feat: false, target: 'TOHIT');
       case 'TEMPLATEDAMAGE': return _featTemplateWeapon(w, feat: false, target: 'DAMAGE');
       case 'ATTACKS':
-      case 'BASEHIT':
       case 'HIT': // FP-116: Java's HIT is TOTALHIT
       case 'TOTALHIT':    return w['tohit'] as String? ?? '+0';
-      // Off-hand / two-handed / two-weapon variants — approximations
-      case 'OHHIT':       return w['tohit'] as String? ?? '+0';
-      case 'THHIT':       return w['tohit'] as String? ?? '+0';
-      case 'TWPHITH':     return w['tohit'] as String? ?? '+0';
-      case 'TWPHITL':     return w['tohit'] as String? ?? '+0';
-      case 'TWOHIT':      return w['tohit'] as String? ?? '+0';
+      // FP-116: Java getToHit with the hit mode the token names.
+      case 'BASEHIT':
+      case 'OHHIT':
+      case 'THHIT':
+      case 'TWPHITH':
+      case 'TWPHITL':
+      case 'TWOHIT':      return _hitInMode(w, parts[2]);
       case 'BASICDAMAGE': return w['damage'] as String? ?? '1d6';
       case 'OHDAMAGE':    return w['damage'] as String? ?? '1d6';
       case 'THDAMAGE':    return w['damage'] as String? ?? '1d6';
@@ -1217,6 +1217,14 @@ class PcgenTokenContext extends FtlContext {
     final offLight = _pc.getVariable('OFFHANDLIGHTBONUS').toInt();
     final tohitPrimary = _pc.getBonusTo('COMBAT', 'TOHIT-PRIMARY');
     final tohitSecondary = _pc.getBonusTo('COMBAT', 'TOHIT-SECONDARY');
+    // Java getToHit: a secondary weapon has 1 + ATTACKS-SECONDARY (and
+    // SECONDARYATTACKS) attacks.
+    final secondaries = 1 + _pc.getBonusTo('COMBAT', 'ATTACKS-SECONDARY') + _pc.getBonusTo('COMBAT', 'SECONDARYATTACKS');
+    for (final w in rows) {
+      // The values before any hit mode, for BASEHIT, OHHIT ... (_hitInMode).
+      w['baseValues'] = w['attackValues'];
+      w['secondaryWeapon'] = secondary.contains(w);
+    }
     for (final w in rows) {
       if (w['natural'] == true || w['unarmed'] == true) continue;
       int mod;
@@ -1229,11 +1237,46 @@ class PcgenTokenContext extends FtlContext {
       } else {
         continue;
       }
-      if (mod == 0) continue;
-      final values = [for (final v in (w['attackValues'] as List).cast<int>()) v + mod];
+      var values = [for (final v in (w['attackValues'] as List).cast<int>()) v + mod];
+      if (secondary.contains(w) && values.length > secondaries) values = values.sublist(0, secondaries);
+      if (mod == 0 && values.length == (w['attackValues'] as List).length) continue;
       w['attackValues'] = values;
       w['tohit'] = values.map(_signed).join('/');
     }
+  }
+
+  /// FP-116: Java WeaponToken.getToHit for the hit mode [mode]: from the
+  /// weapon's values before any mode, BASEHIT and THHIT +0, TWPHITH -6 and
+  /// TWPHITL -6 plus OFFHANDLIGHTBONUS (each plus COMBAT|TOHIT-PRIMARY),
+  /// OHHIT -4 plus TOHIT-SECONDARY less TOHIT-PRIMARY, TWOHIT -10 (plus
+  /// OFFHANDLIGHTBONUS for a light weapon) plus TOHIT-SECONDARY; TWOHIT and
+  /// a secondary weapon stop after 1 + ATTACKS-SECONDARY attacks (a natural
+  /// one too). A natural weapon is otherwise the same in every mode; a melee
+  /// weapon two-handed for the character (its effective wield category) is
+  /// "N/A" but in THHIT, one too large always.
+  String _hitInMode(Map<String, dynamic> w, String mode) {
+    final base = ((w['baseValues'] ?? w['attackValues']) as List?)?.cast<int>() ?? const <int>[];
+    if (base.isEmpty) return w['tohit'] as String? ?? '+0';
+    List<int> cut(List<int> v) {
+      if (mode != 'TWOHIT' && w['secondaryWeapon'] != true) return v;
+      final n = 1 + _pc.getBonusTo('COMBAT', 'ATTACKS-SECONDARY') + _pc.getBonusTo('COMBAT', 'SECONDARYATTACKS');
+      return v.length > n ? v.sublist(0, n) : v;
+    }
+    if (w['natural'] == true) return cut(base).map(_signed).join('/');
+    final types = {for (final t in (w['typeList'] as List?)?.cast<String>() ?? const <String>[]) t.toLowerCase()};
+    final eff = w['effWield'] as int?;
+    if (types.contains('melee') && (eff == 3 || (eff == 2 && mode != 'THHIT'))) return 'N/A';
+    final tohitPrimary = _pc.getBonusTo('COMBAT', 'TOHIT-PRIMARY');
+    final tohitSecondary = _pc.getBonusTo('COMBAT', 'TOHIT-SECONDARY');
+    final offLight = _pc.getVariable('OFFHANDLIGHTBONUS').toInt();
+    final mod = switch (mode) {
+      'TWPHITH' => -6 + tohitPrimary,
+      'TWPHITL' => -6 + offLight + tohitPrimary,
+      'OHHIT' => -4 + tohitSecondary - tohitPrimary,
+      'TWOHIT' => -10 + ((w['light'] as bool? ?? false) ? offLight : 0) + tohitSecondary,
+      _ => 0,
+    };
+    return cut([for (final v in base) v + mod]).map(_signed).join('/');
   }
 
   /// FP-116: Java WeaponToken.getHandToken: the item's location name inside
@@ -1531,6 +1574,22 @@ class PcgenTokenContext extends FtlContext {
     }
     final attacks = [for (final v in attackValues) _signed(v)];
 
+    // FP-116: Java Equipment.getEffectiveWieldCategory (WieldCategory
+    // adjustForSize): the WIELD category moved one step (Light, OneHanded,
+    // TwoHanded, TooLarge) for each size the item is above the character
+    // (below: lighter, Light at least). A natural weapon is the
+    // character's size.
+    final pcSize = _pc.getRaceSize().toUpperCase();
+    final itemSize = (natural != null || isNatural) ? pcSize : _eqSize(item);
+    const wieldSteps = {'light': 0, 'onehanded': 1, 'twohanded': 2};
+    final baseWield = wieldSteps[wield.toLowerCase()];
+    int? effWield;
+    if (baseWield != null) {
+      const letters = CharacterFacadeImpl.sizeLetters;
+      final known = letters.contains(itemSize) && letters.contains(pcSize);
+      effWield = (baseWield + (known ? letters.indexOf(itemSize) - letters.indexOf(pcSize) : 0)).clamp(0, 3);
+    }
+
     // Damage = base dice + the stat lines' DAMAGE (melee) + enhancement +
     // feat damage bonuses. A composite bow's STR is its BOWSTR EQMOD's
     // BONUS:WEAPON|DAMAGE|min(%CHOICE,STR), in getItemWeaponBonus below
@@ -1554,7 +1613,9 @@ class PcgenTokenContext extends FtlContext {
       'crit':     critStr,
       'isRanged': isRanged,
       'attackValues': attackValues, // FP-116: for the hit mode
-      'light': wield.toLowerCase() == 'light' || typeList.any((t) => t.toLowerCase() == 'light'),
+      'light': effWield == 0 || typeList.any((t) => t.toLowerCase() == 'light'),
+      'effWield': effWield,
+      'size': itemSize,
       'natural': natural != null || isNatural,
       'unarmed': typeList.any((t) => t.toLowerCase() == 'unarmed'),
       'range':    isRanged ? '60 ft.' : 'melee',
@@ -1565,6 +1626,7 @@ class PcgenTokenContext extends FtlContext {
       'profTypes': _weaponProfTypes(profKey),
       'hasBoth':  hasBoth,
       'javaCrit': javaCrit,
+      'wield':    wield,
       'javaMult': javaMult,
       'ownKey':   ownKey,
       'natCount': natural?.count ?? 1,
