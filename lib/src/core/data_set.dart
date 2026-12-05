@@ -181,16 +181,19 @@ class DataSet {
   /// the grant's own PRE tokens (from the ABILITY: line) and the ability, as
   /// Java applies a grant only when its prerequisites pass. A grant that does
   /// not qualify is not marked as [seen], so another path may still grant it.
+  ///
+  /// FP-130: with [virtual], the grants of `ABILITY:<category>|VIRTUAL|...`
+  /// tokens instead (VIRTUAL_ABILITY_REFS).
   List<Ability> autoGrantedAbilities(dynamic obj, [Set<String>? seen,
-      bool Function(List<String> grantPres, Ability ability)? qualifies]) {
+      bool Function(List<String> grantPres, Ability ability)? qualifies, bool virtual = false]) {
     final out = <Ability>[];
     List? refs;
     List? presList;
     try {
       refs = (obj as dynamic).getSafeListFor(
-          ListKey.getConstant<String>('AUTO_ABILITY_REFS')) as List?;
+          ListKey.getConstant<String>(virtual ? 'VIRTUAL_ABILITY_REFS' : 'AUTO_ABILITY_REFS')) as List?;
       presList = (obj as dynamic).getSafeListFor(
-          ListKey.getConstant<String>('AUTO_ABILITY_REF_PRES')) as List?;
+          ListKey.getConstant<String>(virtual ? 'VIRTUAL_ABILITY_REF_PRES' : 'AUTO_ABILITY_REF_PRES')) as List?;
     } catch (_) {
       return out;
     }

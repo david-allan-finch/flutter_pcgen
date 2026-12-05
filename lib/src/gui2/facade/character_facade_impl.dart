@@ -5891,7 +5891,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
             for (final k in (e.value as List).cast<String>())
               if (dataset.findSelectedAbility(e.key as String, k) case final Ability a)
                 (ability: a, nature: 'NORMAL'),
-      for (final a in grantedList) (ability: a, nature: 'AUTOMATIC'),
+      for (final a in grantedList) (ability: a, nature: _virtualGranted.contains(a) ? 'VIRTUAL' : 'AUTOMATIC'),
     ];
     double countWith(List<String> args) =>
         args.first.trim().toUpperCase() == 'ABILITIES'
@@ -7425,6 +7425,16 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         ds is DataSet ? List.unmodifiable(walkGrantedAbilities(ds)) : const [];
   }
 
+  /// FP-130: the abilities of the last walk granted by a VIRTUAL token.
+  Set<Ability> _virtualGranted = Set<Ability>.identity();
+
+  /// FP-130: whether [a] is granted by a VIRTUAL token (Java's
+  /// Nature.VIRTUAL), not an AUTOMATIC one.
+  bool isVirtualGranted(Ability a) {
+    getShownGrantedAbilities();
+    return _virtualGranted.contains(a);
+  }
+
   /// [getShownGrantedAbilities], kept until the next bonus rebuild (the walk
   /// takes about half a second over Pathfinder's data).
   List<Ability>? _shownGrantedCache;
@@ -7475,11 +7485,21 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final seenTemplates = Set<PCTemplate>.identity();
     final classLevels = _saClassLevels(ds);
     bool q(List<String> g, Ability ab) => _grantQualifies(g, ab, ctx, judge);
+    final virtual = Set<Ability>.identity();
     void walk(Object obj) {
       // FP-79: a template is walked once, from wherever it is granted.
       if (obj is PCTemplate && !seenTemplates.add(obj)) return;
       for (final a in ds.autoGrantedAbilities(obj, seen, q)) {
         out.add(a);
+        walk(a);
+      }
+      // FP-130: VIRTUAL grants apply as AUTOMATIC ones (Java: the
+      // abilities of every nature give their bonuses and grants), e.g. the
+      // 3.5e familiar's "Master Granted / Companion ~ Cat" grants its master
+      // VIRTUAL Alertness. Kept apart for the nature ([virtualGranted]).
+      for (final a in ds.autoGrantedAbilities(obj, seen, q, true)) {
+        out.add(a);
+        virtual.add(a);
         walk(a);
       }
       // FP-79: a class's level-line grants up to its level
@@ -7489,13 +7509,15 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         for (final entry in obj.getSafeListFor(ListKey.getConstant<String>('LEVEL_ABILITY_TOKEN_ENTRIES'))) {
           final p = entry.split('|');
           if (p.length < 4 || (int.tryParse(p[0]) ?? 99) > lvl) continue;
-          if (p[2].toUpperCase() != 'AUTOMATIC') continue;
+          final nature = p[2].toUpperCase();
+          if (nature != 'AUTOMATIC' && nature != 'VIRTUAL') continue; // FP-130
           final ref = '${p[1]}|${p[3]}';
           if (seen.contains(ref)) continue;
           final a = ds.findAbility(p[1], p[3]);
           if (a == null || !q(p.sublist(4), a)) continue;
           seen.add(ref);
           out.add(a);
+          if (nature == 'VIRTUAL') virtual.add(a);
           walk(a);
         }
       }
@@ -7513,6 +7535,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // FP-90 review F1: every template the character has, in the order the
     // walk reached it (Java TemplateFacet), for the size.
     _walkedTemplates = List.unmodifiable(seenTemplates);
+    _virtualGranted = virtual;
     return out;
   }
 

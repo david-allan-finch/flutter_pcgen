@@ -586,6 +586,18 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
             obj.addToListFor(ListKey.getConstant<String>('AUTO_ABILITY_REFS'), ref);
             obj.addToListFor(ListKey.getConstant<String>('AUTO_ABILITY_REF_PRES'), [ref, ...abTok.prereqs].join('\t'));
           }
+          // FP-130: a VIRTUAL token grants as an AUTOMATIC one (Java
+          // AbilityLst puts both in the object's AbilityList of that nature,
+          // and every nature's abilities apply: CNAbility bonuses), kept in
+          // lists of its own (VIRTUAL_ABILITY_REFS, _PRES) for the nature.
+          if (abTok.nature == 'VIRTUAL') {
+            for (final i in abTok.items) {
+              if (i == '%LIST' || i.startsWith('.CLEAR')) continue;
+              final ref = '${abTok.category}|$i';
+              obj.addToListFor(ListKey.getConstant<String>('VIRTUAL_ABILITY_REFS'), ref);
+              obj.addToListFor(ListKey.getConstant<String>('VIRTUAL_ABILITY_REF_PRES'), [ref, ...abTok.prereqs].join('\t'));
+            }
+          }
           // FP-68: an AUTOMATIC `TYPE=a.b` item grants every ability of the
           // category with those TYPEs (DataSet.autoGrantedAbilities expands
           // it); it is a grant reference, not a key.
