@@ -78,6 +78,10 @@ void main() {
           'CLASS:Fighter\tHD:10\tTYPE:Base.PC',
           'CLASS:Brawler\tHD:8\tTYPE:Base.PC',
           '2\tHITDIE:12',
+          'CLASS:Arcanist\tHD:6\tTYPE:Base.PC\tBONUS:HD|MAX|2',
+          'CLASS:Bard\tHD:6\tTYPE:Base.PC',
+          '1\tBONUS:HD|MAX|3',
+          'CLASS:Brute\tHD:6\tTYPE:Base.PC\tBONUS:HD|MAX|5|PRERACE:1,Ogre',
         ]),
         'FILE_RACE': lst('races.lst', ['Lizard\tSIZE:T', 'Ogre\tSIZE:L\tHITDIE:%up1']),
         'FILE_TEMPLATE': lst('templates.lst', ['Half Hitdie\tHITDIE:%/2|CLASS.TYPE=Monster\tVISIBLE:NO']),
@@ -143,6 +147,24 @@ void main() {
       final c = read('Lizard', ['CLASS:Animal|LEVEL:2', 'CLASSABILITIESLEVEL:Animal=1|HITPOINTS:8',
           'CLASSABILITIESLEVEL:Animal=2|HITPOINTS:3']);
       expect(hps(c), [8, 3]);
+    });
+
+    test("review F1: the cap is the die plus the class's BONUS:HD|MAX (Java getBonusTo)", () {
+      final c = read('Lizard', ['CLASS:Arcanist|LEVEL:2', 'CLASSABILITIESLEVEL:Arcanist=1|HITPOINTS:8',
+          'CLASSABILITIESLEVEL:Arcanist=2|HITPOINTS:9']);
+      expect(hps(c), [8, 8], reason: 'd6 + 2: 8 is legal, 9 is cut to 8');
+    });
+
+    test('review F1: a level line BONUS:HD|MAX counts only for the levels above it, as Java (lvl < asLevel)', () {
+      final c = read('Lizard', ['CLASS:Bard|LEVEL:2', 'CLASSABILITIESLEVEL:Bard=1|HITPOINTS:9',
+          'CLASSABILITIESLEVEL:Bard=2|HITPOINTS:9']);
+      expect(hps(c), [6, 9]);
+    });
+
+    test("review F1: the bonus's PREs are judged", () {
+      List<int> brute(String race) => hps(read(race, ['CLASS:Brute|LEVEL:1', 'CLASSABILITIESLEVEL:Brute=1|HITPOINTS:11']));
+      expect(brute('Ogre'), [11]);
+      expect(brute('Lizard'), [6]);
     });
   });
 }
