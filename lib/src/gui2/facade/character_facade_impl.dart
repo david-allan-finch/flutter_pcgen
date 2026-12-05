@@ -3788,11 +3788,27 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         if (d is String) domains[i] = keep(d, byKey(ds.domains, d));
       }
     }
-    final ranks = _data['skillRanks'];
-    if (ranks is Map) {
-      for (final k in ranks.keys.toList()) {
-        final c = keep(k.toString(), ds.findSkill(k.toString()));
-        if (c != k && !ranks.containsKey(c)) ranks[c] = ranks.remove(k);
+    String skill(String k) => keep(k, ds.findSkill(k));
+    for (final f in ['skillRanks', 'skillOutputOrder', 'skillClassGroups', 'skillClassBought']) {
+      final m = _data[f];
+      if (m is! Map) continue;
+      for (final k in m.keys.toList()) {
+        final c = skill(k.toString());
+        if (c != k && !m.containsKey(c)) m[c] = m.remove(k);
+      }
+    }
+    final bought = _data['skillClassBought'];
+    if (bought is Map) {
+      for (final k in bought.keys.toList()) {
+        final v = bought[k];
+        if (v is String) bought[k] = cls(v);
+      }
+    }
+    final skillList = _data['skillList'];
+    if (skillList is List) {
+      for (var i = 0; i < skillList.length; i++) {
+        final k = skillList[i];
+        if (k is String) skillList[i] = skill(k);
       }
     }
     // An ability is stored as "Key" or "Key (choice)" / with its choice
