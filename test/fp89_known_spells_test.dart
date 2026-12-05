@@ -46,6 +46,7 @@ void main() {
         '2\tCAST:4,2,1',
         'CLASS:Mage\tHD:4\tTYPE:Base.PC\tFACT:SpellType|Arcane\tMEMORIZE:YES\tKNOWNSPELLS:LEVEL=0',
         '1\tCAST:3,1',
+        'SUBCLASS:Evoker\tCOST:4\tCHOICE:SCHOOL|Evocation\tKNOWNSPELLSFROMSPECIALTY:1',
         'CLASS:Bard\tHD:6\tTYPE:Base.PC\tFACT:SpellType|Arcane\tMEMORIZE:NO',
         '1\tCAST:2\tKNOWN:4',
       ].join('\n'));
@@ -159,5 +160,19 @@ void main() {
     expect(tok('SPELLMEM.0.0.0.1.NAME'), 'Ray, Greater');
     expect(tok('SPELLMEM.0.0.0.1.OUTPUTNAME'), 'Ray, Greater');
     expect(tok('SPELLMEM.0.0.0.1.BASENAME'), 'Ray, Greater');
+  });
+
+  test('a specialist (a subclass with a CHOICE) gets "+" and its '
+      'KNOWNSPELLSFROMSPECIALTY on each level it casts; a plain Mage none', () {
+    final evoker = CharacterFacadeImpl({
+      'name': 'E',
+      'gameMode': 'FP89Mode',
+      'classLevels': [{'classKey': 'Mage'}],
+      'classSubClass': {'Mage': 'Evoker'},
+    })..restoreFromDataset(ds);
+    final mage = ds.classes.firstWhere((c) => c.getKeyName() == 'Mage');
+    expect(evoker.getSpecialtyOf(mage), 'Evocation');
+    expect([for (var l = 0; l < 3; l++) evoker.getCastString('Mage', l)], ['3+1', '1+1', '0']);
+    expect([for (var l = 0; l < 3; l++) character('Mage', 1).getCastString('Mage', l)], ['3', '1', '0']);
   });
 }

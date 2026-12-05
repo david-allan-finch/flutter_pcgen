@@ -23,6 +23,7 @@ import 'package:flutter_pcgen/src/core/spell/prepared_spells.dart' as prep;
 import 'package:flutter_pcgen/src/io/equip_sets.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
@@ -2552,13 +2553,53 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final slots = getSpellsPerDay(classKey);
     if (level < 0 || level >= slots.length || slots[level] <= 0) return '';
     final ds = _dataset;
-    if (ds is! DataSet || level == 0) return '';
+    if (ds is! DataSet) return '';
     final cls = ds.classes.where((c) => c.getKeyName() == classKey || c.getDisplayName() == classKey).firstOrNull;
-    if (cls == null || cls.getSpellType().trim().toUpperCase() != 'DIVINE') return '';
+    if (cls == null) return '';
+    // A class with a specialty: "+" and the specialty slots (Java: even 0).
+    if (getSpecialtyOf(cls) != null) return '+${_specialtyKnownForLevel(cls, level)}';
+    if (level == 0 || cls.getSpellType().trim().toUpperCase() != 'DIVINE') return '';
     for (final d in getSelectedDomainKeys()) {
       if (domainSourceClass(d)?.getKeyName() == cls.getKeyName()) return '+1';
     }
     return '';
+  }
+
+  /// FP-89: the specialty the character took in [cls] (Java's
+  /// AssociationKey.SPECIALTY): the PCG's `SPECIALTIES:[SPECIALTY:x]`, or
+  /// the chosen subclass's CHOICE (SubClassApplication: CHOICE:SCHOOL|x
+  /// gives x). Null when none.
+  String? getSpecialtyOf(PCClass cls) {
+    final saved = (_data['classSpecialty'] as Map?)?[cls.getKeyName()];
+    if (saved is String && saved.isNotEmpty) return saved;
+    final sub = getSubClassOf(cls);
+    if (sub == null) return null;
+    for (final c in sub.getSafeListFor(ListKey.getConstant<String>('CHOICE_LIST'))) {
+      final bar = c.indexOf('|');
+      final v = bar >= 0 ? c.substring(bar + 1) : c;
+      if (v.trim().isNotEmpty) return v.trim();
+    }
+    return null;
+  }
+
+  /// Java's SpellSupportForPCClass.getSpecialtyKnownForLevel, for the
+  /// class's subclass when it has one (Java asks the subclass): the
+  /// BONUS:SPECIALTYSPELLKNOWN bonuses (CLASS.x;LEVEL.n and TYPE.x;LEVEL.n)
+  /// plus the subclass's KNOWNSPELLSFROMSPECIALTY. The SPECIALTYKNOWN level
+  /// table (2 data files) and the domain spell count are not done.
+  int _specialtyKnownForLevel(PCClass cls, int level) {
+    final target = getSubClassOf(cls) ?? cls;
+    final key = target.getKeyName().toUpperCase();
+    var type = target.getSpellType().trim().toUpperCase();
+    if (type == 'NONE') type = '';
+    var total = 0;
+    for (final t in _bonusAcc.targetsOf('SPECIALTYSPELLKNOWN')) {
+      final n = t.replaceAll('=', '.').toUpperCase();
+      if (n == 'CLASS.$key;LEVEL.$level' || (type.isNotEmpty && n == 'TYPE.$type;LEVEL.$level')) {
+        total += _bonusAcc.totalInt('SPECIALTYSPELLKNOWN', t);
+      }
+    }
+    return total + target.getSafeInt(IntegerKey.knownSpellsFromSpecialty);
   }
 
   /// FP-89: Java's SPELLLISTCAST: the spells per day at [level] (0 when the

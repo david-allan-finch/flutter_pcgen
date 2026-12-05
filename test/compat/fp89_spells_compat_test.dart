@@ -58,7 +58,7 @@ Future<CharacterFacadeImpl> _open(String file, Directory tmp) async {
 }
 
 void main() {
-  late CharacterFacadeImpl cleElf;
+  late CharacterFacadeImpl cleElf, sWizSam, wizShar;
   late Directory tmp;
 
   setUpAll(() async {
@@ -69,6 +69,8 @@ void main() {
       await GameModeFileLoader().run();
       await CampaignFileLoader().run();
       cleElf = await _open('3e_CleElf.pcg', tmp);
+      sWizSam = await _open('3e_SWizSam.pcg', tmp);
+      wizShar = await _open('3e_WizShar.pcg', tmp);
     }, printed: printed, refused: refused);
     expect(refused, isEmpty, reason: 'the check touched a real user folder');
   });
@@ -113,5 +115,20 @@ void main() {
     expect(at(2), isEmpty);
     // Worked out, not stored: the PCG gets no known-spell lines from them.
     expect(PCGCharacterIO.write(cleElf), isNot(contains('BOOK:Known Spells')));
+  });
+
+  // Java's getBonusCastForLevelString for a specialist: "+" and
+  // getSpecialtyKnownForLevel (the Transmuter's KNOWNSPELLSFROMSPECIALTY:1).
+  // csheets/3e_SWizSam.xml: "3+1", "2+1", then "0"; a plain Wizard
+  // (3e_WizShar) has no "+".
+  test('3e_SWizSam: the specialist slot prints "3+1" and "2+1", as Java', () {
+    expect([for (var l = 0; l < 3; l++) sWizSam.getCastString('Wizard', l)], ['3+1', '2+1', '0']);
+    expect([for (var l = 0; l < 3; l++) wizShar.getCastString('Wizard', l)], ['3', '2', '0']);
+  });
+
+  test("3e_SWizSam: the class's SPECIALTIES is saved back as read", () {
+    expect(PCGCharacterIO.write(sWizSam),
+        contains('CLASSABILITIESLEVEL:Wizard=1|HITPOINTS:4|SPECIALTIES:[SPECIALTY:Transmutation]|SKILLSGAINED:'));
+    expect(PCGCharacterIO.write(wizShar), isNot(contains('SPECIALTIES')));
   });
 }

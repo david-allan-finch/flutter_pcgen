@@ -268,6 +268,9 @@ class PCGCharacterIO {
               b2.write('|PRESTAT:${sg.key}=${sg.value}');
             }
           }
+          // FP-89: the class's specialty, on its first level line (Java).
+          final spec = (data['classSpecialty'] as Map?)?[k];
+          if (n == 1 && spec is String && spec.isNotEmpty) b2.write('|SPECIALTIES:[SPECIALTY:$spec]');
           b2.write('|SKILLSGAINED:$skillsGained|SKILLSREMAINING:$skillsRemaining');
           buf.writeln(b2);
         }
@@ -1086,6 +1089,13 @@ class PCGCharacterIO {
       } else if (up.startsWith('SKILLSREMAINING:') || up.startsWith('SKILLPOINTSREMAINING:')) {
         final idx = p.indexOf(':');
         skillsRemaining = int.tryParse(p.substring(idx + 1).trim());
+      } else if (up.startsWith('SPECIALTIES:')) {
+        // FP-89: SPECIALTIES:[SPECIALTY:Transmutation] (Java's
+        // AssociationKey.SPECIALTY of the class).
+        final m = RegExp(r'SPECIALTY:([^\]|]+)', caseSensitive: false).firstMatch(p.substring(12));
+        if (m != null) {
+          ((data['classSpecialty'] ??= <String, String>{}) as Map)[className] = m.group(1)!.trim();
+        }
       } else if (up.startsWith('PRESTAT:') || up.startsWith('POSTSTAT:')) {
         // PRESTAT:STR=1 (Java PCLevelInfo stat mods: history only, the
         // STAT score has them). Each entry is kept as written, for the

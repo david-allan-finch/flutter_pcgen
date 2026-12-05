@@ -665,7 +665,11 @@ class PCClassLoader extends GenericLoader<PCClass> {
         }
         return true;
       case 'KNOWNSPELLSFROMSPECIALTY':
-        return true; // wizard specialty — ignore
+        // FP-89: a specialist's extra slot per spell level (the "+1" of
+        // SPELLLISTCAST), as Java's IntegerKey.KNOWN_SPELLS_FROM_SPECIALTY.
+        final n = int.tryParse(value.trim());
+        if (n != null) pcClass.putInt(IntegerKey.knownSpellsFromSpecialty, n);
+        return true;
       case 'VISIBLE':
         try { pcClass.putObject(CDOMObjectKey.getConstant<String>('VISIBLE'), value.trim().toUpperCase()); } catch (_) {}
         return true;
