@@ -87,6 +87,8 @@ Hermit\tCCSKILL:TYPE.Secret
 Riddler Born\tCSKILL:Ridd%
 Schooled\tABILITY:Special Ability|AUTOMATIC|Schooling
 Focused\tBONUS:SKILL|Listen|1|PREABILITY:1,CATEGORY=FEAT,Skill Focus (Sp%)
+Folk Sage\tBONUS:SKILLRANK|Folklore|1\tABILITY:Special Ability|AUTOMATIC|Schooling|PRESKILL:1,Folklore=1
+Crossbred\tBONUS:CCSKILL|Lore|2
 ''',
   'FILE_CLASS': '''
 CLASS:Bard\tHD:6\tTYPE:Base.PC\tSTARTSKILLPTS:6\tCSKILL:Listen|Tumble
@@ -158,6 +160,9 @@ void main() {
 
   setUpAll(() async {
     final gm = GameMode(_mode);
+    // FP-105: skills take armour check penalties only with the game mode's
+    // SYS_WTPSK rule, as Java; every d20 rules.lst has it on (5e lacks it).
+    gm.ruleDefaults['SYS_WTPSK'] = true;
     gm.addSkillMultiplierLevel('4');
     LevelLoader.parseLine(gm,
         'LEVEL:LEVEL\tMINXP:(LEVEL*LEVEL-LEVEL)*500\tCSKILLMAX:LEVEL+ClassSkillMax+3\tCCSKILLMAX:(LEVEL+CrossClassSkillMax+3)/2',
@@ -441,6 +446,21 @@ void main() {
     final c = load([feat('Outsider', 'Lore')]);
     expect(c.changeSkillRanks('Lore', 1), isNull);
     expect(c.getSkillRanks('Lore'), 1);
+  });
+
+  test("FP-115 ac-check: an exclusive skill made cross-class takes BONUS:CCSKILL (SkillModifier's cost rule)", () {
+    // Lore: EXCLUSIVE:YES. Crossbred: BONUS:CCSKILL|Lore|2.
+    const crossbred = 'TEMPLATESAPPLIED:[NAME:Crossbred]';
+    expect(load([crossbred]).getSkillBonus('Lore', 'Lore'), 0);
+    expect(load([crossbred, feat('Outsider', 'Lore')]).getSkillBonus('Lore', 'Lore'), 2);
+  });
+
+  test('FP-115 ac-check: PRESKILL in the grant walk reads the total rank (bonus ranks too)', () {
+    // Folk Sage: one bonus rank in Folklore, and grants Schooling (CSKILL:Riddles)
+    // with PRESKILL:1,Folklore=1. No rank is bought.
+    final c = load(['TEMPLATESAPPLIED:[NAME:Folk Sage]']);
+    expect(c.getSkillTotalRank(skill('Folklore')), 1);
+    expect(c.isClassSkill('Riddles'), isTrue);
   });
 
   test('FP-112 ac-check: the export lists an exclusive skill made cross-class, with its ranks', () {

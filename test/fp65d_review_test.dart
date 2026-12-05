@@ -50,6 +50,10 @@ void main() {
 
     file('FILE_STAT', _stats);
     file('FILE_RACE', 'Plainfolk\tSIZE:M\tMOVE:Walk,30\nSmallfolk\tSIZE:S\tMOVE:Walk,20');
+    // FP-105: the 3.5e size line (rsrd__size.lst), where the size's AC,
+    // attack and grapple come from; before, a table in the code.
+    file('FILE_SIZE', 'Medium\tABB:M\tISDEFAULTSIZE:Y\nSmall\tABB:S\n'
+        'S.MOD\tBONUS:COMBAT|AC|1|TYPE=Size\tBONUS:COMBAT|TOHIT|1|TYPE=SIZE\tBONUS:COMBAT|TOHIT.GRAPPLE|-5|TYPE=Size');
     final l = SourceFileLoader(_QuietDelegate(), [c], _mode);
     await l.run();
     ds = l.getDataSetFacade() as DataSet;
@@ -85,7 +89,7 @@ void main() {
     expect(t.pcstring('ATTACK.GRAPPLE.MISC'), '+0');
     expect(t.pcstring('ATTACK.MELEE.SIZE'), '+1');
     expect(PcgenTokenContext(make(10, mode: '35e'), ds).pcstring('ATTACK.GRAPPLE.TOTAL'), '+0', reason: 'Medium');
-    // Pathfinder's size lines have no TOHIT.GRAPPLE (it has CMB).
-    expect(PcgenTokenContext(make(10, race: 'Smallfolk'), ds).pcstring('ATTACK.GRAPPLE.TOTAL'), '+1');
+    // FP-105: the size line decides, not the game mode's name: Pathfinder's
+    // (no TOHIT.GRAPPLE) and Modern's are in test/size_lines_test.dart.
   });
 }
