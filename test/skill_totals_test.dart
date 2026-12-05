@@ -227,26 +227,38 @@ void main() {
     expect(back.getSkillPointsSpent(), 12);
   });
 
-  test('FP-109: SKILLPOOL moves with the ranks bought, as Java getSkillPool', () {
-    // Java lowers the class's pool when a rank is bought; the port wrote the
-    // pool as read (SKILLPOOL:0 beside SKILLSREMAINING:-1).
-    final c = PCGCharacterIO.read([
+  test('FP-109: SKILLPOOL is the pool read, moved with the ranks bought, as Java writes getSkillPool', () {
+    // Java writes PlayerCharacter.getSkillPool: the SKILLPOOL read, lowered
+    // when a rank is bought. (The sheet's SKILLPOINTS is another pool, the
+    // levels' points left.) Before, the pool as read, unmoved (SKILLPOOL:0
+    // beside SKILLSREMAINING:-1).
+    List<String> pools(CharacterFacadeImpl c) => [
+          for (final l in PCGCharacterIO.write(c).split(RegExp(r'\r?\n')))
+            if (l.startsWith('CLASS:')) RegExp(r'SKILLPOOL:(-?\d+)').firstMatch(l)!.group(1)!,
+        ];
+    CharacterFacadeImpl read(List<String> lines) =>
+        PCGCharacterIO.read(lines.join('\n'), dataset: ds)..restoreFromDataset(ds);
+    final c = read([
       for (final l in _pcg)
         l.startsWith('CLASS:') ? '$l|SKILLPOOL:${l.contains('Bard') ? 3 : 0}' : l,
-    ].join('\n'), dataset: ds)
-      ..restoreFromDataset(ds);
+    ]);
+    expect(pools(c), ['3', '0']); // as read, though the levels have 27 and 6
     c.setSkillRanks('Tumble', 1); // 1 class rank back: the last level's counter +1
-    final pools = [
-      for (final l in PCGCharacterIO.write(c).split(RegExp(r'\r?\n')))
-        if (l.startsWith('CLASS:')) l,
-    ];
-    expect(pools, ['CLASS:Bard|LEVEL:2|SKILLPOOL:3', 'CLASS:Rogue|LEVEL:1|SKILLPOOL:1']);
+    expect(pools(c), ['3', '1']);
     // A class read with no SKILLPOOL: its levels' points left.
-    final d = PCGCharacterIO.read(_pcg.join('\n'), dataset: ds)..restoreFromDataset(ds);
-    expect([
-      for (final l in PCGCharacterIO.write(d).split(RegExp(r'\r?\n')))
-        if (l.startsWith('CLASS:')) RegExp(r'SKILLPOOL:(-?\d+)').firstMatch(l)!.group(1),
-    ], ['27', '6']);
+    expect(pools(read(_pcg)), ['27', '6']);
+    // 35e_Bob's shape: SKILLPOOL 5 and 4, the levels have 5 and 0. Java's
+    // save writes 5 and 4 back (its sheet prints 5 unused).
+    final bob = read([
+      for (final l in _pcg)
+        if (l.startsWith('CLASS:Bard')) '$l|SKILLPOOL:5'
+        else if (l.startsWith('CLASS:Rogue')) '$l|SKILLPOOL:4'
+        else if (l.startsWith('CLASSABILITIESLEVEL:Bard=1')) l.replaceFirst(RegExp(r'SKILLSREMAINING:\d+'), 'SKILLSREMAINING:2')
+        else if (l.startsWith('CLASSABILITIESLEVEL:Bard=2')) l.replaceFirst(RegExp(r'SKILLSREMAINING:\d+'), 'SKILLSREMAINING:3')
+        else if (l.startsWith('CLASSABILITIESLEVEL:Rogue')) l.replaceFirst(RegExp(r'SKILLSREMAINING:\d+'), 'SKILLSREMAINING:0')
+        else l,
+    ]);
+    expect(pools(bob), ['5', '4']);
   });
 
   test('a level with no SKILLSGAINED: class points + INT mod, x SKILLMULTIPLIER at level 1', () {

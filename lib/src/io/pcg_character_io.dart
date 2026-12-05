@@ -239,6 +239,11 @@ class PCGCharacterIO {
         // levels' SKILLSREMAINING moved (before, it stayed as read, so a
         // save after buying ranks wrote SKILLPOOL:0 beside -1); a class the
         // port added: its levels' points remaining.
+        // Java has two pools: this one (PlayerCharacter.getSkillPool, the
+        // skillPoolFacet: the SKILLPOOL read, lowered by SkillRankControl
+        // when a rank is bought) is what PCGVer2Creator writes; the sheet's
+        // SKILLPOINTS uses PCClass.getSkillPool(pc), the levels' points left.
+        // 35e_Bob: SKILLPOOL 4 written back, 5 on the sheet.
         var moved = 0, remaining = 0;
         for (var i = 0; i < levelClass.length; i++) {
           if (levelClass[i] != entry.key) continue;
