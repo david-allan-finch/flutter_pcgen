@@ -1140,6 +1140,39 @@ class PcgenTokenContext extends FtlContext {
     return _weaponCache = result;
   }
 
+  /// FP-87: the character's to-hit bonuses for a weapon of [types], as
+  /// Java's WeaponToken.getToHit: COMBAT|TOHIT (and TOHIT|TOHIT), then for
+  /// each of the weapon's types COMBAT|TOHIT.<type> and TOHIT|TYPE.<type>
+  /// (a melee line leaves out Thrown and Ranged, a ranged one Melee;
+  /// Finesseable is not a type here), and COMBAT|TOHIT.Finesseable for a
+  /// melee weapon that is finesseable (TYPE Finesseable, or wielded Light:
+  /// Weapon Finesse). Plus WEAPON|TOHIT, as the port's melee and ranged
+  /// totals have it. Before, only TOHIT.Melee or TOHIT.Ranged counted.
+  int _weaponTypeTohit(List<String> types, {required bool ranged, required bool finesse}) {
+    var b = _pc.getBonusTo('COMBAT', 'TOHIT') + _pc.getBonusTo('TOHIT', 'TOHIT') + _pc.getBonusTo('WEAPON', 'TOHIT');
+    for (final t in {for (final t in types) t.toUpperCase()}) {
+      if (t == 'FINESSEABLE') continue;
+      if (ranged && t == 'MELEE') continue;
+      if (!ranged && (t == 'THROWN' || t == 'RANGED')) continue;
+      b += _pc.getBonusTo('COMBAT', 'TOHIT.$t') + _pc.getBonusTo('TOHIT', 'TYPE.$t');
+    }
+    if (!ranged && finesse) b += _pc.getBonusTo('COMBAT', 'TOHIT.FINESSEABLE');
+    return b;
+  }
+
+  /// FP-87: Java's WEAPONH, the unarmed strike WeaponhToken makes (types
+  /// Weapon, Melee, Simple, Unarmed, Subdual, Standard, Monk, Bludgeoning;
+  /// Light, so finesseable; proficiency Unarmed Strike; crit 20/x2): its
+  /// attacks are the BAB cycle plus [_weaponTypeTohit] and the Unarmed
+  /// Strike proficiency's bonuses. The port showed the first weapon's.
+  /// Its damage (UDAM) is not worked out here.
+  String _unarmedHit() {
+    const types = ['Weapon', 'Melee', 'Simple', 'Unarmed', 'Subdual', 'Standard', 'Monk', 'Bludgeoning'];
+    final bonus = _weaponTypeTohit(types, ranged: false, finesse: true) +
+        _pc.getWeaponTypeTohitBonus('Unarmed Strike');
+    return [for (final a in _pc.attackCycle()) _signed(a + bonus)].join('/');
+  }
+
   Map<String, dynamic> _weaponStats(Map item, String slot) {
     final name = item['name'] as String? ?? '';
 
@@ -1154,6 +1187,7 @@ class PcgenTokenContext extends FtlContext {
     // WEAPONPROF=<prof> TOHIT and DAMAGE bonuses (Weapon Focus and
     // Specialization); the item's key when it names none.
     var profKey = '';
+    var wield = '';
     try {
       final dataset = _dataset;
       if (dataset != null) {
@@ -1173,6 +1207,7 @@ class PcgenTokenContext extends FtlContext {
                 ?.cast<String>() ?? [];
             if (typeList.any((t) => t.toUpperCase() == 'RANGED')) isRanged = true;
             profKey = ((eq as dynamic).getString(StringKey.targetArea) as String?) ?? '';
+            wield = ((eq as dynamic).getString(StringKey.nameText) as String?) ?? ''; // WIELD:
             if (profKey.isEmpty) profKey = dsKey;
             break;
           }
@@ -1187,7 +1222,8 @@ class PcgenTokenContext extends FtlContext {
     // Equipment.bonusTo), which no other line gets. The facade keeps it by the
     // gear key the slot holds.
     final ownKey = ((_data('equippedSlots') as Map?)?[slot] ?? item['key'] ?? '').toString();
-    final tohitBonus = (isRanged ? _pc.getTohitBonusRanged() : _pc.getTohitBonusMelee()) +
+    final tohitBonus = _weaponTypeTohit(typeList.isEmpty ? [isRanged ? 'Ranged' : 'Melee'] : typeList,
+            ranged: isRanged, finesse: typeList.any((t) => t.toLowerCase() == 'finesseable') || wield.toLowerCase() == 'light') +
         _pc.getItemWeaponBonus(ownKey, 'TOHIT') +
         (profKey.isEmpty ? 0 : _pc.getWeaponTypeTohitBonus(profKey)); // FP-87: Java WEAPONPROF=<prof>|TOHIT
     final tohit = bab + tohitBonus; // FP-65 D1: STR / DEX are the stat lines' TOHIT bonuses
@@ -2948,13 +2984,21 @@ class PcgenTokenContext extends FtlContext {
 
   String _weaponH(List<String> parts) {
     final field = parts.length > 1 ? parts[1].toUpperCase() : 'NAME';
+    // FP-87: the unarmed strike's own values, as Java's WeaponhToken.
+    switch (field) {
+      case 'NAME':      return 'Unarmed Strike';
+      case 'TOTALHIT':
+      case 'BASEHIT':   return _unarmedHit();
+      case 'CRIT':      return '20';
+      case 'MULT':      return '2';
+      case 'HAND':      return 'Primary';
+      case 'ISRANGED':  return '0';
+      case 'CATEGORY':  return 'Melee';
+    }
     final weapons = _equippedWeapons();
     if (weapons.isEmpty) return '';
     final w = weapons.first;
     switch (field) {
-      case 'NAME':      return w['name'] as String? ?? '';
-      case 'TOTALHIT':
-      case 'BASEHIT':   return w['tohit'] as String? ?? '';
       case 'BASICDAMAGE':
       case 'DAMAGE':    return w['damage'] as String? ?? '';
       case 'CRIT':      return w['crit'] as String? ?? '';

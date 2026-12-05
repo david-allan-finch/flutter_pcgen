@@ -9,6 +9,14 @@
 //   to-hit bonuses (Java WeaponToken.getToHit); the port counted a weapon's
 //   down from its total while above 0. The sheet's BAB box and the text
 //   export's BAB are the BAB's own cycle (ATTACK.MELEE).
+// - Step 4: a weapon's to-hit takes each of its types' COMBAT|TOHIT.<type>
+//   and, finesseable, TOHIT.Finesseable (Weapon Finesse), as Java's
+//   getToHit; WEAPONH is Java's unarmed strike (it was the first weapon:
+//   pf_Paladin's unarmed +10/+5 showed the Flail's +12/+7).
+// - Step 4: a chosen ability's BONUS:SKILLRANK|LIST|1 counts for each
+//   skill its choices name (Pathfinder's favored class "Bonus Skill Point";
+//   LIST was not expanded for SKILLRANK), so pf_Cleric's and pf_Rogue's
+//   Knowledge skills bought that way have their rank and are listed again.
 //
 // Opened from temp copies, nothing saved.
 // Run:  flutter test --tags compat --run-skipped test/compat/fp87_combat_compat_test.dart
@@ -17,7 +25,6 @@ library;
 
 import 'dart:io';
 
-import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/globals.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
@@ -27,41 +34,36 @@ import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
 import 'package:flutter_pcgen/src/persistence/campaign_file_loader.dart';
 import 'package:flutter_pcgen/src/persistence/game_mode_file_loader.dart';
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
+import 'package:flutter_pcgen/src/io/migration/migration_utils.dart';
+import 'package:flutter_pcgen/src/system/campaign_match.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'package:flutter_pcgen/src/io/freemarker/character_export_action.dart';
 
 import 'compat_support.dart';
 
-Campaign? _campaign(String name) {
-  final k = Globals.getCampaignKeyed(name);
-  if (k != null) return k;
-  final lower = name.toLowerCase();
-  for (final c in Globals.getCampaignList()) {
-    if (c.getDisplayName().toLowerCase() == lower || c.getKeyName().toLowerCase() == lower) return c;
-  }
-  return null;
-}
-
+// The character's sources as the roundtrip harness finds them (by KEY,
+// after the game mode's migration rules; missing ones left out).
 Future<CharacterFacadeImpl> _open(String file, Directory tmp) async {
   final text = File('${pcgenJavaDir()}/code/testsuite/PCGfiles/$file').readAsStringSync();
-  var gameMode = '';
-  final camps = <Campaign>[];
+  var gameMode = '', version = '';
+  final names = <String>[];
   for (final l in text.split(RegExp(r'\r\n?|\n'))) {
     if (l.startsWith('GAMEMODE:')) gameMode = l.substring(9).trim();
-    if (l.startsWith('CAMPAIGN:')) {
-      for (final n in l.trim().substring(9).split('|CAMPAIGN:')) {
-        camps.add(_campaign(n.trim())!);
-      }
-    }
+    if (l.startsWith('VERSION:')) version = l.substring(8).trim();
+    if (l.startsWith('CAMPAIGN:')) names.addAll(l.trim().substring(9).split('|CAMPAIGN:').map((s) => s.trim()));
   }
-  final loader = SourceFileLoader(NullDelegate(), camps, gameMode);
+  final match = matchFileCampaigns(names, gameMode, Globals.getCampaignList(),
+      pcgVersion: MigrationUtils.convertVersionToNumber(version));
+  final loader = SourceFileLoader(NullDelegate(), match.found, gameMode);
   await loader.run();
-  registerLoadedSources(gameMode, loader.getDataSetFacade()!, camps.map((c) => c.getDisplayName()));
+  registerLoadedSources(gameMode, loader.getDataSetFacade()!, match.found.map((c) => c.getDisplayName()));
   final f = File('${tmp.path}/$file')..writeAsStringSync(text);
   return (await CharacterFileIO.load(f.path, dataset: datasetRegistry[gameMode.toLowerCase()]))!;
 }
 
 void main() {
-  late CharacterFacadeImpl quasvin, cleElf, bob;
+  late CharacterFacadeImpl quasvin, cleElf, bob, paladin, rogue, cleric;
   late Directory tmp;
 
   setUpAll(() async {
@@ -74,6 +76,9 @@ void main() {
       quasvin = await _open('35e_Quasvin.pcg', tmp);
       cleElf = await _open('3e_CleElf.pcg', tmp);
       bob = await _open('35e_Bob.pcg', tmp);
+      paladin = await _open('pf_Paladin.pcg', tmp);
+      rogue = await _open('pf_Rogue.pcg', tmp);
+      cleric = await _open('pf_Cleric.pcg', tmp);
     }, printed: printed, refused: refused);
     expect(refused, isEmpty, reason: 'the check touched a real user folder');
   });
@@ -123,5 +128,26 @@ void main() {
     expect(quasvin.getAttackString('MELEE'), '+2');
     expect(CharacterTextExport.export(quasvin), contains('BAB:        +2\n'));
     expect(CharacterTextExport.export(bob), contains('BAB:        +12/+7/+2\n'));
+  });
+
+  test("step 4: WEAPONH is the unarmed strike, with Weapon Finesse, as Java's sheets", () {
+    // csheets/pf_Paladin.xml and pf_Rogue.xml, <unarmed><total>.
+    expect(tok(paladin, 'WEAPONH.TOTALHIT'), '+10/+5');
+    expect(tok(rogue, 'WEAPONH.TOTALHIT'), '+16/+11', reason: 'melee +11/+6 plus Finesseable');
+    expect(tok(paladin, 'WEAPON.0.TOTALHIT'), '+12/+7', reason: 'the Flail, Weapon Focus counted');
+    expect([tok(paladin, 'ATTACK.MELEE.TOTAL'), tok(paladin, 'ATTACK.GRAPPLE.TOTAL')], ['+10/+5', '+6/+1']);
+  });
+
+  test("step 4: the favored class Bonus Skill Point's SKILLRANK|LIST counts per skill chosen, as Java", () {
+    // csheets/pf_Cleric.xml and pf_Rogue.xml: each listed with ranks 1.0;
+    // the PCGs have no ranks bought in them.
+    double rank(CharacterFacadeImpl c, String s) => c.skillInfo('TOTALRANK', s, mustHave: false);
+    expect([rank(cleric, 'Knowledge (Planes)'), rank(cleric, 'Knowledge (Religion)')], [1, 1]);
+    expect([rank(rogue, 'Knowledge (Dungeoneering)'), rank(rogue, 'Knowledge (Engineering)')], [1, 1]);
+    expect([rank(rogue, 'Knowledge (Local)'), rank(rogue, 'Sense Motive')], [4, 3], reason: '3 and 2 bought, +1 each');
+    final sheet = CharacterExportAction(cleric, dataset: cleric.dataSet)
+        .executeFromTemplate('${pcgenJavaDir()}/code/testsuite/base-xml.ftl');
+    expect(sheet, contains('<name>Knowledge (Planes)</name>'));
+    expect(sheet, contains('<name>Knowledge (Religion)</name>'));
   });
 }

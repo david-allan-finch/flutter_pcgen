@@ -1116,47 +1116,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// [weaponType] should be a TYPE string from the weapon (e.g. 'Longbow', 'Shortbow').
   int getWeaponTypeTohitBonus(String weaponType) {
     final cat = 'WEAPONPROF=${weaponType.toUpperCase()}';
-    return _bonusAcc.totalInt(cat, 'TOHIT') + _weaponProfListBonus(weaponType, 'TOHIT');
+    return _bonusAcc.totalInt(cat, 'TOHIT');
   }
 
   /// Weapon-type-specific damage bonus (e.g. Bracers of Archery give +1 damage to Longbow).
   int getWeaponTypeDamageBonus(String weaponType) {
     final cat = 'WEAPONPROF=${weaponType.toUpperCase()}';
-    return _bonusAcc.totalInt(cat, 'DAMAGE') + _weaponProfListBonus(weaponType, 'DAMAGE');
-  }
-
-  /// FP-87: a chosen ability's `BONUS:WEAPONPROF=%LIST|<target>|n` (Weapon
-  /// Focus, Weapon Specialization) for the weapon proficiency [prof], once
-  /// per time its choices (APPLIEDTO) name it, as Java expands %LIST with
-  /// the ability's associations. The bonus engine keeps the category as
-  /// written, so none counted (Bob's Uber Sword +15 against Java +16).
-  int _weaponProfListBonus(String prof, String target) {
-    final dataset = _dataset;
-    if (dataset is! DataSet) return 0;
-    final want = prof.trim().toLowerCase();
-    final choices = _data['abilityChoices'] as Map? ?? const {};
-    final selected = _data['selectedAbilities'] as Map? ?? const {};
-    var total = 0;
-    try {
-      for (final e in selected.entries) {
-        if (e.value is! List) continue;
-        for (final storedKey in (e.value as List).whereType<String>()) {
-          final choice = choices[storedKey] as String?;
-          if (choice == null) continue;
-          final times = choice.split(',').where((c) => c.trim().toLowerCase() == want).length;
-          if (times == 0) continue;
-          final ab = dataset.findSelectedAbility(e.key as String, storedKey);
-          if (ab == null) continue;
-          for (final b in ab.getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'))) {
-            final cat = b.category.toUpperCase();
-            if (cat != 'WEAPONPROF=%LIST' && cat != 'WEAPONPROF=LIST') continue;
-            if (!b.targets.any((t) => t.toUpperCase() == target)) continue;
-            total += times * b.evaluate(_buildFormulaCtx()).truncate();
-          }
-        }
-      }
-    } catch (_) {}
-    return total;
+    return _bonusAcc.totalInt(cat, 'DAMAGE');
   }
 
   // ---- Skills -------------------------------------------------------------
