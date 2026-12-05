@@ -214,9 +214,17 @@ void main() {
     test('a MOVEADD that turns itself off (!PREMOVE on the speed it gives) ends: the repeats are capped',
         () {
       // 30 -> 40 (applies at 30) -> 30 (not at 40) -> 40 ... Without the
-      // cap the rebuild would never end.
-      expect([30, 40], contains(oneRebuild(['Restless']).getMovementValues()['Walk']));
-    }, timeout: const Timeout(Duration(seconds: 30)));
+      // cap the rebuild would never end: the pass limit makes that a
+      // failure, not a hang.
+      CharacterFacadeImpl.passLimitForTest = 50;
+      try {
+        final c = oneRebuild(['Restless']);
+        expect(c.repeatPasses, 3);
+        expect([30, 40], contains(c.getMovementValues()['Walk']));
+      } finally {
+        CharacterFacadeImpl.passLimitForTest = null;
+      }
+    });
   });
 
   group('review F1: BONUS:VAR PREs judged only where the context knows them', () {

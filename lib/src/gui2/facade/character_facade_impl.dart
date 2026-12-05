@@ -4840,6 +4840,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // [maxGrantRounds] rounds (Java logs from round 29 and stops after 31).
     // Before (FP-79), at most 4 passes, with grants judged on a list of
     // PRE kinds.
+    _passesThisRebuild = 0;
+    repeatPasses = 0;
     var granted = walkGrantedAbilities(dataset);
     var round = 1;
     for (;; round++) {
@@ -4871,6 +4873,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           setEquals(_bonusAcc.targetsOf('SKILLRANK'), _skillRankTargetsUsed)) {
         break;
       }
+      repeatPasses++;
       if (movesChanged) {
         // Review R2: cleared in a finally, so a throw in the walk leaves no
         // stale speeds for later walks.
@@ -4929,6 +4932,19 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// The rounds the last [_rebuildBonusPasses] took (FP-65 D2), for tests.
   int grantRounds = 0;
 
+  /// FP-115 ac-check: the passes the last [_rebuildBonusPasses] ran again
+  /// after the grants settled (speeds, load, skill terms), for tests: at
+  /// most 3.
+  int repeatPasses = 0;
+
+  /// FP-115 ac-check, for tests: when set, a rebuild that runs more bonus
+  /// passes than this throws, so a loop that would not end fails a test
+  /// instead of hanging the suite.
+  @visibleForTesting
+  static int? passLimitForTest;
+
+  int _passesThisRebuild = 0;
+
   static bool _sameAbilities(List<Ability> a, List<Ability> b) {
     final sa = Set<Ability>.identity()..addAll(a);
     final sb = Set<Ability>.identity()..addAll(b);
@@ -4949,6 +4965,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // var("MOVE[Walk]") in this pass (they depend on the bonuses: MOVEADD).
     _movesForPass = getMovementValues();
     _passGen++;
+    final limit = passLimitForTest;
+    if (limit != null && ++_passesThisRebuild > limit) {
+      throw StateError('more than $limit bonus passes in one rebuild');
+    }
     _skillTermsUsed.clear();
 
     // Build abbreviation→keyName map from dataset stats (e.g. 'STR'→'Strength').
