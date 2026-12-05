@@ -1420,17 +1420,15 @@ class PcgenTokenContext extends FtlContext {
     int totalBonus;
     int statMod;
     switch (type) {
+      // FP-87 W1: Java AttackInfo.getTotalToken: TOHIT|TOHIT, TOHIT|TYPE.<type>,
+      // COMBAT|TOHIT and COMBAT|TOHIT.<type>; no WEAPON|TOHIT, which only
+      // weapon lines take. STAT is the stat lines' share of both.
       case 'MELEE':
-        totalBonus = _pc.getTohitBonusMelee();
-        statMod = _pc.getStatBonusTo('COMBAT', 'TOHIT.MELEE');
-        break;
       case 'RANGED':
-        totalBonus = _pc.getTohitBonusRanged();
-        statMod = _pc.getStatBonusTo('COMBAT', 'TOHIT.RANGED');
-        break;
       case 'GRAPPLE':
-        totalBonus = _pc.getBonusTo('COMBAT', 'TOHIT') + _pc.getBonusTo('COMBAT', 'TOHIT.GRAPPLE');
-        statMod = _pc.getStatBonusTo('COMBAT', 'TOHIT.GRAPPLE');
+      case 'UNARMED':
+        totalBonus = _pc.attackTotalBonus(type);
+        statMod = _pc.getStatBonusTo('COMBAT', 'TOHIT.$type') + _pc.getStatBonusTo('TOHIT', 'TYPE.$type');
         break;
       case 'TOUCH':
         // Touch attacks use BAB + DEX mod, ignoring armor

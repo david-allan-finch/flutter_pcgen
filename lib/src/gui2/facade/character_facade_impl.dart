@@ -1093,6 +1093,15 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       _bonusAcc.totalInt('COMBAT', 'TOHIT.MELEE') +
       _bonusAcc.totalInt('WEAPON', 'TOHIT');
 
+  /// FP-87 W1: the attack total's bonus for [type] (MELEE, RANGED, UNARMED,
+  /// GRAPPLE), as Java's AttackInfo.getTotalToken: TOHIT|TOHIT, TOHIT|TYPE.<type>,
+  /// COMBAT|TOHIT and COMBAT|TOHIT.<type>. The weapon lines have their own.
+  int attackTotalBonus(String type) {
+    final t = type.toUpperCase();
+    return _bonusAcc.totalInt('TOHIT', 'TOHIT') + _bonusAcc.totalInt('TOHIT', 'TYPE.$t') +
+        _bonusAcc.totalInt('COMBAT', 'TOHIT') + _bonusAcc.totalInt('COMBAT', 'TOHIT.$t');
+  }
+
   /// Ranged-specific to-hit. Includes WEAPON|TOHIT for enchanted ranged weapons.
   int getTohitBonusRanged() =>
       _bonusAcc.totalInt('COMBAT', 'TOHIT') +
@@ -4232,17 +4241,17 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final bab = getBABAsInt();
     final int first;
     switch (type.toUpperCase()) {
+      // FP-87 W1: Java AttackInfo.getTotalToken ([attackTotalBonus]); the
+      // stat is the stat lines' bonus in it (FP-65 D1). Before, melee and
+      // ranged took WEAPON|TOHIT too, which Java gives weapon lines only.
       case 'MELEE':
-        first = bab + getTohitBonusMelee(); // STR: the Strength line (FP-65 D1)
+      case 'GRAPPLE':
+      case 'UNARMED':
+        first = bab + attackTotalBonus(type.toUpperCase());
         break;
       case 'RANGED':
       case 'RANGEDTOUCH':
-        first = bab + getTohitBonusRanged(); // DEX: the Dexterity line
-        break;
-      case 'GRAPPLE':
-        // Java AttackInfo.getTotalToken: COMBAT|TOHIT (size among them) and
-        // COMBAT|TOHIT.GRAPPLE (FP-65 D1; the port added STR).
-        first = bab + _bonusAcc.totalInt('COMBAT', 'TOHIT') + _bonusAcc.totalInt('COMBAT', 'TOHIT.GRAPPLE');
+        first = bab + attackTotalBonus('RANGED');
         break;
       case 'TOUCH':
         first = bab + _statModByAbb('DEX');
@@ -4251,7 +4260,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         return null;
     }
     final add = total ? first - bab : 0;
-    return attackCycle(type: type.toUpperCase() == 'GRAPPLE' ? 'GRAPPLE' : (type.toUpperCase().startsWith('RANGED') ? 'RANGED' : 'MELEE'))
+    final t = type.toUpperCase();
+    return attackCycle(type: t == 'GRAPPLE' || t == 'UNARMED' ? t : (t.startsWith('RANGED') ? 'RANGED' : 'MELEE'))
         .map((v) => v + add).map((v) => v >= 0 ? '+$v' : '$v').join('/');
   }
 

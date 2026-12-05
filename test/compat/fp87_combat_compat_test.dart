@@ -179,4 +179,21 @@ void main() {
     expect(tok(bob, 'MAXDEX'), '', reason: 'no cap: Java prints nothing (the port had +99)');
     expect(rogue.getAC(), int.parse(tok(rogue, 'AC.Total')));
   });
+
+  test('part 2 W1: ATTACK.<type>.TOTAL is COMBAT and TOHIT only, as the csheets', () {
+    String javaTotal(String sheet, String block) {
+      final x = File('${pcgenJavaDir()}/code/testsuite/csheets/$sheet.xml').readAsStringSync();
+      final b = RegExp('<attack>.*?<' + block + r'>\s*<total>([^<]*)</total>', dotAll: true).firstMatch(x)!;
+      return b.group(1)!;
+    }
+    final chars = {
+      '35e_Quasvin': quasvin, '3e_CleElf': cleElf, '35e_Bob': bob, 'pf_Paladin': paladin,
+      'pf_Rogue': rogue, 'pf_Cleric': cleric, '3e_MonKee': monKee,
+    };
+    for (final e in chars.entries) {
+      for (final t in ['melee', 'ranged', 'grapple']) {
+        expect(tok(e.value, 'ATTACK.${t.toUpperCase()}.TOTAL'), javaTotal(e.key, t), reason: '${e.key} $t');
+      }
+    }
+  });
 }
