@@ -7588,18 +7588,82 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     yield* masterCompanionMods(ds);
   }
 
+  /// FP-134: Java CompanionSupportFacadeImpl.initCompData's
+  /// maxCompanionsMap: each companion list (the lists of the data's
+  /// companion mods in data order, then those of the character's FOLLOWERS
+  /// tokens) with [getMaxFollowers]; a list whose
+  /// limit is 0 is left out. -1 is no limit.
+  Map<String, int> getMaxCompanionsMap() {
+    final ds = _dataset;
+    if (ds is! DataSet) return const {};
+    final out = <String, int>{};
+    void list(String n) {
+      if (n.isEmpty || out.keys.any((k) => k.toLowerCase() == n.toLowerCase())) return;
+      out[n] = getMaxFollowers(n);
+    }
+
+    for (final mod in ds.companionMods) {
+      list(mod.getCompanionList() ?? '');
+    }
+    // Lists named only by a FOLLOWERS token (Java constructs them from the
+    // reference); those on other objects have no limit here (0, left out).
+    final key = ListKey.getConstant<FollowerLimit>('FOLLOWERS');
+    for (final o in _followerLimitSources(ds)) {
+      if (o is! CDOMObject) continue;
+      for (final fl in o.getSafeListFor(key)) {
+        list(fl.getCompanionList().get().getKeyName());
+      }
+    }
+    out.removeWhere((_, v) => v == 0);
+    return out;
+  }
+
+  /// FP-134: the character's followers of companion list [type] (its
+  /// FOLLOWER lines and the companions added), case ignored.
+  int companionCount(String type) => (_data['companions'] as List? ?? const [])
+      .where((c) => c is Map && (c['type'] as String? ?? '').toLowerCase() == type.toLowerCase())
+      .length;
+
+  int? _maxCompanions(String type) {
+    for (final e in getMaxCompanionsMap().entries) {
+      if (e.key.toLowerCase() == type.toLowerCase()) return e.value;
+    }
+    return null;
+  }
+
+  /// FP-134: Java CompanionInfoTab's CompanionTypeNode: a companion of
+  /// [type] can be added while the count is below the limit, or always with
+  /// no limit (-1); not for a list the character has no limit for.
+  bool canAddCompanion(String type) {
+    final max = _maxCompanions(type);
+    if (max == null) return false;
+    return max < 0 || companionCount(type) < max;
+  }
+
+  /// FP-134: Java's "Type (count/max)", max "*" when there is no limit.
+  String companionTypeLabel(String type) {
+    final max = _maxCompanions(type) ?? 0;
+    return '$type (${companionCount(type)}/${max == -1 ? '*' : max})';
+  }
+
   /// FP-63 N5: Java's FollowerLimitFacet.getMaxFollowers: the highest
   /// FOLLOWERS formula for the companion list [listName] on the objects the
   /// character has (race, templates, classes and their levels, abilities),
   /// plus `BONUS:FOLLOWERS|<list>`. 0 when nothing gives one.
-  int getMaxFollowers(String listName) {
-    final ds = _dataset;
-    if (ds is! DataSet) return 0;
-    final key = ListKey.getConstant<FollowerLimit>('FOLLOWERS');
+  /// The objects whose FOLLOWERS count (Java FollowerLimitFacet's sources).
+  Set<Object> _followerLimitSources(DataSet ds) {
     final objects = <Object>{..._grantRoots(ds), ...getShownGrantedAbilities()};
     for (final e in _saClassLevels(ds).entries) {
       objects.addAll(e.key.levelsUpTo(e.value));
     }
+    return objects;
+  }
+
+  int getMaxFollowers(String listName) {
+    final ds = _dataset;
+    if (ds is! DataSet) return 0;
+    final key = ListKey.getConstant<FollowerLimit>('FOLLOWERS');
+    final objects = _followerLimitSources(ds);
     var max = -1; // Java FollowerLimitFacet: -1 when no limit applies
     for (final o in objects) {
       if (o is! CDOMObject) continue;

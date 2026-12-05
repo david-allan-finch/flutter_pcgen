@@ -13,6 +13,7 @@ import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/character_saver.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
+import 'package:flutter_pcgen/src/system/character_manager.dart';
 
 class CharacterFileIO {
   /// Tests set this to a temp folder, so no test lists or writes the real
@@ -149,8 +150,17 @@ class CharacterFileIO {
   /// the file's game mode (FP-47). Without one, the character is opened
   /// with none, not with another's; the shown data set is used only when a
   /// caller asks with [fallbackToShown] (review N3).
+  ///
+  /// FP-134: the characters already open ([openCharacters], by default the
+  /// app's, Java's Globals.getPCList) are passed to the reader, so a
+  /// companion opened after its master gets the master's companion mods
+  /// (Java getMasterPC). A master opened after its companion changes
+  /// nothing on the companion, as Java: the master's
+  /// CompanionSupportFacadeImpl makes stubs for its followers and links only
+  /// characters opened later (elementAdded -> linkCompanion), and
+  /// refreshCompanionData skips stubs.
   static Future<CharacterFacadeImpl?> load(String path,
-      {DataSet? dataset, bool fallbackToShown = false}) async {
+      {DataSet? dataset, bool fallbackToShown = false, List<CharacterFacadeImpl>? openCharacters}) async {
     try {
       final file = File(path);
       if (!file.existsSync()) return null;
@@ -162,7 +172,11 @@ class CharacterFileIO {
         // Native PCGen PCG v2 format
         // FP-63: the path and the characters folder, to find followers' files.
         character = PCGCharacterIO.read(content,
-            dataset: dataset, path: path, pcgDir: (await _getCharDir()).path);
+            dataset: dataset,
+            path: path,
+            pcgDir: (await _getCharDir()).path,
+            openCharacters: openCharacters ??
+                [for (final c in CharacterManager.getCharacters().getContents()) if (c is CharacterFacadeImpl) c]);
       } else {
         // Legacy JSON format (older saves from this app)
         try {

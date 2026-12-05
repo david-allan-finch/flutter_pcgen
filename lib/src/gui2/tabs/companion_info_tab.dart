@@ -2,6 +2,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 
 /// Tab panel for managing character companions (animal companion, familiar, etc.).
 class CompanionInfoTab extends StatefulWidget {
@@ -34,13 +35,22 @@ class CompanionInfoTabState extends State<CompanionInfoTab> {
                   ElevatedButton.icon(
                     icon: const Icon(Icons.add, size: 16),
                     label: const Text('Add'),
-                    onPressed: character == null
+                    // FP-134: only while a companion list has room (Java's
+                    // CompanionInfoTab add column).
+                    onPressed: _addableTypes(character).isEmpty
                         ? null
                         : () => _showAddCompanionDialog(context, character),
                   ),
                 ],
               ),
             ),
+            // FP-134: each list the character can have companions in, as
+            // Java's "Type (count/max)".
+            for (final label in _typeLabels(character))
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                child: Align(alignment: Alignment.centerLeft, child: Text(label)),
+              ),
             const Divider(height: 1),
             Expanded(
               child: companions.isEmpty
@@ -92,6 +102,16 @@ class CompanionInfoTabState extends State<CompanionInfoTab> {
     );
   }
 
+  List<String> _addableTypes(dynamic character) {
+    if (character is! CharacterFacadeImpl) return const [];
+    return [for (final t in character.getMaxCompanionsMap().keys) if (character.canAddCompanion(t)) t];
+  }
+
+  List<String> _typeLabels(dynamic character) {
+    if (character is! CharacterFacadeImpl) return const [];
+    return [for (final t in character.getMaxCompanionsMap().keys) character.companionTypeLabel(t)];
+  }
+
   List<Map<String, dynamic>> _getCompanions(dynamic character) {
     if (character == null) return [];
     try {
@@ -116,8 +136,10 @@ class CompanionInfoTabState extends State<CompanionInfoTab> {
 
   void _showAddCompanionDialog(BuildContext context, dynamic character) {
     final nameController = TextEditingController();
-    String type = 'Animal Companion';
-    final types = ['Animal Companion', 'Familiar', 'Mount', 'Special Mount', 'Other'];
+    // FP-134: the lists with room, from the data (before: a fixed list).
+    final types = _addableTypes(character);
+    if (types.isEmpty) return;
+    String type = types.first;
 
     showDialog(
       context: context,

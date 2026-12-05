@@ -16,7 +16,9 @@ import 'package:flutter_pcgen/src/core/pc_stat.dart';
 import 'package:flutter_pcgen/src/core/skill.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/io/character_file_io.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
+import 'package:flutter_pcgen/src/system/character_manager.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -105,6 +107,28 @@ void main() {
     final pet = read(companion(), open: [m]);
     expect(pet.masterCharacter, same(m));
     expect([bonus(pet, 'Listen'), bonus(pet, 'Spot'), bonus(pet, 'Hide')], [2, 4, 0]);
+  });
+
+  group('FP-134: through CharacterFileIO.load, as the app opens files', () {
+    test("the app's open characters are passed (Java Globals.getPCList)", () async {
+      final m = druid(3);
+      CharacterManager.getCharacters().addElement(m);
+      try {
+        final pet = await CharacterFileIO.load(companion(), dataset: ds);
+        expect(pet!.masterCharacter, same(m));
+        expect(bonus(pet, 'Spot'), 4);
+      } finally {
+        CharacterManager.getCharacters().removeElement(m);
+      }
+    });
+
+    test('an explicit list; none open: no master (a master opened later changes nothing, as Java)', () async {
+      final m = druid(3);
+      expect(bonus((await CharacterFileIO.load(companion(), dataset: ds, openCharacters: [m]))!, 'Spot'), 4);
+      final alone = await CharacterFileIO.load(companion(), dataset: ds);
+      expect(alone!.masterCharacter, isNull);
+      expect(bonus(alone, 'Spot'), 0);
+    });
   });
 
   test('opened alone, or with no MASTER line: no mods (Java: no master open)', () {

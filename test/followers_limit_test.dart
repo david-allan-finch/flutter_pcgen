@@ -108,7 +108,7 @@ void main() {
       } on FileSystemException {/* a load may still hold a file */}
     });
 
-    CharacterFacadeImpl read(int level, List<String> templates) {
+    CharacterFacadeImpl read(int level, List<String> templates, {List<String> extra = const []}) {
       final c = PCGCharacterIO.read([
         'PCGVERSION:2.0',
         'CHARACTERNAME:FL',
@@ -116,6 +116,7 @@ void main() {
         'CLASS:Paladin|LEVEL:$level',
         for (var i = 1; i <= level; i++) 'CLASSABILITIESLEVEL:Paladin=$i|HITPOINTS:5',
         for (final t in templates) 'TEMPLATESAPPLIED:[NAME:$t]',
+        ...extra,
       ].join('\n'), dataset: ds);
       return c..rebuildBonuses(ds);
     }
@@ -141,6 +142,24 @@ void main() {
       expect(read(1, []).getMaxFollowers('Warhorse'), 2, reason: "a FOLLOWER class it has: the mod's level, as Java");
       expect(read(1, []).getMaxFollowers('Animal Companion'), 0, reason: 'a class it does not have');
       expect(read(1, ['Two Mounts']).getMaxFollowers('Warhorse'), 2, reason: 'no BONUS:FOLLOWERS on the old limit');
+    });
+
+    group("FP-134: the Companions tab's lists (Java initCompData, CompanionInfoTab)", () {
+      test('each list with its limit; lists at 0 left out; FOLLOWERS-only lists too', () {
+        expect(read(5, ['Wizardly']).getMaxCompanionsMap(), {'Familiar': -1, 'Warhorse': 2, 'Special Mount': 1});
+        expect(read(1, []).getMaxCompanionsMap(), {'Warhorse': 2});
+      });
+
+      test('adding while below the limit or with none; the label as Java', () {
+        final c = read(5, ['Wizardly'],
+            extra: ['FOLLOWER:Nightmare|TYPE:Special Mount|RACE:Human|HITDICE:0|FILE:nightmare.pcg']);
+        expect(c.companionCount('special mount'), 1);
+        expect(c.canAddCompanion('Special Mount'), isFalse, reason: '1 of 1');
+        expect(c.companionTypeLabel('Special Mount'), 'Special Mount (1/1)');
+        expect(c.canAddCompanion('Familiar'), isTrue, reason: 'no limit');
+        expect(c.companionTypeLabel('Familiar'), 'Familiar (0/*)');
+        expect(c.canAddCompanion('Animal Companion'), isFalse, reason: 'no Druid level: not a list it has');
+      });
     });
 
     test('two limits for one list: the highest, formulas worked out', () {
