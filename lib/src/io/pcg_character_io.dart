@@ -264,7 +264,22 @@ class PCGCharacterIO {
           final skillsRemaining = remainingOf[levelIndex];
           levelIndex++;
           final statGains = l['statGains'] as Map? ?? {};
-          final b2 = StringBuffer('CLASSABILITIESLEVEL:$k=$n|HITPOINTS:$hp');
+          // FP-111 point 1: as Java's PCGVer2Creator, SUBSTITUTIONLEVEL
+          // before HITPOINTS; SAVES, SPECIALTIES, SPECIALABILITIES and ADD
+          // (kept as read) after it, before PRESTAT. Before, SAVES, ADD and
+          // the rest were dropped, and SPECIALTIES came after PRESTAT.
+          final sub = l['subLevel'] as String?;
+          final b2 = StringBuffer('CLASSABILITIESLEVEL:$k=$n${sub == null ? '' : '|$sub'}|HITPOINTS:$hp');
+          final extras = l['extraParts'] as List?;
+          // FP-89: the class's specialty, on its first level line (Java).
+          final spec = (data['classSpecialty'] as Map?)?[k];
+          if (extras != null) {
+            for (final x in extras) {
+              b2.write('|$x');
+            }
+          } else if (n == 1 && spec is String && spec.isNotEmpty) {
+            b2.write('|SPECIALTIES:[SPECIALTY:$spec]');
+          }
           final gainLines = l['statGainLines'] as List?;
           if (gainLines != null) {
             for (final g in gainLines) {
@@ -275,9 +290,6 @@ class PCGCharacterIO {
               b2.write('|PRESTAT:${sg.key}=${sg.value}');
             }
           }
-          // FP-89: the class's specialty, on its first level line (Java).
-          final spec = (data['classSpecialty'] as Map?)?[k];
-          if (n == 1 && spec is String && spec.isNotEmpty) b2.write('|SPECIALTIES:[SPECIALTY:$spec]');
           b2.write('|SKILLSGAINED:$skillsGained|SKILLSREMAINING:$skillsRemaining');
           buf.writeln(b2);
         }
@@ -316,15 +328,24 @@ class PCGCharacterIO {
     buf.writeln('# Character Skills');
     final writtenSkills = <String>{};
     int skillOrder = 1;
+    // FP-111 point 6: the OUTPUTORDER read (Java's own, the sheet's skill
+    // order); before, renumbered 1, 2, ..., so the order changed after a
+    // reload (Craft (Untrained) ahead of its sub-skills).
+    final readOrder = data['skillOutputOrder'] as Map? ?? const {};
+    String outputOrder(String skill) {
+      final o = readOrder[skill];
+      skillOrder++;
+      return o is int ? '$o' : '${skillOrder - 1}';
+    }
     for (final sn in skillList) {
       final skillName = sn.toString();
       writtenSkills.add(skillName);
       final rank = (skillRanks[skillName] as num?)?.toDouble() ?? 0.0;
       if (rank > 0) {
         final cb = _classBoughtText(skillName, character);
-        buf.writeln('SKILL:$skillName|OUTPUTORDER:${skillOrder++}$cb');
+        buf.writeln('SKILL:$skillName|OUTPUTORDER:${outputOrder(skillName)}$cb');
       } else {
-        buf.writeln('SKILL:$skillName|OUTPUTORDER:${skillOrder++}|');
+        buf.writeln('SKILL:$skillName|OUTPUTORDER:${outputOrder(skillName)}|');
       }
     }
     // Any skills with ranks not in the skill list (e.g. added after load)
@@ -334,7 +355,7 @@ class PCGCharacterIO {
       final rank = (entry.value as num?)?.toDouble() ?? 0.0;
       if (rank > 0) {
         final cb = _classBoughtText(skillName, character);
-        buf.writeln('SKILL:$skillName|OUTPUTORDER:${skillOrder++}$cb');
+        buf.writeln('SKILL:$skillName|OUTPUTORDER:${outputOrder(skillName)}$cb');
       }
     }
     buf.writeln();
@@ -377,7 +398,12 @@ class PCGCharacterIO {
         final sep = s.indexOf('|');
         final abilKey   = sep > 0 ? s.substring(0, sep) : s;
         final appliedTo = sep > 0 ? s.substring(sep + 1) : '';
-        final appliedToPart = appliedTo.isNotEmpty ? '|APPLIEDTO:$appliedTo' : '';
+        // FP-111 (R3): Java writes APPLIEDTO: for every MULT:YES ability,
+        // empty too (*LANGBONUS); kept when read so, else from the data.
+        final appliedEmpty = (data['abilityAppliedEmpty'] as List?)?.contains('$category|$s') ?? false;
+        final mult = appliedTo.isEmpty && !appliedEmpty &&
+            (character.dataSet?.findAbility(category, abilKey)?.isMult() ?? false);
+        final appliedToPart = appliedTo.isNotEmpty || appliedEmpty || mult ? '|APPLIEDTO:$appliedTo' : '';
         final abilType = abilityTypes[abilKey] as String? ?? '';
         final abilDesc = abilityDescs[abilKey] as String? ?? '';
         final typePart = abilType.isNotEmpty ? '|TYPE:$abilType' : '|TYPE:';
@@ -386,8 +412,14 @@ class PCGCharacterIO {
         // TYPE).
         final saves = ((data['abilitySaves'] as Map?)?['$category|$s'] as List?) ?? const [];
         final savePart = saves.map((v) => '|SAVE:$v').join();
-        buf.writeln('ABILITY:$pool|TYPE:$nature|CATEGORY:$category'
-            '|KEY:$abilKey$appliedToPart$typePart$savePart|DESC:$abilDesc');
+        // FP-111 point 2: Java writes a virtual ability once per saved
+        // selection (its "TODO write each CNAbility only once"), so a
+        // *LANGBONUS line can be there twice; as many times as read.
+        final times = 1 + (((data['abilityRepeats'] as Map?)?['$category|$s'] as int?) ?? 0);
+        for (var i = 0; i < times; i++) {
+          buf.writeln('ABILITY:$pool|TYPE:$nature|CATEGORY:$category'
+              '|KEY:$abilKey$appliedToPart$typePart$savePart|DESC:$abilDesc');
+        }
       }
       buf.writeln('USERPOOL:$pool|POOLPOINTS:0.0');
     }
@@ -538,7 +570,15 @@ class PCGCharacterIO {
     // Notes
     final notes = data['notes'] as String? ?? '';
     buf.writeln('# Character Notes Tab');
-    if (notes.isNotEmpty) {
+    // FP-111 point 4: the NOTE lines as read (Java's NoteItems: name, ID,
+    // PARENTID, VALUE; empty ones too) while the notes are unchanged;
+    // before, one line with the texts joined.
+    final noteLines = data['noteLines'] as List?;
+    if (noteLines != null && noteLines.isNotEmpty && notes == (data['notesRead'] as String? ?? '')) {
+      for (final n in noteLines) {
+        buf.writeln('NOTE:$n');
+      }
+    } else if (notes.isNotEmpty) {
       buf.writeln('NOTE:Character Sheet Notes|ID:1|PARENTID:-1|VALUE:${EntityEncoder.encode(notes)}');
     }
     buf.writeln();
@@ -1024,6 +1064,7 @@ class PCGCharacterIO {
     for (final c in data['companions'] as List) {
       if (c is Map) c['found'] = followerFileFound(c['file'] as String? ?? '', path, pcgDir);
     }
+    data['notesRead'] = data['notes'] ?? ''; // FP-111 point 4
     final character = CharacterFacadeImpl(data);
     if (dataset != null) character.restoreFromDataset(dataset);
     // The equipped state as built from the active set; a save writes the
@@ -1109,7 +1150,11 @@ class PCGCharacterIO {
   static void _readClassAbilitiesLevel(
       Map<String, dynamic> data, String value) {
     // CLASSABILITIESLEVEL:Fighter=1|HITPOINTS:10|PRESTAT:STR=1|SKILLSGAINED:2|...
-    final parts = value.split('|');
+    // FP-111 point 1: split at the top level only: ADD:[...|CHOICE:...] and
+    // SAVES:[SAVE:BONUS|...] have bars inside.
+    final parts = splitTopLevel(value);
+    final extraParts = <String>[];
+    String? subLevel;
     if (parts.isEmpty) return;
 
     // First token is ClassName=levelNum
@@ -1134,7 +1179,14 @@ class PCGCharacterIO {
       } else if (up.startsWith('SKILLSREMAINING:') || up.startsWith('SKILLPOINTSREMAINING:')) {
         final idx = p.indexOf(':');
         skillsRemaining = int.tryParse(p.substring(idx + 1).trim());
+      } else if (up.startsWith('SAVES:') || up.startsWith('SPECIALABILITIES:') || up.startsWith('ADD:')) {
+        // FP-111 point 1: kept as read, for the save (Java writes the
+        // level's saved bonuses and ADD: choices here).
+        extraParts.add(p);
+      } else if (up.startsWith('SUBSTITUTIONLEVEL:')) {
+        subLevel = p;
       } else if (up.startsWith('SPECIALTIES:')) {
+        extraParts.add(p); // FP-111: in its place among the others
         // FP-89: SPECIALTIES:[SPECIALTY:Transmutation] (Java's
         // AssociationKey.SPECIALTY of the class).
         final m = RegExp(r'SPECIALTY:([^\]|]+)', caseSensitive: false).firstMatch(p.substring(12));
@@ -1162,6 +1214,8 @@ class PCGCharacterIO {
       'skillsGained': skillsGained,
       if (skillsRemaining != null) 'skillsRemaining': skillsRemaining,
       'fromFile': true, // FP-91: read, not added in the app
+      if (extraParts.isNotEmpty) 'extraParts': extraParts,
+      if (subLevel != null) 'subLevel': subLevel,
       if (statGains.isNotEmpty) 'statGains': statGains,
       if (statGainLines.isNotEmpty) 'statGainLines': statGainLines,
     });
@@ -1371,7 +1425,19 @@ class PCGCharacterIO {
     final storeKey = appliedTo.isNotEmpty ? '$abilityKey|$appliedTo' : abilityKey;
     final abilities = data['selectedAbilities'] as Map;
     final list = (abilities[category] ??= <String>[]) as List;
-    if (!list.contains(storeKey)) list.add(storeKey);
+    if (!list.contains(storeKey)) {
+      list.add(storeKey);
+    } else {
+      // FP-111 point 2: the same line again (Java writes a virtual
+      // *LANGBONUS once per selection); counted, for the save.
+      final r = (data['abilityRepeats'] ??= <String, int>{}) as Map;
+      r['$category|$storeKey'] = ((r['$category|$storeKey'] as int?) ?? 0) + 1;
+    }
+    // FP-111 (R3): an empty APPLIEDTO: (Java writes it for MULT:YES).
+    if (appliedTo.isEmpty && parts.any((p) => p.toUpperCase().startsWith('APPLIEDTO:'))) {
+      final e = (data['abilityAppliedEmpty'] ??= <String>[]) as List;
+      if (!e.contains('$category|$storeKey')) e.add('$category|$storeKey');
+    }
     // The line's nature (its first TYPE:), when not NORMAL: Java's sheet
     // lists NORMAL and VIRTUAL abilities apart (FP-70).
     final natureMatch = RegExp(r'\|TYPE:(NORMAL|AUTOMATIC|VIRTUAL)(?:\||$)').firstMatch(value);
@@ -1392,6 +1458,24 @@ class PCGCharacterIO {
     // Preserve TYPE and DESC for round-trip
     if (abilType.isNotEmpty) (data['abilityTypes'] as Map)[abilityKey] = abilType;
     if (abilDesc.isNotEmpty) (data['abilityDescs'] as Map)[abilityKey] = abilDesc;
+  }
+
+  /// FP-111: [value] split at the bars outside [...] (Java PCGTokenizer's
+  /// top level), so ADD:[CLASSSKILLS:a,b|CHOICE:a] stays one part.
+  static List<String> splitTopLevel(String value) {
+    final out = <String>[];
+    var depth = 0, start = 0;
+    for (var i = 0; i < value.length; i++) {
+      final c = value[i];
+      if (c == '[') depth++;
+      if (c == ']' && depth > 0) depth--;
+      if (c == '|' && depth == 0) {
+        out.add(value.substring(start, i));
+        start = i + 1;
+      }
+    }
+    out.add(value.substring(start));
+    return out;
   }
 
   static void _readTempBonus(Map<String, dynamic> data, String value) {
@@ -1846,6 +1930,10 @@ class PCGCharacterIO {
 
   static void _readNote(Map<String, dynamic> data, String value, bool legacyPort) {
     // NOTE:name|ID:n|PARENTID:n|VALUE:text
+    // FP-111 point 4: each line kept as read, for the save.
+    // Not for a legacy port file (VERSION:8.00.00): its VALUE has a literal
+    // \n the save (as Java's version) would keep (FP-111 review F1).
+    if (!legacyPort) ((data['noteLines'] ??= <String>[]) as List).add(value);
     final valueMatch = RegExp(r'VALUE:(.*)$').firstMatch(value);
     if (valueMatch != null) {
       final text = _text(valueMatch.group(1) ?? '', legacyPort);

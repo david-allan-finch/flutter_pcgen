@@ -392,9 +392,20 @@ class EquipSets {
   /// The weight the character carries, as Java's TotalWeightFacet: every
   /// item line of the active set at its line's quantity, containers with
   /// what they hold, nothing under a "Not Carried" line (review W1). Null
-  /// when the character has no set lines. (Java's CLOTHINGENCUMBRANCE rule,
-  /// the first worn clothing weighing nothing, is not applied.)
-  static double? carriedWeight(Map data) {
+  /// when the character has no set lines.
+  ///
+  /// FP-105, with [info] (an item line's value to what its data says):
+  /// - what a container holds weighs nothing when its CONTAINS starts with
+  ///   '*' (constant weight: Bag of Holding, Handy Haversack), and its
+  ///   percentage with "n%" (Java getContainedWeight), at every depth;
+  /// - a container that holds something counts its own weight once, whatever
+  ///   its quantity (Java: getWeightAsDouble + getContainedWeight);
+  /// - with [firstClothingFree] (Java: the game mode's CLOTHINGENCUMBRANCE
+  ///   rule off), the first equipped top-level CLOTHING item counts one
+  ///   fewer (Java TotalWeightFacet, Feature #437410).
+  static double? carriedWeight(Map data,
+      {({bool constant, int reduce, bool clothing})? Function(String value)? info,
+      bool firstClothingFree = false}) {
     if (entries(data).isEmpty) return null;
     final id = activeId(data);
     final perUnit = <String, double>{
@@ -409,14 +420,39 @@ class EquipSets {
             (e['slot'] as String? ?? '').startsWith('Not Carried'))
           e['id'] as String
     ];
+    final byId = {for (final e in lines) e['id'] as String? ?? '': e};
+    // The share of an item's weight its containers let through.
+    double factorOf(String lid) {
+      var f = 1.0;
+      for (var p = parentOf(lid); p != id && p.isNotEmpty; p = parentOf(p)) {
+        final pv = byId[p]?['value'] as String? ?? '';
+        final i = pv.isEmpty ? null : info?.call(pv);
+        if (i == null) continue;
+        if (i.constant) return 0;
+        if (i.reduce != 0) f *= i.reduce / 100;
+      }
+      return f;
+    }
+
+    var clothingFree = firstClothingFree && info != null;
     var total = 0.0;
     for (final e in lines) {
       final lid = e['id'] as String? ?? '';
       if (notCarried.any((n) => lid == n || lid.startsWith('$n.'))) continue;
       final value = e['value'] as String? ?? '';
       if (value.isEmpty) continue;
-      final qty = double.tryParse('${e['qty'] ?? '1'}') ?? 1;
-      total += (perUnit[value.toLowerCase()] ?? 0) * qty;
+      var qty = double.tryParse('${e['qty'] ?? '1'}') ?? 1;
+      final holds = lines.any((c) => (c['id'] as String? ?? '').startsWith('$lid.'));
+      if (holds && info != null) qty = 1;
+      if (clothingFree &&
+          parentOf(lid) == id &&
+          !holds &&
+          !(e['slot'] as String? ?? '').startsWith('Carried') &&
+          (info!(value)?.clothing ?? false)) {
+        clothingFree = false;
+        qty = qty - 1 < 0 ? 0 : qty - 1;
+      }
+      total += (perUnit[value.toLowerCase()] ?? 0) * qty * factorOf(lid);
     }
     return total;
   }

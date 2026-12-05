@@ -620,8 +620,15 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
         case 'FAVCLASS':
           try { obj.putString(StringKey.abbreviation, value); } catch (_) {}
           return;
-        case 'FACE':
         case 'LEGS':
+          // FP-105: Java IntegerKey.LEGS, for PRELEGS (the size lines'
+          // quadruped LOADMULT, PRELEGSGTEQ:4) and LegsFacet.
+          try {
+            final n = int.tryParse(value.trim());
+            if (n != null) obj.putObject(CDOMObjectKey.getConstant<int>('LEGS'), n);
+          } catch (_) {}
+          return;
+        case 'FACE':
         case 'HANDS':
         case 'ARMS':
         case 'TAIL':
