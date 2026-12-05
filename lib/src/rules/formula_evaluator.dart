@@ -37,6 +37,13 @@ class FormulaContext {
   /// that class's level so classlevel("APPLIEDAS=NONEPIC") returns correctly.
   final int currentClassLevel;
 
+  /// FP-132: the same class's levels taken while the character was at or
+  /// below the game mode's MAXNONEPICLEVEL, for classlevel("APPLIEDAS=NONEPIC")
+  /// (Java ClassLevelCommand: BEFORELEVEL=max+1, PlayerCharacter.getLevelBefore
+  /// counts the class in the first levels, in the order they were taken).
+  /// -1: not known, [currentClassLevel] is used.
+  final int nonEpicClassLevel;
+
   /// Optional callback for charbonusto("CATEGORY","TARGET") — returns the
   /// total bonus value from the character's bonus accumulator.
   final double Function(String category, String target)? charbonusto;
@@ -68,6 +75,7 @@ class FormulaContext {
     this.classLevels = const {},
     this.variables = const {},
     this.currentClassLevel = 0,
+    this.nonEpicClassLevel = -1,
     this.charbonusto,
     this.countFn,
     this.countArgs,
@@ -121,6 +129,7 @@ class FormulaContext {
       return (currentClassLevel > 0 ? currentClassLevel : totalLevel).toDouble();
     }
     final upper = className.toUpperCase();
+    if (upper == 'APPLIEDAS=NONEPIC' && nonEpicClassLevel >= 0) return nonEpicClassLevel.toDouble();
     // PCGen special forms: return current class level context
     if (upper.startsWith('APPLIEDAS=') || upper == 'CL' || upper.isEmpty) {
       return (currentClassLevel > 0 ? currentClassLevel : totalLevel).toDouble();

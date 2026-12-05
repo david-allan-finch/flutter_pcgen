@@ -218,7 +218,9 @@ final class GameMode implements Comparable<Object> {
   bool _displayVariableValue = false;
   int _defaultMaxLevel = 20;
   bool _skillPointsPerLevelModified = true;
-  int _maxNonEpicLevel = 20;
+  // Java GameMode: Integer.MAX_VALUE when MAXNONEPICLEVEL is not set (only
+  // 35e sets it, to 19). FP-132.
+  int _maxNonEpicLevel = 0x7fffffff;
   String _levelUpMessage = '';
   String _hpAbbrev = 'HP';
   String _hpName = 'Hit Points';

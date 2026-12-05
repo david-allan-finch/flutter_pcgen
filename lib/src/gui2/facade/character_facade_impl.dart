@@ -1243,6 +1243,33 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   }
 
   /// Raw integer BAB (before attack sequence expansion). Use getBAB() for display.
+  /// FP-132: each class's levels among the character's first levels up to
+  /// the game mode's MAXNONEPICLEVEL, in the order taken (the PCG's
+  /// CLASSABILITIESLEVEL order): Java PlayerCharacter.getLevelBefore with
+  /// BEFORELEVEL = MAXNONEPICLEVEL + 1, for classlevel("APPLIEDAS=NONEPIC").
+  /// A Sorcerer 19 / Rogue 4 who took the Rogue levels early has 16
+  /// non-epic Sorcerer levels, so BAB 8 + 3 = 11, not 9 + 3. Java adds 1
+  /// ("the game mode is inclusive, BEFORELEVEL is not"): 35e's 19 counts
+  /// the first 20 levels. A game mode without MAXNONEPICLEVEL has no limit
+  /// (Java refuses the formula there); then the map is empty and the whole
+  /// class level is used, as before.
+  Map<String, int> nonEpicClassLevels() {
+    final gmMax = SystemCollections.getGameModeNamed(getGameMode())?.getMaxNonEpicLevel() ?? 0x7fffffff;
+    if (gmMax >= 0x7fffffff) return const {};
+    final max = gmMax + 1;
+    final out = <String, int>{};
+    var n = 0;
+    for (final l in (_data['classLevels'] as List?) ?? const []) {
+      if (l is! Map) continue;
+      final k = l['classKey'] as String? ?? '';
+      if (k.isEmpty) continue;
+      out.putIfAbsent(k, () => 0);
+      if (n < max) out[k] = out[k]! + 1;
+      n++;
+    }
+    return out;
+  }
+
   int getBABInt() => _bonusAcc.totalInt('COMBAT', 'BASEAB');
 
   /// Universal to-hit bonus (BONUS:COMBAT|TOHIT — applies to all attacks).
@@ -5496,6 +5523,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final charVars = <String, double>{};
     final defines = <String, ({String name, List<({String formula, int classLevel})> formulas})>{};
     final defineSeen = Set<Object>.identity();
+    final nonEpic = nonEpicClassLevels();
     void addDefines(Object? o, [int classLevel = 0]) {
       if (o is! CDOMObject || !defineSeen.add(o)) return;
       for (final d in definesOf(o, classLevel: classLevel)) {
@@ -5627,6 +5655,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // class's level (classlevel(), a bare CL). They go into each round's
     // bonuses below, ungated as before.
     final classVarBonuses = <({ParsedBonus bonus, int classLevel})>[];
+    final varNonEpic = Map<ParsedBonus, int>.identity(); // FP-132
     try {
       final classes = (dataset as dynamic).classes as List? ?? [];
       for (final cls in classes) {
@@ -5636,7 +5665,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         if (cls is! PCClass) continue;
         // FP-40: with the levels' up to the character's level.
         for (final b in cls.listUpTo(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'), clsLvl)) {
-          if (b.category == 'VAR') classVarBonuses.add((bonus: b, classLevel: clsLvl));
+          if (b.category == 'VAR') {
+            classVarBonuses.add((bonus: b, classLevel: clsLvl));
+            // FP-132: the BAB variables (ClassBABPoor and the like, of the
+            // fractional BAB rule) as BASEAB itself.
+            if (b.targets.any((t) => t.toUpperCase().contains('BAB'))) varNonEpic[b] = nonEpic[clsKey] ?? -1;
+          }
         }
       }
     } catch (_) {}
@@ -5748,6 +5782,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
             statMods: statMods, statScores: statScores,
             totalLevel: classLevels.length, variables: charVars,
             currentClassLevel: item.classLevel,
+            nonEpicClassLevel: varNonEpic[item.bonus] ?? -1,
             countArgs: countWith,
           ), isDefined,
           bonusStacks: SystemCollections.getGameModeNamed(_str('gameMode'))?.getBonusStacks() ?? '');
@@ -6071,6 +6106,19 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         variables:          charVars,
         currentClassLevel:  clsLvl,
       );
+      // FP-132: BASEAB with the class's non-epic levels. Java 798's exports
+      // of 35e characters past level 20 have BAB from the non-epic levels
+      // and the saves from all of them, though both are written with
+      // classlevel("APPLIEDAS=NONEPIC"); so only the BAB bonuses take it.
+      final babFormulaCtx = FormulaContext(
+        statMods:           statMods,
+        statScores:         statScores,
+        totalLevel:         classLevels.length,
+        classLevels:        classLevelCounts,
+        variables:          charVars,
+        currentClassLevel:  clsLvl,
+        nonEpicClassLevel:  nonEpic[clsKey] ?? -1,
+      );
 
       final prereqCtx = _SimplePrereqCtxFacade(
         variables: clVars,
@@ -6104,9 +6152,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       // level line now counts only from its level.
       for (final bonus in entry.value) {
         if (!bonus.checkPrereqs(prereqCtx)) continue;
-        final v = bonus.evaluate(clsFormulaCtx);
+        final isBab = bonus.category == 'COMBAT' && bonus.targets.any((t) => t.toUpperCase() == 'BASEAB');
+        final v = bonus.evaluate(isBab ? babFormulaCtx : clsFormulaCtx);
         _bonusAcc.add(bonus, v);
-        if (bonus.category == 'COMBAT' && bonus.targets.any((t) => t.toUpperCase() == 'BASEAB')) {
+        if (isBab) {
           _classBab[clsKey] = (_classBab[clsKey] ?? 0) + v.truncate();
         }
         if (bonus.category == 'STAT') {
