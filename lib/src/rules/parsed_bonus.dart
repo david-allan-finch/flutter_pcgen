@@ -296,10 +296,17 @@ class ParsedPrereq {
     String? category;
     final names = <String>[];
     final types = <List<String>>[];
+    // FP-112: "Name (choice)" is the key Name with the choice as its subkey
+    // (Java AbstractPrerequisiteListParser.convertKeysToSubKeys: from the
+    // first '(' to a ')' that ends it).
+    final withChoice = <(String, String)>[];
     for (int i = 1; i < parts.length; i++) {
       final p = parts[i].trim();
+      final open = p.indexOf('(');
       if (p.toUpperCase().startsWith('CATEGORY=')) {
         category = p.substring(9);
+      } else if (open > 0 && p.endsWith(')') && !p.toUpperCase().startsWith('TYPE')) {
+        withChoice.add((p.substring(0, open).trim().toLowerCase(), p.substring(open + 1, p.length - 1).trim().toLowerCase()));
       } else if (p.toUpperCase().startsWith('TYPE.') || p.toUpperCase().startsWith('TYPE=')) {
         // FP-21: an ability of this TYPE counts (Java's PREABILITY TYPE.x);
         // TYPE.a.b needs all of the types (review N1).
@@ -314,7 +321,29 @@ class ParsedPrereq {
       final baseKey = storedKey.contains('|')
           ? storedKey.substring(0, storedKey.indexOf('|')).toLowerCase()
           : storedKey.toLowerCase();
-      if (names.any((n) =>
+      // FP-112: with a choice, as Java PrerequisiteUtilities.passesAbilityTest
+      // and dealWithSubKey: the key itself, and the choice one of the
+      // ability's choices ('%' a wildcard), or an ability keyed
+      // "Name (choice)". Before, "Skill Focus (Perception)" took the prefix
+      // rule below and passed for any Skill Focus: every Pathfinder skill
+      // with a rank had its Skill Focus +3.
+      final sep = storedKey.indexOf('|');
+      final choices = sep < 0
+          ? const <String>[]
+          : [for (final c in storedKey.substring(sep + 1).split(',')) c.trim().toLowerCase()];
+      if (withChoice.any((kc) {
+        final (key, choice) = kc;
+        if (baseKey == '$key ($choice)' || baseKey == '$key($choice)') return true;
+        if (baseKey != key) return false;
+        final wild = choice.indexOf('%');
+        if (wild >= 0) {
+          final pre = choice.substring(0, wild);
+          return choices.any((c) => c.startsWith(pre));
+        }
+        return choices.any((c) => c == choice || c.endsWith('|$choice'));
+      })) {
+        matched++;
+      } else if (names.any((n) =>
           baseKey == n ||
           baseKey.startsWith(n) ||
           n.startsWith(baseKey))) {

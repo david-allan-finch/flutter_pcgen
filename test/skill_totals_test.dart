@@ -45,7 +45,7 @@ Charisma\tSORTKEY:6\tABB:CHA\tKEY:CHA\tSTATMOD:floor(SCORE/2)-5
 ''',
   'FILE_SKILL': '''
 Listen\tKEYSTAT:WIS\tUSEUNTRAINED:YES
-Spot\tKEYSTAT:WIS\tUSEUNTRAINED:YES
+Spot\tKEYSTAT:WIS\tUSEUNTRAINED:YES\tBONUS:SKILL|Spot|3|TYPE=SkillFocus|PREABILITY:1,CATEGORY=FEAT,Skill Focus (Spot)
 Climb\tKEYSTAT:STR\tUSEUNTRAINED:YES\tACHECK:YES
 Swim\tKEYSTAT:STR\tUSEUNTRAINED:YES\tACHECK:DOUBLE
 Jump\tKEYSTAT:STR\tUSEUNTRAINED:YES\tACHECK:YES\tBONUS:SKILL|Jump|max(floor((var("MOVE[Walk]")-30)/10)*4,0)|TYPE=Speed.STACK
@@ -103,6 +103,7 @@ ABILITYCATEGORY:FEAT\tVISIBLE:YES\tEDITABLE:YES\tEDITPOOL:YES\tFRACTIONALPOOL:NO
 Gifted\tCATEGORY:FEAT\tTYPE:General\tMULT:YES\tSTACK:YES\tCHOOSE:PCSTAT|ALL\tBONUS:STAT|%LIST|2\tBONUS:SKILL|Listen|1
 Weapon Focus\tCATEGORY:FEAT\tTYPE:General\tMULT:YES\tCHOOSE:WEAPONPROFICIENCY|ALL\tBONUS:WEAPONPROF=%LIST|TOHIT|1
 Steady\tCATEGORY:FEAT\tTYPE:General\tBONUS:SKILL|Spot|1
+Skill Focus\tCATEGORY:FEAT\tTYPE:General\tMULT:YES\tCHOOSE:SKILL|ALL
 Lore Seeker\tCATEGORY:FEAT\tTYPE:General\tMULT:YES\tCHOOSE:SKILL|ALL\tCSKILL:LIST
 Outsider\tCATEGORY:FEAT\tTYPE:General\tMULT:YES\tCHOOSE:SKILL|ALL\tCCSKILL:LIST
 Schooling\tCATEGORY:Special Ability\tCSKILL:Riddles
@@ -328,6 +329,14 @@ void main() {
 
   // FP-112: class skills from every object the character has, as Java's
   // GlobalSkillCostFacet; CSKILL:LIST / CCSKILL:LIST are an ability's choices.
+  test('FP-112: PREABILITY "Name (choice)" needs that choice, as Java (the Pathfinder Skill Focus +3)', () {
+    final none = load().getSkillModifier(skill('Spot'));
+    expect(load([feat('Skill Focus', 'Spot')]).getSkillModifier(skill('Spot')), none + 3);
+    expect(load([feat('Skill Focus', 'Listen,Spot')]).getSkillModifier(skill('Spot')), none + 3);
+    // Skill Focus taken for another skill: no +3 on Spot.
+    expect(load([feat('Skill Focus', 'Listen')]).getSkillModifier(skill('Spot')), none);
+  });
+
   test("FP-112: a template's CSKILL and a granted ability's CSKILL make a class skill", () {
     expect(load().isClassSkill('Riddles'), isFalse);
     expect(load(['TEMPLATESAPPLIED:[NAME:Puzzler]']).isClassSkill('Riddles'), isTrue);
