@@ -31,6 +31,7 @@ class _QuietDelegate implements UIDelegate {
 const _load = [
   'SIZEMULT:S|0.75',
   'LOAD:0|0',
+  'LOAD:6|60',
   'LOAD:10|100',
   'LOAD:14|175',
   'LOAD:29|1400',
@@ -44,11 +45,12 @@ const _load = [
 const _files = <String, String>{
   'FILE_STAT': '''
 Strength\tSORTKEY:1\tABB:STR\tKEY:STR\tSTATMOD:floor(SCORE/2)-5\tDEFINE:LOADSCORE|0\tBONUS:VAR|LOADSCORE|STRSCORE
-Dexterity\tSORTKEY:2\tABB:DEX\tKEY:DEX\tSTATMOD:floor(SCORE/2)-5
+Dexterity\tSORTKEY:2\tABB:DEX\tKEY:DEX\tSTATMOD:floor(SCORE/2)-5\tDEFINE:MXDXEN|0\tBONUS:COMBAT|AC|10|TYPE=Base\tBONUS:COMBAT|AC|min(DEX, min(MXDXEN,MODEQUIPMAXDEX))|TYPE=Ability\tBONUS:VAR|MXDXEN|1000|PREVAREQ:ENCUMBERANCE,0\tBONUS:VAR|MXDXEN|3|PREVAREQ:ENCUMBERANCE,1\tBONUS:VAR|MXDXEN|1|PREVAREQ:ENCUMBERANCE,2
 ''',
   'FILE_RACE': '''
 Human\tSIZE:M\tMOVE:Walk,30
 Halfling\tSIZE:S\tMOVE:Walk,20
+Dwarf\tSIZE:M\tMOVE:Walk,20\tUNENCUMBEREDMOVE:MediumLoad|HeavyArmor
 ''',
   'FILE_CLASS': '''
 CLASS:Fighter\tHD:10\tTYPE:Base.PC\tSTARTSKILLPTS:2
@@ -62,6 +64,7 @@ Outfit (Explorer's)\tTYPE:Goods.Clothing\tCOST:10\tWT:2
 Bag of Holding (Type 1)\tOUTPUTNAME:Bag of Holding Type I\tTYPE:Magic.Wondrous.Container\tCONTAINS:*250\tCOST:2500\tWT:15
 Rope (Hempen/50 Ft.)\tTYPE:Goods.General\tCOST:1\tWT:10
 Anvil\tTYPE:Goods.General\tCOST:5\tWT:30
+Chainmail\tTYPE:Armor.Medium.Suit\tCOST:150\tWT:0
 ''',
 };
 
@@ -130,16 +133,19 @@ void main() {
     } on FileSystemException {/* a load may still hold a file */}
   });
 
-  CharacterFacadeImpl load({String mode = _mode, List<String> extra = const [], String str = '10', String race = 'Human'}) {
+  CharacterFacadeImpl load(
+      {String mode = _mode, List<String> extra = const [], String str = '10', String race = 'Human', String dex = '12'}) {
     final lines = [
       for (final l in _pcg)
         l == 'GAMEMODE:$_mode'
             ? 'GAMEMODE:$mode'
             : l == 'STAT:STR|SCORE:10'
                 ? 'STAT:STR|SCORE:$str'
-                : l == 'RACE:Human'
-                    ? 'RACE:$race'
-                    : l,
+                : l == 'STAT:DEX|SCORE:12'
+                    ? 'STAT:DEX|SCORE:$dex'
+                    : l == 'RACE:Human'
+                        ? 'RACE:$race'
+                        : l,
       ...extra,
     ];
     return PCGCharacterIO.read(lines.join('\n'), dataset: ds)..restoreFromDataset(ds);
@@ -171,6 +177,58 @@ void main() {
     expect(load(str: '0').getLoadType(), 'OVERLOAD'); // nothing can be carried
     // The "Apply Load Penalty to AC and Skills" rule not in the game mode: light.
     expect(load(mode: _modeNoLoad).getLoadType(), 'LIGHT');
+  });
+
+  // Step 2: what the load does, as Java processOldMaxDex, the ENCUMBERANCE
+  // term and movementOfType. 45 lbs. carried: light with STR 14, medium with
+  // STR 10, heavy with STR 6 (60), overloaded with STR 0.
+  test('the load caps DEX to AC: medium 3, heavy 1, overloaded 0 (MODEQUIPMAXDEX, ENCUMBERANCE)', () {
+    final light = load(str: '14', dex: '18'), medium = load(dex: '18'), heavy = load(str: '6', dex: '18');
+    final over = load(str: '0', dex: '18');
+    expect([for (final c in [light, medium, heavy, over]) c.getVariable('ENCUMBERANCE')], [0, 1, 2, 3]);
+    expect(light.getVariable('MODEQUIPMAXDEX'), 100);
+    expect(medium.getVariable('MODEQUIPMAXDEX'), 3);
+    expect(heavy.getVariable('MODEQUIPMAXDEX'), 1);
+    expect(over.getVariable('MODEQUIPMAXDEX'), 0);
+    // DEX 18 (+4): AC 10 + 4 light, + 3 medium, + 1 heavy, + 0 overloaded.
+    expect([for (final c in [light, medium, heavy, over]) c.getAC()], [14, 13, 11, 10]);
+  });
+
+  test('the load slows movement as Java: medium and heavy 30 to 20, overloaded 0', () {
+    expect(load(str: '14').getMovementValues()['Walk'], 30);
+    expect(load().getMovementValues()['Walk'], 20);
+    expect(load(str: '6').getMovementValues()['Walk'], 20);
+    expect(load(str: '0').getMovementValues()['Walk'], 0);
+    // Without the "Apply Load Penalty" rule: light, never slowed.
+    expect(load(str: '0', mode: _modeNoLoad).getMovementValues()['Walk'], 30);
+  });
+
+  test('one rebuild after STR falls: the pass runs again with the new load (MODEQUIPMAXDEX)', () {
+    // A Dwarf: a medium load leaves its speed (UNENCUMBEREDMOVE:MediumLoad),
+    // so only the load tells the pass to run again.
+    final c = load(str: '14', dex: '18', race: 'Dwarf');
+    expect(c.getVariable('MODEQUIPMAXDEX'), 100);
+    (c.toJson()['statScores'] as Map)['STR'] = 10;
+    c.rebuildBonuses(ds);
+    expect(c.getLoadType(), 'MEDIUM');
+    expect(c.getMovementValues()['Walk'], 20);
+    expect(c.getVariable('MODEQUIPMAXDEX'), 3);
+    expect(c.getVariable('ENCUMBERANCE'), 1);
+  });
+
+  test('medium armour slows only with the "Apply Load Penalty" rule, as Java movementOfType', () {
+    const armour = [
+      'EQUIPNAME:Chainmail|OUTPUTORDER:5|COST:150.0|WT:0.0|QUANTITY:1.0',
+      'EQUIPSET:Body|ID:0.1.4|VALUE:Chainmail|QUANTITY:1.0|USETEMPMODS:Y',
+    ];
+    expect(load(str: '14', extra: armour).getMovementValues()['Walk'], 20);
+    expect(load(str: '14', extra: armour, mode: _modeNoLoad).getMovementValues()['Walk'], 30);
+  });
+
+  test('UNENCUMBEREDMOVE:MediumLoad: a medium load does not slow a Dwarf, a heavy one does', () {
+    expect(load(race: 'Dwarf').getLoadType(), 'MEDIUM');
+    expect(load(race: 'Dwarf').getMovementValues()['Walk'], 20);
+    expect(load(race: 'Dwarf', str: '6').getMovementValues()['Walk'], 15);
   });
 
   test("the sheet's load tokens, as Java's TotalToken and WeightToken", () {

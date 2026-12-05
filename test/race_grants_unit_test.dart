@@ -18,6 +18,7 @@ import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
+import 'package:flutter_pcgen/src/core/settings_handler.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
@@ -106,6 +107,10 @@ void main() {
   late DataSet ds;
 
   setUpAll(() async {
+    // FP-105: armour slows movement only with the "Apply Load Penalty to AC
+    // and Skills" rule (Java movementOfType); every game mode's rules.lst
+    // turns it on (DEFAULT:Yes). This test registers no game mode.
+    SettingsHandler.setRuleCheck('SYS_LDPACSK', true);
     tmp = Directory.systemTemp.createTempSync('fp64_unit_');
     final c = Campaign()
       ..setName('FP64 Unit')

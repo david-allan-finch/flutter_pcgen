@@ -1149,13 +1149,16 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return (location) => at[location] ?? const [];
   }
 
-  /// Java's MODEQUIPMAXDEX term (processOldMaxDex) at light load, which is
-  /// all the port knows (FP-65 D1, review P2: it replaces the port's own
-  /// DEX-to-AC cap): the lowest MAXDEX of the equipped items that have one,
-  /// else 100; plus BONUS:MISC|MAXDEX from other than the stats; 0 to 100.
-  /// FP-87: [_modEquipMaxDex] for the export's MAXDEX (Java MaxDexToken).
+  /// FP-87: [_modEquipMaxDex] for the export's MAXDEX (Java MaxDexToken;
+  /// FP-105: with the load's cap, as Java's processOldMaxDex).
   int equipmentMaxDex() => _modEquipMaxDex();
 
+  /// Java's MODEQUIPMAXDEX term (processOldMaxDex; FP-65 D1, review P2: it
+  /// replaces the port's own DEX-to-AC cap): the lowest MAXDEX of the
+  /// equipped items that have one, else 100; plus BONUS:MISC|MAXDEX from
+  /// other than the stats; 0 to 100. FP-105: the load carried caps it as
+  /// Java: medium 3, heavy 1, overloaded 0, an item's lower MAXDEX still
+  /// counting (before, always light).
   int _modEquipMaxDex() {
     const maxMaxDex = 100;
     int? cap;
@@ -1179,7 +1182,16 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     for (final m in _itemMaxDexes) {
       if (m < maxMaxDex) cap = cap == null ? m : min(cap, m);
     }
-    final v = (cap ?? maxMaxDex) +
+    final byLoad = switch (getLoadType()) {
+      'MEDIUM' => 3,
+      'HEAVY' => 1,
+      'OVERLOAD' => 0,
+      _ => null,
+    };
+    final base = byLoad == null
+        ? (cap ?? maxMaxDex)
+        : (cap != null && cap < byLoad ? cap : byLoad);
+    final v = base +
         _bonusAcc.totalInt('MISC', 'MAXDEX') - _statLineAcc.totalInt('MISC', 'MAXDEX');
     return v.clamp(0, maxMaxDex);
   }
@@ -4357,7 +4369,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// 5. equipped medium or heavy armour (not a shield) slows each, as Java's
   ///    Load.calcEncumberedMove, unless an UNENCUMBEREDMOVE (MediumArmor,
   ///    HeavyArmor) of the race, a template, class or ability ignores it.
-  /// The load from weight carried does not slow them yet (light).
+  /// 6. FP-105: so does the load carried (Java movementOfType: the slower
+  ///    of the two): medium and heavy as armour, overloaded 0, or the game
+  ///    mode's ENCUMBRANCE move formula ($$MOVE$$); unless UNENCUMBEREDMOVE
+  ///    (MediumLoad, HeavyLoad, Overload) ignores it. Both only with the
+  ///    "Apply Load Penalty to AC and Skills" rule (SYS_LDPACSK), as Java.
+  ///    Before, the load never slowed them.
   Map<String, int> getMovementValues() {
     // Java adjustMoveRates: no race, or a race with no MOVE (its base
     // movement), gives no movement at all, whatever else adds to it.
@@ -4429,7 +4446,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       return _bonusAcc.total(cat, 'TYPE.$u') + _bonusAcc.total(cat, 'TYPE=$u') +
           _bonusAcc.total(cat, u) + _bonusAcc.total(cat, 'TYPE.ALL') + _bonusAcc.total(cat, 'TYPE=ALL');
     }
-    final armorLoad = _armorMoveLoad(objs);
+    // Java movementOfType: armour slows only with SYS_LDPACSK (getLoadType
+    // is LIGHT without it).
+    final armorLoad = checkRule('SYS_LDPACSK') ? _armorMoveLoad(objs) : 0;
+    final load = getLoadType();
+    final loadIgnored = _loadIndex(load) <= _unencumberedLoad(objs);
     final out = <String, int>{};
     final kinds = rates.keys.toList()
       ..sort((a, b) => a == 'Walk' ? -1 : b == 'Walk' ? 1 : a.compareTo(b));
@@ -4440,7 +4461,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       if (mult > 0) calc = (calc * mult).truncateToDouble();
       final post = calc + bonusTo('POSTMOVEADD', k);
       move = calc > post ? calc : post;
-      if (armorLoad > 0) move = _encumberedMove(move);
+      final armorMove = armorLoad > 0 ? _encumberedMove(move) : move;
+      final loadMove = loadIgnored ? move : _loadMove(load, move);
+      move = armorMove < loadMove ? armorMove : loadMove;
       out[k] = move.toInt();
     }
     return out;
@@ -4451,6 +4474,46 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   static double _encumberedMove(double move) {
     if (move == 5 || move == 10) return 5;
     return (move / 15).floorToDouble() * 10 + (move.toInt() % 15);
+  }
+
+  /// Java Load's order: LIGHT 0, MEDIUM 1, HEAVY 2, OVERLOAD 3 (FP-105).
+  static int _loadIndex(String load) => const ['LIGHT', 'MEDIUM', 'HEAVY', 'OVERLOAD'].indexOf(load);
+
+  /// The heaviest load an UNENCUMBEREDMOVE of [sources] ignores, as Java's
+  /// UnencumberedLoadFacet.getBestLoad (FP-105): LightLoad 0 (none),
+  /// MediumLoad 1, HeavyLoad 2, Overload 3.
+  int _unencumberedLoad(List<Object> sources) {
+    var best = 0;
+    for (final o in sources) {
+      try {
+        for (final v in (o as dynamic).getSafeListFor(ListKey.getConstant<String>('UNENCUMBERED_MOVE')) as List) {
+          final i = const ['LIGHTLOAD', 'MEDIUMLOAD', 'HEAVYLOAD', 'OVERLOAD'].indexOf(v.toString().toUpperCase());
+          if (i > best) best = i;
+        }
+      } catch (_) {}
+    }
+    return best;
+  }
+
+  /// A move under [load], as Java's calcEncumberedMove (FP-105): the game
+  /// mode's ENCUMBRANCE move formula with $$MOVE$$ if it has one, else
+  /// Load.calcEncumberedMove (medium and heavy as armour, overloaded 0).
+  double _loadMove(String load, double move) {
+    final f = _loadInfo?.getLoadFormula(load) ?? '';
+    if (f.isNotEmpty) {
+      try {
+        return FormulaEvaluator.evaluate(
+                f.replaceAll(r'$$MOVE$$', move.floorToDouble().toString()), _buildFormulaCtx())
+            .toDouble();
+      } catch (_) {
+        return move;
+      }
+    }
+    return switch (load) {
+      'MEDIUM' || 'HEAVY' => _encumberedMove(move),
+      'OVERLOAD' => 0,
+      _ => move,
+    };
   }
 
   /// The armour load that slows movement (FP-68, Java movementOfType): 0
@@ -4798,9 +4861,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // (skillinfo, var("SKILL.x.MISC")) change.
     // FP-115: when the speeds changed, the grants are judged again first
     // (PREMOVE, var("MOVE[Fly]")), as Java's next calcActiveBonuses round.
+    // FP-105: and while the load the pass used changes (its LOADSCORE,
+    // size and LOADMULT come from the pass before: a first pass reads none).
     for (var i = 0; i < 3; i++) {
       final movesChanged = !mapEquals(getMovementValues(), _movesForPass);
       if (!movesChanged &&
+          getLoadType() == _loadForPass &&
           !_skillTermsChanged() &&
           setEquals(_bonusAcc.targetsOf('SKILLRANK'), _skillRankTargetsUsed)) {
         break;
@@ -4826,6 +4892,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   /// FP-84: the speeds the bonus pass used.
   Map<String, int> _movesForPass = const {};
+
+  /// FP-105: the load the bonus pass used (MODEQUIPMAXDEX, ENCUMBERANCE).
+  String _loadForPass = 'LIGHT';
 
   /// FP-115: the speeds a pass left, for the grant walk run before the next
   /// pass (null: [_movesForPass]).
@@ -5535,7 +5604,15 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // Pathfinder's Intelligence line reads
     // var("STAT.3.MOD.NOEQUIP.NOTEMP") for MODSKILLPOINTS; it was 0.
     // Each round adds them (FP-87: the add before the rounds was dead).
-    final statTerms = dataset is DataSet ? statIndexTerms(dataset) : const <String, double>{};
+    // FP-105: with Java's ENCUMBERANCE term, the load's order (light 0,
+    // medium 1, heavy 2, overloaded 3; PCEncumberanceTermEvaluator), in
+    // every round: the 3.5e DEX line's BONUS:VAR|MXDXEN|n|
+    // PREVAREQ:ENCUMBERANCE,n. Before, always 0.
+    _loadForPass = getLoadType();
+    final statTerms = <String, double>{
+      if (dataset is DataSet) ...statIndexTerms(dataset),
+      'ENCUMBERANCE': _loadIndex(_loadForPass).toDouble(),
+    };
     var lastRound = Map<String, double>.of(charVars);
     // FP-79: count("ABILITIES", ...) over the character's abilities, chosen
     // (NORMAL) and granted (AUTOMATIC), as Java's JepCountType ABILITIES
@@ -5812,7 +5889,6 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // FP-65 D1: Java terms the stat lines' formulas read. The DEX line's
     // `BONUS:COMBAT|AC|min(DEX,min(MXDXEN,MODEQUIPMAXDEX))|TYPE=Ability`.
     charVars['MODEQUIPMAXDEX'] = _modEquipMaxDex().toDouble();
-    charVars.putIfAbsent('ENCUMBERANCE', () => 0.0); // light load, as the movement
     final weaponsAt = _weaponLocations(); // FP-87
     final state = CharacterBonusState(
       statMods: statMods,
@@ -5999,6 +6075,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // CASTERLEVEL and PCLEVEL totals, for every PRE judged after it.
     final vars = _data['charVariables'];
     if (vars is Map) {
+      // FP-105: the load's terms, for getVariable and the sheet.
+      for (final k in const ['ENCUMBERANCE', 'MODEQUIPMAXDEX']) {
+        if (charVars[k] != null) vars[k] = charVars[k];
+      }
       vars.removeWhere((k, _) => k.toString().toUpperCase().startsWith('CL.SPELLCASTER'));
       vars.addAll(_spellcasterVars(dataset, counts,
           (cat, key) => _bonusAcc.total(cat, key.toUpperCase())));
