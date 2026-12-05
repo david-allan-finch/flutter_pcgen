@@ -101,4 +101,15 @@ void main() {
     acc.add(ParsedBonus.parse('COMBAT|BASEAB|x|TYPE=Base.REPLACE')!, 2);
     expect(acc.totalInt('COMBAT', 'BASEAB'), 4);
   });
+
+  test('FP-87 R2: SAVE|ALL is a bonus to each check, so it stacks with the check own', () {
+    acc.saveChecks = const ['Fortitude', 'Reflex', 'Will'];
+    add('SAVE|ALL|x|TYPE=Resistance', 2);
+    add('SAVE|Fortitude|x|TYPE=Resistance', 3);
+    add('SAVE|BASE.ALL|x', 1);
+    expect(acc.totalWithAll('SAVE', 'Fortitude'), 3, reason: 'Resistance +2 ALL and +3: +3, not +5');
+    expect(acc.totalWithAll('SAVE', 'Reflex'), 2);
+    expect(acc.total('SAVE', 'BASE.WILL'), 1);
+    expect(acc.total('SAVE', 'ALL'), 0);
+  });
 }

@@ -4419,8 +4419,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       // ranged took WEAPON|TOHIT too, which Java gives weapon lines only.
       case 'MELEE':
       case 'GRAPPLE':
-      case 'UNARMED':
         first = bab + attackTotalBonus(type.toUpperCase());
+        break;
+      case 'UNARMED':
+        // FP-87 review F1: Java's ATTACK.UNARMED.TOTAL is
+        // getAttackString(MELEE, getTotalToken(MELEE)): the melee bonus on
+        // the melee cycle. The bare token keeps the UNARMED cycle.
+        first = bab + (total ? attackTotalBonus('MELEE') : attackTotalBonus('UNARMED'));
         break;
       case 'RANGED':
       case 'RANGEDTOUCH':
@@ -4434,7 +4439,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     }
     final add = total ? first - bab : 0;
     final t = type.toUpperCase();
-    return attackCycle(type: t == 'GRAPPLE' || t == 'UNARMED' ? t : (t.startsWith('RANGED') ? 'RANGED' : 'MELEE'))
+    final cycleType = t == 'GRAPPLE' || (t == 'UNARMED' && !total) ? t : (t.startsWith('RANGED') ? 'RANGED' : 'MELEE');
+    return attackCycle(type: cycleType)
         .map((v) => v + add).map((v) => v >= 0 ? '+$v' : '$v').join('/');
   }
 
@@ -5673,6 +5679,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       skillTerm: _skillTerm, // FP-107
       skillInfo: _skillInfoForPass,
       weaponsAt: weaponsAt, // FP-87
+      saveChecks: [if (dataset is DataSet) for (final c in dataset.checks) c.getKeyName()], // FP-87 R2
     );
 
     final gameModeForStacks = SystemCollections.getGameModeNamed(_str('gameMode'));

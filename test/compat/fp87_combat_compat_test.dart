@@ -249,4 +249,13 @@ void main() {
     expect(monKee.adjustDamage('3d4', 1), '3d6', reason: 'by 1d4 (UP 1d6) times 3');
     expect(monKee.adjustDamage('1d6', -2), '1d3');
   });
+
+  test('review F1: ATTACK.UNARMED.TOTAL is the melee total on the melee cycle, as Java', () {
+    // Java AttackInfo: getAttackString(MELEE, getTotalToken(MELEE)). The 3e
+    // Monk's own UAB cycle (+7/+4) is WEAPONH's, not this token's.
+    expect(tok(monKee, 'ATTACK.UNARMED.TOTAL'), tok(monKee, 'ATTACK.MELEE.TOTAL'));
+    expect(tok(monKee, 'ATTACK.UNARMED.TOTAL'), '+7/+2');
+    expect(tok(monKee, 'WEAPONH.TOTALHIT'), '+7/+4');
+    expect(monKee.getAttackString('UNARMED', total: true), '+7/+2');
+  });
 }

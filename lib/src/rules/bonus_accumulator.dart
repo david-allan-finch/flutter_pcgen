@@ -59,6 +59,12 @@ class BonusAccumulator {
   /// Populated by [setStackingTypes] from the loaded game mode's miscinfo.lst.
   Set<String> _stackingTypes = {};
 
+  /// FP-87 review R2: Java's Save bonus token makes BONUS:SAVE|ALL (and
+  /// BASE.ALL) one bonus to each check at load, so ALL stacks with a
+  /// check's own bonus of the same type: Resistance +2 ALL and +3 Fortitude
+  /// give Fortitude +3, not +5. Empty: ALL stays its own target.
+  List<String> saveChecks = const [];
+
   /// Load stacking types from a BONUSSTACKS value (dot-separated, e.g.
   /// "Defense.Dodge.Circumstance.NotRanged.NotFlatFooted").
   void setStackingTypes(String bonusStacks) {
@@ -85,7 +91,17 @@ class BonusAccumulator {
 
     final cat = bonus.category.toUpperCase();
     final type = bonus.bonusType.toUpperCase();
-    for (final target in bonus.targets) {
+    final targets = cat == 'SAVE' && saveChecks.isNotEmpty
+        ? [
+            for (final t in bonus.targets)
+              ...switch (t.toUpperCase()) {
+                'ALL' => saveChecks,
+                'BASE.ALL' => [for (final c in saveChecks) 'BASE.$c'],
+                _ => [t],
+              },
+          ]
+        : bonus.targets;
+    for (final target in targets) {
       final tgt = target.toUpperCase();
       var v = value;
       final fq = type.isEmpty ? '$cat.$tgt' : '$cat.$tgt:$type';
@@ -237,7 +253,12 @@ class CharacterBonusState {
     this.skillInfo,
     this.totalRank,
     this.weaponsAt,
+    this.saveChecks = const [],
   });
+
+  /// FP-87 review R2: the game mode's checks, for Java's BONUS:SAVE|ALL
+  /// ([BonusAccumulator.saveChecks]).
+  final List<String> saveChecks;
 }
 
 class _PrereqCtx implements PrereqContext {
@@ -400,7 +421,7 @@ class CharacterBonusEngine {
     );
 
     final prereqCtx = _PrereqCtx(state);
-    final acc = BonusAccumulator();
+    final acc = BonusAccumulator()..saveChecks = state.saveChecks;
     if (bonusStacks.isNotEmpty) acc.setStackingTypes(bonusStacks);
     acc.applyAll(allBonuses, formulaCtxWithCallbacks, prereqCtx);
     return acc;
