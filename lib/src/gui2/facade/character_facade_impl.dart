@@ -2756,7 +2756,6 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           });
         }
         final prohibited = _spellProhibition(cls, ds);
-        final qualifies = spellEntryQualifies;
         for (final s in filters.isEmpty ? const <Spell>[] : ds.spells) {
           final level = classSpellLevel(s, cls);
           if (level == null || level > maxLevel || slots[level] <= 0) continue;
