@@ -1460,40 +1460,65 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return spent.round();
   }
 
-  /// FP-91: each class's skill pool now, as Java's PCClass.getSkillPool
-  /// after a load, in class order: the sum of its levels' SKILLSREMAINING
-  /// (0 for a level read without one, as PCGVer2Parser), the points of
-  /// levels added in the app; what rank changes in the app cost comes off
-  /// the last level's class, as the save writes the counters. Not the
-  /// SKILLPOOL read: Java's sheets give the levels' sum (35e_Bob reads
-  /// SKILLPOOL 5 and 4, its levels 5 and 0, and Java's sheet has 5 unused;
-  /// 31 of the 32 sheets).
+  /// FP-91: each class's skill pool for the sheet (SKILLPOINTS), as Java's
+  /// PCClass.getSkillPool(pc), in class order: the sum of its levels' points
+  /// left ([skillRemainingByLevel]). Not the SKILLPOOL read: that is Java's
+  /// other pool (PlayerCharacter.getSkillPool), which the save writes
+  /// (35e_Bob reads SKILLPOOL 5 and 4, its levels have 5 and 0; Java's sheet
+  /// has 5 unused, its save writes 5 and 4; 31 of the 32 sheets).
   Map<String, int> skillPoolsNow() {
-    final levels = _data['classLevels'];
     final pools = <String, int>{};
-    final fromLevels = <String, int>{}, added = <String, int>{};
+    final left = skillRemainingByLevel();
+    final levels = _data['classLevels'];
     if (levels is List) {
-      var n = 0;
-      final classLevel = <String, int>{};
+      var i = 0;
       for (final l in levels) {
-        n++;
         if (l is! Map) continue;
         final key = l['classKey']?.toString() ?? '';
-        final k = classLevel[key] = (classLevel[key] ?? 0) + 1;
-        pools.putIfAbsent(key, () => 0);
-        if (levelRead(l)) {
-          fromLevels[key] = (fromLevels[key] ?? 0) + ((l['skillsRemaining'] as num?)?.toInt() ?? 0);
-        } else {
-          added[key] = (added[key] ?? 0) + skillPointsForNewLevel(key, n, k);
-        }
+        pools[key] = (pools[key] ?? 0) + left[i++];
       }
     }
-    for (final c in pools.keys) {
-      pools[c] = (fromLevels[c] ?? 0) + (added[c] ?? 0);
-    }
-    final buy = skillBuyClass();
-    if (buy.isNotEmpty) pools[buy] = (pools[buy] ?? 0) - (getSkillPointsSpent() - getSkillPointsSpentAsRead());
     return pools;
+  }
+
+  /// FP-91: each level's skill points left (Java PCLevelInfo
+  /// getSkillPointsRemaining), in level order: a level read from the file
+  /// starts from its SKILLSREMAINING, one added in the app from the points
+  /// it gives. The points spent in the app come off as Java's Skills tab
+  /// spends them: from the first level with points left onward (it buys at
+  /// the selected level and selects the next one with points), any over
+  /// from the last level; points given back go to [skillBuyClass]'s level.
+  /// The save writes these as SKILLSREMAINING, and the sheet's pool of a
+  /// class (SKILLPOINTS.UNUSED.n) is its levels' sum, so the two agree; the
+  /// save's SKILLPOOL moves with them. Before, the save took the points from
+  /// the last levels and the sheet's pools from the last level's class.
+  List<int> skillRemainingByLevel() {
+    final levels = _data['classLevels'];
+    final out = <int>[];
+    if (levels is! List) return out;
+    var n = 0;
+    final classLevel = <String, int>{};
+    for (final l in levels) {
+      if (l is! Map) continue;
+      n++;
+      final key = l['classKey']?.toString() ?? '';
+      final k = classLevel[key] = (classLevel[key] ?? 0) + 1;
+      out.add(levelRead(l) ? ((l['skillsRemaining'] as num?)?.toInt() ?? 0) : skillPointsForNewLevel(key, n, k));
+    }
+    if (out.isEmpty) return out;
+    var spent = getSkillPointsSpent() - getSkillPointsSpentAsRead();
+    if (spent < 0) {
+      final i = out.indexWhere((p) => p > 0);
+      out[i < 0 ? out.length - 1 : i] -= spent;
+      return out;
+    }
+    for (var i = 0; i < out.length && spent > 0; i++) {
+      final take = out[i] <= 0 ? 0 : (out[i] < spent ? out[i] : spent);
+      out[i] -= take;
+      spent -= take;
+    }
+    out[out.length - 1] -= spent;
+    return out;
   }
 
   /// FP-91 (FP-84 review R1): the class whose level the ranks bought in the

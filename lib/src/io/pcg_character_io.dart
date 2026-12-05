@@ -190,12 +190,11 @@ class PCGCharacterIO {
       // file keeps its SKILLSGAINED; one the app added gets the points it
       // gave (skillPointsForNewLevel), as Java writes pcl.getSkillPointsGained.
       // SKILLSREMAINING (review N4): the counters add up to the facade's
-      // points remaining, as Java's do, so a reload gives the same. Each
-      // level starts from its value as read (an added level from 0); points
-      // over go to the added levels up to their gain, then the last level;
-      // points short come off the last levels that have some, then the last.
-      // Before, a new level was written 0 and 0, so it lost its points on a
-      // reload.
+      // points remaining, as Java's do, so a reload gives the same: the
+      // facade's skillRemainingByLevel (FP-91: the points spent in the app
+      // come off from the first level with points left, as Java's Skills
+      // tab spends them; before, from the last levels). Before FP-84, a new
+      // level was written 0 and 0, so it lost its points on a reload.
       final gainedOf = <int>[];
       final readRemaining = <int?>[];
       {
@@ -212,22 +211,7 @@ class PCGCharacterIO {
           readRemaining.add(isRead ? (l['skillsRemaining'] as num?)?.toInt() ?? 0 : null);
         }
       }
-      final remainingOf = <int>[for (final r in readRemaining) r ?? 0];
-      if (remainingOf.isNotEmpty) {
-        var left = character.getSkillPointsRemaining() - remainingOf.fold<int>(0, (a, r) => a + r);
-        for (var i = 0; i < remainingOf.length && left > 0; i++) {
-          if (readRemaining[i] != null) continue;
-          final r = left.clamp(0, gainedOf[i] < 0 ? 0 : gainedOf[i]);
-          remainingOf[i] += r;
-          left -= r;
-        }
-        for (var i = remainingOf.length - 1; i >= 0 && left < 0; i--) {
-          final r = (-left).clamp(0, remainingOf[i] < 0 ? 0 : remainingOf[i]);
-          remainingOf[i] -= r;
-          left += r;
-        }
-        remainingOf[remainingOf.length - 1] += left;
-      }
+      final remainingOf = character.skillRemainingByLevel();
       // The CLASS lines (Java appendClassLines).
       final levelClass = <String>[
         for (final l in classLevels)

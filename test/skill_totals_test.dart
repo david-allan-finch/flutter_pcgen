@@ -263,6 +263,30 @@ void main() {
     expect(t.pcstring('SKILLPOINTS.UNUSED.0'), '0');
   });
 
+  test('FP-91: points spent in the app come off from the first level with points, file and sheet alike', () {
+    // Bard 1 has 2 left, Bard 2 none, Rogue 1 has 6. Java's Skills tab buys
+    // at the first level with points and moves on: 4 points spent leave
+    // 0, 0, 4. The save's SKILLSREMAINING and the sheet's per-class unused
+    // agree (before, the save took them from the last level: 2, 0, 2).
+    final c = PCGCharacterIO.read([
+      for (final l in _pcg)
+        l.startsWith('CLASSABILITIESLEVEL:Bard=1') ? l.replaceFirst(RegExp(r'SKILLSREMAINING:\d+'), 'SKILLSREMAINING:2')
+        : l.startsWith('CLASSABILITIESLEVEL:Bard=2') ? l.replaceFirst(RegExp(r'SKILLSREMAINING:\d+'), 'SKILLSREMAINING:0')
+        : l,
+    ].join('\n'), dataset: ds)
+      ..restoreFromDataset(ds);
+    c.setSkillRanks('Listen', 11); // 4 more class ranks: 4 points
+    expect(c.skillRemainingByLevel(), [0, 0, 4]);
+    final remaining = [
+      for (final l in PCGCharacterIO.write(c).split(RegExp(r'\r?\n')))
+        if (l.startsWith('CLASSABILITIESLEVEL:')) RegExp(r'SKILLSREMAINING:(-?\d+)').firstMatch(l)!.group(1),
+    ];
+    expect(remaining, ['0', '0', '4']);
+    final t = PcgenTokenContext(c, ds);
+    expect(t.pcstring('SKILLPOINTS.UNUSED.0'), '0');
+    expect(t.pcstring('SKILLPOINTS.UNUSED.1'), '4');
+  });
+
   test("FP-91: the sheet's SKILLPOINTS block as Java's SkillpointsToken", () {
     final t = PcgenTokenContext(load(), ds);
     // Used: Listen 4 + 3 at 1, Spot 2 at 2, Tumble 2 at 1. Unused: the
@@ -397,8 +421,11 @@ void main() {
         l.startsWith('CLASS:') ? '$l|SKILLPOOL:${l.contains('Bard') ? 3 : 0}' : l,
     ]);
     expect(pools(c), ['3', '0']); // as read, though the levels have 27 and 6
-    c.setSkillRanks('Tumble', 1); // 1 class rank back: the last level's counter +1
-    expect(pools(c), ['3', '1']);
+    // 1 class rank back: as Java's Skills tab, to the selected level (the
+    // first with points left, Bard 1, whose class bought Tumble), so Bard's
+    // pool moves; FP-91 (before: the last level, Rogue).
+    c.setSkillRanks('Tumble', 1);
+    expect(pools(c), ['4', '0']);
     // A class read with no SKILLPOOL: its levels' points left.
     expect(pools(read(_pcg)), ['27', '6']);
     // 35e_Bob's shape: SKILLPOOL 5 and 4, the levels have 5 and 0. Java's
@@ -413,6 +440,8 @@ void main() {
         else l,
     ]);
     expect(pools(bob), ['5', '4']);
+    // FP-91: the sheet's pool is the other one, the levels' points left.
+    expect(PcgenTokenContext(bob, ds).pcstring('SKILLPOINTS.UNUSED'), '5');
   });
 
   test('a level with no SKILLSGAINED: class points + INT mod, x SKILLMULTIPLIER at level 1', () {
