@@ -58,6 +58,7 @@ Craft (Pottery)\tKEY:Craft ~ Pottery\tKEYSTAT:INT\tUSEUNTRAINED:NO\tVISIBLE:EXPO
 Secret Lore\tKEYSTAT:INT\tUSEUNTRAINED:NO\tVISIBLE:NO
 Recital\tKEYSTAT:CHA\tUSEUNTRAINED:YES\tBONUS:SKILLRANK|Recital|SKILLRANK=Tumble
 Riddles\tKEYSTAT:INT\tUSEUNTRAINED:NO
+Arcana\tKEYSTAT:INT\tUSEUNTRAINED:NO\tCLASSES:ALL|!Rogue
 Folk Lore\tKEYSTAT:INT\tUSEUNTRAINED:YES\tBONUS:SKILLRANK|Folk Lore|var("SKILLRANK=Craft {Pottery}")+var("SKILLRANK=Climb")+SKILLRANK.Spot
 ''',
   'FILE_RACE': '''
@@ -72,6 +73,8 @@ Studious\tBONUS:SKILLPOINTS|NUMBER|2
 Nimble\tBONUS:MISC|ACCHECK|1
 Skilled\tBONUS:VAR|ExtraSkillPoint|1
 Riddler\tBONUS:SKILLRANK|Riddles|2
+Prodigy\tBONUS:SKILLRANK|Riddles|20
+Potter\tBONUS:SKILL|Craft ~ Pottery|3
 ''',
   'FILE_CLASS': '''
 CLASS:Bard\tHD:6\tTYPE:Base.PC\tSTARTSKILLPTS:6\tCSKILL:Listen|Tumble
@@ -283,6 +286,39 @@ void main() {
     final spot = load().getSkillModifier(skill('Spot'));
     expect(load([feat('Steady')]).getSkillModifier(skill('Spot')), spot + 1);
     expect(load([feat('Steady', '')]).getSkillModifier(skill('Spot')), spot + 1);
+  });
+
+  // FP-107 ac-check: four breakages no test held.
+  test('FP-107: a BONUS:SKILLRANK total rank is capped at the max rank, as Java getTotalRank', () {
+    final c = load(['TEMPLATESAPPLIED:[NAME:Prodigy]']);
+    // Riddles is no class's skill: the cross-class max, not 20.
+    expect(c.getSkillTotalRank(skill('Riddles')), c.getMaxCrossClassSkillRank());
+    expect(c.getMaxCrossClassSkillRank(), lessThan(20));
+  });
+
+  test("FP-107: skillinfo() answers 0 for a skill the character does not have, as SkillInfoCommand", () {
+    final c = load();
+    // Riddles: no ranks, not usable untrained. INT 12 would give TOTAL 1.
+    expect(c.skillInfo('TOTAL', 'Riddles'), 0);
+    expect(c.skillInfo('TOTAL', 'Riddles', mustHave: false), 1);
+    expect(load(['TEMPLATESAPPLIED:[NAME:Riddler]']).skillInfo('TOTALRANK', 'Riddles'), 0);
+    expect(c.skillInfo('RANK', 'Tumble'), 2);
+  });
+
+  test('FP-107: a skill with CLASSES:ALL|!Rogue is not a Rogue class skill', () {
+    final rogue = PCGCharacterIO.read(
+        [for (final l in _pcg) if (!l.startsWith('CLASS:Bard') && !l.startsWith('CLASSABILITIESLEVEL:Bard')) l].join('\n'),
+        dataset: ds)
+      ..restoreFromDataset(ds);
+    expect(rogue.isClassSkill('Arcana'), isFalse);
+    expect(load().isClassSkill('Arcana'), isTrue); // the Bard levels
+  });
+
+  test("FP-107: a skill is found by its key before its name (the display copy 'Craft ~ Pottery')", () {
+    // Both skills are named Craft (Pottery); only the key tells them apart.
+    final c = load(['TEMPLATESAPPLIED:[NAME:Potter]']);
+    expect(c.getSkillBonus('Craft (Pottery)', 'Craft ~ Pottery'), 3);
+    expect(c.getSkillBonus('Craft (Pottery)', 'Craft (Pottery)'), 0);
   });
 
   test('FP-91: a stacked %LIST bonus counts once per choice (Fria Listen)', () {
