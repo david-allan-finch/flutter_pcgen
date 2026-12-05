@@ -1472,7 +1472,6 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final levels = _data['classLevels'];
     final pools = <String, int>{};
     final fromLevels = <String, int>{}, added = <String, int>{};
-    String last = '';
     if (levels is List) {
       var n = 0;
       final classLevel = <String, int>{};
@@ -1480,7 +1479,6 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         n++;
         if (l is! Map) continue;
         final key = l['classKey']?.toString() ?? '';
-        last = key;
         final k = classLevel[key] = (classLevel[key] ?? 0) + 1;
         pools.putIfAbsent(key, () => 0);
         if (levelRead(l)) {
@@ -1493,8 +1491,37 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     for (final c in pools.keys) {
       pools[c] = (fromLevels[c] ?? 0) + (added[c] ?? 0);
     }
-    if (last.isNotEmpty) pools[last] = pools[last]! - (getSkillPointsSpent() - getSkillPointsSpentAsRead());
+    final buy = skillBuyClass();
+    if (buy.isNotEmpty) pools[buy] = (pools[buy] ?? 0) - (getSkillPointsSpent() - getSkillPointsSpentAsRead());
     return pools;
+  }
+
+  /// FP-91 (FP-84 review R1): the class whose level the ranks bought in the
+  /// app go to, as Java's Skills tab: it selects the first level with skill
+  /// points left (else the last level), and a rank is bought at the selected
+  /// level (CharacterLevelsFacadeImpl.findNextLevelForSkill), so its
+  /// CLASSBOUGHT group names that level's class and its pool pays. Before,
+  /// the class the skill was first bought with (or the first class).
+  /// The port does not move the selection as points are spent: every rank
+  /// bought in the app goes to this one level.
+  String skillBuyClass() {
+    final levels = _data['classLevels'];
+    if (levels is! List) return '';
+    var n = 0;
+    var last = '';
+    final classLevel = <String, int>{};
+    for (final l in levels) {
+      n++;
+      if (l is! Map) continue;
+      final key = l['classKey']?.toString() ?? '';
+      last = key;
+      final k = classLevel[key] = (classLevel[key] ?? 0) + 1;
+      final left = levelRead(l)
+          ? ((l['skillsRemaining'] as num?)?.toInt() ?? 0)
+          : skillPointsForNewLevel(key, n, k);
+      if (left > 0) return key;
+    }
+    return last;
   }
 
   /// FP-91 (FP-84 review R3): whether a level was read from the file (its
@@ -1624,6 +1651,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final race = raceRef is CDOMObject ? raceRef : null;
     if (race != null) {
       sp += race.getSafeObject(CDOMObjectKey.getConstant<int>('XTRA_SKILL_PTS')) ?? 0;
+      // FP-91 (R2): a formula (`ExtraSkillPoint`), as Java's resolve.
+      final f = race.getSafeObject(CDOMObjectKey.getConstant<String>('XTRA_SKILL_PTS_FORMULA'));
+      if (f is String && f.isNotEmpty) {
+        try {
+          sp += FormulaEvaluator.evaluate(f, _buildFormulaCtx()).toInt();
+        } catch (_) {}
+      }
     }
     sp = max(skillMin, sp);
     if (ds is DataSet) {
@@ -1873,11 +1907,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
     }
     if (left > 0) {
-      final levels = _data['classLevels'];
-      final first = levels is List && levels.isNotEmpty && levels.first is Map
-          ? (levels.first as Map)['classKey']?.toString() ?? ''
-          : '';
-      final cls = ((_data['skillClassBought'] as Map?)?[skill] as String?) ?? first;
+      final cls = skillBuyClass();
       final c = skillCostFor(skill);
       out.add('CLASSBOUGHT:[CLASS:$cls|RANKS:${left.toStringAsFixed(1)}'
           '|COST:${c.cost}|CLASSSKILL:${c.classSkill ? 'Y' : 'N'}]');

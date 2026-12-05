@@ -519,9 +519,14 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           } catch (_) {}
           return;
         case 'XTRASKILLPTSPERLVL':
-          // Extra skill points per level (bonus, e.g. Human gets +1)
+          // Extra skill points per level (bonus, e.g. Human gets +1).
+          // FP-91 (FP-84 review R2): a formula, as Java's FormulaKey
+          // SKILL_POINTS_PER_LEVEL (`ExtraSkillPoint`, `SkillPointBonus`);
+          // kept as text when not a number, and worked out per character.
           try {
-            obj.putObject(CDOMObjectKey.getConstant<int>('XTRA_SKILL_PTS'), int.tryParse(value) ?? 0);
+            final n = int.tryParse(value.trim());
+            obj.putObject(CDOMObjectKey.getConstant<int>('XTRA_SKILL_PTS'), n ?? 0);
+            if (n == null) obj.putObject(CDOMObjectKey.getConstant<String>('XTRA_SKILL_PTS_FORMULA'), value.trim());
           } catch (_) {}
           return;
         case 'CR':

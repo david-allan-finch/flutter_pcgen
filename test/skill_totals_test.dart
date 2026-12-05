@@ -60,12 +60,14 @@ Secret Lore\tKEYSTAT:INT\tUSEUNTRAINED:NO\tVISIBLE:NO
   'FILE_RACE': '''
 Swiftling\tSIZE:M\tMOVE:Walk,40\tBONUS:SKILL|Listen,Spot|2|TYPE=Racial\tBONUS:STAT|DEX|2
 Human\tSIZE:M\tMOVE:Walk,30\tXTRASKILLPTSPERLVL:1
+Hobgoblin\tSIZE:M\tMOVE:Walk,30\tDEFINE:ExtraSkillPoint|0\tXTRASKILLPTSPERLVL:ExtraSkillPoint
 Halfling\tSIZE:S\tMOVE:Walk,20
 ''',
   'FILE_TEMPLATE': '''
 Clever\tBONUSSKILLPOINTS:1
 Studious\tBONUS:SKILLPOINTS|NUMBER|2
 Nimble\tBONUS:MISC|ACCHECK|1
+Skilled\tBONUS:VAR|ExtraSkillPoint|1
 ''',
   'FILE_CLASS': '''
 CLASS:Bard\tHD:6\tTYPE:Base.PC\tSTARTSKILLPTS:6\tCSKILL:Listen|Tumble
@@ -231,6 +233,34 @@ void main() {
     expect(keys.where((k) => k.startsWith('Craft')), ['Craft (Pottery)']);
     expect(keys, isNot(contains('Secret Lore')));
     expect(keys, containsAll(['Listen', 'Hide', 'Lore']));
+  });
+
+  test('FP-91 (R1): ranks bought in the app go to the first level with points left, as Java', () {
+    // Bard 1 and 2 have no points left, Rogue 1 has 6: Java's Skills tab
+    // selects the Rogue level, so the new ranks' group names Rogue, and
+    // Rogue's pool pays. Before, the class first bought (Bard).
+    final c = load()
+      ..setSkillRanks('Listen', 8)
+      ..setSkillRanks('Spot', 3);
+    expect(c.skillBuyClass(), 'Bard'); // Bard 1 has 20 left
+    final noBard = PCGCharacterIO.read([
+      for (final l in _pcg)
+        l.startsWith('CLASSABILITIESLEVEL:Bard') ? l.replaceFirst(RegExp(r'SKILLSREMAINING:\d+'), 'SKILLSREMAINING:0') : l,
+    ].join('\n'), dataset: ds)
+      ..restoreFromDataset(ds);
+    expect(noBard.skillBuyClass(), 'Rogue');
+    noBard
+      ..setSkillRanks('Listen', 8) // class skill: 1 point
+      ..setSkillRanks('Spot', 3); // a Rogue class skill: 1 point
+    final lines = PCGCharacterIO.write(noBard).split(RegExp(r'\r?\n'));
+    expect(lines.firstWhere((l) => l.startsWith('SKILL:Listen|')),
+        // (the `|` between groups is FP-111's: Java writes none)
+        allOf(contains('CLASSBOUGHT:[CLASS:Bard|RANKS:4.0|'), contains('CLASSBOUGHT:[CLASS:Rogue|RANKS:3.0|'),
+            endsWith('CLASSBOUGHT:[CLASS:Rogue|RANKS:1.0|COST:1|CLASSSKILL:Y]')));
+    expect(lines.firstWhere((l) => l.startsWith('SKILL:Spot|')), contains('CLASSBOUGHT:[CLASS:Rogue|RANKS:1.0|'));
+    final t = PcgenTokenContext(noBard, ds);
+    expect(t.pcstring('SKILLPOINTS.UNUSED.1'), '${6 - 2}');
+    expect(t.pcstring('SKILLPOINTS.UNUSED.0'), '0');
   });
 
   test("FP-91: the sheet's SKILLPOINTS block as Java's SkillpointsToken", () {
@@ -418,6 +448,18 @@ void main() {
     expect(c.skillPointsForNewLevel('Fighter', 1, 1), 20);
     expect(c.getSkillPointsGained(), 20);
     expect(c.skillPointsForNewLevel('Fighter', 2, 2), 5);
+  });
+
+  test('FP-91 (R2): XTRASKILLPTSPERLVL is a formula, as Java (kokpg Hobgoblin: ExtraSkillPoint)', () {
+    CharacterFacadeImpl hob([List<String> extra = const []]) => PCGCharacterIO.read([
+          'PCGVERSION:2.0', 'GAMEMODE:$_mode', 'CHARACTERNAME:Hob',
+          'STAT:STR|SCORE:14', 'STAT:INT|SCORE:10', 'RACE:Hobgoblin', 'CLASS:Fighter|LEVEL:1',
+          ...extra,
+        ].join('\n'), dataset: ds)
+          ..restoreFromDataset(ds);
+    expect(hob().skillPointsForNewLevel('Fighter', 1, 1), 8); // (2 + 0) x 4
+    // ExtraSkillPoint 1 (Skill Bonus's BONUS:VAR): (2 + 1) x 4. It loaded as 0.
+    expect(hob(['TEMPLATESAPPLIED:[NAME:Skilled]']).skillPointsForNewLevel('Fighter', 1, 1), 12);
   });
 
   test("a template's BONUSSKILLPOINTS and BONUS:SKILLPOINTS count", () {
