@@ -2345,7 +2345,8 @@ class PcgenTokenContext extends FtlContext {
       'SUBSCHOOL': sub,
       'DESCRIPTOR': desc,
       'FULLSCHOOL': full,
-      'SOURCEPAGE': str(StringKey.sourcePage),
+      // Java appends the page as is: "null" when the spell has none.
+      'SOURCEPAGE': spell == null ? '' : spell.getString(StringKey.sourcePage) ?? 'null',
       'BONUSSPELL': '',
       if (spell != null) ...{
         ..._pc.spellFields(spell, classKey: sc.key),

@@ -2515,6 +2515,30 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   // ---- Domain keys --------------------------------------------------------
 
+  /// FP-89 5c: the level of [spell] on [domainKey]'s list: its own DOMAINS
+  /// token, or a SPELLLEVEL:DOMAIN on one of the character's domains (Java
+  /// adds those to the domain list while the character has the object;
+  /// 35e_Bob's Bar Ball: SPELLLEVEL:DOMAIN|Bar Ball=1|Fireball).
+  int? domainSpellLevel(Spell spell, String domainKey) {
+    final own = spellLevelForDomain(spell, domainKey, spellEntryQualifies);
+    if (own != null) return own;
+    final ds = _dataset;
+    if (ds is! DataSet) return null;
+    final want = domainKey.toUpperCase();
+    final key = spell.getKeyName().toUpperCase(), name = spell.getDisplayName().toUpperCase();
+    for (final dk in getSelectedDomainKeys()) {
+      final d = ds.domains.where((x) => x.getKeyName() == dk).firstOrNull;
+      if (d == null) continue;
+      for (final e in d.getSafeListFor(ListKey.getConstant<String>('SPELLLEVEL_DOMAIN'))) {
+        final p = e.split('|');
+        if (p.length < 3 || p[0].toUpperCase() != want) continue;
+        final sp = p.sublist(2).join('|').toUpperCase();
+        if (sp == key || sp == name) return int.tryParse(p[1]);
+      }
+    }
+    return null;
+  }
+
   List<String> getSelectedDomainKeys() {
     final list = _data['selectedDomains'];
     return list is List ? list.cast<String>() : [];
@@ -2665,13 +2689,21 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         final cls = ds.classes.where((c) => c.getKeyName() == l['classKey']).firstOrNull;
         if (cls == null) continue;
         final filters = cls.getSafeListFor(ListKey.getConstant<String>('KNOWN_SPELL_FILTERS'));
-        if (filters.isEmpty) continue;
         final slots = getSpellsPerDay(cls.getKeyName());
         var maxLevel = -1;
         for (var i = 0; i < slots.length; i++) {
           if (slots[i] > 0) maxLevel = i;
         }
-        if (maxLevel < 0) continue;
+        // 5c: Java DomainApplication.applyDomain (on every load and when a
+        // domain is added) gives the source class its domains' spells up to
+        // the level before the first one it can't cast, KNOWNSPELLS or not
+        // (35e_Bob: MonKee knows Bar Ball's Fireball).
+        var domainMax = -1;
+        while (domainMax + 1 < slots.length && slots[domainMax + 1] > 0) {
+          domainMax++;
+        }
+        if (filters.isNotEmpty && maxLevel > domainMax) domainMax = maxLevel;
+        if (domainMax < 0) continue;
         final have = <String>{};
         // A domain spell is its own entry (Java: a CharacterSpell owned by
         // the domain), so a spell on both lists is known twice, as in
@@ -2685,7 +2717,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         }
         final prohibited = _spellProhibition(cls, ds);
         final qualifies = spellEntryQualifies;
-        for (final s in ds.spells) {
+        for (final s in filters.isEmpty ? const <Spell>[] : ds.spells) {
           final level = spellLevelForClass(s, cls.getKeyName(), cls.getDisplayName(), qualifies);
           if (level == null || level > maxLevel || slots[level] <= 0) continue;
           if (prohibited(s) && !_isSpecialtySpell(cls, s)) continue;
@@ -2694,8 +2726,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         for (final d in getSelectedDomainKeys()) {
           if (domainSourceClass(d)?.getKeyName() != cls.getKeyName()) continue;
           for (final s in ds.spells) {
-            final level = spellLevelForDomain(s, d, qualifies);
-            if (level != null && level <= maxLevel) add(s, level, d);
+            final level = domainSpellLevel(s, d);
+            if (level != null && level <= domainMax) add(s, level, d);
           }
         }
       }
@@ -3475,11 +3507,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         final lvl = spellLevelForClass(spell, c.getKeyName(), c.getDisplayName(), spellEntryQualifies);
         if (lvl == null) continue;
         final abb = c.getAbbrev() ?? '';
-        out.add('${abb.isEmpty ? c.getKeyName() : abb}$lvl');
+        // Java PCClass.getAbbrev: FACT Abb, else the name's first 3 letters.
+        final name = c.getDisplayName();
+        out.add('${abb.isEmpty ? name.substring(0, name.length < 3 ? name.length : 3) : abb}$lvl');
       }
     }
     for (final d in (_data['selectedDomains'] as List? ?? const [])) {
-      final lvl = spellLevelForDomain(spell, d.toString(), spellEntryQualifies);
+      final lvl = domainSpellLevel(spell, d.toString());
       if (lvl != null) out.add('$d$lvl');
     }
     return (out.toList()..sort()).join(', ');

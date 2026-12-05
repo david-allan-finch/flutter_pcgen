@@ -58,7 +58,7 @@ Future<CharacterFacadeImpl> _open(String file, Directory tmp) async {
 }
 
 void main() {
-  late CharacterFacadeImpl cleElf, sWizSam, wizShar, ivan;
+  late CharacterFacadeImpl cleElf, sWizSam, wizShar, ivan, bob;
   late Directory tmp;
 
   setUpAll(() async {
@@ -72,6 +72,7 @@ void main() {
       sWizSam = await _open('3e_SWizSam.pcg', tmp);
       wizShar = await _open('3e_WizShar.pcg', tmp);
       ivan = await _open('35e_Ivan.pcg', tmp);
+      bob = await _open('35e_Bob.pcg', tmp);
     }, printed: printed, refused: refused);
     expect(refused, isEmpty, reason: 'the check touched a real user folder');
   });
@@ -162,6 +163,19 @@ void main() {
         'Flare', 'Light', 'Mage Hand', 'Mending', 'Open/Close', 'Prestidigitation', 'Ray of Frost',
         'Read Magic', 'Resistance']);
     expect(PCGCharacterIO.write(sWizSam), contains('|PROHIBITED:Enchantment,Illusion'));
+  });
+
+  // FP-89 5c: MonKee has no KNOWNSPELLS, but Java's applyDomain gives it
+  // its domain Bar Ball's Fireball at level 1 (csheets/35e_Bob.xml: the
+  // known block's one spell, SOURCELEVEL "Bar Ball1, Mon1", cast "8").
+  test("35e_Bob: the Bar Ball domain's Fireball is known at level 1, as Java", () {
+    expect([
+      for (final s in bob.getKnownSpellEntries())
+        if (s['class'] == 'MonKee') '${s['level']}:${s['name']}:${s['domain']}',
+    ], ['1:Fireball:Bar Ball']);
+    expect(bob.getCastString('MonKee', 1), '8');
+    final fireball = bob.dataSet!.spells.firstWhere((s) => s.getKeyName() == 'Fireball');
+    expect(bob.spellFields(fireball, classKey: 'MonKee')['SOURCELEVEL'], 'Bar Ball1, Mon1');
   });
 
   test("3e_SWizSam: the class's SPECIALTIES is saved back as read", () {

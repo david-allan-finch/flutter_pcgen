@@ -52,6 +52,8 @@ void main() {
         'SUBCLASS:Evoker\tCOST:4\tCHOICE:SCHOOL|Evocation\tKNOWNSPELLSFROMSPECIALTY:1',
         'CLASS:Bard\tHD:6\tTYPE:Base.PC\tFACT:SpellType|Arcane\tMEMORIZE:NO',
         '1\tCAST:2\tKNOWN:4',
+        'CLASS:Oracle\tHD:8\tTYPE:Base.PC\tFACT:SpellType|Divine\tMEMORIZE:YES',
+        '1\tCAST:3,2',
       ].join('\n'));
     final spells = File(p.join(tmp.path, 'spells.lst'))
       ..writeAsStringSync([
@@ -188,7 +190,7 @@ void main() {
     expect(f['CASTINGTIME'], '1 standard action');
     expect(f['SR'], 'Yes (harmless)');
     expect(f['SRSHORT'], 'Y');
-    expect(f['SOURCELEVEL'], 'Mage1');
+    expect(f['SOURCELEVEL'], 'Mag1', reason: "no FACT Abb: Java's first 3 letters");
     expect(c.spellFields(spell('Flare'), classKey: 'Mage')['RANGE'], 'Medium (130 ft.)',
         reason: "Java's own formula when the game mode has none: CL*10+100");
     // No spell class: the text as written (Java parseSpellString).
@@ -249,6 +251,22 @@ void main() {
       ..addCharacterLevels([cls('Bard')])
       ..addDomainKey('Fire');
     expect(noSlot.domainSourceClass('Fire')?.getKeyName(), 'Bard', reason: 'the last class level');
+  });
+
+  // FP-89 5c: Java's DomainApplication.applyDomain gives the domain's
+  // source class its spells, KNOWNSPELLS or not, up to the level before the
+  // first one the class can't cast.
+  test('a class without KNOWNSPELLS knows its domains\' spells, as Java (35e_Bob)', () {
+    final c = CharacterFacadeImpl({
+      'name': 'O',
+      'gameMode': 'FP89Mode',
+      'alignmentKey': 'LG',
+      'classLevels': [{'classKey': 'Oracle'}],
+      'selectedDomains': ['Sun'],
+    })..restoreFromDataset(ds);
+    expect(known(c), ['1:Heat Metal (Sun)', '1:Sunbeam (Sun)'], reason: 'no whole-list spells');
+    expect(known(character('Knight', 1, domains: ['Sun'])), isEmpty,
+        reason: 'the Knight casts nothing at level 0, so applyDomain gives nothing');
   });
 
   test('a specialist (a subclass with a CHOICE) gets "+" and its '

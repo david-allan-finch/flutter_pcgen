@@ -1336,6 +1336,12 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
                 ListKey.getConstant<String>('DOMAIN_SPELLS'),
                 '$level:$spellName',
               );
+              // FP-89 5c: with the list's domain, which Java's SPELLLEVEL
+              // puts the spell on while the character has [obj].
+              obj.addToListFor(
+                ListKey.getConstant<String>('SPELLLEVEL_DOMAIN'),
+                '${levelPart.substring(0, eq).trim()}|$level|$spellName',
+              );
             } catch (_) {}
           }
         }
