@@ -94,6 +94,13 @@ void main() {
     expect(saved(['CLASS:Wizard|LEVEL:1|SKILLPOOL:0', l], 'CLASSABILITIESLEVEL:'), [l]);
   });
 
+  test("ac-check survivor: SPECIALTIES kept in its place between SAVES and SPECIALABILITIES, as Java's PCGVer2Creator", () {
+    const l = 'CLASSABILITIESLEVEL:Wizard=1|HITPOINTS:4|SAVES:[SAVE:BONUS:CHECKS|Will|1]'
+        '|SPECIALTIES:[SPECIALTY:Evocation]|SPECIALABILITIES:[SA:Summon Familiar]'
+        '|PRESTAT:INT=1|SKILLSGAINED:4|SKILLSREMAINING:0';
+    expect(saved(['CLASS:Wizard|LEVEL:1|SKILLPOOL:0', l], 'CLASSABILITIESLEVEL:'), [l]);
+  });
+
   test('point 3: a DOMAIN line keeps DOMAINGRANTS and SOURCE', () {
     const l = 'DOMAIN:Sun|DOMAINGRANTS:Greater turning|SOURCE:[TYPE:PCClass|NAME:Cleric|LEVEL:1]';
     expect(saved([l], 'DOMAIN:'), [l]);
