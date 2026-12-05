@@ -918,6 +918,13 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
 
         // ---- Race/deity domain grants ----
         case 'DOMAINS':
+          // FP-89: on a spell, its domain spell lists (DOMAINS:Good,Luck=2);
+          // it was read as a deity's domains ("Luck=2").
+          if (obj is Spell) {
+            final err = obj.applyDomainsToken(value);
+            if (err != null) LoadDropReport.drop('Spell DOMAINS', '${obj.getKeyName()}: $err');
+            return;
+          }
           // DOMAINS:Air,Animal,Earth — domains granted by this deity
           for (final d in value.split(',')) {
             final dm = d.trim();

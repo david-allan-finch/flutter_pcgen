@@ -44,25 +44,40 @@ final class Spell extends PObject {
   /// The class spell lists this spell is on (FP-26), in data order.
   List<SpellClassLevel> getClassLevels() => getSafeListFor(classLevelsKey);
 
+  /// FP-89: the domain spell lists this spell is on (its DOMAINS token, as
+  /// Java's spell DomainsToken: the same form as CLASSES).
+  static final ListKey<SpellClassLevel> domainLevelsKey =
+      ListKey.getConstant<SpellClassLevel>('SPELL_DOMAIN_LIST');
+
+  List<SpellClassLevel> getDomainLevels() => getSafeListFor(domainLevelsKey);
+
+  /// FP-89: reads one DOMAINS: token (`DOMAINS:Good,Luck=2|Water=7`) as
+  /// [applyClassesToken] reads CLASSES.
+  String? applyDomainsToken(String value) =>
+      _applyLevelsToken(value, domainLevelsKey, 'DOMAINS');
+
   /// Reads one CLASSES: token as Java's spell ClassesToken does: `|`
   /// separates levels, `,` the classes at one level, a trailing `[PRE...]`
   /// applies to every entry, level -1 takes the classes off the spell, and
   /// `.CLEARALL` empties the list. Later tokens (.MOD lines) add to the list.
   /// Returns an error text, or null when the value was read.
-  String? applyClassesToken(String value) {
+  String? applyClassesToken(String value) =>
+      _applyLevelsToken(value, classLevelsKey, 'CLASSES');
+
+  String? _applyLevelsToken(String value, ListKey<SpellClassLevel> listKey, String tag) {
     if (value == '.CLEARALL') {
-      removeListFor(classLevelsKey);
+      removeListFor(listKey);
       return null;
     }
     var body = value;
     String? prereq;
     final open = value.indexOf('[');
     if (open >= 0) {
-      if (!value.endsWith(']')) return 'CLASSES must end with ] if it has a PRE: $value';
-      if (value.lastIndexOf('|') > open) return 'CLASSES: the PRE must be at the end: $value';
+      if (!value.endsWith(']')) return '$tag must end with ] if it has a PRE: $value';
+      if (value.lastIndexOf('|') > open) return '$tag: the PRE must be at the end: $value';
       body = value.substring(0, open);
       prereq = value.substring(open + 1, value.length - 1);
-      if (prereq.isEmpty) return 'CLASSES has an empty PRE: $value';
+      if (prereq.isEmpty) return '$tag has an empty PRE: $value';
     }
     final add = <SpellClassLevel>[];
     final remove = <String>{};
@@ -70,15 +85,15 @@ final class Spell extends PObject {
       if (part.isEmpty) continue;
       final start = part.startsWith('TYPE=') ? 5 : 0;
       final eq = part.indexOf('=', start);
-      if (eq < 0) return 'CLASSES expects an =: $part';
-      if (eq != part.lastIndexOf('=')) return 'CLASSES has more than one =: $part';
+      if (eq < 0) return '$tag expects an =: $part';
+      if (eq != part.lastIndexOf('=')) return '$tag has more than one =: $part';
       final level = int.tryParse(part.substring(eq + 1).trim());
-      if (level == null) return 'CLASSES level is not a number: $part';
-      if (level < -1) return 'CLASSES may not use a negative level: $value';
-      if (level == -1 && prereq != null) return 'CLASSES may not use -1 with a PRE: $value';
+      if (level == null) return '$tag level is not a number: $part';
+      if (level < -1) return '$tag may not use a negative level: $value';
+      if (level == -1 && prereq != null) return '$tag may not use -1 with a PRE: $value';
       for (final name in part.substring(0, eq).split(',')) {
         final n = name.trim();
-        if (n.isEmpty) return 'CLASSES has an empty class name: $part';
+        if (n.isEmpty) return '$tag has an empty class name: $part';
         if (level == -1) {
           remove.add(n.toLowerCase());
         } else {
@@ -87,13 +102,13 @@ final class Spell extends PObject {
       }
     }
     if (remove.isNotEmpty) {
-      final kept = getSafeListFor(classLevelsKey)
+      final kept = getSafeListFor(listKey)
           .where((e) => !remove.contains(e.classKey.toLowerCase()))
           .toList();
-      removeListFor(classLevelsKey);
-      if (kept.isNotEmpty) addAllToListFor(classLevelsKey, kept);
+      removeListFor(listKey);
+      if (kept.isNotEmpty) addAllToListFor(listKey, kept);
     }
-    if (add.isNotEmpty) addAllToListFor(classLevelsKey, add);
+    if (add.isNotEmpty) addAllToListFor(listKey, add);
     return null;
   }
 

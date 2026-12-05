@@ -1,6 +1,7 @@
 // Translation of pcgen.gui2.tabs.SpellsInfoTab
 
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/spell/spell.dart';
@@ -249,11 +250,14 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
               tooltip: 'Prepare',
               onPressed: () => _prepare(character, name, sp['key'] as String?, className, level),
             ),
-            IconButton(
-              icon: const Icon(Icons.remove_circle_outline, size: 16, color: Colors.red),
-              tooltip: 'Remove',
-              onPressed: () => _removeFromList(character, 'knownSpells', name),
-            ),
+            // FP-89: a spell known from the class's whole list (or its
+            // domain) is not the character's own entry: no Remove.
+            if (sp['auto'] != true)
+              IconButton(
+                icon: const Icon(Icons.remove_circle_outline, size: 16, color: Colors.red),
+                tooltip: 'Remove',
+                onPressed: () => _removeFromList(character, 'knownSpells', name),
+              ),
           ]),
           onTap: dsSpell != null ? () => _showSpellDetail(context, dsSpell) : null,
         );
@@ -417,6 +421,8 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
     // so duplicates don't appear in 'other' classes
     final placedSpellKeys = <String>{};
 
+    // FP-89: an entry with a PRE counts when the character meets it.
+    final qualifies = character is CharacterFacadeImpl ? character.spellEntryQualifies : null;
     for (final spell in allSpells) {
       final spellName = spell.getDisplayName();
       if (query.isNotEmpty && !spellName.toLowerCase().contains(query)) continue;
@@ -425,7 +431,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
       // ClassesToken); a class gets only the levels it can cast.
       bool placedInMine = false;
       for (final sc in charClasses) {
-        final lvl = spellLevelForClass(spell, sc.key, sc.name);
+        final lvl = spellLevelForClass(spell, sc.key, sc.name, qualifies);
         if (lvl == null || lvl > sc.maxLevel) continue;
         ((myTrees[sc.name] ??= {})[lvl] ??= []).add(spell);
         placedInMine = true;
@@ -924,6 +930,11 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
   }
 
   List<Map<String, dynamic>> _getSpellList(dynamic character, String key) {
+    // FP-89: the known spells as the export lists them: the character's own
+    // and those the class knows from its whole list.
+    if (key == 'knownSpells' && character is CharacterFacadeImpl) {
+      return character.getKnownSpellEntries();
+    }
     try {
       final data = (character as dynamic).toJson() as Map<String, dynamic>;
       final list = data[key];

@@ -88,4 +88,30 @@ void main() {
     expect(out, contains('DOMAIN:Law|DOMAINGRANTS:You cast law spells at +1 caster level.'
         '|SOURCE:[TYPE:PCCLASS|NAME:CLERIC|LEVEL:1]'));
   });
+
+  // Java's PlayerCharacter.calculateKnownSpellsForClassLevel: the Cleric
+  // (KNOWNSPELLS:LEVEL=0|...|LEVEL=9) knows its whole list up to the highest
+  // level it has slots for, less the spells its alignment prohibits, plus
+  // its domains' spells as their own entries. csheets/3e_CleElf.xml lists
+  // 12 at level 0 and 31 at level 1 (43), with Protection from Chaos (Law)
+  // and Sanctuary (Protection) twice.
+  test('3e_CleElf: the Cleric knows its whole list and its domain spells, as Java', () {
+    List<String> at(int level) => [
+          for (final s in cleElf.getKnownSpellEntries())
+            if (s['class'] == 'Cleric' && s['level'] == level) s['name'] as String,
+        ]..sort();
+    expect(at(0), ['Create Water', 'Cure Minor Wounds', 'Detect Magic', 'Detect Poison', 'Guidance',
+        'Inflict Minor Wounds', 'Light', 'Mending', 'Purify Food and Drink', 'Read Magic',
+        'Resistance', 'Virtue']);
+    expect(at(1), ['Bane', 'Bless', 'Bless Water', 'Cause Fear', 'Command', 'Comprehend Languages',
+        'Cure Light Wounds', 'Deathwatch', 'Detect Chaos', 'Detect Evil', 'Detect Good',
+        'Detect Law', 'Detect Undead', 'Divine Favor', 'Doom', 'Endure Elements',
+        'Entropic Shield', 'Inflict Light Wounds', 'Invisibility to Undead', 'Magic Stone',
+        'Magic Weapon', 'Obscuring Mist', 'Protection from Chaos', 'Protection from Chaos',
+        'Protection from Evil', 'Random Action', 'Remove Fear', 'Sanctuary', 'Sanctuary',
+        'Shield of Faith', 'Summon Monster I']);
+    expect(at(2), isEmpty);
+    // Worked out, not stored: the PCG gets no known-spell lines from them.
+    expect(PCGCharacterIO.write(cleElf), isNot(contains('BOOK:Known Spells')));
+  });
 }

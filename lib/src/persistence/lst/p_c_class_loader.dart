@@ -651,7 +651,18 @@ class PCClassLoader extends GenericLoader<PCClass> {
       case 'KNOWN':
         return true; // level-line tokens; handled by _parseLevelLine
       case 'KNOWNSPELLS':
-        try { pcClass.putString(StringKey.knownSpellFormula, value); } catch (_) {}
+        // FP-89: Java's KnownspellsToken: each `|` part is a filter
+        // (`LEVEL=n`, a spell, `TYPE=x` or ALL, joined by `,`); the tokens
+        // add up, `.CLEARALL` first empties the list. Before, one string,
+        // the last token's, that nothing read.
+        final key = ListKey.getConstant<String>('KNOWN_SPELL_FILTERS');
+        for (final f in value.split('|')) {
+          if (f == '.CLEARALL') {
+            pcClass.removeListFor(key);
+          } else if (f.isNotEmpty) {
+            pcClass.addToListFor(key, f);
+          }
+        }
         return true;
       case 'KNOWNSPELLSFROMSPECIALTY':
         return true; // wizard specialty — ignore

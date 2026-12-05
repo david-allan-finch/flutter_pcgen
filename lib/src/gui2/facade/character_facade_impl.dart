@@ -37,6 +37,8 @@ import 'package:flutter_pcgen/src/core/pc_template.dart';
 import 'package:flutter_pcgen/src/core/race.dart';
 import 'package:flutter_pcgen/src/core/sub_class.dart';
 import 'package:flutter_pcgen/src/core/special_ability.dart';
+import 'package:flutter_pcgen/src/core/spell/spell.dart';
+import 'package:flutter_pcgen/src/core/spell/spell_lists.dart';
 import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 import 'package:flutter_pcgen/src/rules/bonus_accumulator.dart';
 import 'package:flutter_pcgen/src/core/equipment.dart';
@@ -2567,6 +2569,193 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return '$n${getBonusCastString(classKey, level)}';
   }
 
+  // ---- FP-89: spells a class knows from its whole list ---------------------
+
+  List<Map<String, dynamic>>? _autoKnownCache;
+
+  /// FP-89: the spells Java adds as known for each class with KNOWNSPELLS
+  /// (PlayerCharacter.calculateKnownSpellsForClassLevel, run after a load
+  /// and at each level): every spell on the class's list at a level up to
+  /// the highest it can cast, when that level has slots, the spell is not
+  /// prohibited (PROHIBITSPELL) and a KNOWNSPELLS filter matches; then the
+  /// spells of each domain from that class (DomainApplication
+  /// .addSpellsToClassForLevels), up to the same level. A Cleric knows its
+  /// whole list; a Wizard (KNOWNSPELLS:LEVEL=0) its cantrips. Worked out,
+  /// not stored: the PCG is not changed. Spell CLASSES entries with a PRE
+  /// are not on the lists yet (spellLevelForClass).
+  List<Map<String, dynamic>> autoKnownSpells() {
+    final cached = _autoKnownCache;
+    if (cached != null) return cached;
+    final out = <Map<String, dynamic>>[];
+    final ds = _dataset;
+    if (ds is DataSet) {
+      final seen = <String>{};
+      for (final l in (_data['classLevels'] as List?) ?? const []) {
+        if (l is! Map || l['classKey'] is! String || !seen.add(l['classKey'] as String)) continue;
+        final cls = ds.classes.where((c) => c.getKeyName() == l['classKey']).firstOrNull;
+        if (cls == null) continue;
+        final filters = cls.getSafeListFor(ListKey.getConstant<String>('KNOWN_SPELL_FILTERS'));
+        if (filters.isEmpty) continue;
+        final slots = getSpellsPerDay(cls.getKeyName());
+        var maxLevel = -1;
+        for (var i = 0; i < slots.length; i++) {
+          if (slots[i] > 0) maxLevel = i;
+        }
+        if (maxLevel < 0) continue;
+        final have = <String>{};
+        // A domain spell is its own entry (Java: a CharacterSpell owned by
+        // the domain), so a spell on both lists is known twice, as in
+        // Java's sheets (3e_CleElf: Sanctuary, Protection from Chaos).
+        void add(Spell s, int level, [String? domain]) {
+          if (!have.add('${s.getKeyName().toLowerCase()}|$level|${domain ?? ''}')) return;
+          out.add({
+            'name': s.getDisplayName(), 'key': s.getKeyName(), 'class': cls.getKeyName(),
+            'level': level, 'auto': true, 'domain': ?domain,
+          });
+        }
+        final prohibited = _spellProhibition(cls, ds);
+        final qualifies = spellEntryQualifies;
+        for (final s in ds.spells) {
+          final level = spellLevelForClass(s, cls.getKeyName(), cls.getDisplayName(), qualifies);
+          if (level == null || level > maxLevel || slots[level] <= 0) continue;
+          if (prohibited(s)) continue;
+          if (filters.any((f) => _knownFilterMatches(f, s, level))) add(s, level);
+        }
+        for (final d in getSelectedDomainKeys()) {
+          if (domainSourceClass(d)?.getKeyName() != cls.getKeyName()) continue;
+          for (final s in ds.spells) {
+            final level = spellLevelForDomain(s, d, qualifies);
+            if (level != null && level <= maxLevel) add(s, level, d);
+          }
+        }
+      }
+    }
+    return _autoKnownCache = out;
+  }
+
+  /// FP-89: whether the character meets the PRE of a spell's CLASSES or
+  /// DOMAINS entry (`Cleric=5[PREDEITY:1,Cadic]`), judged in the grant
+  /// context. A PRE the port cannot judge passes, as elsewhere.
+  bool spellEntryQualifies(String prereq) {
+    final ds = _dataset;
+    if (ds is! DataSet) return false;
+    final pre = ParsedPrereq.parse(prereq);
+    return pre == null || pre.evaluate(_grantPrereqCtx(ds));
+  }
+
+  /// FP-89: the known spells: the character's own (its PCG `BOOK:Known
+  /// Spells` lines and those added here), then [autoKnownSpells] not among
+  /// them (same class, spell and level).
+  List<Map<String, dynamic>> getKnownSpellEntries() {
+    final own = [
+      for (final s in (_data['knownSpells'] as List?) ?? const [])
+        if (s is Map) Map<String, dynamic>.from(s),
+    ];
+    String id(Map s) => '${(s['class'] ?? '').toString().toLowerCase()}|'
+        '${(s['name'] ?? '').toString().toLowerCase()}|${(s['level'] as num?)?.toInt() ?? 0}'
+        '|${(s['domain'] ?? '').toString().toLowerCase()}';
+    final ownIds = {for (final s in own) id(s)};
+    final ds = _dataset;
+    String classKeyOf(String c) => ds is DataSet
+        ? ds.classes.where((k) => k.getKeyName() == c || k.getDisplayName() == c).firstOrNull?.getKeyName() ?? c
+        : c;
+    final ownByKey = {
+      for (final s in own) '${classKeyOf((s['class'] ?? '').toString()).toLowerCase()}|'
+          '${(s['name'] ?? '').toString().toLowerCase()}|${(s['level'] as num?)?.toInt() ?? 0}'
+          '|${(s['domain'] ?? '').toString().toLowerCase()}',
+    };
+    return [
+      ...own,
+      for (final a in autoKnownSpells())
+        if (!ownIds.contains(id(a)) && !ownByKey.contains(id(a))) a,
+    ];
+  }
+
+  /// Java's KnownSpellIdentifier.matchesFilter for one KNOWNSPELLS part:
+  /// `LEVEL=n` and a spell reference (a key, `TYPE=x`, ALL), each optional.
+  static bool _knownFilterMatches(String filter, Spell s, int level) {
+    for (final part in filter.split(',')) {
+      final p = part.trim();
+      if (p.isEmpty) continue;
+      if (p.toUpperCase().startsWith('LEVEL=')) {
+        if (int.tryParse(p.substring(6)) != level) return false;
+      } else if (p.toUpperCase() == 'ALL') {
+        continue;
+      } else if (p.toUpperCase().startsWith('TYPE=')) {
+        final types = {for (final t in s.getType().split('.')) if (t.isNotEmpty) t.toUpperCase()};
+        if (!p.substring(5).split('.').every((t) => types.contains(t.toUpperCase()))) return false;
+      } else if (s.getKeyName().toUpperCase() != p.toUpperCase()) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// FP-89: Java's SpellCountCalc.isProhibited for [cls]'s PROHIBITSPELL
+  /// entries (SpellProhibitor): a spell is prohibited when an entry whose
+  /// PREs pass names all of its values among the spell's (ALIGNMENT and
+  /// DESCRIPTOR: its descriptors; SCHOOL; SUBSCHOOL; SPELL: its key). The
+  /// game modes' PROHIBITSPELLS rule is on by default. PREALIGN and
+  /// PREDEITYALIGN are judged here on the character's and its deity's
+  /// alignment; other PREs as the grant context does. The specialist's
+  /// chosen prohibited schools are not done yet.
+  bool Function(Spell) _spellProhibition(PCClass cls, DataSet ds) {
+    final align = getAlignmentKey().toUpperCase();
+    final deityKey = _str('deityKey');
+    final deity = deityKey.isEmpty
+        ? null
+        : ds.deities.where((d) => d.getKeyName() == deityKey).firstOrNull;
+    final deityAlign = deity == null
+        ? ''
+        : (deity.getSafeListFor(ListKey.getConstant<String>('ALIGN_ALLOWED')).firstOrNull ?? '').toUpperCase();
+    final ctx = _grantPrereqCtx(ds);
+    final rules = <({String type, List<String> values})>[];
+    for (final raw in cls.getSafeListFor(ListKey.getConstant<String>('PROHIBIT_SPELLS'))) {
+      final parts = raw.split('|');
+      final dot = parts.first.indexOf('.');
+      if (dot <= 0) continue;
+      var applies = true;
+      for (final pre in parts.skip(1)) {
+        final up = pre.toUpperCase();
+        if (up.startsWith('PREALIGN:')) {
+          applies = pre.substring(9).split(',').any((a) => a.trim().toUpperCase() == align);
+        } else if (up.startsWith('PREDEITYALIGN:')) {
+          applies = deityAlign.isNotEmpty &&
+              pre.substring(14).split(',').any((a) => a.trim().toUpperCase() == deityAlign);
+        } else {
+          applies = ParsedPrereq.parse(pre)?.evaluate(ctx) ?? true;
+        }
+        if (!applies) break;
+      }
+      if (!applies) continue;
+      final type = parts.first.substring(0, dot).toUpperCase();
+      final values = [
+        for (final v in parts.first.substring(dot + 1).split(type == 'SPELL' ? ',' : RegExp(r'[.,]')))
+          if (v.trim().isNotEmpty) v.trim().toUpperCase(),
+      ];
+      if (values.isNotEmpty) rules.add((type: type, values: values));
+    }
+    if (rules.isEmpty) return (_) => false;
+    List<String> split(String? v) => [
+          for (final x in (v ?? '').split(RegExp(r'[|,]')))
+            if (x.trim().isNotEmpty) x.trim().toUpperCase(),
+        ];
+    return (s) {
+      for (final r in rules) {
+        final have = switch (r.type) {
+          'ALIGNMENT' || 'DESCRIPTOR' => split(s.getString(StringKey.dataFormat)),
+          'SCHOOL' => split(s.getString(StringKey.genre)),
+          'SUBSCHOOL' => split(s.getString(StringKey.setting)),
+          'SPELL' => [s.getKeyName().toUpperCase()],
+          _ => const <String>[],
+        };
+        final needed = r.type == 'SPELL' ? 1 : r.values.length;
+        if (r.values.where(have.contains).length >= needed) return true;
+      }
+      return false;
+    };
+  }
+
   void removeDomainKey(String key) {
     final list = _data['selectedDomains'];
     if (list is List && list.remove(key)) {
@@ -4758,6 +4947,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
     _bonusDirty = false;
     _shownGrantedCache = null;
+    _autoKnownCache = null;
   }
 
   void _applySpellcasterAdvancements(dynamic dataset, Map<String, int> counts) {

@@ -2275,7 +2275,9 @@ class PcgenTokenContext extends FtlContext {
       final c = (s['class'] ?? '').toString().toLowerCase();
       return c == sc.key.toLowerCase() || c == clsName;
     }
-    final source = spellbook == 0 ? _data('knownSpells') : _data('preparedSpells');
+    // FP-89: book 0 also holds the spells the class knows from its whole
+    // list (Java's calculateKnownSpellsForClassLevel).
+    final source = spellbook == 0 ? _pc.getKnownSpellEntries() : _data('preparedSpells');
     final out = [
       for (final s in (source as List? ?? const []))
         if (s is Map &&

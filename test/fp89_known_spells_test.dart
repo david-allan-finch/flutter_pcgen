@@ -1,0 +1,148 @@
+// FP-89: the spells a class knows from its whole list, as Java's
+// PlayerCharacter.calculateKnownSpellsForClassLevel, on a small data set
+// loaded from .lst text:
+// - KNOWNSPELLS is a list of filters (LEVEL=n, a spell, TYPE=x), each
+//   token adding to it;
+// - only levels the class has slots for, up to the highest it casts;
+// - PROHIBITSPELL (ALIGNMENT.x with PREALIGN) takes spells off;
+// - a class without KNOWNSPELLS knows nothing automatically;
+// - the spell's DOMAINS token puts it on a domain list, and a domain from
+//   the class adds its spells as their own entries.
+import 'dart:io';
+
+import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/core/campaign.dart';
+import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/spell/spell.dart';
+import 'package:flutter_pcgen/src/core/spell/spell_lists.dart';
+import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
+import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
+import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+
+class _QuietDelegate implements UIDelegate {
+  @override
+  dynamic noSuchMethod(Invocation i) => null;
+}
+
+void main() {
+  late Directory tmp;
+  late DataSet ds;
+
+  setUpAll(() async {
+    tmp = Directory.systemTemp.createTempSync('fp89_known_');
+    final classes = File(p.join(tmp.path, 'classes.lst'))
+      ..writeAsStringSync([
+        'CLASS:Priest\tHD:8\tTYPE:Base.PC\tFACT:SpellType|Divine\tMEMORIZE:YES'
+            '\tKNOWNSPELLS:LEVEL=0|LEVEL=1\tKNOWNSPELLS:LEVEL=2'
+            '\tPROHIBITSPELL:ALIGNMENT.Evil|PREALIGN:LG,NG,CG'
+            '\tPROHIBITSPELL:ALIGNMENT.Good|PREALIGN:LE,NE,CE',
+        '1\tCAST:3,1',
+        '2\tCAST:4,2,1',
+        'CLASS:Mage\tHD:4\tTYPE:Base.PC\tFACT:SpellType|Arcane\tMEMORIZE:YES\tKNOWNSPELLS:LEVEL=0',
+        '1\tCAST:3,1',
+        'CLASS:Bard\tHD:6\tTYPE:Base.PC\tFACT:SpellType|Arcane\tMEMORIZE:NO',
+        '1\tCAST:2\tKNOWN:4',
+      ].join('\n'));
+    final spells = File(p.join(tmp.path, 'spells.lst'))
+      ..writeAsStringSync([
+        'Light\tCLASSES:Priest,Mage,Bard=0',
+        'Bless\tCLASSES:Priest=1',
+        'Desecrate\tCLASSES:Priest=1\tDESCRIPTOR:Evil',
+        'Holy Smite\tCLASSES:Priest=1\tDESCRIPTOR:Good',
+        'Magic Missile\tCLASSES:Mage=1',
+        'Aid\tCLASSES:Priest=2',
+        'Blessed Rite\tCLASSES:Priest=1[PREDEITY:1,Nobody]',
+        'Lawful Rite\tCLASSES:Priest=1[PREALIGN:LG]',
+        'Sunbeam\tCLASSES:Priest=1\tDOMAINS:Sun=1',
+        'Heat Metal\tDOMAINS:Sun=1|Fire=2',
+      ].join('\n'));
+    final c = Campaign()..setName('FP89 Test');
+    c.addToListFor(ListKey.getConstant<CampaignSourceEntry>('FILE_CLASS'),
+        CampaignSourceEntry(c, classes.uri.toString()));
+    c.addToListFor(ListKey.getConstant<CampaignSourceEntry>('FILE_SPELL'),
+        CampaignSourceEntry(c, spells.uri.toString()));
+    final loader = SourceFileLoader(_QuietDelegate(), [c], 'FP89Mode');
+    await loader.run();
+    ds = loader.getDataSetFacade() as DataSet;
+  });
+  tearDownAll(() => tmp.deleteSync(recursive: true));
+
+  CharacterFacadeImpl character(String cls, int levels, {String align = 'LG', List<String> domains = const []}) =>
+      CharacterFacadeImpl({
+        'name': 'K',
+        'gameMode': 'FP89Mode',
+        'alignmentKey': align,
+        'selectedDomains': domains,
+        'classLevels': [for (var i = 0; i < levels; i++) {'classKey': cls}],
+      })..restoreFromDataset(ds);
+
+  List<String> known(CharacterFacadeImpl c, [String? cls]) => [
+        for (final s in c.getKnownSpellEntries())
+          if (cls == null || s['class'] == cls)
+            '${s['level']}:${s['name']}${s['domain'] == null ? '' : ' (${s['domain']})'}',
+      ]..sort();
+
+  Spell spell(String name) => ds.spells.firstWhere((s) => s.getKeyName() == name);
+
+  test("a spell's DOMAINS token is its domain lists (it was read as a deity's domains)", () {
+    expect(spellLevelForDomain(spell('Heat Metal'), 'Sun'), 1);
+    expect(spellLevelForDomain(spell('Heat Metal'), 'Fire'), 2);
+    expect(spellLevelForDomain(spell('Light'), 'Sun'), isNull);
+    expect(spell('Heat Metal').getDomainLevels().map((e) => '$e'), ['Sun=1', 'Fire=2']);
+  });
+
+  test('KNOWNSPELLS tokens add up', () {
+    final priest = ds.classes.firstWhere((c) => c.getKeyName() == 'Priest');
+    expect(priest.getSafeListFor(ListKey.getConstant<String>('KNOWN_SPELL_FILTERS')),
+        ['LEVEL=0', 'LEVEL=1', 'LEVEL=2']);
+  });
+
+  test('a lawful good Priest 1 knows its list at levels 0 and 1, less the evil spells; '
+      'an entry with a PRE only when the character meets it', () {
+    expect(known(character('Priest', 1)),
+        ['0:Light', '1:Bless', '1:Holy Smite', '1:Lawful Rite', '1:Sunbeam']);
+  });
+
+  test('a neutral evil Priest loses the good spells instead', () {
+    expect(known(character('Priest', 1, align: 'NE')),
+        ['0:Light', '1:Bless', '1:Desecrate', '1:Sunbeam']);
+  });
+
+  test('level 2 slots come with Priest 2', () {
+    expect(known(character('Priest', 2)), contains('2:Aid'));
+    expect(known(character('Priest', 1)), isNot(contains('2:Aid')));
+  });
+
+  test("a domain from the class adds its spells up to the class's highest level, "
+      'as their own entries', () {
+    final c = character('Priest', 1, domains: ['Sun', 'Fire']);
+    expect(known(c), ['0:Light', '1:Bless', '1:Heat Metal (Sun)', '1:Holy Smite', '1:Lawful Rite',
+        '1:Sunbeam', '1:Sunbeam (Sun)']);
+  });
+
+  test('a Mage (KNOWNSPELLS:LEVEL=0) knows its cantrips only; a Bard (no KNOWNSPELLS) nothing', () {
+    expect(known(character('Mage', 1)), ['0:Light']);
+    expect(known(character('Bard', 1)), isEmpty);
+  });
+
+  test("the character's own known spells stay, once, and the PCG is not changed", () {
+    final c = CharacterFacadeImpl({
+      'name': 'K',
+      'gameMode': 'FP89Mode',
+      'alignmentKey': 'LG',
+      'classLevels': [{'classKey': 'Mage'}],
+      'knownSpells': [
+        {'name': 'Magic Missile', 'class': 'Mage', 'level': 1},
+        {'name': 'Light', 'class': 'Mage', 'level': 0},
+      ],
+    })..restoreFromDataset(ds);
+    expect(known(c), ['0:Light', '1:Magic Missile']);
+    expect(c.getKnownSpellEntries().where((s) => s['auto'] == true), isEmpty);
+    final out = PCGCharacterIO.write(c);
+    expect(RegExp('SPELLNAME:Light').allMatches(out).length, 1);
+  });
+}
