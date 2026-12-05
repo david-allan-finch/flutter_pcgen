@@ -1170,7 +1170,8 @@ class PcgenTokenContext extends FtlContext {
     const types = ['Weapon', 'Melee', 'Simple', 'Unarmed', 'Subdual', 'Standard', 'Monk', 'Bludgeoning'];
     final bonus = _weaponTypeTohit(types, ranged: false, finesse: true) +
         _pc.getWeaponTypeTohitBonus('Unarmed Strike');
-    return [for (final a in _pc.attackCycle()) _signed(a + bonus)].join('/');
+    // R1: Java's getAttackString(UNARMED): a class's UAB cycle (the 3e Monk).
+    return [for (final a in _pc.attackCycle(type: 'UNARMED')) _signed(a + bonus)].join('/');
   }
 
   Map<String, dynamic> _weaponStats(Map item, String slot) {
@@ -1232,7 +1233,20 @@ class PcgenTokenContext extends FtlContext {
     // bonus's cycle (getAttackString(MELEE, 0, WEAPONBAB)), each plus the
     // to-hit bonuses; the port counted them down from the total while above
     // 0, so a high total gave too many (Vulf: seven) and a low one too few.
-    final attacks = [for (final a in _pc.attackCycle()) _signed(a + tohit - bab)];
+    // R2: Java's BABBonus, the weapon's WEAPONBAB: its own BONUS:WEAPON
+    // (Pathfinder's Flurry of Blows) and its proficiency's.
+    final babBonus = _pc.getItemWeaponBonus(ownKey, 'WEAPONBAB') +
+        (profKey.isEmpty ? 0 : _pc.weaponProfBonus(profKey, 'WEAPONBAB'));
+    // R1: a ranged weapon has the RANGED cycle; a Monk weapon the unarmed
+    // one when that has more attacks, or as many but other values (Java
+    // compares the melee line with itself there, so any difference).
+    var cycle = _pc.attackCycle(type: isRanged ? 'RANGED' : 'MELEE', babBonus: babBonus);
+    if (!isRanged && typeList.any((t) => t.toLowerCase() == 'monk')) {
+      final unarmed = _pc.attackCycle(type: 'UNARMED', babBonus: babBonus);
+      final ms = cycle.map(_signed).join('/'), us = unarmed.map(_signed).join('/');
+      if (us.length > ms.length || (us.length == ms.length && us != ms)) cycle = unarmed;
+    }
+    final attacks = [for (final a in cycle) _signed(a + tohit - bab)];
 
     // Damage = base dice + the stat lines' DAMAGE (melee) + enhancement +
     // feat damage bonuses. A composite bow's STR is its BOWSTR EQMOD's

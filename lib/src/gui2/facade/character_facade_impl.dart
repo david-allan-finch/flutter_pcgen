@@ -1119,6 +1119,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return _bonusAcc.totalInt(cat, 'TOHIT');
   }
 
+  /// FP-87 R2: BONUS:WEAPONPROF=<[prof]>|<[target]> (WEAPONBAB), as Java's
+  /// pc.getTotalBonusTo("WEAPONPROF=" + prof, target).
+  int weaponProfBonus(String prof, String target) =>
+      _bonusAcc.totalInt('WEAPONPROF=${prof.toUpperCase()}', target.toUpperCase());
+
   /// Weapon-type-specific damage bonus (e.g. Bracers of Archery give +1 damage to Longbow).
   int getWeaponTypeDamageBonus(String weaponType) {
     final cat = 'WEAPONPROF=${weaponType.toUpperCase()}';
@@ -4232,36 +4237,101 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         return null;
     }
     final add = total ? first - bab : 0;
-    return attackCycle().map((v) => v + add).map((v) => v >= 0 ? '+$v' : '$v').join('/');
+    return attackCycle(type: type.toUpperCase() == 'GRAPPLE' ? 'GRAPPLE' : (type.toUpperCase().startsWith('RANGED') ? 'RANGED' : 'MELEE'))
+        .map((v) => v + add).map((v) => v >= 0 ? '+$v' : '$v').join('/');
   }
 
-  /// FP-87: the base attack bonus's attacks, as Java's
-  /// PlayerCharacter.getAttackString(type, 0, [babBonus]) with the standard
-  /// cycle: the first is the BAB (plus [babBonus]), each next one the game
-  /// mode's BABATTCYC lower, while the BAB left is at least BABMINVAL, at
-  /// most BABMAXATT attacks (at least one). A to-hit bonus is added to each
-  /// afterwards and does not change how many there are. (Before, the count
-  /// was fixed at one per 5 points up to 4, and the weapon lines counted
-  /// them from the total.) Classes' own ATTACKCYCLE is not judged here.
-  List<int> attackCycle({int babBonus = 0}) {
-    var cycle = 5, maxAttacks = 4, minMulti = 1;
+  /// FP-87 R1: each class's own BONUS:COMBAT|BASEAB (Java
+  /// PCClass.baseAttackBonus), by class key, from the last bonus pass.
+  final Map<String, int> _classBab = {};
+
+  /// FP-87 R1: a class's ATTACKCYCLE for [type] (MELEE, RANGED, UNARMED,
+  /// GRAPPLE), as Java's PCClass.attackCycle: the token is pairs of
+  /// BAB/RAB/UAB and a cycle, and a BAB cycle is the grapple's too; without
+  /// one, the game mode's [standard].
+  static int classAttackCycle(String? token, String type, int standard) {
+    if (token == null || token.isEmpty) return standard;
+    final want = switch (type.toUpperCase()) {
+      'RANGED' => const {'RAB'},
+      'UNARMED' => const {'UAB'},
+      _ => const {'BAB'}, // MELEE, and GRAPPLE through BAB
+    };
+    final parts = token.split('|');
+    for (var i = 0; i + 1 < parts.length; i += 2) {
+      if (want.contains(parts[i].trim().toUpperCase())) {
+        final c = int.tryParse(parts[i + 1].trim());
+        if (c != null && c > 0) return c;
+      }
+    }
+    return standard;
+  }
+
+  /// FP-87: the base attack bonus's attacks for [type] (MELEE, RANGED,
+  /// UNARMED, GRAPPLE), as Java's PlayerCharacter.getAttackString(type, 0,
+  /// [babBonus]): the first is the BAB (plus [babBonus]), each next one a
+  /// cycle lower, while the BAB left is at least the game mode's BABMINVAL,
+  /// at most BABMAXATT attacks (at least one). A to-hit bonus is added to
+  /// each afterwards and does not change how many there are.
+  ///
+  /// R1: the cycle is Java's: each class's BAB goes to its ATTACKCYCLE for
+  /// [type] (the 3e Monk's UAB|3), and the cycle whose BAB per step is
+  /// highest wins, unless the standard one gives more; with a class's
+  /// cycle, the BAB of the classes not on a cycle of 3 is taken off, as
+  /// Java does (its raceBAB).
+  List<int> attackCycle({String type = 'MELEE', int babBonus = 0}) {
+    var standard = 5, maxAttacks = 4, minMulti = 1;
     try {
       final gm = SystemCollections.getGameModeNamed(getGameMode());
       if (gm != null) {
-        cycle = gm.getBabAttCyc();
+        standard = gm.getBabAttCyc();
         maxAttacks = gm.getBabMaxAtt();
         minMulti = gm.getBabMinVal();
       }
     } catch (_) {}
-    var bab = getBABAsInt() + babBonus;
+    final bab = getBABAsInt();
+    // Java: ab[c] sums the BAB of the classes with cycle c (c < 10).
+    final ab = List<int>.filled(10, 0);
+    var raceBab = 0;
+    final ds = _dataset;
+    if (ds is DataSet) {
+      for (final e in _classBab.entries) {
+        PCClass? cls;
+        for (final c in ds.classes) {
+          if (c.getKeyName() == e.key) { cls = c; break; }
+        }
+        final c = classAttackCycle(cls?.getString(StringKey.attackCycle), type, standard);
+        if (c < ab.length) ab[c] += e.value;
+        if (c != 3) raceBab += e.value;
+      }
+    }
+    var cycle = 1;
+    for (var i = 2; i < 10; i++) {
+      if (ab[i] ~/ i > ab[cycle] ~/ cycle) cycle = i;
+    }
+    var attackTotal = ab[cycle];
+    if (attackTotal == 0) cycle = standard;
     var working = bab;
+    var subTotal = bab;
+    if (cycle != standard) {
+      if (attackTotal ~/ cycle < subTotal ~/ standard) {
+        cycle = standard;
+        attackTotal = subTotal;
+      } else {
+        working -= raceBab;
+        subTotal -= raceBab;
+      }
+    }
+    attackTotal += babBonus;
+    working += babBonus;
+    subTotal += babBonus;
     final out = <int>[];
     do {
       out.add(working);
       working -= cycle;
-      bab -= cycle;
+      attackTotal -= cycle;
+      subTotal -= cycle;
       maxAttacks--;
-    } while (bab >= minMulti && maxAttacks > 0);
+    } while ((attackTotal >= minMulti || subTotal >= minMulti) && maxAttacks > 0);
     return out;
   }
 
@@ -5431,6 +5501,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // Evaluate class-specific bonuses with per-class level context.
     // This ensures classlevel("APPLIEDAS=NONEPIC") returns the correct
     // per-class level (e.g. Fighter 3 contributes BAB 3, not total level).
+    _classBab.clear(); // FP-87 R1: each class's own BASEAB, for [attackCycle]
     for (final entry in classBonuses.entries) {
       final clsKey = entry.key;
       final clsLvl = counts[clsKey] ?? 0;
@@ -5479,6 +5550,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         if (!bonus.checkPrereqs(prereqCtx)) continue;
         final v = bonus.evaluate(clsFormulaCtx);
         _bonusAcc.add(bonus, v);
+        if (bonus.category == 'COMBAT' && bonus.targets.any((t) => t.toUpperCase() == 'BASEAB')) {
+          _classBab[clsKey] = (_classBab[clsKey] ?? 0) + v.truncate();
+        }
         if (bonus.category == 'STAT') {
           noEquipAcc?.add(bonus, v);
           noTempAcc?.add(bonus, v);

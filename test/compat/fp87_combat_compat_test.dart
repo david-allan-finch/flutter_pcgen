@@ -63,7 +63,7 @@ Future<CharacterFacadeImpl> _open(String file, Directory tmp) async {
 }
 
 void main() {
-  late CharacterFacadeImpl quasvin, cleElf, bob, paladin, rogue, cleric;
+  late CharacterFacadeImpl quasvin, cleElf, bob, paladin, rogue, cleric, monKee;
   late Directory tmp;
 
   setUpAll(() async {
@@ -77,6 +77,7 @@ void main() {
       cleElf = await _open('3e_CleElf.pcg', tmp);
       bob = await _open('35e_Bob.pcg', tmp);
       paladin = await _open('pf_Paladin.pcg', tmp);
+      monKee = await _open('3e_MonKee.pcg', tmp);
       rogue = await _open('pf_Rogue.pcg', tmp);
       cleric = await _open('pf_Cleric.pcg', tmp);
     }, printed: printed, refused: refused);
@@ -149,5 +150,22 @@ void main() {
         .executeFromTemplate('${pcgenJavaDir()}/code/testsuite/base-xml.ftl');
     expect(sheet, contains('<name>Knowledge (Planes)</name>'));
     expect(sheet, contains('<name>Knowledge (Religion)</name>'));
+  });
+
+  test("part 2 R1: a class's ATTACKCYCLE, as Java's getAttackString (3e Monk UAB|3)", () {
+    // csheets/3e_MonKee.xml: unarmed +7/+4 (cycle 3), melee +7/+2 (standard).
+    expect(monKee.attackCycle(type: 'UNARMED'), [6, 3]);
+    expect(monKee.attackCycle(), [6, 1]);
+    expect(monKee.attackCycle(type: 'GRAPPLE'), [6, 1]);
+    expect(tok(monKee, 'WEAPONH.TOTALHIT'), '+7/+4');
+    expect(tok(monKee, 'ATTACK.MELEE'), '+6/+1');
+    // Java's token: BAB and GAB share the cycle, a missing pair is the standard.
+    expect(CharacterFacadeImpl.classAttackCycle('UAB|3', 'UNARMED', 5), 3);
+    expect(CharacterFacadeImpl.classAttackCycle('UAB|3', 'MELEE', 5), 5);
+    expect(CharacterFacadeImpl.classAttackCycle('BAB|4|RAB|2', 'GRAPPLE', 5), 4);
+    expect(CharacterFacadeImpl.classAttackCycle('BAB|4|RAB|2', 'RANGED', 5), 2);
+    // the standard cycles are unchanged
+    expect(bob.attackCycle(), [12, 7, 2]);
+    expect(tok(paladin, 'WEAPONH.TOTALHIT'), '+10/+5');
   });
 }
