@@ -604,8 +604,22 @@ final class GameMode implements Comparable<Object> {
 
   UnitSet? getUnitSet([String? name]) {
     final key = name ?? _defaultUnitSet;
-    return _unitSets[key];
+    if (name != null) return _unitSets[key];
+    // FP-117: Java's SettingsHandler.setGame selects the default unit set,
+    // else "Imperial", which GameModeFileLoader.addDefaultUnitSet adds to
+    // every game mode without one (distance ~' in #). Starfinder names
+    // Imperial but defines only its own set, so Java shows 20'.
+    return _unitSets[key] ?? _unitSets['Imperial'] ?? standardUnitSet;
   }
+
+  /// Java's built-in "Imperial" unit set (Constants.STANDARD_UNITSET_*).
+  static const standardUnitSet = UnitSet(
+    name: 'Imperial',
+    heightPattern: '#.#',
+    distanceUnit: "~'",
+    distancePattern: '#',
+    weightPattern: '#.###',
+  );
 
   String getPurchaseModeMethodName() => _purchaseModeMethodName;
   String getDefaultXPTableName() => _defaultXPTableName;

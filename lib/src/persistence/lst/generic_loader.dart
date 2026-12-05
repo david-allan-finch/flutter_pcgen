@@ -308,8 +308,13 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           try { obj.putString(StringKey.damage, value); } catch (_) {}
           return;
         case 'RANGE':
-          // Weapon range in feet — store in itemcreate for now
+          // Weapon range in feet. FP-117: as Java's IntegerKey.RANGE (read
+          // by Equipment.getRange and the RANGE term); still in itemcreate too.
           try { obj.putString(StringKey.itemcreate, value); } catch (_) {}
+          final feet = int.tryParse(value.trim());
+          if (feet != null) {
+            try { obj.putInt(IntegerKey.range, feet); } catch (_) {}
+          }
           return;
         case 'SCHOOL':
           // Spell school (Evocation, Conjuration, etc.)

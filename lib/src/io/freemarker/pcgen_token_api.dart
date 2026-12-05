@@ -1155,6 +1155,7 @@ class PcgenTokenContext extends FtlContext {
           ...extra,
           'name': out.contains('Thrown') ? out : _appendToName(out, 'Thrown'),
           'longName': _appendToName(long, 'Thrown'),
+          'thrownCopy': true, // FP-117: see _rangeHit
         });
       } else {
         result.add({
@@ -1314,13 +1315,18 @@ class PcgenTokenContext extends FtlContext {
 
   /// FP-117: Java getToHit at a range: the row's attacks, plus the
   /// short-range to-hit bonuses within SHORTRANGE (COMBAT|TOHIT-SHORTRANGE,
-  /// TOHIT|SHORTRANGE, WEAPONPROF=<prof>|TOHIT-SHORTRANGE, the item's
+  /// TOHIT|SHORTRANGE, `WEAPONPROF=<prof>|TOHIT-SHORTRANGE`, the item's
   /// WEAPON|TOHIT-SHORTRANGE), plus the range penalty (RANGEPENALTY and
   /// COMBAT|RANGEPENALTY) for each increment past the first. Empty past
   /// the list.
   String _rangeHit(Map<String, dynamic> w, int? at) {
     if (at == null) return '';
-    final values = ((w['attackValues'] as List?)?.cast<int>()) ?? const <int>[];
+    // A Both weapon's thrown copy is shot without the two-weapon mode: on
+    // Java's sheets its range rows start from the plain values (pf_Rogue's
+    // off-hand dagger: +17 at 10 ft., its melee TOTALHIT +15).
+    final values = ((w[w['thrownCopy'] == true ? 'baseValues' : 'attackValues'] ?? w['attackValues']) as List?)
+            ?.cast<int>() ??
+        const <int>[];
     var mod = 0;
     final prof = w['profKey'] as String? ?? '';
     if (at <= (_gameMode?.getShortRangeDistance() ?? 30)) {
@@ -1337,16 +1343,29 @@ class PcgenTokenContext extends FtlContext {
     return [for (final v in values) _signed(v + mod)].join('/');
   }
 
-  /// FP-117: the row's damage at a range: within SHORTRANGE plus the item's
+  /// FP-117: Java getGeneralBonus at a range: `COMBAT|DAMAGE.<type>` and
+  /// `DAMAGE|TYPE.<type>` for each of the item's types but Melee (a thrown
+  /// dagger's STR is DAMAGE.Thrown).
+  int _rangeTypeDamage(Map<String, dynamic> w) {
+    var v = 0;
+    for (final t in (w['typeList'] as List?)?.cast<String>() ?? const <String>[]) {
+      if (t.toUpperCase() == 'MELEE') continue;
+      v += _pc.getBonusTo('COMBAT', 'DAMAGE.${t.toUpperCase()}') + _pc.getBonusTo('DAMAGE', 'TYPE.${t.toUpperCase()}');
+    }
+    return v;
+  }
+
+  /// FP-117: the row's damage at a range: the type part as Java's
+  /// ([_rangeTypeDamage]); within SHORTRANGE plus the item's
   /// WEAPON|DAMAGE-SHORTRANGE, DAMAGE|SHORTRANGE, COMBAT|DAMAGE-SHORTRANGE
-  /// and WEAPONPROF=<prof>|DAMAGE-SHORTRANGE. Empty past the list.
+  /// and `WEAPONPROF=<prof>|DAMAGE-SHORTRANGE`. Empty past the list.
   String _rangeDamage(Map<String, dynamic> w, int? at) {
     if (at == null) return '';
-    if (at > (_gameMode?.getShortRangeDistance() ?? 30)) return w['damage'] as String? ?? '';
     final prof = w['profKey'] as String? ?? '';
-    final extra = _pc.getItemWeaponBonus(w['ownKey'] as String? ?? '', 'DAMAGE-SHORTRANGE') +
+    final short = at <= (_gameMode?.getShortRangeDistance() ?? 30);
+    final extra = _rangeTypeDamage(w) - (w['dmgTypePart'] as int? ?? 0) + (!short ? 0 : _pc.getItemWeaponBonus(w['ownKey'] as String? ?? '', 'DAMAGE-SHORTRANGE') +
         _pc.getBonusTo('DAMAGE', 'SHORTRANGE') + _pc.getBonusTo('COMBAT', 'DAMAGE-SHORTRANGE') +
-        (prof.isEmpty ? 0 : _pc.getBonusTo('WEAPONPROF=${prof.toUpperCase()}', 'DAMAGE-SHORTRANGE'));
+        (prof.isEmpty ? 0 : _pc.getBonusTo('WEAPONPROF=${prof.toUpperCase()}', 'DAMAGE-SHORTRANGE')));
     if (extra == 0) return w['damage'] as String? ?? '';
     final dice = w['dmgDice'] as String? ?? '';
     final mod = (w['dmgMod'] as int? ?? 0) + extra;
@@ -1739,6 +1758,8 @@ class PcgenTokenContext extends FtlContext {
       'dmgDice':  dmg,
       'dmgMod':   dmgMod,
       'baseRange': baseRange,
+      // FP-117: the type part of the row's damage, swapped for Java's at a range.
+      'dmgTypePart': _pc.getBonusTo('COMBAT', isRanged ? 'DAMAGE.RANGED' : 'DAMAGE.MELEE'),
       'crit':     critStr,
       'isRanged': isRanged,
       'attackValues': attackValues, // FP-116: for the hit mode
@@ -1747,7 +1768,6 @@ class PcgenTokenContext extends FtlContext {
       'size': itemSize,
       'natural': natural != null || isNatural,
       'unarmed': typeList.any((t) => t.toLowerCase() == 'unarmed'),
-      'range':    isRanged ? '60 ft.' : 'melee',
       'type':     typeList.join('.'),
       'typeList': typeList,
       // FP-87 W3: for FEATHIT / TEMPLATEHIT.
