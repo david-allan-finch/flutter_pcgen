@@ -34,6 +34,7 @@ import 'package:flutter_pcgen/src/core/pc_stat.dart';
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/io/entity_encoder.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
+import 'package:flutter_pcgen/src/core/hit_die_lock.dart';
 import 'package:flutter_pcgen/src/core/character/companion_mod.dart';
 import 'package:flutter_pcgen/src/core/pc_template.dart';
 import 'package:flutter_pcgen/src/core/race.dart';
@@ -4593,6 +4594,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     for (var sizePass = 0; sizePass < 3; sizePass++) {
       _rebuildBonusPasses(dataset);
       if (dataset is! DataSet) return;
+      _capReadHitPoints(dataset); // FP-63 G2, once
       final size = workOutSize(dataset);
       final totals = {
         for (final st in dataset.stats) st.getKeyName().toUpperCase(): getEffectiveScore(st),
@@ -4606,6 +4608,59 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       _statTotalsUsed = totals;
       if (same) return;
     }
+  }
+
+  bool _hitPointsCapped = false;
+
+  /// FP-63 (G2): Java's load-time hit point check (PCGIOHandler
+  /// sanityChecks): a level's HP read from the file above the level's hit
+  /// die ([levelHitDie]) is set to the die. Once, after the first pass (the
+  /// templates are then known). Before, a familiar with "Half Hitdie" kept
+  /// its d8 roll of 8 where Java has 4.
+  void _capReadHitPoints(DataSet ds) {
+    if (_hitPointsCapped) return;
+    _hitPointsCapped = true;
+    final levels = _data['classLevels'] as List? ?? const [];
+    final counts = <String, int>{};
+    for (final l in levels) {
+      if (l is! Map) continue;
+      final key = l['classKey'] as String? ?? '';
+      final n = counts[key] = (counts[key] ?? 0) + 1;
+      final hp = (l['hp'] as num?)?.toInt();
+      if (hp == null || l['fromFile'] != true) continue;
+      PCClass? cls;
+      for (final c in ds.classes) {
+        if (c.getKeyName().toLowerCase() == key.toLowerCase()) cls = c;
+      }
+      if (cls == null) continue;
+      final die = levelHitDie(ds, cls, n);
+      if (die > 0 && hp > die) l['hp'] = die;
+    }
+  }
+
+  /// FP-63 (G2): the hit die of level [level] of [cls], as Java's
+  /// HitPointFacet.getLevelHitDie: the class's HD, then the race's HITDIE,
+  /// then each template's (the templates the last walk reached), then the
+  /// level line's.
+  int levelHitDie(DataSet ds, PCClass cls, int level) {
+    var die = int.tryParse(cls.getHD().trim()) ?? 0;
+    final types = cls.getSafeListFor(ListKey.getConstant<String>('TYPE')).map((t) => t.toString());
+    final gm = SystemCollections.getGameModeNamed(ds.gameModeStr);
+    final sizes = gm?.getDieSizes() ?? const [1, 2, 3, 4, 6, 8, 10, 12, 20, 100, 1000];
+    int apply(Object? o) {
+      String? lock;
+      try {
+        lock = (o as dynamic)?.getString(StringKey.hdFormula) as String?;
+      } catch (_) {}
+      return lock == null || lock.isEmpty ? die : applyHitDieLock(lock, die, cls.getKeyName(), types, sizes);
+    }
+
+    die = apply(_raceRef.get());
+    for (final t in _walkedTemplates ?? const <PCTemplate>[]) {
+      die = apply(t);
+    }
+    if (cls.hasOriginalClassLevel(level)) die = apply(cls.getOriginalClassLevel(level));
+    return die;
   }
 
   /// The stat totals (by key, upper case) the last bonus pass's formulas
