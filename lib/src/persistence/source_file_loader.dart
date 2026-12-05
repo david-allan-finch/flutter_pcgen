@@ -240,6 +240,11 @@ class SourceFileLoader extends PCGenTask {
     _dataset!.sizeAdjustments.addAll(ref.getAllConstructed<SizeAdjustment>(SizeAdjustment)); // FP-84
     _dataset!.alignments.addAll(ref.getAllConstructed<PCAlignment>(PCAlignment));
     _dataset!.deities .addAll(ref.getAllConstructed<Deity>(Deity));
+    // FP-85: the WEAPONPROF / ARMORPROF / SHIELDPROF files were read but
+    // not kept, so a TYPE= proficiency grant had nothing to give.
+    _dataset!.weaponProfs.addAll(ref.getAllConstructed<WeaponProf>(WeaponProf));
+    _dataset!.armorProfs.addAll(ref.getAllConstructed<ArmorProf>(ArmorProf));
+    _dataset!.shieldProfs.addAll(ref.getAllConstructed<ShieldProf>(ShieldProf));
     _dataset!.domains .addAll(ref.getAllConstructed<Domain>(Domain));
     _dataset!.languages.addAll(ref.getAllConstructed<Language>(Language));
     _dataset!.templates.addAll(ref.getAllConstructed<PCTemplate>(PCTemplate));

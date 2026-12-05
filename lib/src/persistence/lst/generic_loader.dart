@@ -1417,9 +1417,12 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
         }
         break;
       case 'WEAPONPROF':
+        // FP-85: TYPE=, ALL, %LIST and DEITYWEAPONS kept (the character
+        // works them out); before, TYPE= and %LIST were dropped. A PRE part
+        // is not a proficiency (its condition is not judged).
         for (final prof in autoValue.split('|')) {
           final p = prof.trim();
-          if (p.isNotEmpty && !p.startsWith('%') && !p.startsWith('TYPE=')) {
+          if (p.isNotEmpty && !_isPrePart(p)) {
             try { obj.addToListFor(ListKey.getConstant<String>('AUTO_WEAPONPROF'), p); } catch (_) {}
           }
         }
@@ -1435,7 +1438,7 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
       case 'ARMORPROF':
         for (final prof in autoValue.split('|')) {
           final p = prof.trim();
-          if (p.isNotEmpty && !p.startsWith('%')) {
+          if (p.isNotEmpty && !_isPrePart(p)) { // FP-85: %LIST kept
             try { obj.addToListFor(ListKey.getConstant<String>('AUTO_ARMORPROF'), p); } catch (_) {}
           }
         }
@@ -1443,7 +1446,7 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
       case 'SHIELDPROF':
         for (final prof in autoValue.split('|')) {
           final p = prof.trim();
-          if (p.isNotEmpty && !p.startsWith('%')) {
+          if (p.isNotEmpty && !_isPrePart(p)) { // FP-85: %LIST kept
             try { obj.addToListFor(ListKey.getConstant<String>('AUTO_SHIELDPROF'), p); } catch (_) {}
           }
         }
@@ -1520,6 +1523,9 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
   // value is the list of raw values seen for that tag.
   //
   // Retrieve with [getExtraTokenValues].
+
+  /// FP-85: a PRExxx part of an AUTO: value (a condition, not an entry).
+  static bool _isPrePart(String p) => RegExp(r'^!?PRE[A-Z]+:').hasMatch(p.toUpperCase());
 
   static void _storeExtraToken(CDOMObject obj, String tag, String value) {
     final key = tag.trim().toUpperCase();
