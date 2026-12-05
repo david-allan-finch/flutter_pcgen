@@ -59,6 +59,8 @@ Secret Lore\tKEYSTAT:INT\tUSEUNTRAINED:NO\tVISIBLE:NO
 Recital\tKEYSTAT:CHA\tUSEUNTRAINED:YES\tBONUS:SKILLRANK|Recital|SKILLRANK=Tumble
 Riddles\tKEYSTAT:INT\tUSEUNTRAINED:NO\tBONUS:SKILL|Riddles|3|TYPE=ClassSkill|PRECSKILL:1,Riddles
 Arcana\tKEYSTAT:INT\tUSEUNTRAINED:NO\tCLASSES:ALL|!Rogue
+Basketry\tKEYSTAT:INT\tUSEUNTRAINED:YES\tTYPE:Intelligence.Craft
+Veiling\tKEYSTAT:INT\tUSEUNTRAINED:YES\tEXCLUSIVE:YES\tTYPE:Intelligence.Secret
 Folk Lore\tKEYSTAT:INT\tUSEUNTRAINED:YES\tBONUS:SKILLRANK|Folk Lore|var("SKILLRANK=Craft {Pottery}")+var("SKILLRANK=Climb")+SKILLRANK.Spot
 ''',
   'FILE_RACE': '''
@@ -76,13 +78,17 @@ Riddler\tBONUS:SKILLRANK|Riddles|2
 Prodigy\tBONUS:SKILLRANK|Riddles|20
 Potter\tBONUS:SKILL|Craft ~ Pottery|3
 Puzzler\tCSKILL:Riddles
+Artisan\tCSKILL:TYPE=Craft
+Polymath\tCSKILL:ALL
+Hermit\tCCSKILL:TYPE.Secret
+Riddler Born\tCSKILL:Ridd%
 Schooled\tABILITY:Special Ability|AUTOMATIC|Schooling
 ''',
   'FILE_CLASS': '''
 CLASS:Bard\tHD:6\tTYPE:Base.PC\tSTARTSKILLPTS:6\tCSKILL:Listen|Tumble
 CLASS:Rogue\tHD:6\tTYPE:Base.PC\tSTARTSKILLPTS:8\tCSKILL:Listen|Spot|Tumble
 2\tCCSKILL:Riddles
-CLASS:Fighter\tHD:10\tTYPE:Base.PC\tSTARTSKILLPTS:2\tCSKILL:Climb|Jump|Swim|Lore
+CLASS:Fighter\tHD:10\tTYPE:Base.PC\tSTARTSKILLPTS:2\tCSKILL:Climb|Jump|Swim|Lore|TYPE=Craft
 ''',
   // FP-91: the 3.5e sizes' lines (rsrd__size.lst): Small's skill bonus is
   // on an S.MOD line, found because a size's ABB is its key.
@@ -495,6 +501,28 @@ void main() {
   test("FP-112: a class level line's CCSKILL counts from that level (FP-40 listUpTo)", () {
     expect(load().isCrossClassSkill('Riddles'), isFalse); // Rogue 1
     expect(multi([0, 0, 0]).isCrossClassSkill('Riddles'), isTrue); // Rogue 2
+  });
+
+  test('FP-112: CSKILL TYPE=x, ALL and Name% name skills, for a template and a class, as Java', () {
+    expect(load().isClassSkill('Basketry'), isFalse);
+    final artisan = load(['TEMPLATESAPPLIED:[NAME:Artisan]']);
+    expect(artisan.isClassSkill('Basketry'), isTrue);
+    expect(artisan.isClassSkill('Listen'), isTrue); // a Bard/Rogue class skill still
+    expect(artisan.isClassSkill('Riddles'), isFalse);
+    final all = load(['TEMPLATESAPPLIED:[NAME:Polymath]']);
+    for (final s in ['Riddles', 'Basketry', 'Lore', 'Arcana']) {
+      expect(all.isClassSkill(s), isTrue, reason: s);
+    }
+    expect(load(['TEMPLATESAPPLIED:[NAME:Riddler Born]']).isClassSkill('Riddles'), isTrue);
+    // A class's CSKILL:TYPE=Craft (the Fighter of the multiclass test).
+    expect(multi([0, 0, 0]).isClassSkill('Basketry'), isTrue);
+  });
+
+  test('FP-112: CCSKILL TYPE.x makes the exclusive skills of that type cross-class', () {
+    expect(load().skillCostFor('Veiling').cost, 0);
+    final c = load(['TEMPLATESAPPLIED:[NAME:Hermit]']);
+    expect(c.isCrossClassSkill('Veiling'), isTrue);
+    expect(c.skillCostFor('Veiling').cost, 2);
   });
 
   test('FP-91 ac-check: SKILLPOINTS.UNUSED counts only the class pools above 0, as Java', () {

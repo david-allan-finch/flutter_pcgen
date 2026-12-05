@@ -5162,6 +5162,41 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
     }
 
+    // FP-112: CSKILL / CCSKILL name skills as Java's
+    // TokenUtilities.getTypeOrPrimitive and CskillLst.getSkillReference do:
+    // ALL is every skill, TYPE=a.b (or TYPE.a.b) every skill of all those
+    // types, "Name%" every skill whose key starts with Name. Before, these
+    // were kept as written ("type=craft"), so no skill matched them, even
+    // from a class (CSKILL:TYPE=Craft is on 1,814 Dragon's Delve lines).
+    if (dataset is DataSet) {
+      void expandIn(Set<String> set) {
+        final out = <String>{};
+        for (final v in set) {
+          if (v == 'all') {
+            for (final sk in dataset.skills) {
+              out.add(sk.getKeyName().toLowerCase());
+            }
+          } else if (v.startsWith('type=') || v.startsWith('type.')) {
+            for (final sk in dataset.skills) {
+              if (sk.isType(v.substring(5))) out.add(sk.getKeyName().toLowerCase());
+            }
+          } else if (v.endsWith('%')) {
+            final pre = v.substring(0, v.length - 1);
+            for (final sk in dataset.skills) {
+              if (sk.getKeyName().toLowerCase().startsWith(pre)) out.add(sk.getKeyName().toLowerCase());
+            }
+          } else {
+            out.add(v);
+          }
+        }
+        set
+          ..clear()
+          ..addAll(out);
+      }
+      expandIn(classSkillSet);
+      expandIn(crossClassSet);
+    }
+
     // Store for isClassSkill() lookups
     classSkillNames = classSkillSet.toList();
     crossClassSkillNames = crossClassSet.difference(classSkillSet).toList();
