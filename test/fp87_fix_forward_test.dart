@@ -43,7 +43,7 @@ T withTokens<T extends CDOMObject>(T obj, List<String> toks) {
   return obj;
 }
 
-Future<CharacterFacadeImpl> character({String gameMode = 'FP87FF', List<String> feats = const []}) async {
+Future<CharacterFacadeImpl> character({String gameMode = 'FP87FF', List<String> feats = const [], List<String> extra = const []}) async {
   final ds = DataSet()..gameModeStr = gameMode;
   final ctx = RuntimeLoadContext();
   final loader = PCClassLoader();
@@ -76,6 +76,7 @@ Future<CharacterFacadeImpl> character({String gameMode = 'FP87FF', List<String> 
     'CLASS:Fighter|LEVEL:1',
     'CLASSABILITIESLEVEL:Fighter=1|HITPOINTS:10',
     for (final f in feats) 'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:$f|TYPE:x',
+    ...extra,
     'EQUIPNAME:Cloak of Warding|OUTPUTORDER:1|COST:0|WT:0.0|QUANTITY:1.0',
     'EQUIPNAME:Longsword|OUTPUTORDER:2|COST:0|WT:0.0|QUANTITY:1.0',
     'EQUIPSET:Default Set|ID:0.1|USETEMPMODS:Y',
@@ -141,5 +142,13 @@ void main() {
     int first(String hit) => int.parse(hit.split('/').first.replaceAll('+', ''));
     expect(first(focus.pcstring('WEAPON.0.TOTALHIT')) - first(plain.pcstring('WEAPON.0.TOTALHIT')), 1);
     expect(focus.pcstring('WEAPON.0.DAMAGE'), isNot(plain.pcstring('WEAPON.0.DAMAGE')));
+  });
+
+  test('FP-116: the unarmed strike (WEAPONH) takes the non-proficiency penalty without its proficiency', () async {
+    final without = PcgenTokenContext(await character(), null);
+    final c = await character(extra: ['WEAPONPROF:[WEAPON:Unarmed Strike]']);
+    final withProf = PcgenTokenContext(c, c.dataSet);
+    int first(String hit) => int.parse(hit.split('/').first.replaceAll('+', ''));
+    expect(first(withProf.pcstring('WEAPONH.TOTALHIT')) - first(without.pcstring('WEAPONH.TOTALHIT')), 4);
   });
 }

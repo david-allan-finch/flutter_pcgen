@@ -1442,8 +1442,13 @@ class PcgenTokenContext extends FtlContext {
   /// Its damage is [CharacterFacadeImpl.weaponHDamageDice] (UDAM).
   String _unarmedHit() {
     const types = ['Weapon', 'Melee', 'Simple', 'Unarmed', 'Subdual', 'Standard', 'Monk', 'Bludgeoning'];
+    // FP-116: without the Unarmed Strike proficiency, the game mode's
+    // non-proficiency penalty, as any weapon (Java getToHit).
+    final prof = (_profKeys ??= {for (final p in _pc.getWeaponProficiencies()) p.toLowerCase()})
+        .contains('unarmed strike');
     final bonus = _weaponTypeTohit(types, ranged: false, finesse: true) +
-        _pc.getWeaponTypeTohitBonus('Unarmed Strike');
+        _pc.getWeaponTypeTohitBonus('Unarmed Strike') +
+        (prof ? 0 : _pc.nonProficiencyPenalty());
     // R1: Java's getAttackString(UNARMED): a class's UAB cycle (the 3e Monk).
     return [for (final a in _pc.attackCycle(type: 'UNARMED')) _signed(a + bonus)].join('/');
   }
