@@ -11,6 +11,7 @@
 //   ABILITY.FEAT.0.NAME → first feat name
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter_pcgen/src/core/analysis/output_name_formatting.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/source_format.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
@@ -2325,10 +2326,14 @@ class PcgenTokenContext extends FtlContext {
     if (sub.isNotEmpty && sub.toUpperCase() != 'NONE') full += ' ($sub)';
     if (desc.isNotEmpty) full += ' [$desc]';
     final times = (entry['times'] as num?)?.toInt() ?? 1;
+    // FP-89: Java prints OutputNameFormatting.getOutputName(spell): the
+    // spell's OUTPUTNAME ("Dispel Magic, Greater" for the key "Dispel Magic
+    // (Greater)"). Metamagic's " [feat] " after NAME is not done yet.
+    final shown = spell == null ? name : OutputNameFormatting.getOutputName(spell);
     return {
-      'NAME': name,
-      'OUTPUTNAME': name,
-      'BASENAME': name,
+      'NAME': shown,
+      'OUTPUTNAME': shown,
+      'BASENAME': shown,
       'TIMES': times == -1 ? 'At Will' : '$times',
       'CASTERLEVEL': '${_pc.getCasterLevel(sc.key)}',
       'DC': save.isNotEmpty && save != 'None' && save != 'No'

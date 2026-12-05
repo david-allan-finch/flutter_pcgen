@@ -17,6 +17,10 @@
 // 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 //
 // Translation of pcgen.core.analysis.OutputNameFormatting
+import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
+
 /// Utility class for formatting output names of CDOMObjects.
 ///
 /// Translated from pcgen.core.analysis.OutputNameFormatting.
@@ -141,9 +145,9 @@ final class OutputNameFormatting {
     String? outputName;
     String displayName = '';
 
-    try {
-      outputName = (po as dynamic).get('OUTPUT_NAME') as String?;
-    } catch (_) {}
+    // FP-89: the OUTPUTNAME token's key (StringKey.outputName); the dynamic
+    // get('OUTPUT_NAME') this read before always threw.
+    if (po is CDOMObject) outputName = po.getString(StringKey.outputName);
 
     try {
       displayName = (po as dynamic).getDisplayName() as String;

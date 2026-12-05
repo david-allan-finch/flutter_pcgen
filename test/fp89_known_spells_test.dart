@@ -19,6 +19,8 @@ import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
+import 'package:flutter_pcgen/src/io/freemarker/ftl_engine.dart';
+import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -54,6 +56,7 @@ void main() {
         'Desecrate\tCLASSES:Priest=1\tDESCRIPTOR:Evil',
         'Holy Smite\tCLASSES:Priest=1\tDESCRIPTOR:Good',
         'Magic Missile\tCLASSES:Mage=1',
+        'Ray (Greater)\tOUTPUTNAME:Ray, Greater\tCLASSES:Mage=0',
         'Aid\tCLASSES:Priest=2',
         'Blessed Rite\tCLASSES:Priest=1[PREDEITY:1,Nobody]',
         'Lawful Rite\tCLASSES:Priest=1[PREALIGN:LG]',
@@ -125,7 +128,7 @@ void main() {
   });
 
   test('a Mage (KNOWNSPELLS:LEVEL=0) knows its cantrips only; a Bard (no KNOWNSPELLS) nothing', () {
-    expect(known(character('Mage', 1)), ['0:Light']);
+    expect(known(character('Mage', 1)), ['0:Light', '0:Ray (Greater)']);
     expect(known(character('Bard', 1)), isEmpty);
   });
 
@@ -140,9 +143,21 @@ void main() {
         {'name': 'Light', 'class': 'Mage', 'level': 0},
       ],
     })..restoreFromDataset(ds);
-    expect(known(c), ['0:Light', '1:Magic Missile']);
-    expect(c.getKnownSpellEntries().where((s) => s['auto'] == true), isEmpty);
+    expect(known(c), ['0:Light', '0:Ray (Greater)', '1:Magic Missile']);
+    // Light is the character's own entry; only Ray is added.
+    expect([for (final s in c.getKnownSpellEntries()) if (s['auto'] == true) s['name']],
+        ['Ray (Greater)']);
     final out = PCGCharacterIO.write(c);
     expect(RegExp('SPELLNAME:Light').allMatches(out).length, 1);
+  });
+
+  test("the export prints the spell's OUTPUTNAME, as Java "
+      '(OutputNameFormatting.getOutputName), in the key order', () {
+    final c = character('Mage', 1);
+    String tok(String t) => FtlEngine().render('<@pcstring tag="$t"/>', PcgenTokenContext(c, ds));
+    expect(tok('SPELLMEM.0.0.0.0.NAME'), 'Light');
+    expect(tok('SPELLMEM.0.0.0.1.NAME'), 'Ray, Greater');
+    expect(tok('SPELLMEM.0.0.0.1.OUTPUTNAME'), 'Ray, Greater');
+    expect(tok('SPELLMEM.0.0.0.1.BASENAME'), 'Ray, Greater');
   });
 }

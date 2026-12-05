@@ -1,6 +1,7 @@
 // Translation of pcgen.gui2.tabs.SpellsInfoTab
 
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/core/analysis/output_name_formatting.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
@@ -233,7 +234,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
                 style: TextStyle(fontSize: 9,
                     color: color, fontWeight: FontWeight.bold)),
           ),
-          title: Text(name, style: const TextStyle(fontSize: 12)),
+          title: Text(_shownName(dsSpell, name), style: const TextStyle(fontSize: 12)),
           subtitle: dc > 0
               ? Text('DC $dc',
                   style: TextStyle(fontSize: 10, color: Colors.grey.shade600))
@@ -336,7 +337,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
                 children: [
                   for (final lvl in (cls.value.keys.toList()..sort()))
                     _preparedLevelNode(
-                      character, book.key, cls.key, lvl, cls.value[lvl]!,
+                      character, dataset, book.key, cls.key, lvl, cls.value[lvl]!,
                       c.getPreparedCount(cls: cls.key, level: lvl, book: book.key) as int,
                       () {
                         final s = slotsOf(cls.key);
@@ -351,7 +352,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
     ]);
   }
 
-  Widget _preparedLevelNode(dynamic character, String book, String cls, int level,
+  Widget _preparedLevelNode(dynamic character, DataSet? dataset, String book, String cls, int level,
       List<Map<String, dynamic>> spells, int used, int? perDay, Color color) {
     final label = level == 0 ? 'Cantrips / Orisons' : 'Level $level';
     final over = perDay != null && used > perDay;
@@ -366,7 +367,9 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
           ListTile(
             dense: true,
             contentPadding: const EdgeInsets.only(left: 60, right: 8),
-            title: Text(sp['name'] as String? ?? '', style: const TextStyle(fontSize: 12)),
+            title: Text(_shownName(_findSpellInDataset(dataset, sp['name'] as String? ?? ''),
+                    sp['name'] as String? ?? ''),
+                style: const TextStyle(fontSize: 12)),
             subtitle: ((sp['times'] as num?)?.toInt() ?? 1) > 1
                 ? Text('x${sp['times']}',
                     style: TextStyle(fontSize: 10, color: Colors.grey.shade600))
@@ -928,6 +931,11 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
             (s) => s?.getDisplayName().toLowerCase() == lower,
             orElse: () => null);
   }
+
+  /// FP-89: a spell's name as the export prints it (its OUTPUTNAME, as
+  /// Java's OutputNameFormatting.getOutputName), or [fallback].
+  static String _shownName(Spell? spell, String fallback) =>
+      spell == null ? fallback : OutputNameFormatting.getOutputName(spell);
 
   List<Map<String, dynamic>> _getSpellList(dynamic character, String key) {
     // FP-89: the known spells as the export lists them: the character's own
