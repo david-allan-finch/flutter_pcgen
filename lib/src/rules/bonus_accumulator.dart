@@ -240,6 +240,10 @@ class CharacterBonusState {
   /// Medium for both.
   final String sizeKey;
   final String baseSizeKey;
+  /// FP-128: the age set index (Java AgeSetFacet) and an age set name's
+  /// index, for PREAGESET in a bonus.
+  final int ageSetIndex;
+  final int Function(String name)? ageSetNamed;
 
   const CharacterBonusState({
     required this.statMods,
@@ -261,6 +265,8 @@ class CharacterBonusState {
     this.saveChecks = const [],
     this.sizeKey = 'M',
     this.baseSizeKey = 'M',
+    this.ageSetIndex = 0,
+    this.ageSetNamed,
   });
 
   /// FP-87 review R2: the game mode's checks, for Java's BONUS:SAVE|ALL
@@ -328,8 +334,8 @@ class _PrereqCtx implements PrereqContext {
   @override String get sizeKey => _state.sizeKey;
   @override String get baseSizeKey => _state.baseSizeKey;
   @override List<String> get raceTypes => const [];
-  @override int get ageSetIndex => 0;
-  @override int ageSetNamed(String name) => -1;
+  @override int get ageSetIndex => _state.ageSetIndex;
+  @override int ageSetNamed(String name) => _state.ageSetNamed?.call(name) ?? -1;
   @override Set<String> get knownSpellNamesLower => const {};
   @override String spellSchoolFor(String spellName) => '';
   @override String spellSubSchoolFor(String spellName) => '';
