@@ -1093,11 +1093,7 @@ class PcgenTokenContext extends FtlContext {
         final typeList = (w['typeList'] as List?)?.cast<String>() ?? [];
         return typeList.any((t) => t.toLowerCase() == typeQuery) ? '1' : '0';
       }
-      case 'REACH': {
-        // Weapon reach — melee weapons are 5 ft. by default; reach weapons 10 ft.
-        final types = (w['typeList'] as List?)?.cast<String>() ?? [];
-        return types.any((t) => t.toLowerCase() == 'reach') ? '10' : '5';
-      }
+      case 'REACH': return _weaponReach(w);
       case 'RANGELIST': {
         // FP-117: Java's RANGELIST.<i> (the distance), .TOTALHIT and .DAMAGE.
         final list = _weaponRangeList(w);
@@ -1145,7 +1141,13 @@ class PcgenTokenContext extends FtlContext {
       final natural = e == null &&
           ((r['slot'] as String? ?? '').startsWith('Natural') || (r['name'] as String? ?? '').contains('(Natural/'));
       if (!natural && (e == null || !e.isType('Weapon'))) continue;
-      final nat = natural ? _pc.naturalAttackDef(_naturalBaseName(r['name'] as String? ?? '')) : null;
+      final rowName = r['name'] as String? ?? '';
+      // FP-120: a "(Natural/Secondary)" item is a non-first definition.
+      final nat = natural
+          ? (_pc.naturalAttackDef(_naturalBaseName(rowName),
+                  secondary: rowName.endsWith('(Natural/Secondary)') ? true : rowName.endsWith('(Natural/Primary)') ? false : null) ??
+              _pc.naturalAttackDef(_naturalBaseName(rowName)))
+          : null;
       final secondary = (r['slot'] as String? ?? '') == 'Natural-Secondary';
       final extra = {
         'equipped': r['equipped'] == true,
@@ -1154,6 +1156,7 @@ class PcgenTokenContext extends FtlContext {
         'temporary': r['temporary'] == true,
         'place': (r['handPlace'] ?? r['place']) as String? ?? '',
         'handSlot': (r['handSlot'] ?? r['slot']) as String? ?? '',
+        'dataItem': e, // FP-120: for REACH
         // Java WT: a temporary copy weighs nothing.
         'weight': r['temporary'] == true ? 0.0 : _eqUnitWeight(g),
       };
@@ -1394,6 +1397,33 @@ class PcgenTokenContext extends FtlContext {
   /// Review F1: the character's `WEAPONPROF=<prof>|[target]` and, for each of
   /// the proficiency's types, `WEAPONPROF=TYPE.<type>|[target]` (Java's
   /// getTotalBonusTo plus getWeaponProfTypeBonuses, WPTYPEBONUS_PC).
+  /// FP-120: Java WeaponToken.getReachToken: the game mode's WEAPONREACH
+  /// formula, e.g. (RACEREACH+(max(0,REACH-5)))*REACHMULT, with the
+  /// character's reach, the item's REACH (5 if none) and REACHMULT (1), plus
+  /// the `WEAPONPROF=<prof>|REACH` bonuses; the number alone. Before, 5 for
+  /// all (10 for a Reach weapon): a Huge cloud giant's claws are 15.
+  String _weaponReach(Map<String, dynamic> w) {
+    final item = w['dataItem'];
+    int itemReach = 5;
+    double mult = 1;
+    if (item != null) {
+      try {
+        itemReach = (item as dynamic).getSafeObject(CDOMObjectKey.getConstant<int>('REACH')) as int? ?? 5;
+      } catch (_) {}
+      try {
+        mult = (item as dynamic).getSafeObject(CDOMObjectKey.getConstant<double>('REACH_MULT')) as double? ?? 1;
+      } catch (_) {}
+    }
+    var formula = SystemCollections.getGameModeNamed(_pc.getGameMode())?.getWeaponReachFormula() ?? '';
+    if (formula.isEmpty) formula = '(RACEREACH+(max(0,REACH-5)))*REACHMULT';
+    final dist = FormulaEvaluator.evaluate(formula, FormulaContext(variables: {
+      'RACEREACH': _pc.characterReach().toDouble(),
+      'REACH': itemReach.toDouble(),
+      'REACHMULT': mult,
+    })).truncate();
+    return '${dist + _profBonus(w, 'REACH')}';
+  }
+
   int _profBonus(Map<String, dynamic> w, String target) {
     final prof = w['profKey'] as String? ?? '';
     if (prof.isEmpty) return 0;
@@ -1665,7 +1695,7 @@ class PcgenTokenContext extends FtlContext {
   }
 
   Map<String, dynamic> _weaponStats(Map item, String slot,
-      {String? mode, ({List<String> types, int count, bool fixed, String damage})? natural, bool secondary = false}) {
+      {String? mode, ({List<String> types, int count, bool fixed, String damage, String size})? natural, bool secondary = false}) {
     final name = item['name'] as String? ?? '';
 
     // Determine melee vs ranged — check stored flag first, then dataset TYPE list.
@@ -1766,7 +1796,10 @@ class PcgenTokenContext extends FtlContext {
         : 0;
     // FP-121: Java getToHit's modFromArmorOnWeaponRolls: armour and shields
     // worn without proficiency put their armour check penalty on the attack.
-    final tohit = bab + tohitBonus + nonProf + _pc.armorNonProficiencyToHit(); // FP-65 D1: STR / DEX are the stat lines' TOHIT bonuses
+    // FP-120: a natural weapon's EQSIZEPENALTY, by its size and this row's
+    // types (an item's comes with its own bonuses, see the facade).
+    final natSizePenalty = natural != null ? _pc.naturalSizePenaltyToHit(natural.size, typeList) : 0;
+    final tohit = bab + tohitBonus + nonProf + _pc.armorNonProficiencyToHit() + natSizePenalty; // FP-65 D1: STR / DEX are the stat lines' TOHIT bonuses
 
     // FP-87: as Java's WeaponToken.getToHit, the attacks are the base attack
     // bonus's cycle (getAttackString(MELEE, 0, WEAPONBAB)), each plus the
@@ -1807,9 +1840,10 @@ class PcgenTokenContext extends FtlContext {
     // adjustForSize): the WIELD category moved one step (Light, OneHanded,
     // TwoHanded, TooLarge) for each size the item is above the character
     // (below: lighter, Light at least). A natural weapon is the
-    // character's size.
+    // character's size. FP-120: one from NATURALATTACKS has its source's
+    // size (Java NaturalattacksLst.process).
     final pcSize = _pc.getRaceSize().toUpperCase();
-    final itemSize = (natural != null || isNatural) ? pcSize : _eqSize(item);
+    final itemSize = natural != null ? natural.size : isNatural ? pcSize : _eqSize(item);
     const wieldSteps = {'light': 0, 'onehanded': 1, 'twohanded': 2};
     final baseWield = wieldSteps[wield.toLowerCase()];
     int? effWield;
@@ -3322,6 +3356,9 @@ class PcgenTokenContext extends FtlContext {
         'container': hasChildren.contains(id) || (_eqByKey(g['baseItem'] as String? ?? '') ??
                 _eqByKey(g['key'] as String? ?? ''))?.isContainer() == true,
         'order': (g['outputOrder'] as int?) ?? 0,
+        // FP-120: Java's output sub-index (a natural weapon's place in its
+        // NATURALATTACKS list), compared after the order, before the name.
+        'subindex': _pc.naturalOutputSubindex(g['name'] as String? ?? ''),
         'contents': [
           for (final c in childrenOf[id] ?? const <String>[])
             if (_gearFor(gear, byId[c]!['value'] as String? ?? '') case final cg?)
@@ -3352,6 +3389,7 @@ class PcgenTokenContext extends FtlContext {
     final indexed = rows.asMap().entries.toList()
       ..sort((a, b) {
         var c = ord(a.value).compareTo(ord(b.value));
+        if (c == 0) c = (a.value['subindex'] as int? ?? 0).compareTo(b.value['subindex'] as int? ?? 0);
         if (c == 0) c = (a.value['name'] as String).toLowerCase().compareTo((b.value['name'] as String).toLowerCase());
         if (c == 0) {
           c = (a.value['location'] as String).toLowerCase().compareTo((b.value['location'] as String).toLowerCase());

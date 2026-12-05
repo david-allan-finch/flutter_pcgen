@@ -103,10 +103,9 @@ void main() {
   }
 
   // Not yet as Java: the cavitation pistol's TOTALHIT, +1 already outside
-  // the range rows; a natural Both weapon's 0 ft. rows (Fran).
+  // the range rows. (FP-120: Fran's natural Both weapon's 0 ft. rows are.)
   bool known(String f, String name, int col) =>
-      (f == 'sf_mechanic' && name.contains('Cavitation') && col == 1) ||
-      (f == '35e_Fran' && col == 1);
+      f == 'sf_mechanic' && name.contains('Cavitation') && col == 1;
 
   test("each weapon with Java's range block has one, in the same order", () {
     for (final f in files) {

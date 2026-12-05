@@ -49,7 +49,8 @@ Future<CharacterFacadeImpl> _open(String file, Directory tmp) async {
 // csheets' weapon blocks (one block per row; a melee and ranged weapon's two
 // rows, "Both (Melee)" and "Both (Ranged)", share one block).
 void main() {
-  const files = ['35e_Fran', 'pf_Rogue', 'pf_Paladin', 'pf_Cleric', '3e_CleElf', '35e_Bob', '35e_Quasvin', '3e_MonKee'];
+  const files = ['35e_Fran', 'pf_Rogue', 'pf_Paladin', 'pf_Cleric', '3e_CleElf', '35e_Bob', '35e_Quasvin', '3e_MonKee',
+      '35e_CloudGiantHalfDragon']; // FP-120: its natural weapons' order
   final pcs = <String, CharacterFacadeImpl>{};
   late Directory tmp;
 

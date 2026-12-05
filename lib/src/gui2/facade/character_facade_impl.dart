@@ -4249,7 +4249,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// NaturalattacksLst: "Name,Types,Count,Damage", a '*' before the count
   /// meaning no BAB progression), from the race, the applied templates and
   /// the abilities the character has; null when none has it.
-  ({List<String> types, int count, bool fixed, String damage})? naturalAttackDef(String name) {
+  ///
+  /// FP-120: with [secondary] set, only a definition after the first of its
+  /// list (Java makes the first one "Natural/Primary", the rest
+  /// "Natural/Secondary"), so a secondary Claw is not the primary Claw;
+  /// with it false, only a first one. Null [secondary]: any (the first found).
+  ({List<String> types, int count, bool fixed, String damage, String size})? naturalAttackDef(String name, {bool? secondary}) {
     final want = name.trim().toLowerCase();
     final ds = _dataset;
     final sources = <Object?>[
@@ -4263,8 +4268,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     ];
     for (final o in sources) {
       if (o is! CDOMObject) continue;
-      for (final d in o.getSafeListFor(ListKey.getConstant<String>('NATURAL_ATTACK_DEFS'))) {
-        final p = d.split(',');
+      final defs = o.getSafeListFor(ListKey.getConstant<String>('NATURAL_ATTACK_DEFS'));
+      for (var i = 0; i < defs.length; i++) {
+        if (secondary != null && secondary != (i > 0)) continue;
+        final p = defs[i].split(',');
         if (p.length < 4 || p[0].trim().toLowerCase() != want) continue;
         final c = p[2].trim();
         return (
@@ -4272,10 +4279,114 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           count: int.tryParse(c.replaceAll('*', '')) ?? 1,
           fixed: c.startsWith('*'),
           damage: p[3].trim(),
+          // FP-120: Java NaturalattacksLst.process: the size of the object
+          // that has the token (a race's SIZE); one with none is Medium, as
+          // Java's sheets show (35e_Fran's tentacles, from an ability: M).
+          size: _naturalSourceSize(o),
         );
       }
     }
     return null;
+  }
+
+  /// FP-120: the size a natural weapon takes from the object with its
+  /// NATURALATTACKS: its SIZE (a size letter or a number in the size order);
+  /// without one, the size its PRESIZE prerequisites all name (Java
+  /// getRequiredSize: a "Bite ~ Claw (Huge)" template with PRESIZEEQ:H);
+  /// else Medium.
+  String _naturalSourceSize(CDOMObject o) {
+    final raw = (o.getSafeObject(CDOMObjectKey.getConstant<String>('RACE_SIZE')) ?? '').trim();
+    if (raw.isEmpty) {
+      String? required;
+      for (final p in o.getSafeListFor(ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ'))) {
+        if (p.negated || !p.type.toUpperCase().startsWith('PRESIZE')) continue;
+        final l = p.raw.trim().isEmpty ? '' : p.raw.trim().substring(0, 1).toUpperCase();
+        if (!sizeLetters.contains(l)) continue;
+        if (required != null && required != l) return 'M';
+        required = l;
+      }
+      return required ?? 'M';
+    }
+    final n = int.tryParse(raw);
+    if (n != null) return n >= 0 && n < sizeLetters.length ? sizeLetters[n] : 'M';
+    final l = raw.substring(0, 1).toUpperCase();
+    return sizeLetters.contains(l) ? l : 'M';
+  }
+
+  CharacterBonusState? _lastBonusState;
+  String _lastBonusStacks = '';
+
+  /// FP-120: the game mode's EQSIZEPENALTY to-hit for a natural weapon of
+  /// size [eqSize] with the [types] of its row (Java Equipment.bonusTo, as
+  /// for any item: a Both natural weapon's thrown copy has no Melee type, so
+  /// the "!PRETYPE:2,Melee,Natural" exception does not hold for it).
+  int naturalSizePenaltyToHit(String eqSize, List<String> types) {
+    final state = _lastBonusState;
+    final gm = SystemCollections.getGameModeNamed(getGameMode());
+    final texts = gm?.getEqSizePenaltyBonuses() ?? const <String>[];
+    if (state == null || texts.isEmpty) return 0;
+    if (SettingsHandler.hasRuleCheck('SYS_35WP') && !SettingsHandler.getRuleCheck('SYS_35WP')) return 0;
+    String letter(String s) => s.isEmpty ? 'M' : s.substring(0, 1).toUpperCase();
+    final eq = sizeLetters.indexOf(letter(eqSize));
+    final pc = sizeLetters.indexOf(letter(getRaceSize()));
+    if (eq < 0 || pc < 0) return 0;
+    final bonuses = [
+      for (final t in texts) ?ParsedBonus.parse(t.replaceAll('EQUIP.SIZE.INT', '$eq').replaceAll('PC.SIZE.INT', '$pc')),
+    ];
+    return CharacterBonusEngine.itemBonus(state, bonuses, 'WEAPON', 'TOHIT',
+            objectTypes: types, bonusStacks: _lastBonusStacks)
+        .truncate();
+  }
+
+  /// FP-120: the character's reach, as Java's ReachFacet: the race's REACH
+  /// (5 without one), an applied template's REACH in its place, plus
+  /// BONUS:COMBAT|REACH.
+  int characterReach() {
+    int? read(Object? o) {
+      try {
+        return (o as dynamic).getSafeObject(CDOMObjectKey.getConstant<int>('REACH')) as int?;
+      } catch (_) {
+        return null;
+      }
+    }
+    var reach = read(_raceRef.get()) ?? 5;
+    final ds = _dataset;
+    if (ds is DataSet) {
+      final byKey = {for (final t in ds.templates) t.getKeyName(): t};
+      for (final k in getAppliedTemplateKeys()) {
+        reach = read(byKey[k]) ?? reach;
+      }
+    }
+    return reach + _bonusAcc.totalInt('COMBAT', 'REACH');
+  }
+
+  /// FP-120: Java's output sub-index of a natural weapon
+  /// (NaturalattacksLst: `setOutputSubindex(count)`): its place in its
+  /// NATURALATTACKS list, 1 for the first, which is the primary. [name] is the
+  /// item's name, e.g. "Bite (Natural/Secondary)"; anything else is 0.
+  int naturalOutputSubindex(String name) {
+    final m = RegExp(r'^(.*) \(Natural/(Primary|Secondary)\)$').firstMatch(name.trim());
+    if (m == null) return 0;
+    if (m.group(2) == 'Primary') return 1;
+    final want = m.group(1)!.toLowerCase();
+    final ds = _dataset;
+    final sources = <Object?>[
+      _raceRef.get(),
+      if (ds is DataSet) ...[
+        for (final t in ds.templates) if (getAppliedTemplateKeys().contains(t.getKeyName())) t,
+        ...?_walkedTemplates,
+        ...walkGrantedAbilities(ds),
+        ..._bonusChosenAbilities,
+      ],
+    ];
+    for (final o in sources) {
+      if (o is! CDOMObject) continue;
+      final defs = o.getSafeListFor(ListKey.getConstant<String>('NATURAL_ATTACK_DEFS'));
+      for (var i = 1; i < defs.length; i++) {
+        if (defs[i].split(',').first.trim().toLowerCase() == want) return i + 1;
+      }
+    }
+    return 2;
   }
 
   List<String> getNaturalAttacks() {
@@ -5770,6 +5881,17 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       final n = (sp as Map?)?['name'] as String? ?? '';
       if (n.isNotEmpty) knownSpellNamesLower.add(n.toLowerCase());
     }
+    // FP-120 (D7): Java PreSpellTester reads aggregateSpellList, which has
+    // the spells a class knows by KNOWNSPELLS too (a cleric's whole list), so
+    // the Default ability's "Spiritual Weapon|PRESPELL:1,Spiritual Weapon"
+    // grant holds for a cleric. From the state the last round left.
+    try {
+      for (final sp in autoKnownSpells()) {
+        for (final n in [sp['name'] as String? ?? '', sp['key'] as String? ?? '']) {
+          if (n.isNotEmpty) knownSpellNamesLower.add(n.toLowerCase());
+        }
+      }
+    } catch (_) {}
     _knownSpellNamesLower = knownSpellNamesLower;
 
     // Collect class skill names for PrereqContext (PRECSKILL evaluation)
@@ -5961,6 +6083,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           'BONUSSTACKS unknown, so no typed bonus stacks by type');
     }
     _bonusAcc = CharacterBonusEngine.compute(state, allBonuses, bonusStacks: bonusStacks);
+    _lastBonusState = state;
+    _lastBonusStacks = bonusStacks;
     // FP-84: each equipped armour and shield's penalty (see above).
     _itemAcCheckItems = [for (final i in itemAcChecks) i.item];
     _armorProfCache = null;
