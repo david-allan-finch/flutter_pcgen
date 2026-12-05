@@ -3,8 +3,10 @@
 // the order they were taken (Java ClassLevelCommand: BEFORELEVEL = max + 1,
 // PlayerCharacter.getLevelBefore). A Sorcerer 19 / Rogue 4 who took the
 // Rogue levels early has 16 non-epic Sorcerer levels: BAB 8 + 3 = 11, not
-// 9 + 3. Java 798's exports keep the saves on all the levels. A game mode
-// without MAXNONEPICLEVEL has no limit. In memory and a temp folder only.
+// 9 + 3. The saves the same; the epic saves come from the 35e check
+// lines' `max(((TL-HD)-20)/2,0)`, with Java's HD the monster levels only
+// (FP-132 R1; here on the race line). A game mode without MAXNONEPICLEVEL
+// has no limit. In memory and a temp folder only.
 import 'dart:io';
 
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
@@ -43,8 +45,10 @@ void main() {
         'CLASS:Rogue\tHD:6\tTYPE:Base.PC\tMAXLEVEL:20'
             '\tBONUS:COMBAT|BASEAB|classlevel("APPLIEDAS=NONEPIC")*3/4|TYPE=Base.REPLACE'
             '\tBONUS:SAVE|BASE.Will|classlevel("APPLIEDAS=NONEPIC")/3',
+        'CLASS:Giant\tHD:8\tTYPE:Monster\tMAXLEVEL:NOLIMIT'
+            '\tBONUS:COMBAT|BASEAB|classlevel()*3/4|TYPE=Base.REPLACE',
       ]),
-      'FILE_RACE': write('races.lst', ['Gnome\tSIZE:S']),
+      'FILE_RACE': write('races.lst', ['Gnome\tSIZE:S\tBONUS:SAVE|Will|max(((TL-HD)-20)/2,0)|TYPE=Epic']),
     };
     for (final gm in ['FP132Epic', 'FP132NoEpic']) {
       final c = Campaign()..setName('FP132 $gm');
@@ -85,6 +89,7 @@ void main() {
   }
 
   int will(CharacterFacadeImpl c) => c.savePart('Will', 'BASE')!;
+  int epic(CharacterFacadeImpl c) => c.savePart('Will', 'EPIC') ?? -99;
 
   test('BAB counts each class in the first MAXNONEPICLEVEL + 1 levels, in the order taken', () {
     final c = character('FP132Epic', order);
@@ -98,8 +103,16 @@ void main() {
     expect(c.getBABInt(), 9 + 0);
   });
 
-  test("the saves keep all the levels (Java 798's exports)", () {
-    expect(will(character('FP132Epic', order)), 19 ~/ 2 + 2 + 4 ~/ 3);
+  test('the saves count the non-epic levels too; the epic term adds (TL-HD-20)/2', () {
+    final c = character('FP132Epic', order);
+    expect(will(c), 16 ~/ 2 + 2 + 4 ~/ 3);
+    expect(epic(c), (23 - 0 - 20) ~/ 2, reason: 'HD is 0 for a PC race');
+  });
+
+  test("HD is the monster levels only (Java's getMonsterLevelCount)", () {
+    final c = character('FP132Epic', [for (var i = 0; i < 4; i++) 'Giant', ...order]);
+    expect(c.monsterLevelCount(), 4);
+    expect(epic(c), (27 - 4 - 20) ~/ 2);
   });
 
   test('no MAXNONEPICLEVEL: no limit', () {

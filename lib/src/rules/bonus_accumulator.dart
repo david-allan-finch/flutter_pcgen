@@ -214,6 +214,8 @@ class CharacterBonusState {
   final Map<String, int> statMods;
   final Map<String, int> statScores;
   final int totalLevel;
+  /// FP-132 R1: Java's HD, the monster class levels (-1: not known).
+  final int monsterLevels;
   final Map<String, int> classLevelCounts; // classKey → level count
   final Map<String, double> definedVars;
   final String alignmentKey;
@@ -245,6 +247,7 @@ class CharacterBonusState {
     required this.statMods,
     required this.statScores,
     required this.totalLevel,
+    this.monsterLevels = -1,
     required this.classLevelCounts,
     required this.definedVars,
     required this.alignmentKey,
@@ -366,6 +369,7 @@ class CharacterBonusEngine {
       statMods: state.statMods,
       statScores: state.statScores,
       totalLevel: state.totalLevel,
+      monsterLevels: state.monsterLevels,
       classLevels: state.classLevelCounts,
       variables: state.definedVars,
     );
@@ -402,6 +406,7 @@ class CharacterBonusEngine {
       statMods:    state.statMods,
       statScores:  state.statScores,
       totalLevel:  state.totalLevel,
+      monsterLevels: state.monsterLevels,
       classLevels: state.classLevelCounts.map((k, v) => MapEntry(k, v)),
       variables:   state.definedVars,
     );
@@ -410,6 +415,7 @@ class CharacterBonusEngine {
       statMods:    formulaCtx.statMods,
       statScores:  formulaCtx.statScores,
       totalLevel:  formulaCtx.totalLevel,
+      monsterLevels: formulaCtx.monsterLevels,
       classLevels: formulaCtx.classLevels,
       variables:   formulaCtx.variables,
       countFn: (what) {
