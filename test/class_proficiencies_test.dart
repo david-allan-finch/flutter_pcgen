@@ -10,6 +10,7 @@ import 'dart:io';
 
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/equipment.dart';
@@ -46,7 +47,10 @@ void main() {
         '1\tAUTO:WEAPONPROF|TYPE=Simple',
         'CLASS:Netter\tHD:4\tTYPE:Base.PC\tMAXLEVEL:20\tAUTO:WEAPONPROF|TYPE=Exotic.Ranged',
         'CLASS:Hedge\tHD:4\tTYPE:Base.PC\tMAXLEVEL:20\tAUTO:WEAPONPROF|Club|PREHD:MAX=0',
+        // FP-85 fix-forward: grants by key and by an item's proficiency name.
+        'CLASS:Tanner\tHD:4\tTYPE:Base.PC\tMAXLEVEL:20\tAUTO:WEAPONPROF|Shortsword\tAUTO:ARMORPROF|Leather\tAUTO:SHIELDPROF|Buckler',
       ]),
+      'FILE_RACE': lst('races.lst', ['Elf\tSIZE:M\tAUTO:WEAPONPROF|Longsword', 'Human\tSIZE:M']),
       'FILE_ABILITY': lst('abilities.lst', [
         'Weapon and Armor Proficiency\tKEY:Fighter ~ Weapon and Armor Proficiency\tCATEGORY:Special Ability'
             '\tABILITY:Internal|AUTOMATIC|TYPE=ArmorProfLight|TYPE=ShieldProf|TYPE=WeaponProfMartial',
@@ -57,6 +61,8 @@ void main() {
         'Exotic Weapon Proficiency\tCATEGORY:FEAT\tTYPE:General\tMULT:YES\tCHOOSE:WEAPONPROFICIENCY|TYPE=Exotic'
             '\tAUTO:WEAPONPROF|%LIST',
         'Everything\tCATEGORY:FEAT\tTYPE:General\tAUTO:WEAPONPROF|ALL',
+        'Armor Choice\tCATEGORY:FEAT\tTYPE:General\tMULT:YES\tCHOOSE:ARMORPROFICIENCY|ALL\tAUTO:ARMORPROF|%LIST',
+        'Shield Choice\tCATEGORY:FEAT\tTYPE:General\tMULT:YES\tCHOOSE:SHIELDPROFICIENCY|ALL\tAUTO:SHIELDPROF|%LIST',
       ]),
       'FILE_WEAPON_PROF': lst('wprofs.lst', [
         'Club\tTYPE:Simple.Melee',
@@ -83,9 +89,11 @@ void main() {
     } on FileSystemException {/* a load may still hold a file */}
   });
 
-  CharacterFacadeImpl pc(String cls, {Map<String, List<String>> feats = const {}}) => CharacterFacadeImpl({
+  CharacterFacadeImpl pc(String cls, {Map<String, List<String>> feats = const {}, String race = 'Human'}) =>
+      CharacterFacadeImpl({
         'name': 'P',
         'gameMode': 'FP85Mode',
+        'raceKey': race,
         'classLevels': [{'classKey': cls}],
         'selectedAbilities': {for (final e in feats.entries) e.key: [...e.value]},
       })
@@ -139,6 +147,43 @@ void main() {
     expect(f.isProficientWithArmorOrShield(item('Buckler', 'Shield.Buckler')), isTrue);
     expect(f.isProficientWithArmorOrShield(item('Tower Shield', 'Shield.Tower')), isFalse);
     expect(pc('Sorcerer').isProficientWithArmorOrShield(item('Leather', 'Armor.Light')), isFalse);
+  });
+
+  group('FP-85 fix-forward (ac-check survivors)', () {
+    CDOMObject item(String name, String types, {String? prof}) {
+      final o = Equipment()..setName(name);
+      for (final t in types.split('.')) {
+        o.addToListFor(ListKey.getConstant<String>('TYPE'), t);
+      }
+      if (prof != null) o.putString(StringKey.targetArea, prof); // PROFICIENCY:ARMOR|x
+      return o;
+    }
+
+    test("the race's AUTO:WEAPONPROF counts", () {
+      expect(pc('Sorcerer', race: 'Elf').getWeaponProficiencies(), {'Club', 'Dagger', 'Longsword'});
+      expect(pc('Sorcerer').getWeaponProficiencies(), {'Club', 'Dagger'});
+    });
+
+    test('%LIST of AUTO:ARMORPROF and AUTO:SHIELDPROF gives the chosen proficiencies', () {
+      final f = pc('Sorcerer', feats: {
+        'FEAT': ['Armor Choice|Full Plate', 'Shield Choice|Shield (Tower)'],
+      });
+      expect(f.getArmorProficiencies(), {'Full Plate'});
+      expect(f.getShieldProficiencies(), {'Shield (Tower)'});
+      expect(f.isProficientWithArmorOrShield(item('Full Plate', 'Armor.Heavy')), isTrue);
+      expect(f.isProficientWithArmorOrShield(item('Shield (Tower)', 'Shield.Tower')), isTrue);
+    });
+
+    test("a grant matches the item's PROFICIENCY name, not only its key", () {
+      final t = pc('Tanner');
+      expect(t.isProficientWithArmorOrShield(item('Leather Armor +1', 'Armor.Light', prof: 'Leather')), isTrue);
+      expect(t.isProficientWithArmorOrShield(item('Leather Armor +1', 'Armor.Light', prof: 'Full Plate')), isFalse);
+      expect(t.isProficientWithArmorOrShield(item('Masterwork Buckler', 'Shield.Buckler', prof: 'Buckler')), isTrue);
+    });
+
+    test('a weapon granted by its key is listed by its name', () {
+      expect(pc('Tanner').getWeaponProficiencies(), {'Sword (Short)'});
+    });
   });
 
   test("the sheet's weapon check follows them", () {
