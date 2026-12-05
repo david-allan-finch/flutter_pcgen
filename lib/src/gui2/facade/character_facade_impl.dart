@@ -1089,6 +1089,17 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// investSkillPoints when no level can take the points back
   /// ([_skillLedger], review N5). Before, a rank was bought with 1 point
   /// left at cost 2 (-1 left).
+  /// FP-91 ac-check (breakage 20): what the Skills tab calls. [skill] goes
+  /// to [newRanks] unless [rankChangeRefusal] refuses; the refusal is
+  /// returned for the tab to show, and nothing changes. Before, the tab
+  /// asked and set the ranks itself, and no test held that it stopped.
+  String? changeSkillRanks(String skill, int newRanks) {
+    final refusal = rankChangeRefusal(skill, newRanks);
+    if (refusal != null) return refusal;
+    setSkillRanks(skill, newRanks < 0 ? 0 : newRanks);
+    return null;
+  }
+
   String? rankChangeRefusal(String skill, int newRanks) {
     final now = getSkillRanks(skill);
     if (newRanks < 0) return 'Cannot lower rank below 0';

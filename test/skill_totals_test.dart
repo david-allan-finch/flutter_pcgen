@@ -477,6 +477,24 @@ void main() {
     expect(full.skillRemainingByLevel(), [1, 0, 3]);
   });
 
+  test('FP-91 ac-check: SKILLPOINTS.UNUSED counts only the class pools above 0, as Java', () {
+    // Fighter 3 left, Rogue's level 3 at -2 (as read): Java's
+    // SkillpointsToken sums the pools above 0.
+    final t = PcgenTokenContext(multi([3, 0, -2]), ds);
+    expect(t.pcstring('SKILLPOINTS.UNUSED'), '3');
+    expect(t.pcstring('SKILLPOINTS.UNUSED.0'), '3');
+    expect(t.pcstring('SKILLPOINTS.UNUSED.1'), '0');
+  });
+
+  test("FP-91 ac-check: the Skills tab's change is refused, and nothing set, when Java would refuse", () {
+    final c = load();
+    // Lore: exclusive, not a Bard or Rogue class skill.
+    expect(c.changeSkillRanks('Lore', 1), 'You cannot purchase this exclusive skill.');
+    expect(c.getSkillRanks('Lore'), 0);
+    expect(c.changeSkillRanks('Listen', 8), isNull);
+    expect(c.getSkillRanks('Listen'), 8);
+  });
+
   test('FP-91 review F1: a rank bought and one given back are not netted', () {
     // Listen +1 is bought at the selected level 3 (Rogue), Climb -1 goes
     // back to Fighter 1. Before, the two cancelled and nothing moved.
