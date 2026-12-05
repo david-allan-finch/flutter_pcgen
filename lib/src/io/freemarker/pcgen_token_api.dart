@@ -1140,6 +1140,8 @@ class PcgenTokenContext extends FtlContext {
       final natural = e == null &&
           ((r['slot'] as String? ?? '').startsWith('Natural') || (r['name'] as String? ?? '').contains('(Natural/'));
       if (!natural && (e == null || !e.isType('Weapon'))) continue;
+      final nat = natural ? _pc.naturalAttackDef(_naturalBaseName(r['name'] as String? ?? '')) : null;
+      final secondary = (r['slot'] as String? ?? '') == 'Natural-Secondary';
       final extra = {
         'equipped': r['equipped'] == true,
         'slot': r['slot'] as String? ?? '',
@@ -1149,19 +1151,84 @@ class PcgenTokenContext extends FtlContext {
       // NAME is the output name, LONGNAME the name (Java getName).
       final out = r['out'] as String? ?? '';
       final long = r['name'] as String? ?? out;
-      if (e != null && e.isMelee() && e.isRanged()) {
-        result.add({..._weaponStats(g, '', mode: 'melee'), ...extra, 'name': out, 'longName': long});
+      final types = {for (final t in nat?.types ?? const <String>[]) t.toLowerCase()};
+      final both = e != null ? e.isMelee() && e.isRanged() : types.contains('melee') && types.contains('ranged');
+      if (both) {
         result.add({
-          ..._weaponStats(g, '', mode: 'thrown'),
+          ..._weaponStats(g, '', mode: 'melee', natural: nat, secondary: secondary),
+          ...extra,
+          'name': out,
+          'longName': long,
+        });
+        result.add({
+          ..._weaponStats(g, '', mode: 'thrown', natural: nat, secondary: secondary),
           ...extra,
           'name': out.contains('Thrown') ? out : _appendToName(out, 'Thrown'),
           'longName': _appendToName(long, 'Thrown'),
         });
       } else {
-        result.add({..._weaponStats(g, ''), ...extra, 'name': out, 'longName': long});
+        result.add({
+          ..._weaponStats(g, '', natural: nat, secondary: secondary),
+          ...extra,
+          'name': out,
+          'longName': long,
+        });
       }
     }
+    _applyHitModes(result);
     return _weaponCache = result;
+  }
+
+  /// FP-116: Java WeaponToken.getTotalHitToken's hit mode. The primary
+  /// weapons are those in the Primary Hand (or a Double Weapon, or the first
+  /// in Both Hands), the secondary ones those in the Secondary Hand (Java
+  /// determinePrimaryOffWeapon). With both: a primary one at -6 (and
+  /// OFFHANDLIGHTBONUS when the first secondary is light) plus
+  /// COMBAT|TOHIT-PRIMARY; a light secondary at -10 plus OFFHANDLIGHTBONUS
+  /// and COMBAT|TOHIT-SECONDARY, a heavy one at -10. A secondary alone: -4
+  /// plus TOHIT-SECONDARY less TOHIT-PRIMARY. Any other weapon, a natural
+  /// or an unarmed one: no change. Before, every weapon as if alone.
+  void _applyHitModes(List<Map<String, dynamic>> rows) {
+    final armed = [
+      for (final w in rows)
+        if (w['equipped'] == true && w['natural'] != true && w['temporary'] != true) w,
+    ];
+    final primary = Set<Map<String, dynamic>>.identity(), secondary = Set<Map<String, dynamic>>.identity();
+    for (final w in armed) {
+      final slot = w['slot'] as String? ?? '';
+      if (slot == 'Primary Hand' || slot == 'Double Weapon' || (slot == 'Both Hands' && primary.isEmpty)) {
+        primary.add(w);
+      } else if (slot == 'Both Hands' || slot.startsWith('Secondary')) {
+        secondary.add(w);
+      }
+    }
+    // The Both rows of one item (its melee and thrown rows) go together.
+    for (final w in armed) {
+      final same = armed.where((o) => !identical(o, w) && o['longName'] != null &&
+          (o['longName'] as String).startsWith((w['longName'] as String? ?? '').replaceAll(RegExp(r'\)$'), '')));
+      if (primary.contains(w)) primary.addAll(same.where((o) => !secondary.contains(o)));
+      if (secondary.contains(w)) secondary.addAll(same.where((o) => !primary.contains(o)));
+    }
+    final offLight = _pc.getVariable('OFFHANDLIGHTBONUS').toInt();
+    final tohitPrimary = _pc.getBonusTo('COMBAT', 'TOHIT-PRIMARY');
+    final tohitSecondary = _pc.getBonusTo('COMBAT', 'TOHIT-SECONDARY');
+    for (final w in rows) {
+      if (w['natural'] == true || w['unarmed'] == true) continue;
+      int mod;
+      if (primary.contains(w) && secondary.isNotEmpty) {
+        mod = -6 + tohitPrimary + ((secondary.first['light'] as bool? ?? false) ? offLight : 0);
+      } else if (secondary.contains(w) && primary.isNotEmpty) {
+        mod = (w['light'] as bool? ?? false) ? -10 + offLight + tohitSecondary : -10;
+      } else if (secondary.contains(w)) {
+        mod = -4 + tohitSecondary - tohitPrimary;
+      } else {
+        continue;
+      }
+      if (mod == 0) continue;
+      final values = [for (final v in (w['attackValues'] as List).cast<int>()) v + mod];
+      w['attackValues'] = values;
+      w['tohit'] = values.map(_signed).join('/');
+    }
   }
 
   /// Java EquipmentUtilities.appendToName: "Dagger" and "Thrown" give
@@ -1275,7 +1342,8 @@ class PcgenTokenContext extends FtlContext {
     return [for (final a in _pc.attackCycle(type: 'UNARMED')) _signed(a + bonus)].join('/');
   }
 
-  Map<String, dynamic> _weaponStats(Map item, String slot, {String? mode}) {
+  Map<String, dynamic> _weaponStats(Map item, String slot,
+      {String? mode, ({List<String> types, int count, bool fixed, String damage})? natural, bool secondary = false}) {
     final name = item['name'] as String? ?? '';
 
     // Determine melee vs ranged — check stored flag first, then dataset TYPE list.
@@ -1316,6 +1384,13 @@ class PcgenTokenContext extends FtlContext {
         }
       }
     } catch (_) {}
+    // FP-116: a natural weapon is its NATURALATTACKS definition (no data item).
+    if (natural != null) {
+      typeList = [...natural.types];
+      dmg = natural.damage;
+      isRanged = typeList.any((t) => t.toLowerCase() == 'ranged') && !typeList.any((t) => t.toLowerCase() == 'melee');
+      if (profKey.isEmpty || profKey == (item['dsKey'] ?? item['key'] ?? name)) profKey = _naturalBaseName(name);
+    }
     // FP-116: Java getExpandedWeapons' two rows of a melee and ranged weapon.
     final hasBoth = typeList.any((t) => t.toLowerCase() == 'melee') && typeList.any((t) => t.toLowerCase() == 'ranged');
     if (mode == 'melee') {
@@ -1346,8 +1421,8 @@ class PcgenTokenContext extends FtlContext {
         (profKey.isEmpty ? 0 : _pc.getWeaponTypeTohitBonus(profKey)); // FP-87: Java WEAPONPROF=<prof>|TOHIT
     // FP-116: Java WeaponToken: a weapon that is not natural and whose
     // proficiency the character lacks takes the game mode's penalty (-4).
-    final natural = typeList.any((t) => t.toLowerCase() == 'natural');
-    final nonProf = !natural && !(_profKeys ??= {for (final p in _pc.getWeaponProficiencies()) p.toLowerCase()})
+    final isNatural = typeList.any((t) => t.toLowerCase() == 'natural');
+    final nonProf = !isNatural && !(_profKeys ??= {for (final p in _pc.getWeaponProficiencies()) p.toLowerCase()})
             .contains(profKey.toLowerCase())
         ? _pc.nonProficiencyPenalty()
         : 0;
@@ -1370,7 +1445,23 @@ class PcgenTokenContext extends FtlContext {
       final ms = cycle.map(_signed).join('/'), us = unarmed.map(_signed).join('/');
       if (us.length > ms.length || (us.length == ms.length && us != ms)) cycle = unarmed;
     }
-    final attacks = [for (final a in cycle) _signed(a + tohit - bab)];
+    var attackValues = [for (final a in cycle) a + tohit - bab];
+    if (natural != null && attackValues.isNotEmpty) {
+      // FP-116: Java WeaponToken for a natural weapon: a secondary one at
+      // -5 plus COMBAT|TOHIT-SECONDARY; its count's extra attacks at the
+      // first value, then the BAB's line, or the first once more when the
+      // count is fixed ('*').
+      if (secondary) {
+        final mod = -5 + _pc.getBonusTo('COMBAT', 'TOHIT-SECONDARY');
+        attackValues = [for (final v in attackValues) v + mod];
+      }
+      final first = attackValues.first;
+      attackValues = [
+        for (var i = 1; i < natural.count; i++) first,
+        ...(natural.fixed ? [first] : attackValues),
+      ];
+    }
+    final attacks = [for (final v in attackValues) _signed(v)];
 
     // Damage = base dice + the stat lines' DAMAGE (melee) + enhancement +
     // feat damage bonuses. A composite bow's STR is its BOWSTR EQMOD's
@@ -1394,6 +1485,10 @@ class PcgenTokenContext extends FtlContext {
       'damage':   dmgStr,
       'crit':     critStr,
       'isRanged': isRanged,
+      'attackValues': attackValues, // FP-116: for the hit mode
+      'light': wield.toLowerCase() == 'light' || typeList.any((t) => t.toLowerCase() == 'light'),
+      'natural': natural != null || isNatural,
+      'unarmed': typeList.any((t) => t.toLowerCase() == 'unarmed'),
       'range':    isRanged ? '60 ft.' : 'melee',
       'type':     typeList.join('.'),
       'typeList': typeList,

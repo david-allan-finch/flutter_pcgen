@@ -434,6 +434,9 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
                   ListKey.getConstant<String>('NATURAL_ATTACKS'),
                   '$name:$count:$damage',
                 );
+                // FP-116: the whole definition (types, a '*' fixed count),
+                // for the weapon rows.
+                obj.addToListFor(ListKey.getConstant<String>('NATURAL_ATTACK_DEFS'), attack.trim());
               } catch (_) {}
             }
           }

@@ -4136,6 +4136,39 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     } catch (_) {}
   }
 
+  /// FP-116: the definition of the natural attack [name] (Java
+  /// NaturalattacksLst: "Name,Types,Count,Damage", a '*' before the count
+  /// meaning no BAB progression), from the race, the applied templates and
+  /// the abilities the character has; null when none has it.
+  ({List<String> types, int count, bool fixed, String damage})? naturalAttackDef(String name) {
+    final want = name.trim().toLowerCase();
+    final ds = _dataset;
+    final sources = <Object?>[
+      _raceRef.get(),
+      if (ds is DataSet) ...[
+        for (final t in ds.templates) if (getAppliedTemplateKeys().contains(t.getKeyName())) t,
+        ...?_walkedTemplates,
+        ...walkGrantedAbilities(ds),
+        ..._bonusChosenAbilities,
+      ],
+    ];
+    for (final o in sources) {
+      if (o is! CDOMObject) continue;
+      for (final d in o.getSafeListFor(ListKey.getConstant<String>('NATURAL_ATTACK_DEFS'))) {
+        final p = d.split(',');
+        if (p.length < 4 || p[0].trim().toLowerCase() != want) continue;
+        final c = p[2].trim();
+        return (
+          types: [for (final t in p[1].split('.')) if (t.trim().isNotEmpty) t.trim()],
+          count: int.tryParse(c.replaceAll('*', '')) ?? 1,
+          fixed: c.startsWith('*'),
+          damage: p[3].trim(),
+        );
+      }
+    }
+    return null;
+  }
+
   List<String> getNaturalAttacks() {
     final attacks = <String>{};
     try {
@@ -4757,6 +4790,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   /// The granted abilities the last bonus pass took its bonuses from.
   List<Ability> _bonusGrantedAbilities = const [];
+  /// FP-116: the chosen abilities of the last bonus pass (their natural attacks).
+  Set<Ability> _bonusChosenAbilities = const {};
 
   /// For tests (review F2): the granted abilities the bonuses came from.
   @visibleForTesting
@@ -4923,6 +4958,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         }
       }
     });
+    _bonusChosenAbilities = chosenAbilities;
     // (What a chosen ability grants, e.g. a chosen subrace's traits, is in
     // the granted walk above.)
     // FP-87: the FEAT abilities' SAVE, WEAPON and WEAPONPROF bonuses, for

@@ -161,7 +161,9 @@ void main() {
     'EQUIPNAME:Sling|OUTPUTORDER:2|COST:0.0|WT:0.0|QUANTITY:1.0|NOTE:',
     'EQUIPSET:Main|ID:0.1|USETEMPMODS:Y',
     'EQUIPSET:Primary Hand|ID:0.1.1|VALUE:Flail +1|QUANTITY:1.0|USETEMPMODS:Y',
-    'EQUIPSET:Secondary Hand|ID:0.1.2|VALUE:Sling|QUANTITY:1.0|USETEMPMODS:Y',
+    // FP-116: carried, so the flail is not wielded with a second weapon
+    // (Java's two-weapon -6).
+    'EQUIPSET:Carried|ID:0.1.2|VALUE:Sling|QUANTITY:1.0|USETEMPMODS:Y',
     // FP-116: proficient, so no -4 (Java's non-proficiency penalty).
     'WEAPONPROF:[WEAPON:Flail|WEAPON:Sling]',
   ];
