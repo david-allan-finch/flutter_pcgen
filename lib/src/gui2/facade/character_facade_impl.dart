@@ -1325,12 +1325,19 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           }
         }
       }
+      // FP-91: once per choice that names the skill. APPLIEDTO holds the
+      // choices with commas; a STACK:YES ability may name a skill several
+      // times (Fria's "+1 Skill Bonus" on Listen ten times: Java +10). Before,
+      // the whole list had to equal the skill's name.
       for (final (abilityCategory, storedKey) in allSelected) {
         final choice = choices[storedKey] as String?;
         if (choice == null) continue;
-        if (choice.toLowerCase() != displayName.toLowerCase() &&
-            choice.toLowerCase() != keyName.toLowerCase()) continue;
-        total += _listBonusForAbility(abilityCategory, storedKey, 'SKILL');
+        final times = choice.split(',').where((c) {
+          final n = c.trim().toLowerCase();
+          return n == displayName.toLowerCase() || n == keyName.toLowerCase();
+        }).length;
+        if (times == 0) continue;
+        total += times * _listBonusForAbility(abilityCategory, storedKey, 'SKILL');
       }
     } catch (_) {}
 
@@ -1344,7 +1351,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       // storedKey may be "AbilityName|Choice"; looked up in its category.
       final found = dataset.findSelectedAbility(abilityCategory, storedKey);
       for (final ab in [?found]) {
-        // Sum BONUS:SKILL|LIST|N entries on this ability
+        // Sum BONUS:SKILL|%LIST|N entries on this ability (FP-91: the parsed
+        // target is `%LIST`; only `LIST` was taken, so none counted).
         final bonuses = (ab as dynamic)
             .getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS')) as List?;
         if (bonuses == null) return 0;
@@ -1352,7 +1360,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         for (final b in bonuses) {
           if (b is! ParsedBonus) continue;
           if (b.category != category) continue;
-          if (!b.targets.any((t) => t.toUpperCase() == 'LIST')) continue;
+          if (!b.targets.any((t) => const {'LIST', '%LIST'}.contains(t.toUpperCase()))) continue;
           // Evaluate the formula with current character context
           sum += b.evaluate(_buildFormulaCtx()).truncate();
         }

@@ -2,6 +2,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/core/pc_stat.dart';
@@ -10,6 +11,24 @@ import 'package:flutter_pcgen/src/gui2/app_state.dart';
 
 class SkillInfoTab extends StatefulWidget {
   const SkillInfoTab({super.key});
+
+  /// FP-91 (FP-84 app check S3): the skills the tab lists, as Java's UI
+  /// DataSet: those visible to the display (VISIBLE YES or DISPLAY, Java
+  /// isVisibleTo(View.VISIBLE_DISPLAY)). VISIBLE:EXPORT skills, such as the
+  /// RSRD's `Craft ~ Armorsmithing` lines named "Craft (Armorsmithing)", are
+  /// for the sheet only; the tab listed each Craft sub-skill twice.
+  static List<Skill> displaySkills(Iterable<Skill> skills) => [
+        for (final s in skills)
+          if (!const {'EXPORT', 'NO'}.contains(_visible(s))) s,
+      ];
+
+  static String _visible(Skill s) {
+    try {
+      return s.getSafeObject(CDOMObjectKey.getConstant<String>('VISIBLE')) ?? 'YES';
+    } catch (_) {
+      return 'YES';
+    }
+  }
 
   @override
   State<SkillInfoTab> createState() => SkillInfoTabState();
@@ -38,7 +57,7 @@ class SkillInfoTabState extends State<SkillInfoTab> {
         return ValueListenableBuilder(
           valueListenable: currentCharacter,
           builder: (context, character, _) {
-            final skills = dataset?.skills ?? const [];
+            final skills = SkillInfoTab.displaySkills(dataset?.skills ?? const []);
             final stats = dataset?.stats ?? const [];
             final classes = dataset?.classes ?? const <PCClass>[];
             return _buildContent(character, skills, stats, classes);

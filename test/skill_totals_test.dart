@@ -18,6 +18,7 @@ import 'package:flutter_pcgen/src/core/level_info.dart';
 import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/gui2/tabs/skill_info_tab.dart';
 import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
@@ -52,6 +53,9 @@ Tumble\tKEYSTAT:DEX\tUSEUNTRAINED:NO\tBONUS:SKILL|Balance|SynergyBonus
 Balance\tKEYSTAT:DEX\tUSEUNTRAINED:YES
 Lore\tKEYSTAT:INT\tUSEUNTRAINED:YES\tEXCLUSIVE:YES\tBONUS:SKILL|Climb|1
 Hide\tKEYSTAT:DEX\tUSEUNTRAINED:YES\tACHECK:YES
+Craft (Pottery)\tKEYSTAT:INT\tUSEUNTRAINED:NO\tVISIBLE:DISPLAY
+Craft (Pottery)\tKEY:Craft ~ Pottery\tKEYSTAT:INT\tUSEUNTRAINED:NO\tVISIBLE:EXPORT
+Secret Lore\tKEYSTAT:INT\tUSEUNTRAINED:NO\tVISIBLE:NO
 ''',
   'FILE_RACE': '''
 Swiftling\tSIZE:M\tMOVE:Walk,40\tBONUS:SKILL|Listen,Spot|2|TYPE=Racial\tBONUS:STAT|DEX|2
@@ -77,6 +81,13 @@ S.MOD\tBONUS:SKILL|Hide|4|TYPE=SIZE
 ''',
   'FILE_EQUIP': '''
 Chain Shirt\tTYPE:Armor.Light.Suit\tACCHECK:-4\tCOST:100\tWT:25
+''',
+  'FILE_ABILITY_CATEGORY': '''
+ABILITYCATEGORY:Special Ability\tVISIBLE:NO\tEDITABLE:NO\tEDITPOOL:NO\tFRACTIONALPOOL:NO\tCATEGORY:Special Ability
+''',
+  // FP-91: the GM award (rsrd_abilities.lst), taken several times on a skill.
+  'FILE_ABILITY': '''
++1 Skill Bonus\tCATEGORY:Special Ability\tTYPE:GM_Award.SpecialQuality\tSTACK:YES\tMULT:YES\tCHOOSE:SKILL|TYPE=Base\tBONUS:SKILL|%LIST|1
 ''',
   'FILE_EQUIP_MOD': '''
 Masterwork\tKEY:MWORKA\tTYPE:Armor\tBONUS:EQMARMOR|ACCHECK|1|TYPE=Enhancement
@@ -200,6 +211,26 @@ void main() {
       ..restoreFromDataset(ds);
     expect(none.rankChangeRefusal('Climb', 1),
         'You must be at least level one before you can purchase skills.');
+  });
+
+  test('FP-91: a stacked %LIST bonus counts once per choice (Fria Listen)', () {
+    // Java: STACK:YES MULT:YES, APPLIEDTO the skill three times, BONUS:SKILL|%LIST|1: +3.
+    String line(String applied) =>
+        'ABILITY:GM Awards|TYPE:NORMAL|CATEGORY:Special Ability|KEY:+1 Skill Bonus|APPLIEDTO:$applied|TYPE:GM_Award.SpecialQuality';
+    int listen(String applied) => load([line(applied)]).getSkillModifier(skill('Listen'));
+    final none = load().getSkillModifier(skill('Listen'));
+    expect(listen('Listen'), none + 1);
+    expect(listen('Listen,Listen,Listen'), none + 3);
+    expect(listen('Listen,Spot'), none + 1);
+  });
+
+  test('FP-91 (S3): the Skills tab lists the skills visible to the display, as Java', () {
+    // The RSRD's export-only "Craft (Pottery)" (KEY:Craft ~ Pottery) is not
+    // listed beside the real one; a VISIBLE:NO skill is not listed.
+    final keys = SkillInfoTab.displaySkills(ds.skills).map((s) => s.getKeyName()).toList();
+    expect(keys.where((k) => k.startsWith('Craft')), ['Craft (Pottery)']);
+    expect(keys, isNot(contains('Secret Lore')));
+    expect(keys, containsAll(['Listen', 'Hide', 'Lore']));
   });
 
   test("FP-91: the sheet's SKILLPOINTS block as Java's SkillpointsToken", () {
