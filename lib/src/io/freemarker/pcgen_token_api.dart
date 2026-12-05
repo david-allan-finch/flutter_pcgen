@@ -1053,7 +1053,7 @@ class PcgenTokenContext extends FtlContext {
       case 'THDAMAGE':    return w['damage'] as String? ?? '1d6';
       case 'SPROP':       return w['sprop'] as String? ?? '';
       case 'CATEGORY':    return _weaponCategory(w);
-      case 'LONGNAME':    return '$star$fullName';
+      case 'LONGNAME':    return '$star${w['longName'] as String? ?? fullName}';
       case 'PROFICIENCY': return w['name'] as String? ?? '';
       case 'REACHUNIT':   return 'ft.';
       case 'MULT': {
@@ -1135,23 +1135,30 @@ class PcgenTokenContext extends FtlContext {
     for (final r in rows) {
       final g = r['gear'] as Map;
       final e = _eqByKey(g['baseItem'] as String? ?? '') ?? _eqByKey(g['key'] as String? ?? '');
-      if (e == null || !e.isType('Weapon')) continue;
+      // A natural weapon (Java makes it from the race's NATURALATTACKS) has
+      // no data item: it is one by its Natural slot or "(Natural/" name.
+      final natural = e == null &&
+          ((r['slot'] as String? ?? '').startsWith('Natural') || (r['name'] as String? ?? '').contains('(Natural/'));
+      if (!natural && (e == null || !e.isType('Weapon'))) continue;
       final extra = {
         'equipped': r['equipped'] == true,
         'slot': r['slot'] as String? ?? '',
         'qty': r['qty'],
         'temporary': r['temporary'] == true,
       };
+      // NAME is the output name, LONGNAME the name (Java getName).
       final out = r['out'] as String? ?? '';
-      if (e.isMelee() && e.isRanged()) {
-        result.add({..._weaponStats(g, '', mode: 'melee'), ...extra, 'name': out});
+      final long = r['name'] as String? ?? out;
+      if (e != null && e.isMelee() && e.isRanged()) {
+        result.add({..._weaponStats(g, '', mode: 'melee'), ...extra, 'name': out, 'longName': long});
         result.add({
           ..._weaponStats(g, '', mode: 'thrown'),
           ...extra,
           'name': out.contains('Thrown') ? out : _appendToName(out, 'Thrown'),
+          'longName': _appendToName(long, 'Thrown'),
         });
       } else {
-        result.add({..._weaponStats(g, ''), ...extra, 'name': out});
+        result.add({..._weaponStats(g, ''), ...extra, 'name': out, 'longName': long});
       }
     }
     return _weaponCache = result;

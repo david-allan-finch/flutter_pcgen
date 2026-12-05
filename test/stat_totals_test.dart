@@ -162,6 +162,8 @@ void main() {
     'EQUIPSET:Main|ID:0.1|USETEMPMODS:Y',
     'EQUIPSET:Primary Hand|ID:0.1.1|VALUE:Flail +1|QUANTITY:1.0|USETEMPMODS:Y',
     'EQUIPSET:Secondary Hand|ID:0.1.2|VALUE:Sling|QUANTITY:1.0|USETEMPMODS:Y',
+    // FP-116: proficient, so no -4 (Java's non-proficiency penalty).
+    'WEAPONPROF:[WEAPON:Flail|WEAPON:Sling]',
   ];
 
   test("a magic weapon's own +1 counts on its own line, not on the attack totals", () {
