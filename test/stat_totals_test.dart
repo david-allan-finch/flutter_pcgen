@@ -57,8 +57,8 @@ Free\tDEFINESTAT:UNLOCK|DEX
   'FILE_EQUIP': '''
 Circlet\tTYPE:Headgear\tCOST:10\tWT:1
 Pink Stone\tTYPE:Magic.Wondrous\tCOST:10\tWT:0\tBONUS:STAT|CON|2|TYPE=Enhancement
-Flail\tTYPE:Weapon.Melee.Martial\tCOST:8\tWT:5\tDAMAGE:1d8\tCRITRANGE:1\tCRITMULT:x2
-Sling\tTYPE:Weapon.Ranged.Simple\tCOST:1\tWT:0\tDAMAGE:1d4\tRANGE:50\tCRITRANGE:1\tCRITMULT:x2
+Flail\tTYPE:Weapon.Melee.Martial\tPROFICIENCY:WEAPON|Flail\tCOST:8\tWT:5\tDAMAGE:1d8\tCRITRANGE:1\tCRITMULT:x2
+Sling\tTYPE:Weapon.Ranged.Simple\tPROFICIENCY:WEAPON|Sling\tCOST:1\tWT:0\tDAMAGE:1d4\tRANGE:50\tCRITRANGE:1\tCRITMULT:x2
 ''',
   'FILE_EQUIP_MOD': '''
 Ability Bonus (Enhancement)\tKEY:BNS_ENHC_AB\tTYPE:Headgear\tBONUS:STAT|%CHOICE|TYPE=Enhancement\tCHOOSE:STATBONUS|MIN=-6|MAX=6
