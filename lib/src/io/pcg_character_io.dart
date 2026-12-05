@@ -20,6 +20,7 @@
 //   SPELLNAME:Fireball|TIMES:1|CLASS:Wizard|BOOK:Class|SPELLLEVEL:3|SOURCE:[TYPE:CLASS|NAME:Wizard]
 //   NOTE:name|ID:1|PARENTID:-1|VALUE:text
 
+import 'dart:io';
 import 'package:flutter_pcgen/src/io/migration/migration_utils.dart';
 import 'package:flutter_pcgen/src/io/migration/ability_migration.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
@@ -659,7 +660,10 @@ class PCGCharacterIO {
   // Read
   // ---------------------------------------------------------------------------
 
-  static CharacterFacadeImpl read(String content, {dynamic dataset}) {
+  /// [path] is the file's own path and [pcgDir] the characters folder, for
+  /// finding a FOLLOWER's file as Java does (FP-63); without them no
+  /// follower file is found.
+  static CharacterFacadeImpl read(String content, {dynamic dataset, String? path, String? pcgDir}) {
     final data = <String, dynamic>{
       'name': '', 'tabName': '', 'fileName': null, 'modified': false,
       'playerName': '', 'gender': '', 'age': 0,
@@ -1010,6 +1014,13 @@ class PCGCharacterIO {
       ((data['bookSpells'] ??= <dynamic>[]) as List).addAll(other);
     }
 
+    // FP-63: as Java's PCGVer2Parser.parseFollowerLine, a follower counts
+    // (Java adds it to the character) only when its FILE is found: next to
+    // this file, in the characters folder, or as an absolute path
+    // (makeFilenameAbsolute). The line is kept and written back either way.
+    for (final c in data['companions'] as List) {
+      if (c is Map) c['found'] = followerFileFound(c['file'] as String? ?? '', path, pcgDir);
+    }
     final character = CharacterFacadeImpl(data);
     if (dataset != null) character.restoreFromDataset(dataset);
     // The equipped state as built from the active set; a save writes the
@@ -1786,6 +1797,22 @@ class PCGCharacterIO {
     }
   }
 
+  /// FP-63: Java's makeFilenameAbsolute: [file] relative to the folder of
+  /// [pcPath], then to [pcgDir], then as it is.
+  static bool followerFileFound(String file, String? pcPath, String? pcgDir) {
+    if (file.isEmpty) return false;
+    bool there(String p) {
+      try {
+        return File(p).existsSync();
+      } catch (_) {
+        return false;
+      }
+    }
+    if (pcPath != null && pcPath.isNotEmpty && there('${File(pcPath).parent.path}${Platform.pathSeparator}$file')) return true;
+    if (pcgDir != null && pcgDir.isNotEmpty && there('$pcgDir${Platform.pathSeparator}$file')) return true;
+    return File(file).isAbsolute && there(file);
+  }
+
   static void _readFollower(Map<String, dynamic> data, String value) {
     // FOLLOWER:name|TYPE:Familiar|RACE:race|HITDICE:0|FILE:x.pcg
     final parts = value.split('|');
@@ -1800,7 +1827,7 @@ class PCGCharacterIO {
       if (up.startsWith('RACE:'))     race = p.substring(5).trim();
       if (up.startsWith('FILE:'))     file = p.substring(5).trim();
     }
-    (data['companions'] as List).add({
+    (data['companions'] as List).add(<String, dynamic>{
       'name': name,
       'type': type,
       'race': race,

@@ -34,6 +34,7 @@ import 'package:flutter_pcgen/src/core/pc_stat.dart';
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/io/entity_encoder.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
+import 'package:flutter_pcgen/src/core/character/companion_mod.dart';
 import 'package:flutter_pcgen/src/core/pc_template.dart';
 import 'package:flutter_pcgen/src/core/race.dart';
 import 'package:flutter_pcgen/src/core/sub_class.dart';
@@ -4921,6 +4922,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         if (appliedTemplateKeys.contains(tpl.getKeyName())) bonusTemplates.add(tpl);
       }
       bonusTemplates.forEach(collect);
+      followerCompanionMods(dataset).forEach(collect); // FP-63
       collect(_alignmentRef.get());
       collect(_deityRef.get());
       final domains = {for (final k in getSelectedDomainKeys()) k.toLowerCase()};
@@ -7135,6 +7137,36 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         if (a != null) yield a;
       }
     }
+    // FP-63: the companion mods the followers give their master.
+    yield* followerCompanionMods(ds);
+  }
+
+  /// FP-63: the companion mods this character gets as a master, as Java's
+  /// PlayerCharacter.setCalcFollowerBonus: for each follower (FOLLOWER
+  /// line), every mod of the follower's type (the mod's TYPE: names the
+  /// companion list, case ignored) whose MASTERBONUSRACE names the
+  /// follower's race. Their bonuses and grants count for the master (e.g.
+  /// the 3.5e cat familiar's "Master Granted / Companion ~ Cat": Move
+  /// Silently). Only a follower Java adds: one whose FILE was found when the
+  /// character was read (PCGCharacterIO.followerFileFound); the follower's
+  /// file itself is not read.
+  List<CompanionMod> followerCompanionMods(DataSet ds) {
+    final out = <CompanionMod>[];
+    for (final c in _data['companions'] as List? ?? const []) {
+      if (c is! Map || c['found'] != true) continue;
+      final type = (c['type'] as String? ?? '').toLowerCase();
+      final race = (c['race'] as String? ?? '').toLowerCase();
+      if (race.isEmpty) continue;
+      for (final m in ds.companionMods) {
+        if ((m.getCompanionList() ?? '').toLowerCase() != type) continue;
+        if (!m.getSafeListFor<dynamic>(CompanionMod.appliedRaceKey)
+            .any((r) => r.toString().toLowerCase() == race)) {
+          continue;
+        }
+        if (!out.contains(m)) out.add(m);
+      }
+    }
+    return out;
   }
 
   /// FP-56: whether [skill]'s own PREs pass for this character (Java

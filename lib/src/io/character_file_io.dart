@@ -160,7 +160,9 @@ class CharacterFileIO {
       CharacterFacadeImpl character;
       if (PCGCharacterIO.isPCGFormat(content)) {
         // Native PCGen PCG v2 format
-        character = PCGCharacterIO.read(content, dataset: dataset);
+        // FP-63: the path and the characters folder, to find followers' files.
+        character = PCGCharacterIO.read(content,
+            dataset: dataset, path: path, pcgDir: (await _getCharDir()).path);
       } else {
         // Legacy JSON format (older saves from this app)
         try {
