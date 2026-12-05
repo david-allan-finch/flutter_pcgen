@@ -294,6 +294,31 @@ void main() {
         reason: 'without the domain, not on the list');
   });
 
+  // FP-89 review F1: Java's parseDomainLine drops a DOMAIN line with no
+  // SOURCE, so every domain is written with one.
+  test("a domain line without a SOURCE is saved with the domain's class, as Java needs", () {
+    // A pre-FP-89 port save: the domain has no SOURCE; its class is the
+    // first divine class (no LEVEL: Java's ClassSource without one).
+    expect(PCGCharacterIO.write(character('Priest', 1, domains: ['Sun'])),
+        contains('DOMAIN:Sun|SOURCE:[TYPE:PCClass|NAME:Priest]'));
+    // A domain chosen before any class level: the Priest level that then
+    // opens the slot is its source.
+    final early = CharacterFacadeImpl({'name': 'F', 'gameMode': 'FP89Mode', 'alignmentKey': 'LG'})
+      ..restoreFromDataset(ds)
+      ..addDomainKey('Sun')
+      ..addCharacterLevels([ds.classes.firstWhere((c) => c.getKeyName() == 'Priest')]);
+    expect(PCGCharacterIO.write(early), contains('DOMAIN:Sun|SOURCE:[TYPE:PCClass|NAME:Priest|LEVEL:1]'));
+    // A line read with a SOURCE keeps it as read.
+    final read = CharacterFacadeImpl({
+      'name': 'R',
+      'gameMode': 'FP89Mode',
+      'classLevels': [{'classKey': 'Priest'}],
+      'selectedDomains': ['Sun'],
+      'domainLineRest': {'Sun': 'DOMAINGRANTS:x|SOURCE:[TYPE:PCClass|NAME:PRIEST|LEVEL:1]'},
+    })..restoreFromDataset(ds);
+    expect(PCGCharacterIO.write(read), contains('DOMAIN:Sun|DOMAINGRANTS:x|SOURCE:[TYPE:PCClass|NAME:PRIEST|LEVEL:1]'));
+  });
+
   test('a specialist (a subclass with a CHOICE) gets "+" and its '
       'KNOWNSPELLSFROMSPECIALTY on each level it casts; a plain Mage none', () {
     final evoker = CharacterFacadeImpl({

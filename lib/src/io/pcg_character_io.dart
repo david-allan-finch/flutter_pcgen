@@ -471,7 +471,22 @@ class PCGCharacterIO {
     final domainRest = data['domainLineRest'] as Map? ?? const {};
     for (final d in selectedDomains) {
       final rest = domainRest[d];
-      buf.writeln(rest is String && rest.isNotEmpty ? 'DOMAIN:$d|$rest' : 'DOMAIN:$d');
+      var line = rest is String ? rest : '';
+      // FP-89 review F1: Java's parseDomainLine drops a domain with no
+      // SOURCE ("Domain not added due to no source"). A line without one
+      // (a pre-FP-89 port save, a domain added before any class level) gets
+      // the domain's class, as Java's getDomainSourcePcgString writes it
+      // (LEVEL only when known).
+      if (!RegExp(r'(^|\|)SOURCE:', caseSensitive: false).hasMatch(line)) {
+        final cls = character.domainSourceClass(d.toString());
+        if (cls != null) {
+          final dflt = data['defaultDomainSource'];
+          final level = dflt is Map && dflt['class'] == cls.getKeyName() ? dflt['level'] : null;
+          final src = 'SOURCE:[TYPE:PCClass|NAME:${cls.getKeyName()}${level == null ? '' : '|LEVEL:$level'}]';
+          line = line.isEmpty ? src : '$line|$src';
+        }
+      }
+      buf.writeln(line.isNotEmpty ? 'DOMAIN:$d|$line' : 'DOMAIN:$d');
     }
     buf.writeln();
 
