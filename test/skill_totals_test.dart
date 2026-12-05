@@ -86,6 +86,7 @@ Polymath\tCSKILL:ALL
 Hermit\tCCSKILL:TYPE.Secret
 Riddler Born\tCSKILL:Ridd%
 Schooled\tABILITY:Special Ability|AUTOMATIC|Schooling
+Focused\tBONUS:SKILL|Listen|1|PREABILITY:1,CATEGORY=FEAT,Skill Focus (Sp%)
 ''',
   'FILE_CLASS': '''
 CLASS:Bard\tHD:6\tTYPE:Base.PC\tSTARTSKILLPTS:6\tCSKILL:Listen|Tumble
@@ -117,6 +118,7 @@ Skill Focus\tCATEGORY:FEAT\tTYPE:General\tMULT:YES\tCHOOSE:SKILL|ALL
 Lore Seeker\tCATEGORY:FEAT\tTYPE:General\tMULT:YES\tCHOOSE:SKILL|ALL\tCSKILL:LIST
 Outsider\tCATEGORY:FEAT\tTYPE:General\tMULT:YES\tCHOOSE:SKILL|ALL\tCCSKILL:LIST
 Schooling\tCATEGORY:Special Ability\tCSKILL:Riddles
+Attuned\tCATEGORY:FEAT\tTYPE:General\tMULT:YES\tCHOOSE:NUMBER|MIN=1|MAX=5|TITLE=Attunement\tBONUS:SKILL|Listen|%LIST
 ''',
   'FILE_EQUIP_MOD': '''
 Masterwork\tKEY:MWORKA\tTYPE:Armor\tBONUS:EQMARMOR|ACCHECK|1|TYPE=Enhancement
@@ -404,6 +406,59 @@ void main() {
     expect(c.isCrossClassSkill('Lore'), isTrue);
     expect(c.isClassSkill('Lore'), isFalse);
     expect(c.skillCostFor('Lore').cost, 2);
+  });
+
+  // FP-112 ac-check: six breakages no test held.
+  test('FP-112 ac-check: %LIST in a bonus value is the choice (BONUS:SKILL|Listen|%LIST)', () {
+    final none = load().getSkillModifier(skill('Listen'));
+    expect(load([feat('Attuned', '2')]).getSkillModifier(skill('Listen')), none + 2);
+    expect(load([feat('Attuned', '2,3')]).getSkillModifier(skill('Listen')), none + 5);
+  });
+
+  test('FP-112 ac-check: a skill both class and cross-class is a class skill, at the class cost', () {
+    // Puzzler: CSKILL:Riddles; Outsider (Riddles): CCSKILL:Riddles.
+    final c = load(['TEMPLATESAPPLIED:[NAME:Puzzler]', feat('Outsider', 'Riddles')]);
+    expect(c.isClassSkill('Riddles'), isTrue);
+    expect(c.isCrossClassSkill('Riddles'), isFalse);
+    expect(c.skillCostFor('Riddles').cost, 1);
+    expect(load([feat('Outsider', 'Riddles')]).isCrossClassSkill('Riddles'), isTrue);
+  });
+
+  test('FP-112 ac-check: an exclusive skill made cross-class can be bought', () {
+    // Lore: EXCLUSIVE:YES, a Fighter class skill only.
+    final none = load();
+    expect(none.changeSkillRanks('Lore', 1), isNotNull);
+    expect(none.getSkillRanks('Lore'), 0);
+    final c = load([feat('Outsider', 'Lore')]);
+    expect(c.changeSkillRanks('Lore', 1), isNull);
+    expect(c.getSkillRanks('Lore'), 1);
+  });
+
+  test('FP-112 ac-check: the export lists an exclusive skill made cross-class, with its ranks', () {
+    const rank = 'SKILL:Lore|OUTPUTORDER:9|CLASSBOUGHT:[CLASS:Bard|RANKS:1.0|COST:2|CLASSSKILL:N]';
+    List<String> exported(CharacterFacadeImpl c) {
+      final t = PcgenTokenContext(c, ds);
+      final n = int.parse(t.pcstring('COUNT[SKILLS]'));
+      return [for (var i = 0; i < n; i++) t.pcstring('SKILL.$i')];
+    }
+    expect(exported(load([rank])), isNot(contains('Lore')));
+    expect(exported(load([rank, feat('Outsider', 'Lore')])), contains('Lore'));
+  });
+
+  test('FP-112 ac-check: PREABILITY "Name (cho%)" matches a choice by its start, as Java', () {
+    // Focused: BONUS:SKILL|Listen|1|PREABILITY:1,CATEGORY=FEAT,Skill Focus (Sp%).
+    const focused = 'TEMPLATESAPPLIED:[NAME:Focused]';
+    final none = load([focused]).getSkillModifier(skill('Listen'));
+    expect(load([focused, feat('Skill Focus', 'Spot')]).getSkillModifier(skill('Listen')), none + 1);
+    expect(load([focused, feat('Skill Focus', 'Tumble')]).getSkillModifier(skill('Listen')), none);
+  });
+
+  test("FP-112 ac-check: the Skills tab marks the facade's class skills C, not only the classes' CSKILL", () {
+    final schooled = load(['TEMPLATESAPPLIED:[NAME:Schooled]']);
+    final marked = SkillInfoTabState.classSkillNamesFor(schooled, ds.classes, ds.skills);
+    expect(marked, contains('Riddles')); // from the granted Schooling ability
+    expect(marked, contains('Listen')); // the classes' CSKILL
+    expect(SkillInfoTabState.classSkillNamesFor(load(), ds.classes, ds.skills), isNot(contains('Riddles')));
   });
 
   test('FP-91: a stacked %LIST bonus counts once per choice (Fria Listen)', () {

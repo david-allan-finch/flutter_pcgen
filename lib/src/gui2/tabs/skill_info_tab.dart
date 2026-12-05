@@ -87,8 +87,7 @@ class SkillInfoTabState extends State<SkillInfoTab> {
 
   Widget _buildContent(dynamic character, List<Skill> skills, List<PCStat> stats, List<PCClass> classes) {
     final query = _search.text.trim().toLowerCase();
-    final classSkillNames = _buildClassSkillNames(character, classes);
-    classSkillNames.addAll(SkillInfoTab.facadeClassSkills(character, skills)); // FP-112
+    final classSkillNames = classSkillNamesFor(character, classes, skills);
 
     var filtered = query.isEmpty
         ? skills
@@ -427,7 +426,16 @@ class SkillInfoTabState extends State<SkillInfoTab> {
 
   String _fmtMod(int mod) => mod >= 0 ? '+$mod' : '$mod';
 
-  Set<String> _buildClassSkillNames(dynamic character, List<PCClass> classes) {
+  /// The names the tab marks C and its class-skills filter keeps: the
+  /// classes' CSKILL and (FP-112) the facade's class skills. Static so a
+  /// test holds the tab to it (FP-112 ac-check: removing the facade's set
+  /// broke no test).
+  static Set<String> classSkillNamesFor(
+          dynamic character, List<PCClass> classes, Iterable<Skill> skills) =>
+      _buildClassSkillNames(character, classes)
+        ..addAll(SkillInfoTab.facadeClassSkills(character, skills)); // FP-112
+
+  static Set<String> _buildClassSkillNames(dynamic character, List<PCClass> classes) {
     final result = <String>{};
     try {
       final levels = (character as dynamic).toJson()['classLevels'];
