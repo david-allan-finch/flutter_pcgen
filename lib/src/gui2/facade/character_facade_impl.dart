@@ -4272,9 +4272,15 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         break;
       }
       if (movesChanged) {
+        // Review R2: cleared in a finally, so a throw in the walk leaves no
+        // stale speeds for later walks.
+        final List<Ability> next;
         _movesForGrants = getMovementValues();
-        final next = walkGrantedAbilities(dataset, granted: granted);
-        _movesForGrants = null;
+        try {
+          next = walkGrantedAbilities(dataset, granted: granted);
+        } finally {
+          _movesForGrants = null;
+        }
         if (!_sameAbilities(next, granted)) {
           granted = next;
           _shownGrantedCache = List.unmodifiable(granted);
