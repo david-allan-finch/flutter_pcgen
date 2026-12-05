@@ -17,6 +17,24 @@ class SkillInfoTab extends StatefulWidget {
   /// isVisibleTo(View.VISIBLE_DISPLAY)). VISIBLE:EXPORT skills, such as the
   /// RSRD's `Craft ~ Armorsmithing` lines named "Craft (Armorsmithing)", are
   /// for the sheet only; the tab listed each Craft sub-skill twice.
+  /// FP-112: the names (key and display) of [skills] the character's
+  /// facade calls class skills: CSKILL of every object it has (Pathfinder's
+  /// come from abilities), TYPE=, ALL, LIST. The tab's C / CC marks and
+  /// its class-skills filter use them as well as the classes' CSKILL.
+  static Set<String> facadeClassSkills(dynamic character, Iterable<Skill> skills) {
+    final out = <String>{};
+    for (final s in skills) {
+      try {
+        if ((character as dynamic).isClassSkill(s.getKeyName()) == true) {
+          out
+            ..add(s.getKeyName())
+            ..add(s.getDisplayName());
+        }
+      } catch (_) {}
+    }
+    return out;
+  }
+
   static List<Skill> displaySkills(Iterable<Skill> skills) => [
         for (final s in skills)
           if (!const {'EXPORT', 'NO'}.contains(_visible(s))) s,
@@ -70,6 +88,7 @@ class SkillInfoTabState extends State<SkillInfoTab> {
   Widget _buildContent(dynamic character, List<Skill> skills, List<PCStat> stats, List<PCClass> classes) {
     final query = _search.text.trim().toLowerCase();
     final classSkillNames = _buildClassSkillNames(character, classes);
+    classSkillNames.addAll(SkillInfoTab.facadeClassSkills(character, skills)); // FP-112
 
     var filtered = query.isEmpty
         ? skills

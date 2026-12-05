@@ -347,6 +347,9 @@ void main() {
     final schooled = load(['TEMPLATESAPPLIED:[NAME:Schooled]']);
     expect(schooled.isClassSkill('Riddles'), isTrue);
     expect(schooled.skillCostFor('Riddles').cost, 1);
+    // The Skills tab marks it C (its own list holds the classes' CSKILL only).
+    expect(SkillInfoTab.facadeClassSkills(schooled, ds.skills), contains('Riddles'));
+    expect(SkillInfoTab.facadeClassSkills(load(), ds.skills), isNot(contains('Riddles')));
     // A rank saved when it was cross-class keeps its COST and CLASSSKILL.
     const saved = 'SKILL:Riddles|OUTPUTORDER:9|CLASSBOUGHT:[CLASS:Bard|RANKS:1.0|COST:2|CLASSSKILL:N]';
     final out = PCGCharacterIO.write(load(['TEMPLATESAPPLIED:[NAME:Puzzler]', saved])).split(RegExp(r'\r?\n'));
