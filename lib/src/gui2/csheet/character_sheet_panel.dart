@@ -290,7 +290,8 @@ class _CharacterSheetView extends StatelessWidget {
     // Read from the facade (accumulator-backed) where possible
     final babRaw = _tryGet(() => (character as dynamic).getBAB());
     final bab    = babRaw is int ? babRaw : int.tryParse(babRaw?.toString().split('/').first ?? '0') ?? 0;
-    final babStr = _babSequence(bab);
+    // FP-87: the base attack bonus's attacks, as the export's ATTACK.MELEE.
+    final babStr = _tryGet(() => (character as dynamic).getAttackString('MELEE')) as String? ?? _babSequence(bab);
     final ac     = _tryGet(() => (character as dynamic).getAC())          as int? ?? 10;
     final init   = _tryGet(() => (character as dynamic).getInitiative())  as int? ?? 0;
     final hp     = _tryGet(() => (character as dynamic).getHP())          as int? ?? 0;

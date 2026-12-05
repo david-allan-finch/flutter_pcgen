@@ -5,6 +5,10 @@
 //   [PREEQUIPSECONDARY:1,TYPE=Melee] passed: the port had no tester for
 //   PREEQUIPBOTH or PREEQUIPSECONDARY. Both have one weapon, in the Primary
 //   Hand, so Java does not give the -1.
+// - Step 2: the attacks are the base attack bonus's cycle, each plus the
+//   to-hit bonuses (Java WeaponToken.getToHit); the port counted a weapon's
+//   down from its total while above 0. The sheet's BAB box and the text
+//   export's BAB are the BAB's own cycle (ATTACK.MELEE).
 //
 // Opened from temp copies, nothing saved.
 // Run:  flutter test --tags compat --run-skipped test/compat/fp87_combat_compat_test.dart
@@ -18,6 +22,7 @@ import 'package:flutter_pcgen/src/core/globals.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/character_file_io.dart';
+import 'package:flutter_pcgen/src/io/character_text_export.dart';
 import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
 import 'package:flutter_pcgen/src/persistence/campaign_file_loader.dart';
 import 'package:flutter_pcgen/src/persistence/game_mode_file_loader.dart';
@@ -56,7 +61,7 @@ Future<CharacterFacadeImpl> _open(String file, Directory tmp) async {
 }
 
 void main() {
-  late CharacterFacadeImpl quasvin, cleElf;
+  late CharacterFacadeImpl quasvin, cleElf, bob;
   late Directory tmp;
 
   setUpAll(() async {
@@ -68,6 +73,7 @@ void main() {
       await CampaignFileLoader().run();
       quasvin = await _open('35e_Quasvin.pcg', tmp);
       cleElf = await _open('3e_CleElf.pcg', tmp);
+      bob = await _open('35e_Bob.pcg', tmp);
     }, printed: printed, refused: refused);
     expect(refused, isEmpty, reason: 'the check touched a real user folder');
   });
@@ -100,5 +106,22 @@ void main() {
         ..equipItem('Primary Hand', spear);
     }
     expect(tok(quasvin, 'ATTACK.MELEE.TOTAL'), '+3');
+  });
+
+  test("step 2: a weapon's attacks are the BAB's (12: three), each plus the to-hit, as Java", () {
+    // csheets/35e_Bob.xml: BAB +12, the weapon +16/+11/+6. Counted down
+    // from the total while above 0, the port had a fourth, +1.
+    expect(tok(bob, 'ATTACK.MELEE.BASE'), '+12');
+    expect(tok(bob, 'WEAPON.0.TOTALHIT'), '+16/+11/+6');
+    expect(bob.attackCycle(), [12, 7, 2]);
+    expect(bob.attackCycle(babBonus: 4), [16, 11, 6, 1], reason: 'a BAB bonus adds attacks, up to BABMAXATT 4');
+  });
+
+  test('step 2: the BASE ATTACK box and the text export show the BAB, not the STR in it', () {
+    // Quasvin: BAB +2, STR 12; the melee total is +3.
+    expect(tok(quasvin, 'ATTACK.MELEE'), '+2');
+    expect(quasvin.getAttackString('MELEE'), '+2');
+    expect(CharacterTextExport.export(quasvin), contains('BAB:        +2\n'));
+    expect(CharacterTextExport.export(bob), contains('BAB:        +12/+7/+2\n'));
   });
 }

@@ -1146,6 +1146,10 @@ class PcgenTokenContext extends FtlContext {
     String dmg = '';
     String critStr = '20/×2';
     List<String> typeList = [];
+    // FP-87: the weapon's proficiency (PROFICIENCY:WEAPON|x), for Java's
+    // WEAPONPROF=<prof> TOHIT and DAMAGE bonuses (Weapon Focus and
+    // Specialization); the item's key when it names none.
+    var profKey = '';
     try {
       final dataset = _dataset;
       if (dataset != null) {
@@ -1164,6 +1168,8 @@ class PcgenTokenContext extends FtlContext {
                 ListKey.getConstant<String>('TYPE')) as List?)
                 ?.cast<String>() ?? [];
             if (typeList.any((t) => t.toUpperCase() == 'RANGED')) isRanged = true;
+            profKey = ((eq as dynamic).getString(StringKey.targetArea) as String?) ?? '';
+            if (profKey.isEmpty) profKey = dsKey;
             break;
           }
         }
@@ -1178,16 +1184,15 @@ class PcgenTokenContext extends FtlContext {
     // gear key the slot holds.
     final ownKey = ((_data('equippedSlots') as Map?)?[slot] ?? item['key'] ?? '').toString();
     final tohitBonus = (isRanged ? _pc.getTohitBonusRanged() : _pc.getTohitBonusMelee()) +
-        _pc.getItemWeaponBonus(ownKey, 'TOHIT');
+        _pc.getItemWeaponBonus(ownKey, 'TOHIT') +
+        (profKey.isEmpty ? 0 : _pc.getWeaponTypeTohitBonus(profKey)); // FP-87: Java WEAPONPROF=<prof>|TOHIT
     final tohit = bab + tohitBonus; // FP-65 D1: STR / DEX are the stat lines' TOHIT bonuses
 
-    final attacks = <String>[];
-    var cur = tohit;
-    while (cur > 0 || attacks.isEmpty) {
-      attacks.add(_signed(cur));
-      cur -= 5;
-      if (cur <= tohit - 20) break;
-    }
+    // FP-87: as Java's WeaponToken.getToHit, the attacks are the base attack
+    // bonus's cycle (getAttackString(MELEE, 0, WEAPONBAB)), each plus the
+    // to-hit bonuses; the port counted them down from the total while above
+    // 0, so a high total gave too many (Vulf: seven) and a low one too few.
+    final attacks = [for (final a in _pc.attackCycle()) _signed(a + tohit - bab)];
 
     // Damage = base dice + the stat lines' DAMAGE (melee) + enhancement +
     // feat damage bonuses. A composite bow's STR is its BOWSTR EQMOD's
@@ -1200,6 +1205,7 @@ class PcgenTokenContext extends FtlContext {
       dmgMod = _pc.getDamageBonusMelee(); // FP-65 D1: STR is the Strength line's DAMAGE.Melee
     }
     dmgMod += _pc.getItemWeaponBonus(ownKey, 'DAMAGE'); // FP-75 rework
+    if (profKey.isNotEmpty) dmgMod += _pc.getWeaponTypeDamageBonus(profKey); // FP-87: WEAPONPROF=<prof>|DAMAGE
     final dmgStr = dmg.isNotEmpty
         ? (dmgMod > 0 ? '$dmg+$dmgMod' : dmgMod < 0 ? '$dmg$dmgMod' : dmg)
         : (dmgMod != 0 ? _signed(dmgMod) : '—');
