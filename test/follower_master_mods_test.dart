@@ -119,4 +119,29 @@ void main() {
       expect(PCGCharacterIO.write(m), contains('FOLLOWER:Tibbs|TYPE:Familiar'));
     });
   });
+
+  group("the FOLLOWER line as Java's appendFollowerLines / parseFollowerLine", () {
+    List<String> saved(String line) => [
+          for (final l in PCGCharacterIO.write(PCGCharacterIO.read(['PCGVERSION:2.0', 'CHARACTERNAME:M', line].join('\n')))
+              .split(RegExp(r'\r?\n')))
+            if (l.startsWith('FOLLOWER:')) l,
+        ];
+
+    test("read and written back unchanged: encoded texts, the race in capitals, HITDICE as read", () {
+      const l = 'FOLLOWER:Mr&pipe; Whiskers|TYPE:Animal Companion|RACE:COMPANION ~ CAT|HITDICE:4|FILE:pets&pipe;cat.pcg';
+      expect(saved(l), [l]);
+    });
+
+    test('the texts are decoded when read', () {
+      final c = PCGCharacterIO.read(['PCGVERSION:2.0', 'CHARACTERNAME:M',
+          'FOLLOWER:Mr&pipe; Whiskers|TYPE:Familiar|RACE:Companion ~ Cat|HITDICE:2|FILE:a&colon;b.pcg'].join('\n'));
+      final f = (c.toJson()['companions'] as List).single as Map;
+      expect([f['name'], f['file'], f['hitDice']], ['Mr| Whiskers', 'a:b.pcg', 2]);
+    });
+
+    test('FILE: is written even when empty; a race key is written in capitals', () {
+      expect(saved('FOLLOWER:Rex|TYPE:Follower|RACE:Companion ~ Dog|HITDICE:0|FILE:'),
+          ['FOLLOWER:Rex|TYPE:Follower|RACE:COMPANION ~ DOG|HITDICE:0|FILE:']);
+    });
+  });
 }

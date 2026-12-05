@@ -524,10 +524,13 @@ class PCGCharacterIO {
       final cType = c['type'] as String? ?? 'Familiar';
       final cRace = c['race'] as String? ?? '';
       final cFile = c['file'] as String? ?? '';
-      final b2 = StringBuffer('FOLLOWER:$cName|TYPE:$cType');
-      if (cRace.isNotEmpty) b2.write('|RACE:$cRace');
-      b2.write('|HITDICE:0');
-      if (cFile.isNotEmpty) b2.write('|FILE:$cFile');
+      // FP-63: as Java's appendFollowerLines: the texts encoded, the race
+      // key in capitals, HITDICE as read, FILE: always (empty when none).
+      String enc(String s) => EntityEncoder.encode(s);
+      final b2 = StringBuffer('FOLLOWER:${enc(cName)}|TYPE:${enc(cType)}');
+      if (cRace.isNotEmpty) b2.write('|RACE:${enc(cRace.toUpperCase())}');
+      b2.write('|HITDICE:${(c['hitDice'] as num?)?.toInt() ?? 0}');
+      b2.write('|FILE:${enc(cFile)}');
       buf.writeln(b2);
     }
     buf.writeln();
@@ -1815,23 +1818,29 @@ class PCGCharacterIO {
 
   static void _readFollower(Map<String, dynamic> data, String value) {
     // FOLLOWER:name|TYPE:Familiar|RACE:race|HITDICE:0|FILE:x.pcg
+    // FP-63: as Java's parseFollowerLine: each text decoded (EntityEncoder)
+    // and HITDICE kept (Java's usedHD). Before, the texts were kept encoded
+    // and HITDICE dropped (written back as 0).
     final parts = value.split('|');
     if (parts.isEmpty) return;
-    final name = parts[0].trim();
+    final name = EntityEncoder.decode(parts[0].trim());
     String type = '';
     String race = '';
     String file = '';
+    var hitDice = 0;
     for (final p in parts.skip(1)) {
       final up = p.toUpperCase();
-      if (up.startsWith('TYPE:'))     type = p.substring(5).trim();
-      if (up.startsWith('RACE:'))     race = p.substring(5).trim();
-      if (up.startsWith('FILE:'))     file = p.substring(5).trim();
+      if (up.startsWith('TYPE:'))     type = EntityEncoder.decode(p.substring(5).trim());
+      if (up.startsWith('RACE:'))     race = EntityEncoder.decode(p.substring(5).trim());
+      if (up.startsWith('FILE:'))     file = EntityEncoder.decode(p.substring(5).trim());
+      if (up.startsWith('HITDICE:'))  hitDice = int.tryParse(p.substring(8).trim()) ?? 0;
     }
     (data['companions'] as List).add(<String, dynamic>{
       'name': name,
       'type': type,
       'race': race,
       'file': file,
+      'hitDice': hitDice,
     });
   }
 
