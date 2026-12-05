@@ -5155,7 +5155,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
       for (final cls in dataset.classes) {
         if ((counts[cls.getKeyName()] ?? 0) == 0) continue;
-        for (final v in cls.getSafeListFor(ListKey.getConstant<String>('CROSS_CLASS_SKILLS'))) {
+        // FP-40: the class line's and its levels' up to the character's.
+        for (final v in cls.listUpTo(ListKey.getConstant<String>('CROSS_CLASS_SKILLS'), counts[cls.getKeyName()] ?? 0)) {
           crossClassSet.add(v.toLowerCase());
         }
       }

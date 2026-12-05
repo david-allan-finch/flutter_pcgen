@@ -81,6 +81,7 @@ Schooled\tABILITY:Special Ability|AUTOMATIC|Schooling
   'FILE_CLASS': '''
 CLASS:Bard\tHD:6\tTYPE:Base.PC\tSTARTSKILLPTS:6\tCSKILL:Listen|Tumble
 CLASS:Rogue\tHD:6\tTYPE:Base.PC\tSTARTSKILLPTS:8\tCSKILL:Listen|Spot|Tumble
+2\tCCSKILL:Riddles
 CLASS:Fighter\tHD:10\tTYPE:Base.PC\tSTARTSKILLPTS:2\tCSKILL:Climb|Jump|Swim|Lore
 ''',
   // FP-91: the 3.5e sizes' lines (rsrd__size.lst): Small's skill bonus is
@@ -486,6 +487,11 @@ void main() {
     // refused (N5) and the file's point goes to the last level.
     final full = multi([0, 0, 2], fighterGained: 1)..setSkillRanks('Climb', 2);
     expect(full.skillRemainingByLevel(), [1, 0, 3]);
+  });
+
+  test("FP-112: a class level line's CCSKILL counts from that level (FP-40 listUpTo)", () {
+    expect(load().isCrossClassSkill('Riddles'), isFalse); // Rogue 1
+    expect(multi([0, 0, 0]).isCrossClassSkill('Riddles'), isTrue); // Rogue 2
   });
 
   test('FP-91 ac-check: SKILLPOINTS.UNUSED counts only the class pools above 0, as Java', () {
