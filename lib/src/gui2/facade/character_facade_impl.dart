@@ -4658,14 +4658,16 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   int _armorMoveLoad(List<Object> sources) {
     var load = 0;
     try {
-      final keys = _equippedDatasetKeys();
-      for (final item in ((_dataset as dynamic)?.equipment as List? ?? const [])) {
-        if (!keys.contains((item as dynamic).getKeyName() as String? ?? '')) continue;
-        final d = item as dynamic;
-        if (!(d.isArmor() as bool) || (d.isShield() as bool)) continue;
-        if (d.isHeavy() as bool) {
+      // FP-136: each equipped item with its own EQMODs (a custom item's
+      // CUSTOMIZATION ones, else the data item's), its armour type as Java's
+      // Equipment.typeList works it out (equippedArmorTypes). Before, the
+      // data set's base item: Vulf's mithral chainmail was Medium (Java:
+      // Light, the mithral's ARMORTYPE:Medium|Light), so his walk lost
+      // 10 ft and Jump 4.
+      for (final types in _equippedArmorTypes()) {
+        if (types.contains('HEAVY')) {
           load = 2;
-        } else if ((d.isMedium() as bool) && load < 1) {
+        } else if (types.contains('MEDIUM') && load < 1) {
           load = 1;
         }
       }
@@ -4682,6 +4684,66 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       } catch (_) {}
     }
     return load <= ignore ? 0 : load;
+  }
+
+  /// FP-136: the types (upper case) of each equipped armour that is not a
+  /// shield, as Java's Equipment.typeList: the item's own types, then for
+  /// each of its EQMODs the first of its ARMORTYPE changes that applies
+  /// (ChangeArmorType: `<from>` becomes `<to>`).
+  List<Set<String>> _equippedArmorTypes() {
+    final ds = _dataset;
+    if (ds is! DataSet) return const [];
+    final itemByKey = <String, dynamic>{}, modByKey = <String, dynamic>{};
+    for (final item in ds.equipment) {
+      final k = (item as dynamic).getKeyName() as String? ?? '';
+      if (k.isEmpty) continue;
+      if (item is EqModEquipment) {
+        modByKey[k.toUpperCase()] = item;
+      } else {
+        itemByKey[k] = item;
+      }
+    }
+    final gearByKey = <String, Map>{
+      for (final g in _data['gear'] as List? ?? const [])
+        if (g is Map && g['key'] is String) g['key'] as String: g,
+    };
+    final out = <Set<String>>[];
+    final seen = <String>{};
+    for (final v in [
+      ...(_data['equippedSlots'] as Map? ?? const {}).values,
+      ...?(_data['equippedOther'] as List?),
+    ]) {
+      if (v is! String || !seen.add(v)) continue;
+      final g = gearByKey[v];
+      final d = itemByKey[(g?['dsKey'] as String?) ?? v];
+      if (d == null) continue;
+      try {
+        if (!(d.isArmor() as bool) || (d.isShield() as bool)) continue;
+      } catch (_) {
+        continue;
+      }
+      var types = <String>{
+        for (final t in (d as dynamic).getSafeListFor(ListKey.getConstant<String>('TYPE')) as List)
+          for (final p in t.toString().split('.'))
+            if (p.trim().isNotEmpty) p.trim().toUpperCase(),
+      };
+      final modKeys = g != null && g.containsKey('baseItem')
+          ? [for (final m in g['eqmods'] as List? ?? const []) m.toString()]
+          : [for (final m in (d as dynamic).getSafeListFor(ListKey.getConstant<String>('EQMOD_KEYS')) as List) m.toString()];
+      for (final mk in modKeys) {
+        final mod = modByKey[mk.toUpperCase()];
+        if (mod == null) continue;
+        for (final ch in (mod as dynamic).getSafeListFor(ListKey.getConstant<String>('ARMORTYPE_CHANGES')) as List) {
+          final p = ch.toString().split('|');
+          final from = p[0].trim().toUpperCase(), to = p.length > 1 ? p[1].trim().toUpperCase() : '';
+          if (!types.contains(from)) continue;
+          types = {for (final t in types) if (t == from) ...[if (to.isNotEmpty) to] else t};
+          break; // Java: an EQMOD's first change that matches
+        }
+      }
+      out.add(types);
+    }
+    return out;
   }
 
   /// The objects whose MOVE and MOVECLONE count (FP-68): race, applied

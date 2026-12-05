@@ -710,6 +710,12 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
         case 'ARMORTYPE':
           // ARMORTYPE:LIGHT/MEDIUM/HEAVY — armour category for proficiency checks.
           try { obj.putObject(CDOMObjectKey.getConstant<dynamic>('ARMOR_TYPE'), value.trim().toUpperCase()); } catch (_) {}
+          // FP-136: on an EQMOD, `ARMORTYPE:<from>|<to>` changes the item's
+          // armour type (Java ChangeArmorType, ListKey.ARMORTYPE; the 3.5e
+          // mithral mods: Medium|Light, Heavy|Medium). Every token is kept.
+          if (value.contains('|')) {
+            obj.addToListFor(ListKey.getConstant<String>('ARMORTYPE_CHANGES'), value.trim());
+          }
           return;
         case 'QUALITY':
           // QUALITY:Name|description — item quality tag
