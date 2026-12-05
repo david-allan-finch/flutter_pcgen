@@ -51,6 +51,40 @@ final class Spell extends PObject {
 
   List<SpellClassLevel> getDomainLevels() => getSafeListFor(domainLevelsKey);
 
+  /// FP-89 part 2: the tokens Java keeps as lists on a spell (ListKey RANGE,
+  /// COMPONENTS, CASTTIME, DURATION, SAVE_INFO, SPELL_RESISTANCE), by token.
+  static const listTokens = <String, String>{
+    'RANGE': 'SPELL_RANGE_LIST',
+    'COMPS': 'SPELL_COMPONENTS_LIST',
+    'CASTTIME': 'SPELL_CASTTIME_LIST',
+    'CASTINGTIME': 'SPELL_CASTTIME_LIST',
+    'DURATION': 'SPELL_DURATION_LIST',
+    'SAVEINFO': 'SPELL_SAVEINFO_LIST',
+    'SPELLRES': 'SPELL_RESISTANCE_LIST',
+  };
+
+  /// Reads one of [listTokens] as Java's spell RangeToken and the others:
+  /// `|` separates entries, each token adds to the list, and `.CLEAR` first
+  /// empties it. Returns the list joined as Java's getListAsString (", ").
+  String applyListToken(String token, String value) {
+    final key = ListKey.getConstant<String>(listTokens[token.toUpperCase()]!);
+    var first = true;
+    for (final t in value.split('|')) {
+      if (t.isEmpty) continue;
+      if (t == '.CLEAR' && first) {
+        removeListFor(key);
+      } else {
+        addToListFor(key, t);
+      }
+      first = false;
+    }
+    return getListString(token);
+  }
+
+  /// The list of one of [listTokens], joined with ", " (Java getListAsString).
+  String getListString(String token) =>
+      getSafeListFor(ListKey.getConstant<String>(listTokens[token.toUpperCase()]!)).join(', ');
+
   /// FP-89: reads one DOMAINS: token (`DOMAINS:Good,Luck=2|Water=7`) as
   /// [applyClassesToken] reads CLASSES.
   String? applyDomainsToken(String value) =>

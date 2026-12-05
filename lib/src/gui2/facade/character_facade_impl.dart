@@ -3330,6 +3330,129 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         b('DC', 'ALLSPELLS') + b('DC', 'CLASS.$key') + (type.isEmpty ? 0 : b('DC', 'TYPE.$type'));
   }
 
+  // ---- Spell fields, FP-89 part 2 (Java SpellMemToken) --------------------
+
+  /// [formula] worked out for a spell cast at [casterLevel] (Java
+  /// getVariableValue(CharacterSpell, ...): CASTERLEVEL is the spell's
+  /// caster level). 0 when it can't be worked out.
+  double evalSpellFormula(String formula, int casterLevel) {
+    try {
+      final ctx = _buildFormulaCtx();
+      ctx.variables['CASTERLEVEL'] = casterLevel.toDouble();
+      final v = FormulaEvaluator.evaluate(formula, ctx);
+      return v.isFinite ? v : 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// Java PlayerCharacter.parseSpellString: each outer `(...)` is worked out
+  /// at [casterLevel]; a value other than 0 (or a MIN/MAX formula) replaces
+  /// it, else it becomes `[...]` ("(D)" gives "[D]"). With no spell class
+  /// ([casterLevel] null) the text is kept as it is.
+  String parseSpellString(String text, int? casterLevel) {
+    if (casterLevel == null) return text;
+    var s = text;
+    while (s.lastIndexOf('(') >= 0) {
+      final start = s.indexOf('(');
+      var end = 0, depth = 0;
+      for (var i = start; i < s.length; i++) {
+        if (s[i] == '(') {
+          depth++;
+        } else if (s[i] == ')') {
+          depth--;
+          if (depth == 0) {
+            end = i;
+            break;
+          }
+        }
+      }
+      if (end <= start) break; // unbalanced: Java's loader refuses these
+      final inner = s.substring(start + 1, end);
+      final v = evalSpellFormula(inner, casterLevel);
+      final up = inner.toUpperCase();
+      final found = v != 0 || up.contains('MIN') || up.contains('MAX');
+      s = s.substring(0, start) + (found ? '${v.toInt()}' : '[$inner]') + s.substring(end + 1);
+    }
+    return s;
+  }
+
+  /// Java getSpellRange: a range the game mode has a SPELLRANGE formula for
+  /// (CLOSE, MEDIUM, LONG; Java's own formulas when it has none) gets the
+  /// distance after it, "Close (30 ft.)"; any other range is parsed.
+  String spellRange(Spell spell, int? casterLevel) {
+    final range = spell.getListString('RANGE');
+    final up = range.toUpperCase();
+    String? formula;
+    try {
+      final gm = SystemCollections.getGameModeNamed(getGameMode());
+      final map = gm?.spellRangeMap ?? const <String, String>{};
+      formula = map[up] ??
+          [for (final e in map.entries) if (e.key.toUpperCase() == up) e.value].firstOrNull;
+    } catch (_) {}
+    formula ??= switch (up) {
+      'CLOSE' => 'floor(CASTERLEVEL/2)*5+25',
+      'MEDIUM' => '(CASTERLEVEL*10)+100',
+      'LONG' => '(CASTERLEVEL*40)+400',
+      _ => null,
+    };
+    if (formula == null) return parseSpellString(range, casterLevel);
+    final feet = evalSpellFormula(formula, casterLevel ?? 0).toInt();
+    return '$range (${distanceText(feet)})';
+  }
+
+  /// Java SpellMemToken's SOURCELEVEL: each spell list of the character's
+  /// classes and domains the spell is on, "`<class abbreviation or domain
+  /// key><level>`", sorted (a TreeSet) and joined with ", ".
+  String spellSourceLevel(Spell spell) {
+    final out = <String>{};
+    final ds = _dataset;
+    if (ds is DataSet) {
+      final keys = <String>{
+        for (final l in (_data['classLevels'] as List? ?? const []))
+          if (l is Map) (l['classKey'] ?? '').toString(),
+      };
+      for (final c in ds.classes) {
+        if (!keys.contains(c.getKeyName())) continue;
+        final lvl = spellLevelForClass(spell, c.getKeyName(), c.getDisplayName(), spellEntryQualifies);
+        if (lvl == null) continue;
+        final abb = c.getAbbrev() ?? '';
+        out.add('${abb.isEmpty ? c.getKeyName() : abb}$lvl');
+      }
+    }
+    for (final d in (_data['selectedDomains'] as List? ?? const [])) {
+      final lvl = spellLevelForDomain(spell, d.toString(), spellEntryQualifies);
+      if (lvl != null) out.add('$d$lvl');
+    }
+    return (out.toList()..sort()).join(', ');
+  }
+
+  /// The fields of [spell] as Java's SpellMemToken prints them, for the
+  /// export and the Spells tab: worked out at the caster level of
+  /// [classKey] (none: the text as written). Keys are the token's labels.
+  Map<String, String> spellFields(Spell spell, {String? classKey}) {
+    final cl = classKey == null ? null : getCasterLevel(classKey);
+    final desc = spell.getString(StringKey.description) ?? '';
+    final effect = parseSpellString(desc, cl);
+    final target = parseSpellString(spell.getString(StringKey.targetArea) ?? '', cl);
+    final sr = spell.getListString('SPELLRES');
+    return {
+      'RANGE': spellRange(spell, cl),
+      'COMPONENTS': spell.getListString('COMPS'),
+      'CASTINGTIME': spell.getListString('CASTTIME'),
+      'DURATION': parseSpellString(spell.getListString('DURATION'), cl),
+      'DESC': effect,
+      'EFFECT': effect,
+      'TARGET': target,
+      'EFFECTYPE': target,
+      'SAVEINFO': spell.getListString('SAVEINFO'),
+      'SR': sr,
+      'SRSHORT': sr == 'No' ? 'N' : 'Y',
+      'DESCRIPTION': desc,
+      'SOURCELEVEL': spellSourceLevel(spell),
+    };
+  }
+
   /// Natural attacks from race (name:count:damage strings).
   /// All weapon proficiencies the character has from all sources.
   Set<String> getWeaponProficiencies() {

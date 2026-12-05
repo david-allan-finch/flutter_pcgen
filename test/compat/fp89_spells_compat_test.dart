@@ -118,6 +118,30 @@ void main() {
     expect(PCGCharacterIO.write(cleElf), isNot(contains('BOOK:Known Spells')));
   });
 
+  // FP-89 part 2: the spell fields as Java's SpellMemToken, the Cleric 2's
+  // values in csheets/3e_CleElf.xml. Range: the game mode's SPELLRANGE
+  // formula at caster level 2; duration, effect and target: each "(...)"
+  // worked out at caster level 2, "(D)" giving "[D]"; SOURCELEVEL: the
+  // character's class and domain lists.
+  test('3e_CleElf: the spell fields as Java prints them at caster level 2', () {
+    Map<String, String> f(String name) =>
+        cleElf.spellFields(cleElf.dataSet!.spells.firstWhere((s) => s.getKeyName() == name), classKey: 'Cleric');
+    final water = f('Create Water');
+    expect(water['RANGE'], 'Close (30 ft.)');
+    expect(water['COMPONENTS'], 'V, S');
+    expect(water['CASTINGTIME'], '1 action');
+    expect(water['DURATION'], 'Instantaneous');
+    expect(water['EFFECT'], 'Creates 4 gallons of pure water.');
+    expect(water['TARGET'], 'Up to 4 gallons of water');
+    expect(water['SR'], 'No');
+    expect(water['DESCRIPTION'], 'Creates (CASTERLEVEL*2) gallons of pure water.');
+    expect(water['SOURCELEVEL'], 'Clr0');
+    expect(f('Light')['DURATION'], '20 minutes [D]');
+    expect(f('Doom')['RANGE'], 'Medium (120 ft.)');
+    expect(f('Bless')['SR'], 'Yes (Harmless)');
+    expect(f('Sanctuary')['SOURCELEVEL'], 'Clr1, Protection1');
+  });
+
   // Java's getBonusCastForLevelString for a specialist: "+" and
   // getSpecialtyKnownForLevel (the Transmuter's KNOWNSPELLSFROMSPECIALTY:1).
   // csheets/3e_SWizSam.xml: "3+1", "2+1", then "0"; a plain Wizard

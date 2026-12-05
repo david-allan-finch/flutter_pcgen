@@ -244,7 +244,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
               IconButton(
                 icon: Icon(Icons.info_outline, size: 16, color: color.withValues(alpha: 0.7)),
                 tooltip: 'Spell details',
-                onPressed: () => _showSpellDetail(context, dsSpell),
+                onPressed: () => _showSpellDetail(context, dsSpell, character: character, classKey: className),
               ),
             IconButton(
               icon: Icon(Icons.playlist_add, size: 16, color: color),
@@ -260,7 +260,9 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
                 onPressed: () => _removeFromList(character, 'knownSpells', name),
               ),
           ]),
-          onTap: dsSpell != null ? () => _showSpellDetail(context, dsSpell) : null,
+          onTap: dsSpell != null
+              ? () => _showSpellDetail(context, dsSpell, character: character, classKey: className)
+              : null,
         );
       }).toList(),
     );
@@ -677,7 +679,8 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
                           _addButton(character, className, spell, level, color),
                         ])
                       : null,
-          onTap: () => _showSpellDetail(context, spell),
+          onTap: () => _showSpellDetail(context, spell,
+              character: character, classKey: isCharClass ? className : null),
         );
       }).toList(),
     );
@@ -1048,21 +1051,30 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
   // Spell detail bottom sheet
   // ==========================================================================
 
-  void _showSpellDetail(BuildContext context, dynamic spell) {
+  /// FP-89 part 2: the fields come from the facade's spellFields, as the
+  /// export prints them, worked out at the caster level of [classKey] when
+  /// the character has that class (else the text as written).
+  void _showSpellDetail(BuildContext context, dynamic spell, {dynamic character, String? classKey}) {
     String strFor(StringKey k) {
       try { return (spell as dynamic).getString(k) as String? ?? ''; } catch (_) { return ''; }
     }
+    final fields = character is CharacterFacadeImpl && spell is Spell
+        ? character.spellFields(spell, classKey: classKey)
+        : const <String, String>{};
+    String field(String label, StringKey old) => fields[label] ?? strFor(old);
 
     final name       = (spell as dynamic).getDisplayName() as String? ?? '';
     final school     = strFor(StringKey.genre);
     final subSchool  = strFor(StringKey.setting);
     final descriptor = strFor(StringKey.dataFormat);
-    final components = strFor(StringKey.spellComponents);
-    final castTime   = strFor(StringKey.duration);
-    final duration   = strFor(StringKey.help);
-    final range      = strFor(StringKey.spellRange);
-    final target     = strFor(StringKey.targetArea);
-    final saveInfo   = strFor(StringKey.convertName);
+    final components = field('COMPONENTS', StringKey.spellComponents);
+    final castTime   = field('CASTINGTIME', StringKey.duration);
+    final duration   = field('DURATION', StringKey.help);
+    final range      = field('RANGE', StringKey.itemcreate);
+    final target     = field('TARGET', StringKey.targetArea);
+    final saveInfo   = field('SAVEINFO', StringKey.convertName);
+    final sr         = fields['SR'] ?? '';
+    final effect     = fields['EFFECT'] ?? '';
     final desc       = strFor(StringKey.description);
     final classEntries = <String>[
       if (spell is Spell)
@@ -1115,6 +1127,8 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
             _spellRow('Target',     target),
             _spellRow('Duration',   duration),
             _spellRow('Save',       saveInfo),
+            _spellRow('Spell Res.', sr),
+            if (effect.isNotEmpty && effect != desc) _spellRow('Effect', effect),
             if (desc.isNotEmpty) ...[
               const Divider(height: 20),
               Text('Description',

@@ -114,6 +114,28 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
       return;
     }
 
+    // FP-89 part 2: a spell's RANGE, COMPS, CASTTIME, DURATION, SAVEINFO and
+    // SPELLRES are lists, as Java's (pipe-separated, adding up, .CLEAR). The
+    // joined list also goes in the string keys the port read before.
+    if (obj is Spell && Spell.listTokens.containsKey(tagUp) && value.isNotEmpty) {
+      final joined = (obj as Spell).applyListToken(tagUp, value);
+      final key = switch (tagUp) {
+        'RANGE' => StringKey.itemcreate,
+        'COMPS' => StringKey.spellComponents,
+        'CASTTIME' || 'CASTINGTIME' => StringKey.duration,
+        'DURATION' => StringKey.help,
+        'SAVEINFO' => StringKey.convertName,
+        _ => null,
+      };
+      if (key != null) {
+        try { obj.putString(key, joined); } catch (_) {}
+      }
+      if (tagUp == 'SPELLRES') {
+        try { obj.putObject(CDOMObjectKey.getConstant<bool>('SPELL_RES'), joined.toUpperCase().startsWith('YES')); } catch (_) {}
+      }
+      return;
+    }
+
     // Token-specific dispatch.
     if (value.isNotEmpty) {
       switch (tagUp) {

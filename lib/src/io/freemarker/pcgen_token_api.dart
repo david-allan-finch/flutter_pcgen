@@ -2296,9 +2296,10 @@ class PcgenTokenContext extends FtlContext {
   int _countSpellsInBook(int classGlobalIdx, int spellbook, int level) =>
       _bookSpells(classGlobalIdx, spellbook, level).length;
 
-  /// SPELLMEM.class.book.level.n.FIELD, as Java's SpellMemToken for the
-  /// fields the port knows the spell's data for (FP-86). Range, components,
-  /// casting time, duration, effect and description are FP-89.
+  /// SPELLMEM.class.book.level.n.FIELD, as Java's SpellMemToken (FP-86;
+  /// FP-89 part 2: range, components, casting time, duration, effect,
+  /// target, SR, description and the source fields, from the facade's
+  /// spellFields, which the Spells tab shows too).
   Map<String, String> _spellMemData(int classGlobalIdx, int spellbook, int level, int spellIdx) {
     final list = _bookSpells(classGlobalIdx, spellbook, level);
     if (spellIdx < 0 || spellIdx >= list.length) return const {};
@@ -2346,6 +2347,13 @@ class PcgenTokenContext extends FtlContext {
       'FULLSCHOOL': full,
       'SOURCEPAGE': str(StringKey.sourcePage),
       'BONUSSPELL': '',
+      if (spell != null) ...{
+        ..._pc.spellFields(spell, classKey: sc.key),
+        'SOURCE': SourceFormat.getFormattedString(spell, SourceFormat.long_, true),
+        'SOURCESHORT': SourceFormat.formatShort(spell, 8),
+        'SOURCELINK': str(StringKey.sourceLink),
+        'SOURCEWEB': str(StringKey.sourceWeb),
+      },
     };
   }
 

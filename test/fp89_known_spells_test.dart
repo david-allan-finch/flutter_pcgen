@@ -63,6 +63,11 @@ void main() {
         'Lawful Rite\tCLASSES:Priest=1[PREALIGN:LG]',
         'Sunbeam\tCLASSES:Priest=1\tDOMAINS:Sun=1',
         'Heat Metal\tDOMAINS:Sun=1|Fire=2',
+        'Glow\tCLASSES:Mage=1\tRANGE:Close\tCOMPS:V|S\tCOMPS:M\tCASTTIME:1 standard action'
+            '\tDURATION:(CASTERLEVEL*10) minutes (D)\tSPELLRES:Yes (harmless)'
+            '\tTARGETAREA:(CASTERLEVEL) objects\tDESC:Lights (CASTERLEVEL*2) torches (see text).',
+        'Glow.MOD\tRANGE:.CLEAR|Touch',
+        'Flare\tCLASSES:Mage=1\tRANGE:Medium\tDURATION:Instantaneous',
       ].join('\n'));
     final c = Campaign()..setName('FP89 Test');
     c.addToListFor(ListKey.getConstant<CampaignSourceEntry>('FILE_CLASS'),
@@ -160,6 +165,45 @@ void main() {
     expect(tok('SPELLMEM.0.0.0.1.NAME'), 'Ray, Greater');
     expect(tok('SPELLMEM.0.0.0.1.OUTPUTNAME'), 'Ray, Greater');
     expect(tok('SPELLMEM.0.0.0.1.BASENAME'), 'Ray, Greater');
+  });
+
+  // FP-89 part 2: Java's spell list tokens and SpellMemToken's fields.
+  test("a spell's RANGE, COMPS and the like are lists, as Java: tokens add up, .CLEAR empties", () {
+    expect(spell('Glow').getListString('COMPS'), 'V, S, M');
+    expect(spell('Glow').getListString('RANGE'), 'Touch', reason: 'the .MOD cleared Close');
+  });
+
+  test('the spell fields as SpellMemToken: worked out at the caster level, '
+      '"(D)" as "[D]", a range formula with its distance', () {
+    final c = character('Mage', 3);
+    final f = c.spellFields(spell('Glow'), classKey: 'Mage');
+    expect(f['DURATION'], '30 minutes [D]');
+    expect(f['TARGET'], '3 objects');
+    expect(f['EFFECT'], 'Lights 6 torches [see text].');
+    expect(f['DESCRIPTION'], 'Lights (CASTERLEVEL*2) torches (see text).');
+    expect(f['COMPONENTS'], 'V, S, M');
+    expect(f['CASTINGTIME'], '1 standard action');
+    expect(f['SR'], 'Yes (harmless)');
+    expect(f['SRSHORT'], 'Y');
+    expect(f['SOURCELEVEL'], 'Mage1');
+    expect(c.spellFields(spell('Flare'), classKey: 'Mage')['RANGE'], 'Medium (130 ft.)',
+        reason: "Java's own formula when the game mode has none: CL*10+100");
+    // No spell class: the text as written (Java parseSpellString).
+    expect(c.spellFields(spell('Glow'))['DURATION'], '(CASTERLEVEL*10) minutes (D)');
+  });
+
+  test('SPELLMEM prints the same fields', () {
+    final c = CharacterFacadeImpl({
+      'name': 'K',
+      'gameMode': 'FP89Mode',
+      'classLevels': [for (var i = 0; i < 3; i++) {'classKey': 'Mage'}],
+      'knownSpells': [{'name': 'Glow', 'class': 'Mage', 'level': 1}],
+    })..restoreFromDataset(ds);
+    String tok(String t) => FtlEngine().render('<@pcstring tag="$t"/>', PcgenTokenContext(c, ds));
+    expect(tok('SPELLMEM.0.0.1.0.NAME'), 'Glow');
+    expect(tok('SPELLMEM.0.0.1.0.DURATION'), '30 minutes [D]');
+    expect(tok('SPELLMEM.0.0.1.0.RANGE'), 'Touch');
+    expect(tok('SPELLMEM.0.0.1.0.SR'), 'Yes (harmless)');
   });
 
   test('a specialist (a subclass with a CHOICE) gets "+" and its '
