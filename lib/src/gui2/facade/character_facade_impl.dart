@@ -4891,8 +4891,29 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
       if (cls == null) continue;
       final die = levelHitDie(ds, cls, n);
-      if (die > 0 && hp > die) l['hp'] = die;
+      // Review F1: Java's iSides = the level's die + pcClass.getBonusTo(
+      // "HD", "MAX", i) (Arcanis BONUS:HD|MAX|2, Eclipse). Before, the
+      // bonus was left out and legal HP lost on load.
+      final sides = die + classHdMaxBonus(ds, cls, n);
+      if (die > 0 && hp > sides) l['hp'] = sides;
     }
+  }
+
+  /// FP-63 review F1: Java's PCClass.getBonusTo("HD", "MAX", [level]): the
+  /// BONUS:HD|MAX (MAX among the comma names) on the class line and on its
+  /// level lines below [level], whose PREs pass, the values worked out as
+  /// formulas. 0 for level 0.
+  int classHdMaxBonus(DataSet ds, PCClass cls, int level) {
+    if (level <= 0) return 0;
+    final ctx = _grantPrereqCtx(ds);
+    var total = 0.0;
+    for (final b in cls.listUpTo(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'), level - 1)) {
+      if (b.category.toUpperCase() != 'HD') continue;
+      if (!b.targets.any((t) => t.toUpperCase() == 'MAX')) continue;
+      if (!b.prereqs.every((p) => judgePre(p, ctx, _operand()))) continue;
+      total += FormulaEvaluator.evaluate(b.formula, _buildFormulaCtx()).toDouble();
+    }
+    return total.toInt();
   }
 
   /// FP-63 (G2): the hit die of level [level] of [cls], as Java's
