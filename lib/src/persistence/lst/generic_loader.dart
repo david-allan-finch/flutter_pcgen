@@ -28,6 +28,11 @@ import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/skill.dart';
 import 'package:flutter_pcgen/src/base/logging/pcgen_logging.dart';
+import 'package:flutter_pcgen/src/cdom/base/basic_class_identity.dart';
+import 'package:flutter_pcgen/src/cdom/base/formula_factory.dart';
+import 'package:flutter_pcgen/src/cdom/helper/follower_limit.dart';
+import 'package:flutter_pcgen/src/cdom/list/companion_list.dart';
+import 'package:flutter_pcgen/src/cdom/reference/cdom_simple_single_ref.dart';
 import 'package:flutter_pcgen/src/persistence/lst/ability_token.dart';
 import 'package:flutter_pcgen/src/core/spell/spell.dart';
 import 'package:flutter_pcgen/src/persistence/lst/load_drop_report.dart';
@@ -1041,13 +1046,12 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
 
         // ---- Companions / followers ----
         case 'FOLLOWERS':
-          // FOLLOWERS:CompanionType=N — max followers of a given companion type
-          for (final f in value.split('|')) {
-            final ft = f.trim();
-            if (ft.isNotEmpty) {
-              try { obj.addToListFor(ListKey.getConstant<String>('FOLLOWERS_LIST'), ft); } catch (_) {}
-            }
-          }
+          // FP-63 N5: as Java's FollowersLst: FOLLOWERS:<list>|<formula>, split
+          // on '|' outside () and [], is one FollowerLimit (a CompanionList
+          // and a formula) on ListKey FOLLOWERS. Before, the two parts were
+          // two loose strings that nothing read.
+          final err = followersToken(obj, value);
+          if (err != null) PCGenLogging.lstError(err);
           return;
 
         case 'COMPANIONLIST':
@@ -1637,4 +1641,41 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
     return copy;
   }
 
+}
+
+/// FP-63 N5: Java's FollowersLst.parseToken: [value] is
+/// `<follower type>|<formula>`, split on '|' outside () and [] (Java's
+/// ParsingSeparator with those grouping pairs). Adds one [FollowerLimit] to
+/// [obj]'s ListKey FOLLOWERS, or returns Java's error and adds nothing.
+String? followersToken(dynamic obj, String value) {
+  if (value.isEmpty) return 'Argument in FOLLOWERS cannot be empty';
+  final parts = <String>[];
+  var depth = 0;
+  var start = 0;
+  for (var i = 0; i < value.length; i++) {
+    final ch = value[i];
+    if (ch == '(' || ch == '[') depth++;
+    if (ch == ')' || ch == ']') depth--;
+    if (ch == '|' && depth == 0) {
+      parts.add(value.substring(start, i));
+      start = i + 1;
+    }
+  }
+  parts.add(value.substring(start));
+  if (parts[0].isEmpty) return 'Follower Type in FOLLOWERS cannot be empty';
+  if (parts.length < 2) {
+    return 'FOLLOWERS has no PIPE character: Must be of the form <follower type>|<formula>';
+  }
+  if (parts.length > 2) {
+    return 'FOLLOWERS has too many PIPE characters: Must be of the form <follower type>|<formula';
+  }
+  if (parts[1].isEmpty) return 'Follower Count in FOLLOWERS cannot be empty';
+  final num = FormulaFactory.getFormulaFor(parts[1]);
+  if (!num.isValid()) return 'Number of Followers in FOLLOWERS was not valid: $num';
+  final list = CompanionList()..setName(parts[0]);
+  final ref = CDOMSimpleSingleRef<CompanionList>(
+      BasicClassIdentity<CompanionList>(CompanionList, 'COMPANIONLIST', () => CompanionList()), parts[0])
+    ..addResolution(list);
+  obj.addToListFor(ListKey.getConstant<FollowerLimit>('FOLLOWERS'), FollowerLimit(ref, num));
+  return null;
 }

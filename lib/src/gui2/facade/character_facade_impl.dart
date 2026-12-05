@@ -35,6 +35,7 @@ import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/io/entity_encoder.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/core/hit_die_lock.dart';
+import 'package:flutter_pcgen/src/cdom/helper/follower_limit.dart';
 import 'package:flutter_pcgen/src/core/character/companion_mod.dart';
 import 'package:flutter_pcgen/src/core/pc_template.dart';
 import 'package:flutter_pcgen/src/core/race.dart';
@@ -7194,6 +7195,31 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     }
     // FP-63: the companion mods the followers give their master.
     yield* followerCompanionMods(ds);
+  }
+
+  /// FP-63 N5: Java's FollowerLimitFacet.getMaxFollowers: the highest
+  /// FOLLOWERS formula for the companion list [listName] on the objects the
+  /// character has (race, templates, classes and their levels, abilities),
+  /// plus `BONUS:FOLLOWERS|<list>`. 0 when nothing gives one.
+  int getMaxFollowers(String listName) {
+    final ds = _dataset;
+    if (ds is! DataSet) return 0;
+    final key = ListKey.getConstant<FollowerLimit>('FOLLOWERS');
+    final objects = <Object>{..._grantRoots(ds), ...getShownGrantedAbilities()};
+    for (final e in _saClassLevels(ds).entries) {
+      objects.addAll(e.key.levelsUpTo(e.value));
+    }
+    int? max;
+    for (final o in objects) {
+      if (o is! CDOMObject) continue;
+      for (final fl in o.getSafeListFor(key)) {
+        if (fl.getCompanionList().get().getKeyName().toLowerCase() != listName.toLowerCase()) continue;
+        final v = FormulaEvaluator.evaluate(fl.getValue().toString(), _buildFormulaCtx()).toInt();
+        if (max == null || v > max) max = v;
+      }
+    }
+    if (max == null) return 0;
+    return max + _bonusAcc.totalInt('FOLLOWERS', listName);
   }
 
   /// FP-63: the companion mods this character gets as a master, as Java's

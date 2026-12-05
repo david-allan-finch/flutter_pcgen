@@ -1,0 +1,134 @@
+// FP-63 N5: FOLLOWERS as Java's FollowersLst (one FollowerLimit: a
+// CompanionList and a formula) and FollowerLimitFacet.getMaxFollowers (the
+// highest limit for the list on what the character has, plus
+// BONUS:FOLLOWERS|<list>). Before, FOLLOWERS was two loose strings that
+// nothing read. Loaded from LST text through the real loader; nothing saved.
+import 'dart:io';
+
+import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/cdom/helper/follower_limit.dart';
+import 'package:flutter_pcgen/src/cdom/list/companion_list.dart';
+import 'package:flutter_pcgen/src/core/character/companion_mod.dart';
+import 'package:flutter_pcgen/src/core/ability.dart';
+import 'package:flutter_pcgen/src/core/campaign.dart';
+import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
+import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
+import 'package:flutter_pcgen/src/persistence/lst/generic_loader.dart';
+import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+
+class _QuietDelegate implements UIDelegate {
+  @override
+  dynamic noSuchMethod(Invocation i) => null;
+}
+
+void main() {
+  final key = ListKey.getConstant<FollowerLimit>('FOLLOWERS');
+
+  group("the token, as Java's FollowersLst", () {
+    test('one FollowerLimit: the list and the formula', () {
+      final a = Ability();
+      expect(followersToken(a, 'Familiar|max(1,CL/2)'), isNull);
+      final fl = a.getSafeListFor(key).single;
+      expect(fl.getCompanionList().get().getKeyName(), 'Familiar');
+      expect(fl.getValue().toString(), 'max(1,CL/2)');
+    });
+
+    test("a '|' inside () or [] does not split", () {
+      final a = Ability();
+      expect(followersToken(a, 'Cohort|var("A|B")'), isNull);
+      expect(a.getSafeListFor(key).single.getValue().toString(), 'var("A|B")');
+      expect(followersToken(a, 'Cohort|x[a|b]'), isNull);
+    });
+
+    test("Java's errors, and nothing added", () {
+      final a = Ability();
+      expect(followersToken(a, ''), 'Argument in FOLLOWERS cannot be empty');
+      expect(followersToken(a, '|1'), 'Follower Type in FOLLOWERS cannot be empty');
+      expect(followersToken(a, 'Familiar'), contains('has no PIPE character'));
+      expect(followersToken(a, 'Familiar|1|2'), contains('has too many PIPE characters'));
+      expect(followersToken(a, 'Familiar|'), 'Follower Count in FOLLOWERS cannot be empty');
+      expect(a.getSafeListFor(key), isEmpty);
+    });
+  });
+
+  test('CompanionList: a Category of CompanionMods, equal by key with case ignored', () {
+    final l = CompanionList()..setName('Familiar');
+    expect(l, CompanionList()..setName('FAMILIAR'));
+    expect(l == (CompanionList()..setName('Mount')), isFalse);
+    final m = l.newInstance();
+    expect(m.getCDOMCategory(), same(l));
+    expect(l.isMember(m), isTrue);
+    expect(l.getReferenceClass(), CompanionMod);
+    expect(l.getPersistentFormat(), 'COMPANIONLIST=Familiar');
+  });
+
+  group('getMaxFollowers', () {
+    late Directory tmp;
+    late DataSet ds;
+
+    setUpAll(() async {
+      tmp = Directory.systemTemp.createTempSync('fp63fl_');
+      File lst(String name, List<String> lines) =>
+          File(p.join(tmp.path, name))..writeAsStringSync(lines.join('\n'));
+      final files = <String, File>{
+        'FILE_CLASS': lst('classes.lst', [
+          'CLASS:Paladin\tHD:10\tTYPE:Base.PC',
+          '5\tFOLLOWERS:Special Mount|1',
+        ]),
+        'FILE_RACE': lst('races.lst', ['Human\tSIZE:M']),
+        'FILE_TEMPLATE': lst('templates.lst', [
+          'Two Mounts\tBONUS:FOLLOWERS|Special Mount|1',
+          'Pack\tFOLLOWERS:Companion Pack|3\tFOLLOWERS:Companion Pack|2+3',
+        ]),
+      };
+      final c = Campaign()..setName('FP63 FL');
+      for (final e in files.entries) {
+        c.addToListFor(ListKey.getConstant<CampaignSourceEntry>(e.key), CampaignSourceEntry(c, e.value.uri.toString()));
+      }
+      final loader = SourceFileLoader(_QuietDelegate(), [c], 'FP63FL');
+      await loader.run();
+      ds = loader.getDataSetFacade() as DataSet;
+    });
+    tearDownAll(() {
+      try {
+        tmp.deleteSync(recursive: true);
+      } on FileSystemException {/* a load may still hold a file */}
+    });
+
+    CharacterFacadeImpl read(int level, List<String> templates) {
+      final c = PCGCharacterIO.read([
+        'PCGVERSION:2.0',
+        'CHARACTERNAME:FL',
+        'RACE:Human',
+        'CLASS:Paladin|LEVEL:$level',
+        for (var i = 1; i <= level; i++) 'CLASSABILITIESLEVEL:Paladin=$i|HITPOINTS:5',
+        for (final t in templates) 'TEMPLATESAPPLIED:[NAME:$t]',
+      ].join('\n'), dataset: ds);
+      return c..rebuildBonuses(ds);
+    }
+
+    test("a class level's FOLLOWERS counts from that level", () {
+      expect(read(4, []).getMaxFollowers('Special Mount'), 0);
+      expect(read(5, []).getMaxFollowers('Special Mount'), 1);
+      expect(read(5, []).getMaxFollowers('special mount'), 1);
+      expect(read(5, []).getMaxFollowers('Familiar'), 0);
+    });
+
+    test('BONUS:FOLLOWERS adds to it', () {
+      expect(read(5, ['Two Mounts']).getMaxFollowers('Special Mount'), 2);
+    });
+
+    test('BONUS:FOLLOWERS alone gives nothing (Java: no limit for the list)', () {
+      expect(read(1, ['Two Mounts']).getMaxFollowers('Special Mount'), 0);
+    });
+
+    test('two limits for one list: the highest, formulas worked out', () {
+      expect(read(1, ['Pack']).getMaxFollowers('Companion Pack'), 5);
+    });
+  });
+}
