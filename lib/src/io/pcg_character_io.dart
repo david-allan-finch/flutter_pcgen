@@ -23,6 +23,7 @@
 import 'dart:io';
 import 'package:flutter_pcgen/src/io/migration/migration_utils.dart';
 import 'package:flutter_pcgen/src/io/migration/ability_migration.dart';
+import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/entity_encoder.dart';
 import 'package:flutter_pcgen/src/io/equip_sets.dart';
@@ -1079,6 +1080,8 @@ class PCGCharacterIO {
     final character = CharacterFacadeImpl(data);
     character.masterCharacter = findMaster(data['master'], path, pcgDir, openCharacters ?? const []);
     if (dataset != null) character.restoreFromDataset(dataset);
+    // FP-63 B6: Java setMaster's added hit dice (MONSTERCLASS levels).
+    if (dataset is DataSet && character.masterCharacter != null) character.applyMasterHitDice(dataset);
     // The equipped state as built from the active set; a save writes the
     // set's lines as read until it changes (FP-45).
     EquipSets.markBaseline(character.toJson());

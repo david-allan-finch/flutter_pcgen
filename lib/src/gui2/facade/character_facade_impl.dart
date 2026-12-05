@@ -7656,6 +7656,54 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// most Java's total, which adds this character's own levels in the
   /// classes the list names), or whose FOLLOWER variable is at most the
   /// master's value plus the ADJUSTMENT. Worked out once (Java: on load).
+  /// FP-63 B6: Java setMaster's added hit dice. The HD of the companion
+  /// mods from the open master, less the MASTER line's HITDICE (the HD added
+  /// before), are levels of the race's MONSTERCLASS: added, or taken off
+  /// when below. The MASTER line's HITDICE becomes the new total, so a save
+  /// and reload add nothing more. The levels get no hit points, as Java's
+  /// addLevel without the GUI (the exports); Java's GUI rolls them.
+  /// Returns the levels added (negative: taken off).
+  int applyMasterHitDice(DataSet ds) {
+    final info = _data['master'];
+    if (masterCharacter == null || info is! Map) return 0;
+    var addHd = 0;
+    for (final mod in masterCompanionMods(ds)) {
+      addHd += mod.getInt(IntegerKey.hitDie) ?? 0;
+    }
+    final used = (info['hitDice'] as num?)?.toInt() ?? 0;
+    final add = addHd - used;
+    final race = _raceRef.get();
+    final mc = race is CDOMObject ? race.getString(StringKey.monsterClass) ?? '' : '';
+    if (add == 0 || mc.isEmpty) return 0;
+    final key = mc.split(':').first.trim().toLowerCase();
+    PCClass? cls;
+    for (final c in ds.classes) {
+      if (c.getKeyName().toLowerCase() == key) cls = c;
+    }
+    if (cls == null) return 0;
+    final levels = (_data['classLevels'] ??= <dynamic>[]) as List;
+    if (add > 0) {
+      for (var i = 0; i < add; i++) {
+        levels.add({'className': cls.getDisplayName(), 'classKey': cls.getKeyName(), 'hp': 0});
+      }
+    } else {
+      for (var i = 0; i < -add; i++) {
+        final at = levels.lastIndexWhere((l) => l is Map && l['classKey'] == cls!.getKeyName());
+        if (at < 0) break;
+        levels.removeAt(at);
+      }
+    }
+    info['hitDice'] = addHd; // Java aM.setUsedHD(addHD + usedHD)
+    final raw = (_data['pcgRaw'] as Map?)?['MASTER'];
+    if (raw is List && raw.isNotEmpty) {
+      raw[0] = (raw[0] as String)
+          .replaceFirstMapped(RegExp(r'(\|HITDICE:)-?\d+', caseSensitive: false), (m) => '${m[1]}$addHd');
+    }
+    _masterMods = null;
+    _rebuild();
+    return add;
+  }
+
   List<CompanionMod> masterCompanionMods(DataSet ds) {
     final cached = _masterMods;
     if (cached != null) return cached;

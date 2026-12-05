@@ -11,6 +11,7 @@ import 'dart:io';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/core/pc_stat.dart';
 import 'package:flutter_pcgen/src/core/skill.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
@@ -38,8 +39,9 @@ void main() {
       'FILE_CLASS': lst('classes.lst', [
         'CLASS:Druid\tHD:8\tTYPE:Base.PC\tBONUS:COMBAT|BASEAB|CL*3/4\tBONUS:SAVE|BASE.Will|CL',
         '1\tDEFINE:CompanionLevel|2',
+        'CLASS:Animal\tHD:8\tTYPE:Monster',
       ]),
-      'FILE_RACE': lst('races.lst', ['Human\tSIZE:M', 'Wolf\tSIZE:M', 'Cat\tSIZE:T']),
+      'FILE_RACE': lst('races.lst', ['Human\tSIZE:M', 'Wolf\tSIZE:M', 'Cat\tSIZE:T', 'Dog\tSIZE:M\tMONSTERCLASS:Animal:2']),
       'FILE_SKILL': lst('skills.lst', ['Listen\tKEYSTAT:WIS', 'Spot\tKEYSTAT:WIS', 'Hide\tKEYSTAT:DEX', 'Swim\tKEYSTAT:STR']),
       'FILE_COMPANION_MOD': lst('mods.lst', [
         'FOLLOWER:Druid=1\tTYPE:Animal Companion\tBONUS:SKILL|Listen|2',
@@ -52,6 +54,8 @@ void main() {
         'FOLLOWER:Druid=1\tTYPE:Bonded\tBONUS:SKILL|Listen|MASTERVAR("CompanionLevel")*10',
         'FOLLOWER:Druid=1\tTYPE:Bonded\tDEFINESTAT:MINVALUE|INT|4+MASTERVAR("CompanionLevel")*5',
         'FOLLOWER:Druid=1\tTYPE:Linked\tUSEMASTERSKILL:YES',
+        'FOLLOWER:Druid=1\tTYPE:Grown\tHD:2',
+        'FOLLOWER:Druid=3\tTYPE:Grown\tHD:2',
       ]),
     };
     final c = Campaign()..setName('FP63B');
@@ -198,6 +202,40 @@ void main() {
           reason: 'no class: no points (modRanks with a null class)');
       expect(read(pet('Animal Companion'), open: [m]).getSkillBaseRank(sk('Spot')), 0, reason: 'no USEMASTERSKILL');
       expect(read(pet('Linked')).getSkillBaseRank(sk('Spot')), 0, reason: 'alone');
+    });
+
+    group("B6: added HD (Java setMaster: the mods' HD less the MASTER HITDICE, as MONSTERCLASS levels)", () {
+      PCClass animal() => ds.classes.firstWhere((c) => c.getKeyName() == 'Animal');
+      String dog({int hitDice = 0, String race = 'Dog'}) => write('dog.pcg', [
+            'CHARACTERNAME:Rex',
+            'RACE:$race',
+            'CLASS:Animal|LEVEL:2',
+            for (var i = 1; i <= 2; i++) 'CLASSABILITIESLEVEL:Animal=$i|HITPOINTS:4',
+            'MASTER:Mara|TYPE:Grown|HITDICE:$hitDice|FILE:mara.pcg|ADJUSTMENT:0',
+          ]);
+      String masterLine(CharacterFacadeImpl c) => ((c.toJson()['pcgRaw'] as Map)['MASTER'] as List).first as String;
+
+      test('levels added, no hit points, and the MASTER line holds the new total', () {
+        final pet = read(dog(), open: [druid(3)]);
+        expect(pet.getClassLevel(animal()), 6, reason: '2 + (2 + 2) - 0');
+        expect(pet.getMaxHP(), 8, reason: 'the added levels have none (Java without the GUI)');
+        expect(masterLine(pet), contains('|HITDICE:4|'));
+      });
+
+      test('HITDICE already counts them: nothing added (a reload after a save)', () {
+        expect(read(dog(hitDice: 4), open: [druid(3)]).getClassLevel(animal()), 2);
+      });
+
+      test('fewer mods than HITDICE: levels taken off', () {
+        final pet = read(dog(hitDice: 4), open: [druid(1)]);
+        expect(pet.getClassLevel(animal()), 0, reason: '2 - (4 - 2)');
+        expect(masterLine(pet), contains('|HITDICE:2|'));
+      });
+
+      test('alone, or a race with no MONSTERCLASS: nothing', () {
+        expect(read(dog()).getClassLevel(animal()), 2);
+        expect(read(dog(race: 'Wolf'), open: [druid(3)]).getClassLevel(animal()), 2);
+      });
     });
 
     test('opened alone: its own numbers', () {
