@@ -18,6 +18,9 @@ import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/lst/generic_loader.dart';
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/app_state.dart';
+import 'package:flutter_pcgen/src/gui2/tabs/companion_info_tab.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -148,6 +151,27 @@ void main() {
       test('each list with its limit; lists at 0 left out; FOLLOWERS-only lists too', () {
         expect(read(5, ['Wizardly']).getMaxCompanionsMap(), {'Familiar': -1, 'Warhorse': 2, 'Special Mount': 1});
         expect(read(1, []).getMaxCompanionsMap(), {'Warhorse': 2});
+      });
+
+      test("the lists in Java's tab order (case ignored collator)", () {
+        expect(read(5, ['Wizardly']).getCompanionTypes(), ['Familiar', 'Special Mount', 'Warhorse']);
+      });
+
+      testWidgets('the tab: a row per list in that order; Create New only on a row with room', (tester) async {
+        final c = read(5, ['Wizardly'],
+            extra: ['FOLLOWER:Nightmare|TYPE:Special Mount|RACE:Human|HITDICE:0|FILE:nightmare.pcg']);
+        currentCharacter.value = c;
+        addTearDown(() => currentCharacter.value = null);
+        await tester.pumpWidget(const MaterialApp(home: Scaffold(body: CompanionInfoTab())));
+        final labels = [
+          for (final w in tester.widgetList<Text>(find.byType(Text)))
+            if (RegExp(r'\(\d+/(\d+|\*)\)$').hasMatch(w.data ?? '')) w.data,
+        ];
+        expect(labels, ['Familiar (0/*)', 'Special Mount (1/1)', 'Warhorse (0/2)']);
+        expect(find.byKey(const ValueKey('companion-create-Familiar')), findsOneWidget);
+        expect(find.byKey(const ValueKey('companion-create-Warhorse')), findsOneWidget);
+        expect(find.byKey(const ValueKey('companion-create-Special Mount')), findsNothing, reason: '1 of 1');
+        expect(find.text('Add'), findsNothing, reason: 'no tab-wide add');
       });
 
       test('adding while below the limit or with none; the label as Java', () {

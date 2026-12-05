@@ -7641,6 +7641,18 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return out;
   }
 
+  /// FP-134 (app check F1): the companion lists of [getMaxCompanionsMap] in
+  /// the order of Java's Companions tab (CompanionInfoTab RootNode:
+  /// Comparators.toStringIgnoreCaseCollator), case ignored.
+  List<String> getCompanionTypes() {
+    final types = getMaxCompanionsMap().keys.toList();
+    types.sort((a, b) {
+      final c = a.toLowerCase().compareTo(b.toLowerCase());
+      return c != 0 ? c : a.compareTo(b);
+    });
+    return types;
+  }
+
   /// FP-134: the character's followers of companion list [type] (its
   /// FOLLOWER lines and the companions added), case ignored.
   int companionCount(String type) => (_data['companions'] as List? ?? const [])
