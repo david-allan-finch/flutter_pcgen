@@ -15,6 +15,7 @@ import 'package:flutter_pcgen/src/core/equipment.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/lst/generic_loader.dart';
+import 'package:flutter_pcgen/src/persistence/lst/p_c_class_loader.dart';
 import 'package:flutter_pcgen/src/rules/context/runtime_load_context.dart';
 import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -78,6 +79,27 @@ void main() {
     expect(langs(['LANGBONUS:Elven', 'LANGBONUS:.CLEAR.Elven,ALL,Orc']), ['Elven'], reason: 'ALL with Orc');
     expect(langs(['LANGBONUS:Elven', 'LANGBONUS:Orc,,Giant', 'LANGBONUS:,Orc', 'LANGBONUS:Orc,.CLEAR.']), ['Elven']);
     expect(langs(['LANGBONUS:Elven', 'LANGBONUS:ALL']), ['Elven', 'ALL'], reason: 'ALL in its own token');
+  });
+
+  // Java pcclass DomainToken: .CLEAR empties the list of the object it is
+  // on, the class line's or one level's.
+  test("DOMAIN .CLEAR clears that level's domains only; a misplaced .CLEAR or one with PRExxx is refused", () {
+    final c = PCClass()..setName('Cleric');
+    for (final (level, v) in [
+      (0, 'Sun'),
+      (1, 'Fire|Air|PREALIGN:LG'),
+      (2, 'Water'),
+      (1, '.CLEAR|Earth'),
+      (2, 'Luck|.CLEAR'),
+      (2, '.CLEAR|PRELEVEL:MIN=3'),
+      (0, 'PREALIGN:LG'),
+    ]) {
+      addClassDomainToken(c, level, v);
+    }
+    expect([...c.getSafeListFor(ListKey.getConstant<String>('DOMAIN_GRANTS'))], ['Sun', 'Water', 'Earth']);
+    expect([...c.getSafeListFor(ListKey.getConstant<String>('DOMAIN_GRANT_LEVELS'))], ['0', '2', '1']);
+    addClassDomainToken(c, 0, '.CLEAR');
+    expect([...c.getSafeListFor(ListKey.getConstant<String>('DOMAIN_GRANTS'))], ['Water', 'Earth']);
   });
 
   test('FORMATCAT: FRONT, MIDDLE or PARENS as written', () {

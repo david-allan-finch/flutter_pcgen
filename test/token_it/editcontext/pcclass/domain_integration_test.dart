@@ -27,9 +27,6 @@ void main() {
   tearDownIt();
   // Java: each domain (with its PREs) added to ListKey.DOMAIN; .CLEAR removes the list.
   const skips = <String, String>{
-    'testRoundRobinDotClear': 'DOMAIN:.CLEAR kept as a domain, not a removal (DomainToken)',
-    'testRoundRobinNoModClear': 'DOMAIN:.CLEAR kept as a domain, not a removal (DomainToken)',
-    'testRoundRobinNoOriginalClear': 'DOMAIN:.CLEAR kept as a domain, not a removal (DomainToken)',
   };
   listFamily(ItKind.pcClass, 'DOMAIN', (o) => [for (final t in _list(o, 'DOMAIN_GRANTS')) ..._split(t)],
       typeLegal: false, allLegal: false, clearLegal: true, clearDotLegal: false, prereqLegal: true, skips: skips);

@@ -466,7 +466,7 @@ class PCClassLoader extends GenericLoader<PCClass> {
           break;
         case 'DOMAIN':
           // DOMAIN:DomainName|PREABILITY:... — class grants this domain (paladin, etc.)
-          try { pcClass.addToListFor(ListKey.getConstant<String>('DOMAIN_GRANTS'), value); } catch (_) {}
+          addClassDomainToken(pcClass, level, value);
           break;
         case 'PREPCLEVEL':
           // PREPCLEVEL:MIN=N — class features at this level require minimum total level N.
@@ -685,7 +685,7 @@ class PCClassLoader extends GenericLoader<PCClass> {
       // DOMAIN and ADDDOMAINS on a class line: Java reads a level 0 line
       // (`0<tab>DOMAIN:...`) as a class line; stored as the level-line cases.
       case 'DOMAIN':
-        try { pcClass.addToListFor(ListKey.getConstant<String>('DOMAIN_GRANTS'), value); } catch (_) {}
+        addClassDomainToken(pcClass, 0, value);
         return true;
       case 'ADDDOMAINS':
         try { pcClass.addToListFor(ListKey.getConstant<String>('DOMAIN_GRANTS_CONDITIONAL'), '0:$value'); } catch (_) {}
@@ -768,4 +768,39 @@ class PCClassLoader extends GenericLoader<PCClass> {
   @override
   PCClass? getObjectKeyed(LoadContext context, String key) =>
       super.getObjectKeyed(context, key.startsWith('CLASS:') ? key.substring(6) : key);
+}
+
+/// FP-143 part 3: Java pcclass DomainToken on the class line ([level] 0) or
+/// on a level line, kept as before in the class's DOMAIN_GRANTS (the token
+/// text) with the level alongside in DOMAIN_GRANT_LEVELS. `.CLEAR` (first
+/// only, without PRExxx, as Java) empties the domains of that object: the
+/// class line's or that level's, not the others'. A token Java refuses
+/// changes nothing. Before, `.CLEAR` was kept as a domain.
+void addClassDomainToken(PCClass pcClass, int level, String value) {
+  final grants = ListKey.getConstant<String>('DOMAIN_GRANTS');
+  final levels = ListKey.getConstant<String>('DOMAIN_GRANT_LEVELS');
+  bool isPre(String t) => RegExp(r'^!?PRE[A-Z]+:').hasMatch(t);
+  final parts = value.split('|');
+  if (parts.isEmpty || parts.first.isEmpty || isPre(parts.first)) return;
+  var text = value;
+  if (parts.first == '.CLEAR') {
+    final rest = parts.skip(1).toList();
+    if (rest.contains('.CLEAR') || rest.any(isPre)) return;
+    final g = [...pcClass.getSafeListFor(grants)];
+    final l = [...pcClass.getSafeListFor(levels)];
+    pcClass.removeListFor(grants);
+    pcClass.removeListFor(levels);
+    for (var i = 0; i < g.length; i++) {
+      final lv = i < l.length ? l[i] : '';
+      if (lv == '$level') continue;
+      pcClass.addToListFor(grants, g[i]);
+      pcClass.addToListFor(levels, lv);
+    }
+    if (rest.isEmpty) return;
+    text = rest.join('|');
+  } else if (parts.contains('.CLEAR')) {
+    return;
+  }
+  pcClass.addToListFor(grants, text);
+  pcClass.addToListFor(levels, '$level');
 }

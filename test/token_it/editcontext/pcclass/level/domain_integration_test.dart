@@ -29,9 +29,6 @@ void main() {
   // Java: each domain (with its PREs) added to the level's ListKey.DOMAIN; .CLEAR removes the list.
   // The port keeps level DOMAIN texts in the class's DOMAIN_GRANTS, without the level.
   const skips = <String, String>{
-    'testRoundRobinDotClear': 'level DOMAIN:.CLEAR kept as a domain, not a removal (DomainToken)',
-    'testRoundRobinNoOriginalClear': 'level DOMAIN:.CLEAR kept as a domain, not a removal (DomainToken)',
-    'testRoundRobinNoModClear': 'level DOMAIN:.CLEAR kept as a domain, not a removal (DomainToken)',
   };
   listFamily(ItKind.classLevel(1), 'DOMAIN', (o) => [for (final t in _list(o, 'DOMAIN_GRANTS')) ..._split(t)],
       typeLegal: false, allLegal: false, clearLegal: true, clearDotLegal: false, prereqLegal: true, skips: skips);
