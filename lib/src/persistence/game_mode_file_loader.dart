@@ -251,7 +251,19 @@ class GameModeFileLoader extends PCGenTask {
       GameMode gameMode, Directory specDir, Directory gameModeDir, String gameFile) {
     final loader = PointBuyLoader();
     // TODO: check CustomData.customPurchaseModeFilePath first
-    _loadModeLstFile(gameMode, specDir, gameModeDir, 'pointbuymethods.lst', loader, required: false);
+    // FP-153: Java PointBuyMethodReader.bundledFile: pointbuymethods.lst
+    // (Fantasy Craft), otherwise pointbuymethods_system.lst (3.5e and most).
+    // Before, only the first name, so most game modes had no methods.
+    final own = File('${specDir.path}/pointbuymethods.lst');
+    _loadModeLstFile(gameMode, specDir, gameModeDir,
+        own.existsSync() ? 'pointbuymethods.lst' : 'pointbuymethods_system.lst', loader,
+        required: false);
+    for (final m in loader.methods) {
+      gameMode.addPurchaseMethod(m.getDisplayName(), m.getPointFormula());
+    }
+    for (final c in loader.statCosts) {
+      gameMode.addPointBuyStatCost(PointBuyCost(c.stat, c.cost));
+    }
   }
 
   Future<void> _loadTraitsFile(

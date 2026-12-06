@@ -67,6 +67,7 @@ import 'package:flutter_pcgen/src/gui2/facade/spell_support_facade_impl.dart';
 import 'package:flutter_pcgen/src/gui2/facade/temp_bonus_facade_impl.dart';
 import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
 import 'package:flutter_pcgen/src/core/game_mode.dart' show ACType, ACControl, GameMode;
+import 'package:flutter_pcgen/src/core/rolling_methods.dart';
 import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/core/system/load_info.dart';
 
@@ -2677,6 +2678,185 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   void setScoreBase(PCStat stat, int score) {
     (_data['statScores'] ??= <String, dynamic>{})[stat.getKeyName()] = score;
     notifyListeners();
+  }
+
+  // ---- FP-153 point 2: ability scores, as Java ----------------------------
+  // The method comes from the game mode (Java GameMode: rollMethod,
+  // purchaseMethodName, the active RollMethod, allStatsValue and the
+  // point-buy table of pointbuymethods*.lst). Before, the Summary tab had its
+  // own point-buy costs, a 25-point pool, 4d6 and a standard array.
+
+  GameMode? _statGameMode() {
+    try {
+      return SystemCollections.getGameModeNamed(getGameMode());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  List<PCStat> _statList() {
+    final ds = _dataset;
+    return ds is DataSet ? ds.stats : const [];
+  }
+
+  static bool _rolled(PCStat s) => s.getSafeObject(CDOMObjectKey.getConstant<bool>('ROLLED')) != false;
+
+  /// The game mode's stat method (GameMode.statMethod*), its roll methods and
+  /// its purchase methods, for the Summary tab's choice.
+  int statMethod() => _statGameMode()?.getRollMethod() ?? GameMode.statMethodUser;
+  List<String> rollMethodNames() => [for (final r in _statGameMode()?.getRollMethods() ?? const []) r.name];
+  List<({String name, String points})> purchaseMethods() => _statGameMode()?.getPurchaseMethods() ?? const [];
+  String currentRollMethodName() => _statGameMode()?.getCurrentRollingMethod()?.name ?? '';
+  String currentPurchaseMethodName() => _statGameMode()?.getPurchaseModeMethodName() ?? '';
+  int allStatsValue() => _statGameMode()?.getAllStatsValue() ?? 10;
+
+  /// Choose how the scores are made (Java's Preferences > Character > Stats,
+  /// which sets the game mode): user-entered, all the same [value], rolled
+  /// with the roll method [name], or the purchase method [name].
+  void chooseStatMethod(int method, {String name = '', int? value}) {
+    final gm = _statGameMode();
+    if (gm == null) return;
+    if (method == GameMode.statMethodRolled) {
+      gm.setRollMethodExpressionByName(name);
+    } else if (method == GameMode.statMethodPurchase) {
+      gm.setPurchaseMethodName(name);
+    } else {
+      gm.setRollMethod(method);
+      if (value != null) gm.setAllStatsValue(value);
+    }
+    _data.remove('pointBuyPoints');
+    notifyListeners();
+  }
+
+  /// Java getStatGenerationAction: none once the character has class levels;
+  /// 'ROLL' when rolling with a roll method, 'SET' for all the same, else none.
+  String statGenerationAction() {
+    if (((_data['classLevels'] as List?) ?? const []).isNotEmpty) return 'DISABLED';
+    final gm = _statGameMode();
+    if (gm == null) return 'DISABLED';
+    return switch (gm.getRollMethod()) {
+      GameMode.statMethodRolled => gm.getCurrentRollingMethod() != null ? 'ROLL' : 'DISABLED',
+      GameMode.statMethodAllTheSame => 'SET',
+      _ => 'DISABLED',
+    };
+  }
+
+  /// Java CharacterFacadeImpl.rollStats / PlayerCharacter.rollStats: every
+  /// stat set to 0, then each rolled stat (ROLLED) to the purchase table's
+  /// base score, the all-the-same value or a roll of the roll method,
+  /// bounded by its STATRANGE. User-entered rolls as all the same.
+  void rollStats() {
+    final gm = _statGameMode();
+    if (gm == null) return;
+    var method = gm.getRollMethod();
+    if (method == GameMode.statMethodRolled && gm.getCurrentRollingMethod() == null) return;
+    if (method == GameMode.statMethodUser) method = GameMode.statMethodAllTheSame;
+    if (gm.isPurchaseStatMode()) method = GameMode.statMethodPurchase;
+    final stats = _statList();
+    final rolls = [
+      for (var i = 0; i < stats.length; i++)
+        switch (method) {
+          GameMode.statMethodPurchase => gm.getPurchaseModeBaseStatScore(),
+          GameMode.statMethodAllTheSame => gm.getAllStatsValue(),
+          GameMode.statMethodRolled => RollingMethods.roll(gm.getCurrentRollingMethod()!.method),
+          _ => 0,
+        },
+    ];
+    final scores = (_data['statScores'] ??= <String, dynamic>{}) as Map;
+    var i = rolls.length - 1;
+    for (final s in stats) {
+      scores[s.getKeyName()] = 0;
+      if (!_rolled(s)) continue;
+      var roll = rolls[i--];
+      final lo = s.getSafeInt(IntegerKey.minValue), hi = s.getSafeInt(IntegerKey.maxValue);
+      if (roll < lo) roll = lo;
+      if (roll > hi) roll = hi;
+      scores[s.getKeyName()] = roll;
+    }
+    _rebuild();
+    notifyListeners();
+  }
+
+  /// Java setScoreBase's validateNewStatBaseScore, then the score: null when
+  /// set; else Java's message (a non-ability; below or above the stat's
+  /// STATRANGE; outside the purchase table below 2 levels in purchase mode).
+  String? trySetScoreBase(PCStat stat, int score) {
+    if (isNonAbilityStat(stat)) return 'Cannot modify a nonability';
+    final lo = stat.getSafeInt(IntegerKey.minValue), hi = stat.getSafeInt(IntegerKey.maxValue);
+    if (score < lo) return 'Cannot lower stat below $lo';
+    if (score > hi) return 'Cannot raise stat above $hi';
+    final gm = _statGameMode();
+    final levels = getTotalCharacterLevel() - monsterLevelCount();
+    if (gm != null && levels < 2 && gm.isPurchaseStatMode()) {
+      if (score > gm.getPurchaseScoreMax()) return 'Cannot raise stat above ${gm.getPurchaseScoreMax()} in Purchase Mode';
+      if (score < gm.getPurchaseScoreMin()) return 'Cannot lower stat below  ${gm.getPurchaseScoreMin()} in Purchase Mode';
+    }
+    setScoreBase(stat, score);
+    _rebuild();
+    notifyListeners();
+    return null;
+  }
+
+  /// Java getPurchaseCostForStat: the table's cost of [score] (the highest
+  /// score's above it, 0 below the lowest).
+  int purchaseCostFor(int score) {
+    final gm = _statGameMode();
+    if (gm == null) return 0;
+    final lo = gm.getPurchaseScoreMin(), hi = gm.getPurchaseScoreMax();
+    if (score > hi) score = hi;
+    return score >= lo ? gm.getAbilityScoreCost(score - lo) : 0;
+  }
+
+  /// Java getUsedStatPool: the cost of every rolled stat's base score plus
+  /// BONUS:POINTBUY|SPENT.
+  int usedStatPool() {
+    var used = 0;
+    for (final s in _statList()) {
+      if (_rolled(s)) used += purchaseCostFor(getBaseStatFor(s));
+    }
+    return used + _bonusAcc.totalInt('POINTBUY', 'SPENT');
+  }
+
+  /// Java getPointBuyPoints: the purchase method's POINTS (rolled once when
+  /// it is a dice formula); -1 when not in purchase mode.
+  int pointBuyPoints() {
+    final gm = _statGameMode();
+    if (gm == null || !gm.isPurchaseStatMode()) return -1;
+    final f = gm.getPurchaseModeMethodPoolFormula();
+    return int.tryParse(f.trim()) ?? ((_data['pointBuyPoints'] ??= RollingMethods.roll(f)) as int);
+  }
+
+  bool isPurchaseStatMode() => _statGameMode()?.isPurchaseStatMode() ?? false;
+
+  /// Java updateScorePurchasePool's labels: in purchase mode
+  /// "'method' Points Spent:" and " spent of pool"; else "Ability Points
+  /// Used:" with the rolled stats' base total and " Total Mods:" with their
+  /// modifiers. [over] is Java's StatPurchaseBudget.isOver.
+  ({String label, String text, String modLabel, String modText, bool over}) statTotals() {
+    final used = usedStatPool();
+    final pool = pointBuyPoints();
+    if (isPurchaseStatMode() && pool != 0) {
+      return (
+        label: "'${currentPurchaseMethodName()}' Points Spent: ",
+        text: ' $used of $pool',
+        modLabel: '',
+        modText: '',
+        over: used > pool,
+      );
+    }
+    var statTotal = 0, modTotal = 0;
+    for (final s in _statList()) {
+      if (isNonAbilityStat(s) || !_rolled(s)) continue;
+      statTotal += getBaseStatFor(s);
+      modTotal += getModTotal(s);
+    }
+    return (
+      label: 'Ability Points Used: ',
+      text: '$statTotal',
+      modLabel: ' Total Mods: ',
+      modText: '$modTotal',
+      over: false,
+    );
   }
 
   /// Racial (and template) bonus to [stat] from BONUS:STAT tokens.

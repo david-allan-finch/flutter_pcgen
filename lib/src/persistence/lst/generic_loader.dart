@@ -22,6 +22,7 @@ import 'package:flutter_pcgen/src/core/size_adjustment.dart';
 import 'package:flutter_pcgen/src/core/special_ability.dart';
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
+import 'package:flutter_pcgen/src/core/pc_stat.dart'; // FP-153
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/pc_template.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
@@ -402,8 +403,28 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           return;
         case 'FUMBLERANGE':
         case 'BONUSSPELLLEVEL':
-        case 'BASESTATSCORE':
         case 'STATRANGE':
+          // FP-153: Java's stat StatrangeToken: STATRANGE:min|max, the stat's
+          // MIN_VALUE and MAX_VALUE (0 and 1000 without it), for setting a
+          // base score and rolling. Before, dropped.
+          if (obj is PCStat) {
+            final parts = value.split('|');
+            final lo = parts.length == 2 ? int.tryParse(parts[0].trim()) : null;
+            final hi = parts.length == 2 ? int.tryParse(parts[1].trim()) : null;
+            if (lo != null && hi != null) {
+              obj.putInt(IntegerKey.minValue, lo);
+              obj.putInt(IntegerKey.maxValue, hi);
+            }
+          }
+          return;
+        case 'ROLLED':
+          // FP-153: Java's stat RolledToken (YES / NO): a stat not rolled is
+          // left out of rolling and of the purchase pool.
+          if (obj is PCStat) {
+            obj.putObject(CDOMObjectKey.getConstant<bool>('ROLLED'), !value.trim().toUpperCase().startsWith('N'));
+          }
+          return;
+        case 'BASESTATSCORE':
         case 'MAXLEVEL':
         case 'MAXHD':
           return;

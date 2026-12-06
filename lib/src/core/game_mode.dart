@@ -224,7 +224,7 @@ final class GameMode implements Comparable<Object> {
   String _levelUpMessage = '';
   String _hpAbbrev = 'HP';
   String _hpName = 'Hit Points';
-  int _rollMethod = Constants.hpStandard;
+  int _rollMethod = statMethodUser; // FP-153: Java's stat method (USER first)
   int _rollHP = 0;
   int _purchaseModeMethodNum = 0;
   String _qualifier = '';
@@ -524,7 +524,102 @@ final class GameMode implements Comparable<Object> {
   // ---------------------------------------------------------------------------
 
   List<PointBuyCost> getPointBuyStatCosts() => List.unmodifiable(_pointBuyStatCosts);
-  void addPointBuyStatCost(PointBuyCost pbc) { _pointBuyStatCosts.add(pbc); }
+
+  /// Java addPointBuyStatCost: one cost per score (a later line replaces).
+  void addPointBuyStatCost(PointBuyCost pbc) {
+    _pointBuyStatCosts.removeWhere((c) => c.stat == pbc.stat);
+    _pointBuyStatCosts.add(pbc);
+    _pointBuyStatCosts.sort((a, b) => a.stat.compareTo(b.stat));
+  }
+
+  // ---------------------------------------------------------------------------
+  // FP-153 point 2: stat generation, as Java's GameMode (rollMethod,
+  // purchaseMethodName, activeRollMethod, allStatsValue and the point-buy
+  // table). The choice is kept here for the session (Java keeps it in the
+  // game mode's preferences).
+  // ---------------------------------------------------------------------------
+
+  /// Java Constants.CHARACTER_STAT_METHOD_*.
+  static const statMethodUser = 0, statMethodAllTheSame = 1, statMethodPurchase = 2, statMethodRolled = 3;
+
+  final List<({String name, String points})> _purchaseMethods = [];
+  RollMethod? _activeRollMethod;
+  int _allStatsValue = 10;
+
+  /// A METHOD line of pointbuymethods.lst (Java PointBuyMethod).
+  void addPurchaseMethod(String name, String points) {
+    _purchaseMethods.removeWhere((m) => m.name.toLowerCase() == name.toLowerCase());
+    _purchaseMethods.add((name: name, points: points));
+  }
+
+  List<({String name, String points})> getPurchaseMethods() => List.unmodifiable(_purchaseMethods);
+
+  ({String name, String points})? getPurchaseMethodByName(String name) {
+    for (final m in _purchaseMethods) {
+      if (m.name.toLowerCase() == name.toLowerCase()) return m;
+    }
+    return null;
+  }
+
+  /// Java setPurchaseMethodName: a name selects the purchase method.
+  void setPurchaseMethodName(String name) {
+    if (name.isNotEmpty) _rollMethod = statMethodPurchase;
+    _purchaseModeMethodName = name;
+  }
+
+  /// Java setRollMethodExpressionByName: the roll method of that name, or
+  /// back to user-entered when there is none.
+  void setRollMethodExpressionByName(String name) {
+    _activeRollMethod = null;
+    for (final r in _rollMethods) {
+      if (r.name == name) _activeRollMethod = r;
+    }
+    setRollMethod(_activeRollMethod == null ? statMethodUser : statMethodRolled);
+  }
+
+  RollMethod? getCurrentRollingMethod() => _activeRollMethod;
+
+  int getAllStatsValue() => _allStatsValue;
+  void setAllStatsValue(int v) => _allStatsValue = v;
+
+  /// Java isPurchaseStatMode: costs, the purchase method chosen, and it exists.
+  bool isPurchaseStatMode() =>
+      _pointBuyStatCosts.isNotEmpty &&
+      _rollMethod == statMethodPurchase &&
+      _purchaseModeMethodName.isNotEmpty &&
+      getPurchaseMethodByName(_purchaseModeMethodName) != null;
+
+  /// Java getPurchaseModeMethodPoolFormula: "-1" when not in purchase mode.
+  String getPurchaseModeMethodPoolFormula() =>
+      isPurchaseStatMode() ? getPurchaseMethodByName(_purchaseModeMethodName)!.points : '-1';
+
+  /// Java getPurchaseScoreMin / Max: the lowest and highest STAT of the table, -1 without one.
+  int getPurchaseScoreMin() => _pointBuyStatCosts.isEmpty ? -1 : _pointBuyStatCosts.first.stat;
+  int getPurchaseScoreMax() => _pointBuyStatCosts.isEmpty ? -1 : _pointBuyStatCosts.last.stat;
+
+  /// Java getAbilityScoreCost(index): the cost of score min + index, a gap
+  /// in the table taking the cost of the score below it. 0 without a table.
+  int getAbilityScoreCost(int index) {
+    if (_pointBuyStatCosts.isEmpty) return 0;
+    final score = getPurchaseScoreMin() + index;
+    var cost = 0;
+    for (final c in _pointBuyStatCosts) {
+      if (c.stat > score) break;
+      cost = c.cost;
+    }
+    return cost;
+  }
+
+  /// Java getPurchaseModeBaseStatScore: the lowest free score (cost 0) of the
+  /// table; else one below the table's lowest, at least the game mode's minimum.
+  int getPurchaseModeBaseStatScore() {
+    final min = getPurchaseScoreMin();
+    for (var i = 0; i <= getPurchaseScoreMax() - min; i++) {
+      if (getAbilityScoreCost(i) == 0) return min + i;
+    }
+    final v = min - 1;
+    return v < _statMin ? _statMin : v;
+  }
 
   // ---------------------------------------------------------------------------
   // Class types
