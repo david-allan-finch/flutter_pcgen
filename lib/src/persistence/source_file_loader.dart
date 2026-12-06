@@ -243,6 +243,11 @@ class SourceFileLoader extends PCGenTask {
     _dataset!.deities .addAll(ref.getAllConstructed<Deity>(Deity));
     // FP-63: the companion mods were read but not kept.
     _dataset!.companionMods.addAll(ref.getAllConstructed<CompanionMod>(CompanionMod));
+    // FP-85: the WEAPONPROF / ARMORPROF / SHIELDPROF files were read but
+    // not kept, so a TYPE= proficiency grant had nothing to give.
+    _dataset!.weaponProfs.addAll(ref.getAllConstructed<WeaponProf>(WeaponProf));
+    _dataset!.armorProfs.addAll(ref.getAllConstructed<ArmorProf>(ArmorProf));
+    _dataset!.shieldProfs.addAll(ref.getAllConstructed<ShieldProf>(ShieldProf));
     _dataset!.domains .addAll(ref.getAllConstructed<Domain>(Domain));
     _dataset!.languages.addAll(ref.getAllConstructed<Language>(Language));
     _dataset!.templates.addAll(ref.getAllConstructed<PCTemplate>(PCTemplate));

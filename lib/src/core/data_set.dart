@@ -36,6 +36,8 @@ import 'package:flutter_pcgen/src/core/skill.dart';
 import 'package:flutter_pcgen/src/core/spell/spell.dart';
 import 'package:flutter_pcgen/src/core/weapon_prof.dart';
 import 'package:flutter_pcgen/src/core/character/companion_mod.dart';
+import 'package:flutter_pcgen/src/core/armor_prof.dart';
+import 'package:flutter_pcgen/src/core/shield_prof.dart';
 
 // Holds all the data loaded from data sources for a given game mode.
 class DataSet {
@@ -54,6 +56,8 @@ class DataSet {
   final List<Language> languages = [];
   final List<WeaponProf> weaponProfs = [];
   final List<CompanionMod> companionMods = []; // FP-63: COMPANIONMOD lines
+  final List<ArmorProf> armorProfs = []; // FP-85
+  final List<ShieldProf> shieldProfs = []; // FP-85
   final List<SizeAdjustment> sizeAdjustments = [];
   final List<Spell> spells = [];
   final Map<AbilityCategory, List<Ability>> abilities = {};
