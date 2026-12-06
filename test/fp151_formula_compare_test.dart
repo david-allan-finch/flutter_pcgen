@@ -15,6 +15,7 @@ double _eval(String f, {int cl = 0, Map<String, double> vars = const {}}) => For
     f, FormulaContext(currentClassLevel: cl, nonEpicClassLevel: cl, totalLevel: cl, variables: vars));
 
 void main() {
+  g7();
   test("Spycraft Faceman's Fortitude/Will base: the == terms count", () {
     // Java: the value is a double, the bonus takes its int part.
     expect(_eval(_faceman, cl: 4).truncate(), 2, reason: '(7*2)/5 = 2.8');
@@ -53,5 +54,18 @@ void main() {
 
   test('tryEvaluate reads the whole formula now (no text left over)', () {
     expect(FormulaEvaluator.tryEvaluate('max(2,3)==3', const FormulaContext()), 1);
+  });
+}
+
+// FP-151 G7: var("SKILL.Balance.MISC") (a dotted name with no space) is a
+// Java term when no variable has that name, as var("SKILL.Craft (X).MISC").
+void g7() {
+  test('var() of a dotted name that is no variable asks the term function', () {
+    double termFn(String t) => t == 'SKILL.Balance.MISC' ? -1 : 0;
+    final ctx = FormulaContext(termFn: (t) => t.startsWith('SKILL.') ? termFn(t) : null, variables: const {'A.B': 5});
+    expect(FormulaEvaluator.evaluate('var("SKILL.Balance.MISC")', ctx), -1);
+    expect(FormulaEvaluator.evaluate('var("SKILL.Craft (X).MISC")', ctx), 0);
+    expect(FormulaEvaluator.evaluate('var("A.B")', ctx), 5, reason: 'a variable with that name wins');
+    expect(FormulaEvaluator.evaluate('var("C.D")', ctx), 0, reason: 'no term, no variable: 0');
   });
 }

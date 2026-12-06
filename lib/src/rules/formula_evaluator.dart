@@ -521,7 +521,16 @@ class _Parser {
             result = t ?? 0.0;
           } else {
             if (nameLower == 'mastervar') _unknown = true;
-            result = _ctx.resolve(str) ?? 0.0;
+            // FP-151 G7: a dotted name that is no variable is a Java term
+            // too (var("SKILL.Balance.MISC"), Spycraft's display skills).
+            // Before, only one with a space or a bracket reached termFn.
+            final term = nameLower == 'var' &&
+                    str.contains('.') &&
+                    !_ctx.variables.containsKey(str) &&
+                    !_ctx.variables.containsKey(str.toUpperCase())
+                ? _ctx.termFn?.call(str)
+                : null;
+            result = term ?? _ctx.resolve(str) ?? 0.0;
           }
         } else if (_cur() != ')') {
           result = parseExpr();
