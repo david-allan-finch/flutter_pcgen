@@ -300,18 +300,11 @@ class _CharacterSheetView extends StatelessWidget {
     final ref    = _tryGet(() => (character as dynamic).getRefSave())     as int? ?? 0;
     final will   = _tryGet(() => (character as dynamic).getWillSave())    as int? ?? 0;
 
-    // Movement speeds from race
-    final raceSpeeds = Map<String, dynamic>.from(data['raceSpeeds'] as Map? ?? {});
-    // Add BONUS:MOVEADD bonuses to base speeds
-    final moveBonuses = _tryGet(() => (character as dynamic).getMovementBonuses())
-        as Map<String, int>? ?? {};
-    for (final entry in moveBonuses.entries) {
-      final cur = (raceSpeeds[entry.key] as num?)?.toInt() ?? 0;
-      if (cur > 0 || entry.value != 0) raceSpeeds[entry.key] = cur + entry.value;
-    }
-    final speedStr = raceSpeeds.isEmpty ? '' : raceSpeeds.entries
-        .map((e) => '${e.key} ${e.value} ft.')
-        .join(', ');
+    // FP-153 (from FP-157): the facade's movement, as Java's
+    // MovementResultFacet (MOVE, MOVECLONE, MOVEADD, MOVEMULT, POSTMOVEADD,
+    // armour and load). Before, the race's speeds plus MOVEADD, worked out
+    // here.
+    final speedStr = _tryGet(() => (character as dynamic).getMovementSummary()) as String? ?? '';
 
     // DR / SR from accumulator
     final drList = _tryGet(() => (character as dynamic).getDRList()) as List<String>? ?? const [];
