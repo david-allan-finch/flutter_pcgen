@@ -54,6 +54,11 @@ class ItKind {
   static final pcClass = ItKind('FILE_CLASS', 'CLASS:TestObj', 'CLASS:TestObj.MOD', (ds) => ds.findClass('TestObj'));
   static final subClass = ItKind('FILE_CLASS', 'CLASS:Parent\nSUBCLASS:TestObj', 'CLASS:Parent.MOD\nSUBCLASS:TestObj',
       (ds) => ds.findClass('Parent')?.getSubClassKeyed('TestObj'));
+  /// A class level [n] (Java PCClassLevel): the class line, then a line
+  /// starting with the level; the mod is a level line under CLASS:x.MOD.
+  /// Finds the class: the readers pick the level's data.
+  static ItKind classLevel(int n) => ItKind('FILE_CLASS', 'CLASS:TestObj\n$n', 'CLASS:TestObj.MOD\n$n',
+      (ds) => ds.findClass('TestObj'));
   /// Java's BuildUtilities.getFeatCat(): an Ability in category FEAT.
   static final feat = ItKind('FILE_ABILITY', 'TestObj\tCATEGORY:FEAT', 'CATEGORY=FEAT|TestObj.MOD',
       (ds) => ds.findAbility('FEAT', 'TestObj'));
