@@ -51,8 +51,8 @@ void main() {
       expect(targets('MOVEADD|Walk|10'), ['Walk']);
     });
 
-    test("case: SKILL keeps the target's case (Skill.requiresRealCaseTarget), the others are upper-cased first", () {
-      expect(targets('SKILL|Type=Craft|1'), ['Type=Craft']);
+    // SKILL's case is FP-149's (on master), not tested here.
+    test('case: the targets other than SKILL are upper-cased first (Bonus.newBonus)', () {
       expect(targets('MOVEADD|type=Walk|10'), ['type.Walk']);
     });
   });

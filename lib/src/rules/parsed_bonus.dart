@@ -444,9 +444,24 @@ class ParsedPrereq {
   }
 
   bool _evalPcLevel(PrereqContext ctx) {
-    // PREPCLEVEL:N — total level >= N
-    final needed = int.tryParse(raw.trim()) ?? 0;
-    return ctx.totalLevel >= needed;
+    // FP-151 G4: Java's PrePCLevelParser. PREPCLEVEL:MIN=x, MAX=y or
+    // MIN=x,MAX=y (MIN is >=, MAX is <=, both must pass); a bare N is >= N.
+    // Before, int.tryParse('MIN=6') gave 0 and every MIN= passed.
+    // Review N1: Java's totalNonMonsterLevels.
+    final lvl = ctx.totalLevel - (ctx.monsterLevels < 0 ? 0 : ctx.monsterLevels);
+    final r = raw.trim().toUpperCase();
+    if (!r.contains('MIN') && !r.contains('MAX')) {
+      return lvl >= (int.tryParse(r) ?? 0);
+    }
+    for (final part in r.split(',')) {
+      final kv = part.split('=');
+      if (kv.length != 2) continue;
+      final n = int.tryParse(kv[1].trim());
+      if (n == null) continue;
+      if (kv[0].trim() == 'MIN' && lvl < n) return false;
+      if (kv[0].trim() == 'MAX' && lvl > n) return false;
+    }
+    return true;
   }
 
   bool _evalPreLevel(PrereqContext ctx, bool isMax) {
@@ -771,7 +786,7 @@ class ParsedPrereq {
     int matched = 0;
     for (int i = 1; i < parts.length; i++) {
       final ruleKey = parts[i].trim();
-      if (ruleKey.isNotEmpty && SettingsHandler.getRuleCheck(ruleKey)) matched++;
+      if (ruleKey.isNotEmpty && ctx.ruleCheck(ruleKey)) matched++; // FP-151 G3
     }
     return matched >= needed;
   }
@@ -935,6 +950,14 @@ abstract class PrereqContext {
   /// the speeds, and PREMOVE passes as before.
   int? moveOf(String kind) => null;
 
+  /// FP-151 G3: whether rule [key] is on for PRERULE, in the character's own
+  /// game mode (Java Globals.checkRule). The default is the shared setting.
+  bool ruleCheck(String key) => SettingsHandler.getRuleCheck(key);
+
+  /// FP-151 review N1: the monster class levels (Java's HD), for PREPCLEVEL's
+  /// non-monster levels. 0 where not known.
+  int get monsterLevels => 0;
+
   /// Character type for PRECHARACTERTYPE evaluation (e.g. 'PC', 'NPC', 'Monster').
   String get characterType => 'PC';
 
@@ -1004,7 +1027,7 @@ class ParsedBonus {
     'SIZEMOD', 'SKILLPOINTS', 'SLOTS', 'SPELL', 'VISION', 'WEAPON',
     'WIELDCATEGORY',
     'CASTERLEVEL', 'CONCENTRATION', 'ITEMCAPACITY', 'ITEMCOST', 'ITEMWEIGHT',
-    'MOVEADD', 'MOVEMULT', 'PCLEVEL', 'POSTMOVEADD', 'SKILL', 'SKILLRANK',
+    'MOVEADD', 'MOVEMULT', 'PCLEVEL', 'POSTMOVEADD', 'SKILLRANK',
   };
 
   /// FP-126: [target] of a [category] bonus as Java stores it (the
@@ -1013,19 +1036,16 @@ class ParsedBonus {
   /// never found: the hill dwarf's BONUS:SKILL|TYPE=Craft... As Java:
   /// - a `TYPE=` target in [typeDotCategories] and WEAPONPROF=x (a MultiTag
   ///   token);
-  /// - SKILL's `STAT=` too (Skill.parseToken);
   /// - SKILLPOOL's targets starting CLASS or LEVEL (SkillPool.parseToken);
   /// - not LOADMULT's own tags TYPE.SIZE and TYPE=SIZE (MultiTagBonusObj
   ///   keeps a tag as the tag).
-  /// Java (Bonus.newBonus) upper-cases the target first, except for SKILL
-  /// (Skill.requiresRealCaseTarget), so Pathfinder's LOADMULT|TYPE=Size is
-  /// the tag, and SKILL's `TYPE=` must be written in capitals. The
-  /// accumulator's keys are upper case anyway.
+  /// Java (Bonus.newBonus) upper-cases the target first, so Pathfinder's
+  /// LOADMULT|TYPE=Size is the tag. SKILL is FP-149's (in [parse]).
   static String javaTarget(String category, String target) {
-    final t = category == 'SKILL' ? target : target.toUpperCase();
+    final t = target.toUpperCase();
     if (category == 'LOADMULT' && (t == 'TYPE.SIZE' || t == 'TYPE=SIZE')) return target;
     if (typeDotCategories.contains(category) || category.startsWith('WEAPONPROF=')) {
-      if (t.startsWith('TYPE=') || (category == 'SKILL' && t.startsWith('STAT='))) {
+      if (t.startsWith('TYPE=')) {
         return target.replaceAll('=', '.');
       }
     }
@@ -1055,9 +1075,20 @@ class ParsedBonus {
     if (parts.length < baseOffset + 3) return null;
 
     final category = parts[baseOffset].trim().toUpperCase();
-    final targets  = [
-      for (final s in parts[baseOffset + 1].split(',')) javaTarget(category, s.trim()),
-    ];
+    var targets  = parts[baseOffset + 1].split(',').map((s) => s.trim()).toList();
+    // FP-149: Java's BONUS:SKILL token (plugin.bonustokens.Skill) stores a
+    // TYPE= or STAT= target with '.' for '=' (TYPE.Knowledge), the form
+    // every skill bonus lookup asks for. Kept as written, Pathfinder's
+    // Bardic Knowledge (SKILL|TYPE=Knowledge) reached no skill.
+    if (category == 'SKILL') {
+      targets = [
+        for (final t in targets)
+          t.toUpperCase().startsWith('TYPE=') || t.toUpperCase().startsWith('STAT=') ? t.replaceAll('=', '.') : t,
+      ];
+    } else {
+      // FP-126: the other categories as Java (see [javaTarget]).
+      targets = [for (final t in targets) javaTarget(category, t)];
+    }
     final formula  = parts[baseOffset + 2].trim();
 
     String bonusType = '';

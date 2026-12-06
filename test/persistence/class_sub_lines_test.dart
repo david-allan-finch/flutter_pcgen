@@ -3,6 +3,7 @@
 // PCClassLoader does (pcgen-java 798dca368e), instead of taking their first
 // field as a class name. The .lst files are written to a temp folder.
 
+import 'package:flutter_pcgen/src/core/qualified_domain.dart';
 import 'dart:io';
 
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
@@ -148,8 +149,9 @@ void main() {
         '0\tDOMAIN:Exploration Subdomain|PREABILITY:1,CATEGORY=Special Ability,X\n');
     final pilgrim = r.classes['Pilgrim']!;
     expect(r.classes.keys, ['Pilgrim']);
-    expect(pilgrim.getSafeListFor<String>(ListKey.getConstant<String>('DOMAIN_GRANTS')),
-        ['Exploration Subdomain|PREABILITY:1,CATEGORY=Special Ability,X']);
+    // FP-146: a QualifiedDomain on the class line (level 0) with its PRE.
+    expect([for (final d in pilgrim.getSafeListFor(classDomainsKey)) '${d.level}:${d.text}'],
+        ['0:Exploration Subdomain|PREABILITY:1,CATEGORY=Special Ability,X']);
     expect(r.logs, isEmpty);
   });
 }

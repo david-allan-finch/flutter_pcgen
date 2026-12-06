@@ -14,6 +14,7 @@
 /// So two classes' TYPE=Base.REPLACE base attack bonuses add up, as in Java.
 library;
 
+import 'package:flutter_pcgen/src/core/settings_handler.dart'; // FP-151 G3
 import 'package:flutter_pcgen/src/rules/formula_evaluator.dart';
 import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 
@@ -214,6 +215,8 @@ class CharacterBonusState {
   final Map<String, int> statMods;
   final Map<String, int> statScores;
   final int totalLevel;
+  /// FP-132 R1: Java's HD, the monster class levels (-1: not known).
+  final int monsterLevels;
   final Map<String, int> classLevelCounts; // classKey → level count
   final Map<String, double> definedVars;
   final String alignmentKey;
@@ -245,6 +248,7 @@ class CharacterBonusState {
     required this.statMods,
     required this.statScores,
     required this.totalLevel,
+    this.monsterLevels = -1,
     required this.classLevelCounts,
     required this.definedVars,
     required this.alignmentKey,
@@ -261,7 +265,11 @@ class CharacterBonusState {
     this.saveChecks = const [],
     this.sizeKey = 'M',
     this.baseSizeKey = 'M',
+    this.ruleCheck,
   });
+
+  /// FP-151 G3: the game mode's rule check for PRERULE (null: the shared one).
+  final bool Function(String key)? ruleCheck;
 
   /// FP-87 review R2: the game mode's checks, for Java's BONUS:SAVE|ALL
   /// ([BonusAccumulator.saveChecks]).
@@ -277,6 +285,12 @@ class _PrereqCtx implements PrereqContext {
 
   final CharacterBonusState _state;
   @override final List<String> objectTypes;
+
+  @override
+  int get monsterLevels => _state.monsterLevels < 0 ? 0 : _state.monsterLevels; // FP-151 review N1
+
+  @override
+  bool ruleCheck(String key) => _state.ruleCheck?.call(key) ?? SettingsHandler.getRuleCheck(key);
 
   _PrereqCtx(this._state, {List<String>? objectTypes})
       : objectTypes = objectTypes ?? const [];
@@ -366,6 +380,7 @@ class CharacterBonusEngine {
       statMods: state.statMods,
       statScores: state.statScores,
       totalLevel: state.totalLevel,
+      monsterLevels: state.monsterLevels,
       classLevels: state.classLevelCounts,
       variables: state.definedVars,
     );
@@ -397,11 +412,13 @@ class CharacterBonusEngine {
     CharacterBonusState state,
     List<ParsedBonus> allBonuses, {
     String bonusStacks = '',
+    List<String>? objectTypes, // FP-121: an item's types, for its bonuses' PRETYPE
   }) {
     final formulaCtx = FormulaContext(
       statMods:    state.statMods,
       statScores:  state.statScores,
       totalLevel:  state.totalLevel,
+      monsterLevels: state.monsterLevels,
       classLevels: state.classLevelCounts.map((k, v) => MapEntry(k, v)),
       variables:   state.definedVars,
     );
@@ -410,6 +427,7 @@ class CharacterBonusEngine {
       statMods:    formulaCtx.statMods,
       statScores:  formulaCtx.statScores,
       totalLevel:  formulaCtx.totalLevel,
+      monsterLevels: formulaCtx.monsterLevels,
       classLevels: formulaCtx.classLevels,
       variables:   formulaCtx.variables,
       countFn: (what) {
@@ -427,7 +445,7 @@ class CharacterBonusEngine {
       termFn: (term) => moveTerm(state.moves, term) ?? state.skillTerm?.call(term),
     );
 
-    final prereqCtx = _PrereqCtx(state);
+    final prereqCtx = _PrereqCtx(state, objectTypes: objectTypes);
     final acc = BonusAccumulator()..saveChecks = state.saveChecks;
     if (bonusStacks.isNotEmpty) acc.setStackingTypes(bonusStacks);
     acc.applyAll(allBonuses, formulaCtxWithCallbacks, prereqCtx);
