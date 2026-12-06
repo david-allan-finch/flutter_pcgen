@@ -53,6 +53,7 @@ Longsword +1\tTYPE:Magic.Weapon.Melee.Martial.Slashing.Sword\tCOST:15\tWT:4\tEQM
 Rod of Lordly Might Flaming Longsword\tTYPE:Magic.Enhancement.Weapon.Melee.Martial.Specific.Slashing.Sword\tCOST:15\tWT:4\tEQMOD:FLM_M.MAGIC_COST|-8315.PLUS1W.STEEL\tWIELD:OneHanded\tMODS:NO
 Masterwork Cold Iron Longsword\tTYPE:Weapon.Melee.Martial.Specific.Slashing.Sword\tCOST:15\tWT:4\tEQMOD:C_IRON.MWORKW\tWIELD:OneHanded
 Cold Iron Longsword +1\tTYPE:Magic.Weapon.Melee.Martial.Slashing.Sword\tCOST:15\tWT:4\tEQMOD:C_IRON.PLUS1W\tWIELD:OneHanded
+Negative Thing\tTYPE:Goods\tCOST:-100\tEQMOD:STEEL
 Demon Armor Claw Attack\tTYPE:Magic.Weapon.Melee.Simple.Unarmed.Piercing.Slashing\tCOST:-2300\tEQMOD:MWORKW.PLUS1W.STEEL
 Alchemical Silver Longsword\tTYPE:Weapon.Melee.Martial.Slashing.Sword\tCOST:15\tWT:4\tEQMOD:FIM_ALCHM\tWIELD:OneHanded
 Alchemical Silver Dagger\tTYPE:Weapon.Melee.Simple.Piercing\tCOST:2\tWT:1\tEQMOD:FIM_ALCHM\tWIELD:Light
@@ -116,6 +117,7 @@ void main() {
   test('review N2: a negative COST is brought back by the EQMOD costs; MAGIC_COST|-8315 cancels them', () {
     expect(cost('Demon Armor Claw Attack'), 0, reason: '-2300 + 300 + 2000');
     expect(cost('Rod of Lordly Might Flaming Longsword'), 0, reason: '15 + 8300 - 8315');
+    expect(cost('Negative Thing'), 0, reason: 'never below 0 when the modifiers cost nothing');
   });
 
   test('a bonus PREWIELD is judged on the item: alchemical silver +90 one-handed, +20 light', () {
