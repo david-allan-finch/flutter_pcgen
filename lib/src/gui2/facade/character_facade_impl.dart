@@ -6453,13 +6453,17 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
               if (mod != null) collectMod(mod, args[mk.toUpperCase()] as String? ?? '');
             }
           } else {
-            final eqmodKeys = (item as dynamic)
-                .getSafeListFor(ListKey.getConstant<String>('EQMOD_KEYS')) as List?;
-            for (final mk in eqmodKeys ?? const []) {
-              if (mk is String) {
-                final mod = modByKey[mk] ?? itemByKey[mk];
-                if (mod != null) collectMod(mod, '');
-              }
+            // FP-147: each data modifier with its arguments, as Java's
+            // EqModRef (EqmodToken): "BNS_ENHC_AB|CHA=+2" applies
+            // BNS_ENHC_AB with CHA=+2.
+            final eqmods = (item as dynamic)
+                .getSafeListFor(ListKey.getConstant<String>('EQMOD_INFO')) as List?;
+            for (final info in eqmods ?? const []) {
+              if (info is! String) continue;
+              final bar = info.indexOf('|');
+              final mk = bar < 0 ? info : info.substring(0, bar);
+              final mod = modByKey[mk] ?? modByKey[mk.toUpperCase()] ?? itemByKey[mk];
+              if (mod != null) collectMod(mod, bar < 0 ? '' : info.substring(bar + 1));
             }
           }
         } catch (_) {}
