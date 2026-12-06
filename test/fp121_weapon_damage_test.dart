@@ -75,6 +75,9 @@ Future<CharacterFacadeImpl> character({List<String> feats = const [], int str = 
     ..setName('Spear Eye')
     ..setCDOMCategory(AbilityCategory.feat), ['BONUS:WEAPONPROF=TYPE.Simple|TOHIT-SHORTRANGE|1']));
   ds.addAbility(AbilityCategory.feat, withTokens(Ability()
+    ..setName('Keen Eye')
+    ..setCDOMCategory(AbilityCategory.feat), ['BONUS:WEAPONPROF=Longsword|CRITRANGEADD|1']));
+  ds.addAbility(AbilityCategory.feat, withTokens(Ability()
     ..setName('Shield Drill')
     ..setCDOMCategory(AbilityCategory.feat), ['AUTO:SHIELDPROF|SHIELDTYPE=Buckler']));
   // FP-150 (N1): a template's grant, in the dot form Java's
@@ -83,7 +86,8 @@ Future<CharacterFacadeImpl> character({List<String> feats = const [], int str = 
   ds.addEquipment(withTokens(Equipment()..setName('Buckler'),
       ['TYPE:Shield.Light.Buckler', 'PROFICIENCY:SHIELD|Buckler', 'ACCHECK:-1']));
   for (final (name, toks) in [
-    ('Longsword', ['TYPE:Weapon.Melee.Martial.Standard.Slashing', 'PROFICIENCY:WEAPON|Longsword', 'DAMAGE:1d8', 'WIELD:OneHanded']),
+    ('Longsword', ['TYPE:Weapon.Melee.Martial.Standard.Slashing', 'PROFICIENCY:WEAPON|Longsword', 'DAMAGE:1d8', 'WIELD:OneHanded',
+        'CRITRANGE:2']),
     ('Greatsword', ['TYPE:Weapon.Melee.Martial.Standard.Slashing', 'PROFICIENCY:WEAPON|Greatsword', 'DAMAGE:2d6',
         'WIELD:TwoHanded', 'QUALITY:Bulk|2']),
     ('Dagger', ['TYPE:Weapon.Melee.Simple.Standard.Piercing', 'PROFICIENCY:WEAPON|Dagger', 'DAMAGE:1d4', 'WIELD:Light']),
@@ -96,6 +100,7 @@ Future<CharacterFacadeImpl> character({List<String> feats = const [], int str = 
   ]) {
     ds.addEquipment(withTokens(Equipment()..setName(name), toks));
   }
+  ds.addEquipment(withTokens(EqModEquipment()..setName('Plus One'), ['KEY:PLUS1W', 'TYPE:Weapon', 'BONUS:WEAPON|TOHIT|1']));
   ds.addEquipment(withTokens(EqModEquipment()..setName('Silvered'),
       ['KEY:SILV', 'TYPE:Weapon', 'BONUS:WEAPON|DAMAGE|-1|PRETYPE:1,Piercing,Slashing']));
   String gear(String name, int n, [String custom = '']) =>
@@ -122,12 +127,13 @@ Future<CharacterFacadeImpl> character({List<String> feats = const [], int str = 
     gear('Javelin (Large)', 9, 'BASEITEM:Javelin|DATA:NAME=Javelin (Large)\$SIZE=L'),
     gear('Sling', 10),
     if (buckler) gear('Buckler', 11),
+    gear('Longsword +1', 13, 'BASEITEM:Longsword|DATA:NAME=Longsword +1\$EQMOD=PLUS1W'),
     gear('Greatsword (Large)', 12, 'BASEITEM:Greatsword|DATA:NAME=Greatsword (Large)\$SIZE=L'),
     'EQUIPSET:Default Set|ID:0.1|USETEMPMODS:Y',
     'EQUIPSET:${bothHands ? 'Both Hands' : 'Primary Hand'}|ID:0.1.1|VALUE:Longsword|QUANTITY:1.0|USETEMPMODS:Y',
     'EQUIPSET:Secondary Hand|ID:0.1.2|VALUE:Dagger|QUANTITY:1.0|USETEMPMODS:Y',
     for (final (i, n) in ['Greatsword', 'Dagger (Small)', 'Longsword (Silver)', 'Club (Silver)', 'Flask', 'Javelin',
-        'Javelin (Large)', 'Sling', 'Greatsword (Large)'].indexed)
+        'Javelin (Large)', 'Sling', 'Greatsword (Large)', 'Longsword +1'].indexed)
       'EQUIPSET:Carried|ID:0.1.${i + 3}|VALUE:$n|QUANTITY:1.0|USETEMPMODS:Y',
     if (buckler) 'EQUIPSET:Shield|ID:0.1.20|VALUE:Buckler|QUANTITY:1.0|USETEMPMODS:Y',
     'CALCEQUIPSET:0.1',
@@ -151,6 +157,10 @@ void main() {
   setUpAll(() {
     tmp = Directory.systemTemp.createTempSync('fp121_');
     SystemCollections.addToGameModeList(GameMode('FP121')
+      // FP-150 (FP-116's tests): the game mode's own penalty and categories.
+      ..nonProfPenalty = -5
+      ..addWeaponCategoryName('Simple')
+      ..addWeaponCategoryName('Martial')
       ..setShortRangeDistance(30)
       ..setRangePenalty(-2)
       ..addBaseDice('BASEDICE:1d4\tUP:1d6,1d8,2d6\tDOWN:1d3,1d2,1')
@@ -271,6 +281,39 @@ void main() {
     } finally {
       SettingsHandler.setRuleCheck('SYS_35WP', true);
     }
+  });
+
+  // FP-150: the FP-116 behaviours its ac-check found no test for.
+  test("the non-proficiency penalty is the game mode's WEAPONNONPROFPENALTY", () async {
+    final c = await character();
+    expect(c.nonProficiencyPenalty(), -5);
+    expect(first(weapon(c, 'Flask')('TOTALHIT')), first(weapon(c, 'Javelin')('TOTALHIT')) - 5);
+  });
+
+  test('CRITRANGEADD widens the threat range (Java getCritToken)', () async {
+    expect(weapon(await character(), 'Longsword')('CRIT'), '19-20');
+    expect(weapon(await character(feats: ['Keen Eye']), 'Longsword')('CRIT'), '18-20');
+  });
+
+  test('a weapon in the off hand keeps one attack; the primary keeps every attack', () async {
+    final c = await character();
+    expect(weapon(c, 'Longsword')('TOTALHIT').split('/'), hasLength(2), reason: 'BAB 6: two attacks');
+    expect(weapon(c, 'Dagger')('TOTALHIT').split('/'), hasLength(1));
+    expect(weapon(c, 'Dagger')('BASEHIT').split('/'), hasLength(1), reason: 'hit modes cut too');
+    expect(weapon(c, 'Longsword')('BASEHIT').split('/'), hasLength(2));
+  });
+
+  test("CATEGORY names the game mode's weapon category of the item's types", () async {
+    final c = await character();
+    expect(weapon(c, 'Longsword')('CATEGORY'), 'Martial-Melee');
+    expect(weapon(c, 'Dagger')('CATEGORY'), 'Simple-Melee');
+    expect(weapon(c, 'Flask')('CATEGORY'), 'Non-Standard-Ranged');
+  });
+
+  test("MAGICHIT is the item's own WEAPON|TOHIT bonus", () async {
+    final c = await character();
+    expect(weapon(c, 'Longsword +1')('MAGICHIT'), '+1');
+    expect(weapon(c, 'Longsword')('MAGICHIT'), '+0');
   });
 
   test("FP-117 review N1: WEAPONPROF=TYPE.<type> short-range bonuses count at short range", () async {
