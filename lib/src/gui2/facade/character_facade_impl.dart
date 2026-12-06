@@ -5883,15 +5883,6 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   }
 
   /// Natural attacks from race (name:count:damage strings).
-  /// All weapon proficiencies the character has from all sources.
-  /// FP-85: as Java's WeaponProfModelFacet: AUTO:WEAPONPROF grants from the
-  /// race, the classes and their level lines, the selected abilities and
-  /// every ability they grant (a class's "Weapon and Armor Proficiency"
-  /// grants Internal abilities by TYPE=, which hold AUTO:WEAPONPROF|TYPE=
-  /// Martial). TYPE=a.b gives every weapon proficiency of those types, ALL
-  /// every one, %LIST the granting ability's choices; names as the data's
-  /// WEAPONPROF lines. Before, TYPE= and %LIST were dropped and the level
-  /// lines' abilities not walked, so "all martial" gave nothing.
   /// The weapon proficiencies held, lower case, by name and by key: an
   /// item's PROFICIENCY:WEAPON names a key ("Shortsword"), and
   /// [getWeaponProficiencies] gives names ("Sword (Short)", FP-85).
@@ -5906,6 +5897,15 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return out;
   }
 
+  /// All weapon proficiencies the character has from all sources.
+  /// FP-85: as Java's WeaponProfModelFacet: AUTO:WEAPONPROF grants from the
+  /// race, the classes and their level lines, the selected abilities and
+  /// every ability they grant (a class's "Weapon and Armor Proficiency"
+  /// grants Internal abilities by TYPE=, which hold AUTO:WEAPONPROF|TYPE=
+  /// Martial). TYPE=a.b gives every weapon proficiency of those types, ALL
+  /// every one, %LIST the granting ability's choices; names as the data's
+  /// WEAPONPROF lines. Before, TYPE= and %LIST were dropped and the level
+  /// lines' abilities not walked, so "all martial" gave nothing.
   Set<String> getWeaponProficiencies() {
     final profs = <String>{};
     try {
@@ -6240,6 +6240,147 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         }
       }
     } catch (_) {}
+  }
+
+  /// FP-140: the rule contexts' view of the character (PREWEAPONPROF,
+  /// the PREVAR export fallback).
+  late final PrereqCharacterHooks prereqHooks = PrereqCharacterHooks(
+    weaponProfs: weaponProfsForPrereq,
+    weaponProfIsType: weaponProfIsType,
+    exportVariable: prereqExportVariable,
+    // Java PreTotalABTester: baseAttackBonus() + COMBAT|EPICAB. FP-158:
+    // _babTotal() as Java's baseAttackBonus (a companion's COPYMASTER BAB
+    // counts), not COMBAT|BASEAB alone.
+    baseAttackTotal: () => _babTotal() + _bonusAcc.totalInt('COMBAT', 'EPICAB'),
+    deityWeapons: deityWeaponsForPrereq,
+  );
+
+  /// FP-140 review F1: the deity's DEITYWEAP proficiencies (Java
+  /// ListKey.DEITYWEAPON), null with no deity.
+  List<String>? deityWeaponsForPrereq() {
+    final ds = _dataset;
+    final key = getDeityKey();
+    if (key.isEmpty || ds is! DataSet) return null;
+    final d = ds.findDeity(key);
+    if (d == null) return null;
+    final w = d.getString(StringKey.nameText) ?? '';
+    return [for (final s in w.split('|')) if (s.trim().isNotEmpty) s.trim()];
+  }
+
+  bool _inPrereqProfs = false;
+  List<String> _lastPrereqProfs = const [];
+
+  /// FP-140: the character's weapon proficiencies for PREWEAPONPROF, as
+  /// Java's getWeaponProfSet: [getWeaponProficiencies] plus the natural
+  /// weapons' (NaturalWeaponProfFacet: NATURALATTACKS makes a proficiency
+  /// of TYPE Natural for each). They come from the grants, whose PREs may
+  /// ask for them: asked again while they are being worked out, the last
+  /// list answers.
+  List<String> weaponProfsForPrereq() {
+    if (_inPrereqProfs) return _lastPrereqProfs;
+    _inPrereqProfs = true;
+    try {
+      // Java's PreWeaponProfTester looks the PRE's text up as a key; since
+      // FP-85 [getWeaponProficiencies] gives names ("Bastard Sword" for KEY
+      // "Sword (Bastard)" in Pathfinder), so each is given by its key. One
+      // entry per proficiency, so a TYPE count counts each once.
+      final ds = _dataset;
+      final keyOf = <String, String>{
+        if (ds is DataSet)
+          for (final w in ds.weaponProfs) w.getDisplayName().toLowerCase(): w.getKeyName(),
+      };
+      return _lastPrereqProfs = {
+        for (final n in getWeaponProficiencies()) keyOf[n.toLowerCase()] ?? n,
+        for (final a in getNaturalAttacks()) _naturalAttackName(a),
+      }.where((s) => s.isNotEmpty).toList();
+    } finally {
+      _inPrereqProfs = false;
+    }
+  }
+
+  /// The weapon's name in a [getNaturalAttacks] entry. The loader keeps
+  /// those as `name:count:damage` (NATURALATTACKS `Claw,types,*2,1d4` is
+  /// `Claw:2:1d4`), so the name is what is left without the last two parts.
+  /// Before, the name was cut at ',', which those entries do not have, so a
+  /// claw was the proficiency "Claw:2:1d4" and no PREWEAPONPROF named it.
+  static String _naturalAttackName(String def) {
+    var s = def;
+    for (var k = 0; k < 2; k++) {
+      final i = s.lastIndexOf(':');
+      if (i < 0) break;
+      s = s.substring(0, i);
+    }
+    return s.trim();
+  }
+
+  /// FP-140: Java PreWeaponProfTester's type test: the proficiency's TYPE
+  /// (a natural weapon's is Natural), else the item of that name's.
+  bool weaponProfIsType(String prof, String type) {
+    final ds = _dataset;
+    final p = prof.toLowerCase();
+    if (ds is DataSet) {
+      for (final w in ds.weaponProfs) {
+        if (w.getKeyName().toLowerCase() == p || w.getDisplayName().toLowerCase() == p) {
+          if (_ofTypes([w], type).isNotEmpty) return true;
+          break;
+        }
+      }
+    }
+    for (final a in getNaturalAttacks()) {
+      if (_naturalAttackName(a).toLowerCase() == p) {
+        return type.toUpperCase() == 'NATURAL';
+      }
+    }
+    if (ds is DataSet) {
+      for (final e in ds.equipment) {
+        if (e.getKeyName().toLowerCase() == p) return e.isType(type);
+      }
+    }
+    return false;
+  }
+
+  /// FP-140: Java's export-token fallback for a PREVAR name that is no
+  /// variable (VariableProcessor ~553, getExportVariable). The one kind the
+  /// data uses is BonusToken (`BONUS.<category>.<name>.<bucket>...`): TOTAL
+  /// is the total, a bucket is the bonus of that type, `!` subtracts,
+  /// MIN=/MAX= bound the last value, DEC= the decimals; the value is
+  /// truncated. Other names: null.
+  double? prereqExportVariable(String term) {
+    final parts = term.split('.');
+    if (parts.length < 3 || parts[0].toUpperCase() != 'BONUS') return null;
+    final cat = parts[1], name = parts[2];
+    var total = 0.0, last = 0.0;
+    var decimals = 0;
+    for (var i = 3; i < parts.length; i++) {
+      var b = parts[i];
+      if (b.startsWith('MIN=')) {
+        final x = double.tryParse(b.substring(4)) ?? 0;
+        if (last < x) total -= last - x;
+        continue;
+      }
+      if (b.startsWith('MAX=')) {
+        final x = min(double.tryParse(b.substring(4)) ?? 0, last);
+        total -= last - x;
+        last = 0;
+        continue;
+      }
+      var sign = 1;
+      if (b.startsWith('!')) {
+        sign = -1;
+        b = b.substring(1);
+      }
+      if (b == 'TOTAL') {
+        last = _bonusAcc.total(cat, name);
+      } else if (b.startsWith('DEC=')) {
+        // Java adds the last value again here (no continue).
+        decimals = int.tryParse(b.substring(4)) ?? 0;
+      } else {
+        last = _bonusAcc.totalOfType(cat, name, b);
+      }
+      total += last * sign;
+    }
+    final f = pow(10, decimals).toInt();
+    return ((total * f).truncate() ~/ f).toDouble();
   }
 
   /// FP-116: the definition of the natural attack [name] (Java
@@ -8344,6 +8485,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       skillTerm: _skillTerm, // FP-107
       skillInfo: _skillInfoForPass,
       weaponsAt: weaponsAt, // FP-87
+      hooks: prereqHooks, // FP-140
       saveChecks: [if (dataset is DataSet) for (final c in dataset.checks) c.getKeyName()], // FP-87 R2
     );
 
@@ -8466,6 +8608,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         sizeKey: getRaceSize(),
         raceTypes: dataset is DataSet ? _raceTypes(dataset) : const [],
         weaponsAt: weaponsAt, // FP-87
+        hooks: prereqHooks, // FP-140
       );
 
       // FP-40: each bonus by Java's stacking rule (BonusAccumulator.add); the
@@ -9198,7 +9341,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           out.add(p);
           continue;
         }
-        final v = operand(p);
+        // FP-140: a dotted name the formula reads as 0 (or not at all) is
+        // Java's export token of that name (VariableProcessor ~553), as in
+        // ParsedPrereq's own PREVAR test.
+        final f = operand(p);
+        final ev = (f == null || f == 0) && p.contains('.') ? ctx.exportVariable(p.trim()) : null;
+        final v = ev ?? f;
         if (v == null) {
           varGateUnjudged.add(p);
           return true;
@@ -10068,6 +10216,50 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return true;
   }
 
+  /// FP-138: the PREs of [ability] this character fails, as `TYPE:value`
+  /// (empty: it qualifies). Judged as [skillQualifies] judges a skill's: the
+  /// full prerequisite context (race, alignment, levels, stats, variables,
+  /// size, age set, deity, domains, templates, proficiencies, abilities
+  /// chosen and granted), every kind ([judgePre]). An ability another one
+  /// QUALIFYs for passes (the Abilities tab's rule, moved here). The
+  /// Abilities tab asks this; it built a context of its own before.
+  List<String> abilityPrereqFailures(Ability ability) {
+    final pres = ability.getSafeListFor(ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ'));
+    if (pres.isEmpty) return const [];
+    final ds = _dataset;
+    if (ds is! DataSet) return const [];
+    if (_qualifiedByAnother(ds, ability)) return const [];
+    final ctx = _grantPrereqCtx(ds);
+    final operand = _operand();
+    return [
+      for (final p in pres)
+        if (!judgePre(p, ctx, operand)) '${p.type}:${p.raw}',
+    ];
+  }
+
+  /// FP-138: whether a chosen ability's QUALIFY names [ability]
+  /// (`QUALIFY:FEAT|Name`, `QUALIFY:ABILITY|Cat|Name`: the last part, name
+  /// or key, any case), as the Abilities tab judged it.
+  bool _qualifiedByAnother(DataSet ds, Ability ability) {
+    final name = ability.getDisplayName().toLowerCase();
+    final key = ability.getKeyName().toLowerCase();
+    final selected = _data['selectedAbilities'];
+    if (selected is! Map) return false;
+    for (final e in selected.entries) {
+      final list = e.value;
+      if (list is! List) continue;
+      for (final stored in list) {
+        final ab = ds.findSelectedAbility(e.key.toString(), stored.toString());
+        if (ab == null) continue;
+        for (final q in ab.getSafeListFor(ListKey.getConstant<String>('QUALIFY_LIST'))) {
+          final last = q.split('|').last.toLowerCase();
+          if (last == name || last == key) return true;
+        }
+      }
+    }
+    return false;
+  }
+
   String? _grantCtxSig;
   PrereqContext? _grantCtx;
 
@@ -10142,7 +10334,6 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     }
     return _SimplePrereqCtxFacade(
       profs: _profGrantsForPre, // FP-158
-      bab: () => _babTotal() + _bonusAcc.totalInt('COMBAT', 'EPICAB'), // FP-158 F1
       rules: checkRule, // FP-151 G3
       hd: monsterLevelCount(), // FP-151 review N1
       alignmentKey: _str('alignmentKey'),
@@ -10163,6 +10354,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       // walk, so every Pathfinder character took Core Essentials' "Flight
       // Maneuverability" (PREMULT:1,[PREMOVE:1,Fly=1],...), Clumsy: Fly -8.
       moves: _movesForGrants ?? (_passGen == 0 ? null : _movesForPass),
+      hooks: prereqHooks, // FP-140
       dataset: dataset,
       variables: variables,
       knownSpellNamesLower: knownSpellNamesLower,
@@ -10282,13 +10474,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 // Minimal PrereqContext used inside rebuildBonuses for class bonus evaluation
 // ---------------------------------------------------------------------------
 
-class _SimplePrereqCtxFacade implements PrereqContext, ProfGrantsContext, BabContext {
-  /// FP-158 F1: Java baseAttackBonus() + COMBAT|EPICAB (null: not known).
-  final int? Function()? bab;
-
-  @override
-  int? babForPre() => bab?.call();
-
+class _SimplePrereqCtxFacade implements PrereqContext, ProfGrantsContext {
   /// FP-158: the character's armour or shield proficiency grants (null:
   /// not known here, PREPROFWITHARMOR passes, as before).
   final Set<String>? Function(bool shield)? profs;
@@ -10387,6 +10573,7 @@ class _SimplePrereqCtxFacade implements PrereqContext, ProfGrantsContext, BabCon
     required Map<String, double> skillRanks,
     this.totalRank,
     this.moves,
+    this.hooks,
     Set<String>? knownSpellNamesLower,
     Map<String, String>? spellSchools,
     Map<String, String>? spellSubSchools,
@@ -10405,7 +10592,6 @@ class _SimplePrereqCtxFacade implements PrereqContext, ProfGrantsContext, BabCon
     this.objectTypes = const [],
     List<EquippedWeapon> Function(String location)? weaponsAt,
     this.profs,
-    this.bab,
   })  : _weaponsAt = weaponsAt, // ignore: prefer_initializing_formals
         _statMods = statMods,
         _statScores = statScores,
@@ -10460,7 +10646,15 @@ class _SimplePrereqCtxFacade implements PrereqContext, ProfGrantsContext, BabCon
   @override final List<String> languageNames;
   @override final List<String> visionTypes;
   @override final List<String> templateKeys;
-  @override List<String> get weaponProficiencies => const [];
+  /// FP-140: weapon proficiencies (with their types) and the PREVAR
+  /// export-token fallback, from the facade.
+  final PrereqCharacterHooks? hooks;
+  @override List<String> get weaponProficiencies => hooks?.weaponProfs() ?? const [];
+  @override bool weaponProfIsType(String prof, String type) =>
+      hooks?.weaponProfIsType(prof, type) ?? false;
+  @override double? exportVariable(String term) => hooks?.exportVariable(term);
+  @override int? baseAttackTotal() => hooks?.baseAttackTotal?.call();
+  @override List<String>? deityWeapons() => hooks?.deityWeapons?.call();
   /// The current size (FP-90, as Java's SizeFacet; FP-79 took the base
   /// size, before that always 'M'), for PRESIZE.
   @override final String sizeKey;
