@@ -4547,6 +4547,102 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     }
   }
 
+  // ---- FP-153 point 6: subclass / specialty, as Java ----------------------
+  // SubClassApplication.checkForSubClass (run when level 1 of a class is
+  // taken): the class itself (ALLOWBASECLASS, yes by default) and each
+  // subclass whose PREs pass, only the one taken once one is; then, for a
+  // subclass with a COST, that many prohibited schools from the other
+  // subclasses with a prohibit cost. Before, no tab set a subclass.
+
+  /// Java's ALLOWBASECLASS (ObjectKey default true).
+  bool baseClassAllowed(PCClass cls) =>
+      cls.getSafeObject(CDOMObjectKey.getConstant<bool>('ALLOW_BASE_CLASS')) ?? true;
+
+  List<SubClass> _subClassesOf(PCClass cls) =>
+      cls.getSafeListFor(ListKey.getConstant<SubClass>('SUB_CLASS')).cast<SubClass>();
+
+  String _takenSubClassKey(PCClass cls) {
+    final subs = _data['classSubClass'];
+    if (subs is! Map) return '';
+    for (final e in subs.entries) {
+      if (e.key.toString().toLowerCase() == cls.getKeyName().toLowerCase()) return e.value?.toString() ?? '';
+    }
+    return '';
+  }
+
+  /// checkForSubClass's chooser list: the class first when allowed, then
+  /// the subclasses whose PREs pass; only the one taken once one is. Empty
+  /// for a class without subclasses.
+  List<PCClass> subClassChoices(PCClass cls) {
+    final subs = _subClassesOf(cls);
+    if (subs.isEmpty) return const [];
+    final taken = _takenSubClassKey(cls);
+    final selected = taken.isNotEmpty && taken != 'None';
+    final out = <PCClass>[
+      for (final sc in subs)
+        if (_objectQualifies(sc) && (!selected || sc.getKeyName() == taken)) sc,
+    ];
+    if (baseClassAllowed(cls) && (!selected || cls.getKeyName() == taken)) out.insert(0, cls);
+    return out;
+  }
+
+  /// A subclass's CHOICE value (CHOICE:SCHOOL|x gives x), '' without one.
+  static String _subClassChoice(SubClass sc) {
+    for (final c in sc.getSafeListFor(ListKey.getConstant<String>('CHOICE_LIST'))) {
+      final bar = c.indexOf('|');
+      final v = (bar >= 0 ? c.substring(bar + 1) : c).trim();
+      if (v.isNotEmpty) return v;
+    }
+    return '';
+  }
+
+  /// checkForSubClass after the choice: the class itself changes nothing; a
+  /// subclass is taken (SUBCLASS:), its old specialty and prohibited schools
+  /// go (removeProhibitedSchools, removeAssoc SPECIALTY; the specialty is
+  /// then the subclass's CHOICE). Null when done, else why not.
+  String? chooseSubClass(PCClass cls, PCClass choice) {
+    if (!subClassChoices(cls).contains(choice)) return '${choice.getDisplayName()} is not a choice for ${cls.getDisplayName()}';
+    if (choice is! SubClass) return null;
+    ((_data['classSubClass'] ??= <String, String>{}) as Map)[cls.getKeyName()] = choice.getKeyName();
+    (_data['classProhibited'] as Map?)?.remove(cls.getKeyName());
+    (_data['classSpecialty'] as Map?)?.remove(cls.getKeyName());
+    _rebuild();
+    notifyListeners();
+    return null;
+  }
+
+  /// How many schools the taken subclass must prohibit (its COST), 0 for none.
+  int prohibitCount(PCClass cls) {
+    final sc = getSubClassOf(cls);
+    return sc == null ? 0 : sc.getSafeInt(IntegerKey.cost);
+  }
+
+  /// The second chooser: the other subclasses whose PREs pass and whose
+  /// prohibit cost is not 0.
+  List<SubClass> prohibitChoices(PCClass cls) {
+    final sc = getSubClassOf(cls);
+    if (sc == null) return const [];
+    return [
+      for (final sub in _subClassesOf(cls))
+        if (sub.getKeyName() != sc.getKeyName() && _objectQualifies(sub) && sub.getProhibitCost() != 0) sub,
+    ];
+  }
+
+  /// Java's complete selection of [prohibitCount] schools: each one's
+  /// CHOICE is a prohibited SCHOOL and SUBSCHOOL (saved as Java's
+  /// PROHIBITED:, sorted, comma joined). Null when set, else why not.
+  String? setProhibitedSchools(PCClass cls, List<SubClass> picks) {
+    final n = prohibitCount(cls);
+    final allowed = prohibitChoices(cls).map((s) => s.getKeyName()).toSet();
+    if (picks.length != n) return 'Choose $n';
+    if (picks.any((p) => !allowed.contains(p.getKeyName()))) return 'Not a prohibited school choice';
+    final schools = {for (final p in picks) _subClassChoice(p)}.where((s) => s.isNotEmpty).toList()..sort();
+    ((_data['classProhibited'] ??= <String, String>{}) as Map)[cls.getKeyName()] = schools.join(',');
+    _rebuild();
+    notifyListeners();
+    return null;
+  }
+
   /// Java CharacterAbilities.getRemainingSelections(FEAT).
   int remainingFeatSelections() =>
       (_bonusFeatPool().floorToDouble() + _userFeatPool() - featPoolSpent()).truncate();

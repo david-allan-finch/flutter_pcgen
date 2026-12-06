@@ -7,6 +7,7 @@ import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/core/sub_class.dart';
 
 /// Tab for browsing available classes and managing character class levels.
 class ClassInfoTab extends StatefulWidget {
@@ -464,6 +465,10 @@ class ClassInfoTabState extends State<ClassInfoTab> {
 
   // ---- Actions --------------------------------------------------------------
 
+  /// The level button's action, for widget tests.
+  @visibleForTesting
+  void addLevelForTest(dynamic character, PCClass cls) => _addLevel(character, cls);
+
   void _addLevel(dynamic character, PCClass cls) {
     try {
       // FP-153: the facade checks the level as Java's validateAddLevel
@@ -482,6 +487,7 @@ class ClassInfoTabState extends State<ClassInfoTab> {
       }
       currentCharacter.notifyListeners();
       setState(() {});
+      if (character is CharacterFacadeImpl) _checkForSubClass(character, cls);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -489,6 +495,67 @@ class ClassInfoTabState extends State<ClassInfoTab> {
         );
       }
     }
+  }
+
+  /// FP-153 point 6: Java PCClass.setLevel runs
+  /// SubClassApplication.checkForSubClass when level 1 is taken: one choice
+  /// is taken as it is, several are asked (again while none is chosen and
+  /// the class itself is not allowed), then a subclass with a COST asks for
+  /// that many prohibited schools. The lists and checks are the facade's.
+  Future<void> _checkForSubClass(CharacterFacadeImpl c, PCClass cls) async {
+    final levels = [for (final l in (c.toJson()['classLevels'] as List?) ?? const []) if (l is Map && l['classKey'] == cls.getKeyName()) l];
+    if (levels.length != 1) return;
+    final choices = c.subClassChoices(cls);
+    if (choices.isEmpty) return;
+    PCClass? pick = choices.length == 1 ? choices.single : null;
+    while (pick == null && mounted) {
+      pick = await showDialog<PCClass>(
+        context: context,
+        barrierDismissible: c.baseClassAllowed(cls),
+        builder: (d) => SimpleDialog(
+          title: const Text('School of Specialization'),
+          children: [
+            for (final o in choices)
+              SimpleDialogOption(onPressed: () => Navigator.pop(d, o), child: Text(o.getDisplayName())),
+          ],
+        ),
+      );
+      if (pick == null && c.baseClassAllowed(cls)) return;
+    }
+    if (pick == null) return;
+    c.chooseSubClass(cls, pick);
+    final n = c.prohibitCount(cls);
+    final options = c.prohibitChoices(cls);
+    while (n > 0 && options.length >= n && mounted) {
+      final picked = <SubClass>[];
+      if (!mounted) return;
+      final ok = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (d) => StatefulBuilder(
+          builder: (d, setD) => AlertDialog(
+            title: Text('Prohibited School(s): choose $n'),
+            content: SizedBox(
+              width: 320,
+              child: ListView(shrinkWrap: true, children: [
+                for (final o in options)
+                  CheckboxListTile(
+                    dense: true,
+                    title: Text(o.getDisplayName()),
+                    value: picked.contains(o),
+                    onChanged: (v) => setD(() => v == true ? picked.add(o) : picked.remove(o)),
+                  ),
+              ]),
+            ),
+            actions: [
+              TextButton(onPressed: picked.length == n ? () => Navigator.pop(d, true) : null, child: const Text('OK')),
+            ],
+          ),
+        ),
+      );
+      if (ok == true && c.setProhibitedSchools(cls, picked) == null) break;
+    }
+    if (mounted) setState(() {});
   }
 
   void _removeLastLevel(dynamic character, PCClass cls) {

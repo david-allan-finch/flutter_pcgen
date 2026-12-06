@@ -25,6 +25,7 @@ import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/core/pc_stat.dart'; // FP-153
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
+import 'package:flutter_pcgen/src/core/sub_class.dart';
 import 'package:flutter_pcgen/src/core/pc_template.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
@@ -246,6 +247,13 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           return;
         case 'COST':
           try { obj.putString(StringKey.cost, value); } catch (_) {}
+          // FP-153: Java's subclass CostToken: IntegerKey.COST, the number
+          // of prohibited schools (SubClassApplication). Before, a string
+          // SubClass.getProhibitCost / COST never read.
+          if (obj is SubClass) {
+            final n = int.tryParse(value.trim());
+            if (n != null) obj.putInt(IntegerKey.cost, n);
+          }
           return;
         case 'WT':
           try {
@@ -1216,6 +1224,12 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           // PROHIBITCOST:N — XP cost to override a prohibited spell restriction
           try { obj.putObject(CDOMObjectKey.getConstant<int>('PROHIBIT_COST'),
               int.tryParse(value.trim()) ?? 0); } catch (_) {}
+          // FP-153: on a subclass, Java's IntegerKey.PROHIBIT_COST, which
+          // SubClass.getProhibitCost reads.
+          if (obj is SubClass) {
+            final n = int.tryParse(value.trim());
+            if (n != null) obj.putInt(IntegerKey.prohibitCost, n);
+          }
           return;
 
         // ---- Item creation feats ----
