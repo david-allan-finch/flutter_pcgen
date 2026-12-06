@@ -444,9 +444,22 @@ class ParsedPrereq {
   }
 
   bool _evalPcLevel(PrereqContext ctx) {
-    // PREPCLEVEL:N — total level >= N
-    final needed = int.tryParse(raw.trim()) ?? 0;
-    return ctx.totalLevel >= needed;
+    // FP-151 G4: Java's PrePCLevelParser. PREPCLEVEL:MIN=x, MAX=y or
+    // MIN=x,MAX=y (MIN is >=, MAX is <=, both must pass); a bare N is >= N.
+    // Before, int.tryParse('MIN=6') gave 0 and every MIN= passed.
+    final r = raw.trim().toUpperCase();
+    if (!r.contains('MIN') && !r.contains('MAX')) {
+      return ctx.totalLevel >= (int.tryParse(r) ?? 0);
+    }
+    for (final part in r.split(',')) {
+      final kv = part.split('=');
+      if (kv.length != 2) continue;
+      final n = int.tryParse(kv[1].trim());
+      if (n == null) continue;
+      if (kv[0].trim() == 'MIN' && ctx.totalLevel < n) return false;
+      if (kv[0].trim() == 'MAX' && ctx.totalLevel > n) return false;
+    }
+    return true;
   }
 
   bool _evalPreLevel(PrereqContext ctx, bool isMax) {
@@ -771,7 +784,7 @@ class ParsedPrereq {
     int matched = 0;
     for (int i = 1; i < parts.length; i++) {
       final ruleKey = parts[i].trim();
-      if (ruleKey.isNotEmpty && SettingsHandler.getRuleCheck(ruleKey)) matched++;
+      if (ruleKey.isNotEmpty && ctx.ruleCheck(ruleKey)) matched++; // FP-151 G3
     }
     return matched >= needed;
   }
@@ -934,6 +947,10 @@ abstract class PrereqContext {
   /// has none), for PREMOVE (FP-84); null when this context does not know
   /// the speeds, and PREMOVE passes as before.
   int? moveOf(String kind) => null;
+
+  /// FP-151 G3: whether rule [key] is on for PRERULE, in the character's own
+  /// game mode (Java Globals.checkRule). The default is the shared setting.
+  bool ruleCheck(String key) => SettingsHandler.getRuleCheck(key);
 
   /// Character type for PRECHARACTERTYPE evaluation (e.g. 'PC', 'NPC', 'Monster').
   String get characterType => 'PC';

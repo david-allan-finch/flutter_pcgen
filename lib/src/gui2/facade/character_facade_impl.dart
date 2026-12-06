@@ -822,11 +822,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   @override
   int getMaxHP() {
     final levels = _data['classLevels'] as List? ?? [];
-    int total = 0;
-    for (final l in levels) {
-      if (l is Map) total += (l['hp'] as num?)?.toInt() ?? 0;
-    }
-    if (total > 0) {
+    // FP-151 G1: with class levels, Java's hitPoints always adds CURRENTMAX,
+    // also when no level has rolled HP (Fantasy Craft: HITPOINTS:0, all HP is
+    // BONUS:HP|CURRENTMAX on the class). Before, such a character had 0.
+    if (levels.isNotEmpty) {
+      int total;
       // FP-65 D1: Java's hitPoints: each level's HP plus the stat lines'
       // BONUS:HP|BONUS (Constitution's CON), at least 1 a level, then
       // BONUS:HP|CURRENTMAX. The port added its own CON per level, every
@@ -1800,13 +1800,15 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     } catch (_) {
       return 0;
     }
-    final mult = switch (kind) { 'YES' => 1, 'DOUBLE' => 2, _ => 0 };
+    // FP-151 G5: WEIGHT (3e and Spycraft Swim) as Java: multiplier 1, its
+    // max is minus the weight carried / 5. Before, no case: 0.
+    final mult = switch (kind) { 'YES' || 'WEIGHT' => 1, 'DOUBLE' => 2, _ => 0 };
     if (mult == 0) return 0;
     var low = 0, high = 0;
     if (checkRule('SYS_WTPSK')) {
       final load = getLoadType(); // LIGHT without SYS_LDPACSK
       low = _loadInfo?.getCheckPenalty(load == 'OVERLOAD' ? 'HEAVY' : load) ?? 0;
-      high = getArmorCheckPenalty();
+      high = kind == 'WEIGHT' ? -(getCarriedWeight() / 5).truncate() : getArmorCheckPenalty();
     }
     return mult * min(low, high + _bonusAcc.totalInt('MISC', 'ACCHECK'));
   }
@@ -1904,8 +1906,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       final score = (rawScores[entry.value] as num?)?.toInt() ?? 10;
       statScores[entry.key] = score;
     }
-    final statMods =
-        statScores.map((k, v) => MapEntry(k, ((v - 10) / 2).floor()));
+    final statMods = statScores.map((k, v) => MapEntry(k, _modForScore(_statByAbb[k], v))); // FP-151 G12
     final classLevelList = _data['classLevels'] as List? ?? [];
     final counts = <String, int>{};
     for (final l in classLevelList) {
@@ -2814,7 +2815,23 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   bool isNonAbilityStat(PCStat stat) => _nonAbilityStats.contains(stat.getKeyName().toUpperCase());
 
   @override
-  int getModTotal(PCStat stat) => ((getEffectiveScore(stat) - 10) / 2).floor();
+  int getModTotal(PCStat stat) => _modForScore(stat, getEffectiveScore(stat));
+
+  /// FP-151 G12: Java StatCalcFacet.getStatModFor: the stat's STATMOD with
+  /// SCORE as the score, as an int (Java intValue). With no STATMOD, or the
+  /// d20 one, (score - 10) / 2 floored, as before. Killshot's is SCORE.
+  int _modForScore(PCStat? stat, int score) {
+    final f = _statModFormula(stat);
+    if (f == null) return ((score - 10) / 2).floor();
+    return FormulaEvaluator.evaluate(f.replaceAll('SCORE', '$score'), const FormulaContext()).toInt();
+  }
+
+  String? _statModFormula(PCStat? stat) {
+    if (stat == null) return null;
+    final v = stat.getSafeObject(CDOMObjectKey.getConstant<String>('STATMOD'));
+    if (v is! String || v.isEmpty || v.replaceAll(' ', '').toUpperCase() == 'FLOOR(SCORE/2)-5') return null;
+    return v;
+  }
 
   /// The stat bonuses before temporary bonuses, from the last rebuild.
   final Map<String, int> _statBonusNoTemp = {};
@@ -5718,6 +5735,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         if (domains.contains(d.getKeyName().toLowerCase())) collect(d);
       }
       for (final o in <CDOMObject>[...dataset.stats, ...dataset.checks]) {
+        // FP-151 G12: Java's StatFacet and CheckFacet feed the character's
+        // objects, so a stat line's own DEFINESTAT counts (Killshot's
+        // DEFINESTAT:LOCK|BOD|0 on Body). Before, not read there.
+        defineStats(o);
         for (final b in o.getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'))) {
           allBonuses.add(b);
           if (o is PCStat) statLineBonuses.add(b);
@@ -6089,7 +6110,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // the base score, so Starfinder's `BONUS:VAR|INITCOMP|DEX` on a Ysoki
     // gave +1 where Java's DEX is +5.
     _statTotalsUsed?.forEach((abb, total) => statScores[abb] = total);
-    final statMods = statScores.map((k, v) => MapEntry(k, ((v - 10) / 2).floor()));
+    final statMods = statScores.map((k, v) => MapEntry(k, _modForScore(_statByAbb[k], v))); // FP-151 G12
 
     // Java PlayerCharacter.getVariable adds the BONUS:VAR total to a
     // variable only when an active object DEFINEs it; a name nothing defines
@@ -6526,6 +6547,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     charVars['MODEQUIPMAXDEX'] = _modEquipMaxDex().toDouble();
     final weaponsAt = _weaponLocations(); // FP-87
     final state = CharacterBonusState(
+      ruleCheck: checkRule, // FP-151 G3
       statMods: statMods,
       statScores: statScores,
       totalLevel: classLevels.length,
@@ -6647,6 +6669,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       );
 
       final prereqCtx = _SimplePrereqCtxFacade(
+        rules: checkRule, // FP-151 G3
         variables: clVars,
         alignmentKey: _str('alignmentKey'),
         raceKey: _str('raceKey'),
@@ -8059,6 +8082,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
     }
     return _SimplePrereqCtxFacade(
+      rules: checkRule, // FP-151 G3
       alignmentKey: _str('alignmentKey'),
       raceKey: _str('raceKey'),
       totalLevel: (_data['classLevels'] as List?)?.length ?? 0,
@@ -8264,7 +8288,14 @@ class _SimplePrereqCtxFacade implements PrereqContext {
 
   Map<String, int>? _factCounts;
 
+  /// FP-151 G3: the game mode's rule check for PRERULE.
+  final bool Function(String key)? rules;
+
+  @override
+  bool ruleCheck(String key) => rules?.call(key) ?? SettingsHandler.getRuleCheck(key);
+
   _SimplePrereqCtxFacade({
+    this.rules,
     required this.alignmentKey,
     required this.raceKey,
     required this.totalLevel,

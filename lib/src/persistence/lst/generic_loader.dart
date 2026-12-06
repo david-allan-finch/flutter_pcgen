@@ -206,9 +206,12 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           }
           return;
         case 'STATMOD':
-          // Stat modifier formula (e.g. floor(SCORE/2)-5). The Dart port
-          // hardcodes the standard d20 formula in _statModByAbb() so this
-          // token is intentionally skipped — not a stub.
+          // Stat modifier formula (e.g. floor(SCORE/2)-5), Java's
+          // FormulaKey.STAT_MOD. FP-151 G12: kept, so a game mode with
+          // another formula (Killshot's SCORE) gets its own modifier.
+          try {
+            obj.putObject(CDOMObjectKey.getConstant<String>('STATMOD'), value);
+          } catch (_) {}
           return;
         case 'DEFINE':
           // DEFINE:VarName|formula (Java DefineLst), kept as "name|formula":

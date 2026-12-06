@@ -14,6 +14,7 @@
 /// So two classes' TYPE=Base.REPLACE base attack bonuses add up, as in Java.
 library;
 
+import 'package:flutter_pcgen/src/core/settings_handler.dart'; // FP-151 G3
 import 'package:flutter_pcgen/src/rules/formula_evaluator.dart';
 import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 
@@ -264,7 +265,11 @@ class CharacterBonusState {
     this.saveChecks = const [],
     this.sizeKey = 'M',
     this.baseSizeKey = 'M',
+    this.ruleCheck,
   });
+
+  /// FP-151 G3: the game mode's rule check for PRERULE (null: the shared one).
+  final bool Function(String key)? ruleCheck;
 
   /// FP-87 review R2: the game mode's checks, for Java's BONUS:SAVE|ALL
   /// ([BonusAccumulator.saveChecks]).
@@ -280,6 +285,9 @@ class _PrereqCtx implements PrereqContext {
 
   final CharacterBonusState _state;
   @override final List<String> objectTypes;
+
+  @override
+  bool ruleCheck(String key) => _state.ruleCheck?.call(key) ?? SettingsHandler.getRuleCheck(key);
 
   _PrereqCtx(this._state, {List<String>? objectTypes})
       : objectTypes = objectTypes ?? const [];

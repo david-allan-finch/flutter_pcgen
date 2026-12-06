@@ -1,6 +1,7 @@
 // Translation of pcgen.gui2.tabs.AbilitiesInfoTab
 
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/core/settings_handler.dart'; // FP-151 G3
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/ability_category.dart';
@@ -687,6 +688,8 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
           e.key.toString(): (e.value as List?)?.cast<String>() ?? []
       },
       skillRanks: skillRanks,
+      // FP-151 G3: the character's game mode decides PRERULE.
+      rules: character is CharacterFacadeImpl ? character.checkRule : null,
     );
   }
 
@@ -905,7 +908,13 @@ class _SimplePrereqCtx implements PrereqContext {
   final Map<String, double> skillRanks;
   final Map<String, double> _charVars;
 
+  final bool Function(String key)? rules;
+
+  @override
+  bool ruleCheck(String key) => rules?.call(key) ?? SettingsHandler.getRuleCheck(key);
+
   _SimplePrereqCtx({
+    this.rules,
     required this.alignmentKey,
     required this.raceKey,
     required this.totalLevel,
