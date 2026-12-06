@@ -66,6 +66,12 @@ class DomainInfoTabState extends State<DomainInfoTab> {
     // Current deity key
     String deityKey = '';
     try { deityKey = (character as dynamic).getDeityKey() as String? ?? ''; } catch (_) {}
+    // FP-156 D3: the deity Java shows: the character's, else the DEITY
+    // channel's default (None), also for a file's deity not in the sources.
+    if (character is CharacterFacadeImpl) {
+      final eff = character.effectiveDeity();
+      if (eff != null) deityKey = eff.getKeyName();
+    }
 
     return Column(
       children: [
@@ -289,7 +295,8 @@ class DomainInfoTabState extends State<DomainInfoTab> {
   }
 
   void _removeDomain(dynamic character, String key) {
-    try { (character as dynamic).removeDomainKey(key); currentCharacter.notifyListeners(); setState(() {}); }
+    // FP-156 D2: Java removeDomain (the list keeps the domain, unticked).
+    try { (character as dynamic).removeChosenDomain(key); currentCharacter.notifyListeners(); setState(() {}); }
     catch (_) {}
   }
 }
