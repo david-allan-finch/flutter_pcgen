@@ -109,6 +109,7 @@ void main() {
     final c = load('LG', ['Paladin', 'Paladin', 'Monk']);
     expect(c.alignmentExClasses('LN'), ['Paladin'], reason: 'Monk still qualifies; and has no EXCLASS anyway');
     expect(c.alignmentExClasses('LG'), isEmpty);
+    expect(c.alignmentExClasses('CG'), ['Paladin'], reason: 'Monk is unqualified too, but has no EXCLASS');
     expect(c.getAlignmentKey(), 'LG', reason: 'the check leaves the alignment as it was');
     List<String>? asked;
     expect(c.chooseAlignment('LN', confirm: (ex) {
@@ -127,7 +128,7 @@ void main() {
     expect(c.getAlignmentKey(), 'CG');
     expect(classKeys(c), ['Ex Paladin', 'Ex Paladin', 'Fighter']);
     expect([for (final l in c.toJson()['classLevels'] as List) (l as Map)['hp']], hp);
-    final first = load('', ['Fighter']);
+    final first = load('', ['Paladin']);
     expect(first.alignmentExClasses('CE'), isEmpty, reason: 'no alignment yet: no check, as Java');
   });
 
