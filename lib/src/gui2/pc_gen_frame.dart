@@ -150,6 +150,14 @@ class PCGenFrameState extends State<PCGenFrame> {
     showSourceSelectionDialog(onLoaded: createNewCharacter);
   }
 
+  /// FP-154: Java PCGenFrame.loadCharacterFromFile from the Companions
+  /// tab's Load Companion: the file opened by the open flow (its sources
+  /// asked for as File > Open does).
+  Future<bool> openCharacterFile(String path) async {
+    final header = PCGCharacterIO.peekHeader(await File(path).readAsString());
+    return _loadCharacterWithSources(path, header);
+  }
+
   /// The open flow, for tests (FP-47): as the open dialog calls it.
   @visibleForTesting
   Future<bool> openCharacterForTest(String path, Map<String, String> header) =>

@@ -1071,7 +1071,13 @@ class PCGCharacterIO {
     // this file, in the characters folder, or as an absolute path
     // (makeFilenameAbsolute). The line is kept and written back either way.
     for (final c in data['companions'] as List) {
-      if (c is Map) c['found'] = followerFileFound(c['file'] as String? ?? '', path, pcgDir);
+      if (c is Map) {
+        // FP-154: the file found (absolute), for the Companions tab's Load
+        // Companion (Java CompanionNotLoaded's file, made absolute).
+        final at = resolvePcgFile(c['file'] as String? ?? '', path, pcgDir);
+        c['found'] = at != null;
+        if (at != null) c['path'] = at;
+      }
     }
     data['notesRead'] = data['notes'] ?? ''; // FP-111 point 4
     // FP-63 part B: the file's own path (Java's PlayerCharacter fileName,
