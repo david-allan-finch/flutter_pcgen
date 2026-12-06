@@ -1876,13 +1876,20 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     }
     // FP-151 G5: WEIGHT (3e and Spycraft Swim) as Java: multiplier 1, its
     // max is minus the weight carried / 5. Before, no case: 0.
-    final mult = switch (kind) { 'YES' || 'WEIGHT' => 1, 'DOUBLE' => 2, _ => 0 };
+    // FP-151: NONPROF as Java: multiplier 1, no load part (calculateMin 0),
+    // and only the armour and shields the character is not proficient with
+    // (useEquipment). Before, no case: 0.
+    final mult = switch (kind) { 'YES' || 'WEIGHT' || 'NONPROF' => 1, 'DOUBLE' => 2, _ => 0 };
     if (mult == 0) return 0;
     var low = 0, high = 0;
     if (checkRule('SYS_WTPSK')) {
       final load = getLoadType(); // LIGHT without SYS_LDPACSK
-      low = _loadInfo?.getCheckPenalty(load == 'OVERLOAD' ? 'HEAVY' : load) ?? 0;
-      high = kind == 'WEIGHT' ? -(getCarriedWeight() / 5).truncate() : getArmorCheckPenalty();
+      low = kind == 'NONPROF' ? 0 : _loadInfo?.getCheckPenalty(load == 'OVERLOAD' ? 'HEAVY' : load) ?? 0;
+      high = switch (kind) {
+        'WEIGHT' => -(getCarriedWeight() / 5).truncate(),
+        'NONPROF' => armorNonProficiencyToHit(),
+        _ => getArmorCheckPenalty(),
+      };
     }
     return mult * min(low, high + _bonusAcc.totalInt('MISC', 'ACCHECK'));
   }
