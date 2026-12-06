@@ -148,10 +148,10 @@ class ParsedPrereq {
       case 'PREEQUIPSECONDARY': result = _evalPreEquipAt(ctx, 'SECONDARY'); break;
       case 'PREEQUIPBOTH':      result = _evalPreEquipAt(ctx, 'BOTH'); break;
       case 'PREEQUIPTWOWEAPON': result = _evalPreEquipAt(ctx, 'TWO_HANDS'); break;
+      case 'PREPROFWITHARMOR':  result = _evalPreProfWith(ctx, shield: false); break; // FP-158
+      case 'PREPROFWITHSHIELD': result = _evalPreProfWith(ctx, shield: true); break;
       case 'PREITEM':
       case 'PREARMORTYPE':
-      case 'PREPROFWITHARMOR':  result = _evalPreProfWith(ctx, shield: false); break;
-      case 'PREPROFWITHSHIELD': result = _evalPreProfWith(ctx, shield: true); break;
       case 'PREWIELD':
       case 'PRESREQ':
       case 'PREEQUIP':
