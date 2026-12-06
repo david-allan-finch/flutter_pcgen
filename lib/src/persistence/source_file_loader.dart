@@ -255,6 +255,9 @@ class SourceFileLoader extends PCGenTask {
     // EQMODs after the items, so a lookup by key finds the item first (FP-22).
     _dataset!.equipment.addAll(ref.getAllConstructed<EqModEquipment>(EqModEquipment));
     _dataset!.spells   .addAll(ref.getAllConstructed<Spell>(Spell));
+    // FP-116: the weapon proficiencies (their TYPEs: AUTO:WEAPONPROF|TYPE=x,
+    // WEAPONPROF=TYPE.x bonuses). The list was left empty.
+    _dataset!.weaponProfs.addAll(ref.getAllConstructed<WeaponProf>(WeaponProf));
     for (final ability in ref.getAllConstructed<Ability>(Ability)) {
       _dataset!.addAbilityFlat(ability);
     }

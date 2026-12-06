@@ -37,6 +37,20 @@ class FormulaContext {
   /// that class's level so classlevel("APPLIEDAS=NONEPIC") returns correctly.
   final int currentClassLevel;
 
+  /// FP-132: the same class's levels taken while the character was at or
+  /// below the game mode's MAXNONEPICLEVEL, for classlevel("APPLIEDAS=NONEPIC")
+  /// (Java ClassLevelCommand: BEFORELEVEL=max+1, PlayerCharacter.getLevelBefore
+  /// counts the class in the first levels, in the order they were taken).
+  /// -1: not known, [currentClassLevel] is used.
+  final int nonEpicClassLevel;
+
+  /// FP-132 R1: Java's HD term (COMPLETE_PC_HD, PCHDTermEvaluator ->
+  /// totalHitDice -> LevelFacet.getMonsterLevelCount): the levels of the
+  /// monster classes only, 0 for a PC race. The 35e check lines' epic term
+  /// `max(((TL-HD)-20)/2,0)` reads it. -1: not known, the total level is
+  /// used (as before).
+  final int monsterLevels;
+
   /// Optional callback for charbonusto("CATEGORY","TARGET") — returns the
   /// total bonus value from the character's bonus accumulator.
   final double Function(String category, String target)? charbonusto;
@@ -68,6 +82,8 @@ class FormulaContext {
     this.classLevels = const {},
     this.variables = const {},
     this.currentClassLevel = 0,
+    this.nonEpicClassLevel = -1,
+    this.monsterLevels = -1,
     this.charbonusto,
     this.countFn,
     this.countArgs,
@@ -101,6 +117,7 @@ class FormulaContext {
     // term); before it was the total level, so a Wizard 2 / Cleric 1 had
     // BONUS:CASTERLEVEL|Wizard|CL = 3. Outside a class it stays the total.
     if (upper == 'CL' && currentClassLevel > 0) return currentClassLevel.toDouble();
+    if (upper == 'HD' && monsterLevels >= 0) return monsterLevels.toDouble();
     if (upper == 'TL' || upper == 'CL' || upper == 'HD' || upper == 'ECL') {
       return totalLevel.toDouble();
     }
@@ -121,6 +138,7 @@ class FormulaContext {
       return (currentClassLevel > 0 ? currentClassLevel : totalLevel).toDouble();
     }
     final upper = className.toUpperCase();
+    if (upper == 'APPLIEDAS=NONEPIC' && nonEpicClassLevel >= 0) return nonEpicClassLevel.toDouble();
     // PCGen special forms: return current class level context
     if (upper.startsWith('APPLIEDAS=') || upper == 'CL' || upper.isEmpty) {
       return (currentClassLevel > 0 ? currentClassLevel : totalLevel).toDouble();
