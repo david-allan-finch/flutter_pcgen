@@ -868,7 +868,18 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           try { obj.putObject(CDOMObjectKey.getConstant<int>('START_SKILL_PTS'), int.tryParse(value.trim()) ?? 2); } catch (_) {}
           return;
         case 'LEVELSPERFEAT':
-          try { obj.putObject(CDOMObjectKey.getConstant<int>('LEVELS_PER_FEAT'), int.tryParse(value.trim()) ?? 3); } catch (_) {}
+          // Java LevelsperfeatToken: LEVELSPERFEAT:<n>[|LEVELTYPE=<type>]
+          // (FP-153: before, the |LEVELTYPE= form was read as 3).
+          {
+            final parts = value.trim().split('|');
+            final n = int.tryParse(parts.first.trim());
+            if (n != null) {
+              obj.putObject(CDOMObjectKey.getConstant<int>('LEVELS_PER_FEAT'), n);
+              if (parts.length > 1 && parts[1].startsWith('LEVELTYPE=')) {
+                obj.putString(StringKey.levelType, parts[1].substring(10));
+              }
+            }
+          }
           return;
         case 'LEVELADJUSTMENT':
           try { obj.putObject(CDOMObjectKey.getConstant<int>('LEVEL_ADJUSTMENT'), int.tryParse(value.trim()) ?? 0); } catch (_) {}

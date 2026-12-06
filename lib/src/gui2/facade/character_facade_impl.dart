@@ -4349,6 +4349,100 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// Extra feats from BONUS:ABILITYPOOL|FEAT|N (e.g. from feats or race).
   int getFeatPoolBonus() => _bonusAcc.totalInt('ABILITYPOOL', 'FEAT');
 
+  // ---- FP-153 point 3: the feat pool, as Java -----------------------------
+  // PlayerCharacter.getTotalAbilityPool(FEAT) = the category's POOL formula
+  // (0 for 35e's FEAT) + floor(getBonusFeatPool()) + the user's pool bonus
+  // (the .pcg FEATPOOL line); getAvailableAbilityPool takes off
+  // getAbilityPoolSpent. Before, the abilities tab had its own 3.5e rule
+  // (1 + level/3, +1 for a race named Human, Fighter and Wizard by name).
+
+  static double _epsilonFloor(double d) => (d + 0.0001).floorToDouble();
+
+  /// Java getBonusFeatPool: the game mode's BONUSFEATLEVELSTARTINTERVAL
+  /// (start|range) with BONUS:FEAT|POOL (the race's STARTFEATS is one),
+  /// FEAT|PCPOOL (PCClass.addFeatPoolBonus gives each class without
+  /// LEVELSPERFEAT max(CL[-start+range for the first level's class],0)/range),
+  /// FEAT|MONSTERPOOL, ABILITYPOOL|FEAT and getNumFeatsFromLevels.
+  double _bonusFeatPool() {
+    final ds = _dataset;
+    if (ds is! DataSet) return 0;
+    var start = 9999, range = 0;
+    final levels = _statGameMode()?.bonusFeatLevels ?? const <String>[];
+    if (levels.isNotEmpty) {
+      final p = levels.first.split('|');
+      start = int.tryParse(p.first.trim()) ?? 9999;
+      range = p.length > 1 ? int.tryParse(p[1].trim()) ?? 0 : 0;
+    }
+    final lpfKey = CDOMObjectKey.getConstant<int>('LEVELS_PER_FEAT');
+    final classLevels = [for (final l in (_data['classLevels'] as List?) ?? const []) if (l is Map) l['classKey'] as String? ?? ''];
+    final counts = <String, int>{};
+    for (final k in classLevels) {
+      counts[k] = (counts[k] ?? 0) + 1;
+    }
+    var pcpool = 0.0;
+    final byLevelType = <String?, double>{};
+    for (final e in counts.entries) {
+      final cls = ds.findClass(e.key);
+      if (cls == null) continue;
+      final lpf = cls.getSafeObject(lpfKey);
+      if (lpf == null) {
+        if (range > 0) {
+          final first = classLevels.isNotEmpty && classLevels.first == e.key;
+          pcpool += max(e.value - (first ? start - range : 0), 0) / range;
+        }
+      } else if (lpf != 0) {
+        final t = cls.getString(StringKey.levelType);
+        byLevelType[t] = (byLevelType[t] ?? 0) + e.value / lpf;
+      }
+    }
+    var fromLevels = 0.0;
+    for (final v in byLevelType.values) {
+      fromLevels += _epsilonFloor(v);
+    }
+    final race = ds.findRace(getRaceKey());
+    var pool = _bonusAcc.total('FEAT', 'POOL') + (race?.getStartFeats() ?? 0);
+    pcpool += _bonusAcc.total('FEAT', 'PCPOOL');
+    final startAdjust = range == 0 ? 0 : start ~/ range;
+    final nonMonster = getTotalCharacterLevel() - max(monsterLevelCount(), 0);
+    final adjust = nonMonster >= start ? 1.0 + pcpool - startAdjust : pcpool;
+    pool += _epsilonFloor(adjust);
+    pool += _epsilonFloor(_bonusAcc.total('FEAT', 'MONSTERPOOL'));
+    pool += _epsilonFloor(_bonusAcc.total('ABILITYPOOL', 'FEAT'));
+    pool += _epsilonFloor(fromLevels);
+    return pool;
+  }
+
+  /// Java getUserPoolBonus(FEAT): the .pcg FEATPOOL line.
+  double _userFeatPool() =>
+      double.tryParse(((_data['pcgSettings'] as Map?)?['FEATPOOL'] as String?) ?? '') ?? 0;
+
+  /// Java getTotalAbilityPool(FEAT) as CharacterAbilities.getTotalSelections:
+  /// the whole number of feats the character may have.
+  int totalFeatSelections() => (_bonusFeatPool().floorToDouble() + _userFeatPool()).truncate();
+
+  /// Java getAbilityPoolSpent(FEAT): the cost of each feat chosen in the FEAT
+  /// pool (Ability COST, 1 by default), each ability's choices rounded up.
+  int featPoolSpent() {
+    final ds = _dataset;
+    final pools = _data['abilityPools'] as Map? ?? const {};
+    final perAbility = <String, int>{};
+    for (final s in getSelectedAbilityKeys('FEAT')) {
+      if ((pools['FEAT|$s'] as String? ?? 'FEAT') != 'FEAT') continue;
+      final base = s.split('|').first;
+      perAbility[base] = (perAbility[base] ?? 0) + 1;
+    }
+    var spent = 0.0;
+    for (final e in perAbility.entries) {
+      final a = ds is DataSet ? ds.findAbility('FEAT', e.key) : null;
+      spent += (e.value * (a?.getCost() ?? 1.0)).ceilToDouble();
+    }
+    return spent.ceil();
+  }
+
+  /// Java CharacterAbilities.getRemainingSelections(FEAT).
+  int remainingFeatSelections() =>
+      (_bonusFeatPool().floorToDouble() + _userFeatPool() - featPoolSpent()).truncate();
+
   /// Bonus to skill points per level from BONUS:MODSKILLPOINTS (e.g. Pathfinder INT bonus feats).
   int getSkillPointBonus() => _bonusAcc.totalInt('MODSKILLPOINTS', 'NUMBER');
 
