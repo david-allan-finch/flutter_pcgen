@@ -1041,7 +1041,17 @@ class ParsedBonus {
     if (parts.length < baseOffset + 3) return null;
 
     final category = parts[baseOffset].trim().toUpperCase();
-    final targets  = parts[baseOffset + 1].split(',').map((s) => s.trim()).toList();
+    var targets  = parts[baseOffset + 1].split(',').map((s) => s.trim()).toList();
+    // FP-149: Java's BONUS:SKILL token (plugin.bonustokens.Skill) stores a
+    // TYPE= or STAT= target with '.' for '=' (TYPE.Knowledge), the form
+    // every skill bonus lookup asks for. Kept as written, Pathfinder's
+    // Bardic Knowledge (SKILL|TYPE=Knowledge) reached no skill.
+    if (category == 'SKILL') {
+      targets = [
+        for (final t in targets)
+          t.toUpperCase().startsWith('TYPE=') || t.toUpperCase().startsWith('STAT=') ? t.replaceAll('=', '.') : t,
+      ];
+    }
     final formula  = parts[baseOffset + 2].trim();
 
     String bonusType = '';
