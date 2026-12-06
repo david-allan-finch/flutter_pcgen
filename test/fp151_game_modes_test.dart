@@ -70,6 +70,7 @@ Strength\tSORTKEY:1\tABB:STR\tKEY:STR\tSTATMOD:floor(SCORE/2)-5\tDEFINE:LOADSCOR
 Constitution\tSORTKEY:2\tABB:CON\tKEY:CON\tSTATMOD:floor(SCORE/2)-5\tBONUS:HP|BONUS|CON|PRERULE:1,DAMAGE_HP
 Body\tSORTKEY:3\tABB:BOD\tKEY:BOD\tSTATMOD:SCORE\tDEFINESTAT:LOCK|BOD|0\tSTATRANGE:0|1000
 Sense\tSORTKEY:4\tABB:SEN\tKEY:SEN\tSTATMOD:SCORE
+Fame\tSORTKEY:5\tABB:FAM\tKEY:FAM\tSTATMOD:((floor((SCORE+9)/10))-(max(floor((SCORE-91)/10)),0)+((max(floor((SCORE-96)/5)),0)*2))
 ''',
   'FILE_RACE': 'Human\tSIZE:M\tMOVE:Walk,30\nConstruct\tSIZE:M\tMOVE:Walk,30\tBONUS:HP|CURRENTMAX|20\n',
   'FILE_SIZE': 'Medium\tABB:M\tDISPLAYNAME:Medium\tISDEFAULTSIZE:Y\n',
@@ -223,6 +224,14 @@ void main() {
     expect(mod('SEN'), 7, reason: 'STATMOD:SCORE: the score, not (7 - 10) / 2');
     expect(mod('CON'), 2, reason: 'the d20 STATMOD is unchanged');
     expect(c.getStatModByAbb('SEN'), 7);
+  });
+
+  test("N2: XCrawl's Fame STATMOD (a comma outside a call) is 0, as Java's legacy parser", () {
+    final c = load(cls: fighter);
+    final fam = ds.stats.firstWhere((s) => s.getKeyName() == 'FAM');
+    for (final score in [0, 10, 50, 100]) {
+      expect(c.modForScore(fam, score), 0, reason: 'score $score (was 10)');
+    }
   });
 
   test("review F1/N3: every reader of a stat modifier takes the stat's STATMOD", () {

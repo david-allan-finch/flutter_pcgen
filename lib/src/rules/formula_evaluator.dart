@@ -181,10 +181,104 @@ class FormulaEvaluator {
 
     try {
       final parser = _Parser(trimmed, context);
-      return parser.parseExpr();
+      final v = parser.parseExpr();
+      // FP-151 N2: a comma outside any function call is a syntax error in
+      // Java's JEP too; Java then takes VariableProcessor's legacy parser
+      // (processBrokenParser). XCrawl's Fame STATMOD
+      // `...-(max(floor((SCORE-91)/10)),0)+...` is 0 there for every score;
+      // before, the port kept the part before the comma (10).
+      if (parser._pos < trimmed.length && trimmed[parser._pos] == ',') {
+        return _legacy(trimmed, context);
+      }
+      return v;
     } catch (_) {
       return 0.0;
     }
+  }
+
+  /// Java getVariableValue for a part of a legacy formula: the parser
+  /// when it reads all of [s], else the legacy parser.
+  static double _javaValue(String s, FormulaContext context) {
+    final asDouble = double.tryParse(s.trim());
+    if (asDouble != null) return asDouble;
+    try {
+      final parser = _Parser(s.trim(), context);
+      final v = parser.parseExpr();
+      if (parser._pos >= s.trim().length) return v;
+    } catch (_) {}
+    return _legacy(s, context);
+  }
+
+  /// FP-151 N2: Java VariableProcessor.processBrokenParser (no `.IF.`
+  /// form): upper-cased; the last innermost bracket (CoreUtility
+  /// innerMostStringStart/End) is replaced by its value until none is
+  /// left, so a function's own brackets go too (FLOOR(5.9) becomes
+  /// FLOOR5.9, a name worth 0); then + - * / from left to right, no
+  /// precedence; a term is a variable's value or a number, else 0.
+  static double _legacy(String formula, FormulaContext context) {
+    var s = formula.toUpperCase();
+    while (s.contains('(')) {
+      var x = 0, y = 0, hi = 0, cur = 0;
+      for (var i = 0; i < s.length; i++) {
+        if (s[i] == '(') {
+          cur++;
+          if (cur >= hi) {
+            hi = cur;
+            x = i;
+          }
+        } else if (s[i] == ')') {
+          cur--;
+        }
+      }
+      hi = 0;
+      cur = 0;
+      for (var i = 0; i < s.length; i++) {
+        if (s[i] == '(') {
+          cur++;
+          if (cur > hi) hi = cur;
+        } else if (s[i] == ')') {
+          if (cur == hi) y = i;
+          cur--;
+        }
+      }
+      if (y < x) return 0; // Java: "Missing closing parenthesis"
+      final v = _javaValue(s.substring(x + 1, y), context);
+      s = s.substring(0, x) + _javaFloat(v) + s.substring(y + 1);
+    }
+    const delimiter = '+-/*';
+    var total = 0.0, val = '';
+    var mode = '+', next = '+';
+    for (var i = 0; i < s.length; i++) {
+      final c = s[i];
+      val += c;
+      final isDelim = delimiter.contains(c);
+      if (i != s.length - 1 && !isDelim) continue;
+      if (val.length == 1 && isDelim) continue;
+      if (isDelim) {
+        val = val.substring(0, val.length - 1);
+        next = c;
+      }
+      if (val.isNotEmpty) {
+        final f = double.tryParse(val) ?? context.variables[val] ?? 0.0;
+        total = switch (mode) {
+          '-' => total - f,
+          '*' => total * f,
+          '/' => total / f,
+          _ => total + f,
+        };
+      }
+      mode = next;
+      next = '+';
+      val = '';
+    }
+    return total;
+  }
+
+  /// Java Float.toString for the values put back into a legacy formula
+  /// (always with a decimal point: 5 gives "5.0").
+  static String _javaFloat(double v) {
+    if (v.isNaN || v.isInfinite) return v.toString();
+    return v == v.truncateToDouble() && v.abs() < 1e7 ? '${v.toInt()}.0' : v.toString();
   }
 
   /// [formula]'s value, or null when the evaluator meets anything it does
