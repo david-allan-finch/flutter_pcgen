@@ -164,4 +164,64 @@ void main() {
     final t = PcgenTokenContext(c, c.dataSet);
     expect(t.pcstring('EQ.0.TYPE'), 'WEAPON.MELEE.MARTIAL');
   });
+
+  // FP-133 ac-check: what the restore puts in the data's case besides the
+  // written lines, one test each (each fails when its part is undone).
+  // Java holds the data's PCClass object for each of these: CLASS
+  // (PCGVer2Parser.parseClassLine, silentlyGetConstructedCDOMObject), and
+  // through thePC.getClassKeyed (equalsIgnoreCase) the spells' class
+  // (parseSpellLine), the domain's source (getDomainSource) and the class a
+  // skill was bought with (parseSkillLine).
+  const wizard = [
+    'RACE:Half-Orc',
+    'CLASS:wizard|SUBCLASS:Evoker|PROHIBITED:Necromancy|LEVEL:1|SKILLPOOL:3',
+    'CLASSABILITIESLEVEL:wizard=1|HITPOINTS:4',
+  ];
+  List<Map> levels(CharacterFacadeImpl c) => [for (final l in c.toJson()['classLevels'] as List) l as Map];
+
+  test('CLASS: the class name kept beside a mis-cased class key is the data key', () {
+    final c = character(wizard);
+    expect(levels(c).single['classKey'], 'Wizard');
+    expect(levels(c).single['className'], 'Wizard');
+  });
+
+  test('CLASS: the per-class maps (subclass, prohibited, skill pool, spell part) move to the data key', () {
+    final d = character(wizard).toJson();
+    for (final f in ['classSubClass', 'classProhibited', 'classSkillPool', 'classSpellPart']) {
+      expect((d[f] as Map).keys, ['Wizard'], reason: f);
+    }
+    expect((d['classSubClass'] as Map)['Wizard'], 'Evoker');
+  });
+
+  test("SPELLNAME: a spell's class is the data key", () {
+    final c = character([
+      ...wizard,
+      'SPELLNAME:Magic Missile|TIMES:1|CLASS:wizard|BOOK:Known Spells|SPELLLEVEL:1|SOURCE:[TYPE:CLASS|NAME:wizard]',
+    ]);
+    expect([for (final s in c.toJson()['knownSpells'] as List) (s as Map)['class']], ['Wizard']);
+  });
+
+  test("DOMAIN: the domain's source class is the data key", () {
+    final c = character([...wizard, 'DOMAIN:Air|SOURCE:[TYPE:PCClass|NAME:wizard|LEVEL:1]']);
+    expect((c.toJson()['domainSources'] as Map)['Air'], 'Wizard');
+  });
+
+  test('SKILL: the class a skill was bought with is the data key', () {
+    final c = character([...wizard, 'SKILL:Climb|OUTPUTORDER:0|CLASSBOUGHT:[CLASS:wizard|RANKS:2.0|COST:2|CLASSSKILL:N]']);
+    expect((c.toJson()['skillClassBought'] as Map)['Climb'], 'Wizard');
+  });
+
+  test('a mis-cased key does not overwrite what its data key already holds', () {
+    final c = character([
+      ...wizard,
+      'SKILL:Climb|OUTPUTORDER:0|CLASSBOUGHT:[CLASS:Wizard|RANKS:3.0|COST:1|CLASSSKILL:Y]',
+      'SKILL:climb|OUTPUTORDER:1|CLASSBOUGHT:[CLASS:Wizard|RANKS:1.0|COST:2|CLASSSKILL:N]',
+      'DOMAIN:Air|SOURCE:[TYPE:PCClass|NAME:Wizard|LEVEL:1]',
+      'DOMAIN:air|SOURCE:[TYPE:PCClass|NAME:Cleric|LEVEL:2]',
+    ]);
+    final d = c.toJson();
+    expect((d['skillRanks'] as Map)['Climb'], 3.0, reason: 'the in-place re-key of a map');
+    expect((d['domainSources'] as Map)['Air'], 'Wizard', reason: 'move()');
+    expect((d['domainLineRest'] as Map)['Air'], contains('LEVEL:1'), reason: 'move()');
+  });
 }
