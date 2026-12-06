@@ -287,6 +287,9 @@ class _PrereqCtx implements PrereqContext {
   @override final List<String> objectTypes;
 
   @override
+  int get monsterLevels => _state.monsterLevels < 0 ? 0 : _state.monsterLevels; // FP-151 review N1
+
+  @override
   bool ruleCheck(String key) => _state.ruleCheck?.call(key) ?? SettingsHandler.getRuleCheck(key);
 
   _PrereqCtx(this._state, {List<String>? objectTypes})

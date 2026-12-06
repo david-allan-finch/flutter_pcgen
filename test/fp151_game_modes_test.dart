@@ -19,6 +19,7 @@ import 'package:flutter_pcgen/src/core/settings_handler.dart';
 import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/lst/load_info_loader.dart';
@@ -36,9 +37,11 @@ class _QuietDelegate implements UIDelegate {
 }
 
 class _Lvl implements PrereqContext {
-  _Lvl(this.totalLevel);
+  _Lvl(this.totalLevel, [this.monsterLevels = 0]);
   @override
   final int totalLevel;
+  @override
+  final int monsterLevels;
   @override
   dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }
@@ -68,7 +71,7 @@ Constitution\tSORTKEY:2\tABB:CON\tKEY:CON\tSTATMOD:floor(SCORE/2)-5\tBONUS:HP|BO
 Body\tSORTKEY:3\tABB:BOD\tKEY:BOD\tSTATMOD:SCORE\tDEFINESTAT:LOCK|BOD|0\tSTATRANGE:0|1000
 Sense\tSORTKEY:4\tABB:SEN\tKEY:SEN\tSTATMOD:SCORE
 ''',
-  'FILE_RACE': 'Human\tSIZE:M\tMOVE:Walk,30\n',
+  'FILE_RACE': 'Human\tSIZE:M\tMOVE:Walk,30\nConstruct\tSIZE:M\tMOVE:Walk,30\tBONUS:HP|CURRENTMAX|20\n',
   'FILE_SIZE': 'Medium\tABB:M\tDISPLAYNAME:Medium\tISDEFAULTSIZE:Y\n',
   'FILE_CLASS': '''
 CLASS:Fighter\tHD:10\tTYPE:Base.PC
@@ -124,7 +127,8 @@ void main() {
     } on FileSystemException {/* a load may still hold a file */}
   });
 
-  CharacterFacadeImpl load({String mode = _mode, required List<String> cls, List<String> extra = const []}) {
+  CharacterFacadeImpl load(
+      {String mode = _mode, required List<String> cls, List<String> extra = const [], String race = 'Human'}) {
     final lines = [
       'PCGVERSION:2.0',
       'GAMEMODE:$mode',
@@ -133,7 +137,7 @@ void main() {
       'STAT:CON|SCORE:14',
       'STAT:BOD|SCORE:14',
       'STAT:SEN|SCORE:7',
-      'RACE:Human',
+      'RACE:$race',
       ...cls,
       ...extra,
     ];
@@ -174,6 +178,13 @@ void main() {
     expect(pass('MIN=2,MAX=4', 5), isFalse);
     expect(pass('3', 2), isFalse);
     expect(pass('3', 3), isTrue);
+    // Review N1: Java's totalNonMonsterLevels: 6 levels, 2 of them monster levels.
+    expect(ParsedPrereq.parse('PREPCLEVEL:MIN=5')!.evaluate(_Lvl(6, 2)), isFalse);
+    expect(ParsedPrereq.parse('PREPCLEVEL:MIN=4')!.evaluate(_Lvl(6, 2)), isTrue);
+  });
+
+  test('review N4: with no class levels the HP is the CURRENTMAX bonus, as Java', () {
+    expect(load(cls: const [], race: 'Construct').getMaxHP(), 20);
   });
 
   test('G5: ACHECK:WEIGHT is minus the weight carried / 5 (was no penalty)', () {
@@ -198,5 +209,20 @@ void main() {
     expect(mod('SEN'), 7, reason: 'STATMOD:SCORE: the score, not (7 - 10) / 2');
     expect(mod('CON'), 2, reason: 'the d20 STATMOD is unchanged');
     expect(c.getStatModByAbb('SEN'), 7);
+  });
+
+  test("review F1/N3: every reader of a stat modifier takes the stat's STATMOD", () {
+    final c = load(cls: fighter);
+    final i = ds.stats.indexWhere((s) => s.getKeyName() == 'SEN');
+    final terms = c.statIndexTerms(ds);
+    expect(terms['STAT.$i.MOD.NOTEMP'], 7);
+    expect(terms['STAT.$i.MOD'], 7);
+    final tok = PcgenTokenContext(c, ds);
+    expect(tok.pcstring('STAT.$i.MOD.NOTEMP'), '+7');
+    expect(tok.pcstring('STAT.$i.BASEMOD'), '+7');
+    expect(tok.pcstring('STAT.$i.MOD'), '+7');
+    expect(statModFor(c, 'SEN', 7), 7, reason: 'what the widgets show');
+    expect(statModFor(c, 'CON', 14), 2);
+    expect(statModFor(null, 'SEN', 7), -2, reason: 'no facade: the d20 one');
   });
 }

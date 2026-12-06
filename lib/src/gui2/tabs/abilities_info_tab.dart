@@ -650,7 +650,7 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
     (data['statScores'] as Map? ?? {}).forEach((k, v) {
       statScores[k.toString().toUpperCase()] = (v as num?)?.toInt() ?? 10;
     });
-    final statMods = statScores.map((k, v) => MapEntry(k, ((v - 10) / 2).floor()));
+    final statMods = statScores.map((k, v) => MapEntry(k, statModFor(character, k, v))); // FP-151 review N3
 
     final classLevels = data['classLevels'] as List? ?? [];
     final totalLevel = classLevels.length;
@@ -690,6 +690,7 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
       skillRanks: skillRanks,
       // FP-151 G3: the character's game mode decides PRERULE.
       rules: character is CharacterFacadeImpl ? character.checkRule : null,
+      hd: character is CharacterFacadeImpl ? character.monsterLevelCount() : 0, // FP-151 review N1
     );
   }
 
@@ -913,8 +914,14 @@ class _SimplePrereqCtx implements PrereqContext {
   @override
   bool ruleCheck(String key) => rules?.call(key) ?? SettingsHandler.getRuleCheck(key);
 
+  final int hd;
+
+  @override
+  int get monsterLevels => hd;
+
   _SimplePrereqCtx({
     this.rules,
+    this.hd = 0,
     required this.alignmentKey,
     required this.raceKey,
     required this.totalLevel,

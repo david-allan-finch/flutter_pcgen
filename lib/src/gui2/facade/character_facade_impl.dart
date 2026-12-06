@@ -263,7 +263,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // BASESPELLSTAT;CLASS=<class>), the same stat the DC uses.
     final stat = _spellStatOf(cls);
     final bonusStat = _spellStatBonus(cls, stat);
-    final mod = stat == null ? 0 : ((getEffectiveScore(stat) + bonusStat - 10) / 2).floor();
+    final mod = stat == null ? 0 : _modForScore(stat, getEffectiveScore(stat) + bonusStat); // FP-151 review F1
     int bonusSpells(int sl) => sl >= 1 && mod >= sl ? (mod - sl) ~/ 4 + 1 : 0;
     // limitByStat: MAXLEVELSTAT=<stat> + bonusStat below the spell level
     // gives only the SPELLCAST bonuses (a Wizard 5 with INT 12 casts no
@@ -840,7 +840,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
       return total + _bonusAcc.totalInt('HP', 'CURRENTMAX');
     }
-    return (_data['maxHp'] as num?)?.toInt() ?? 0;
+    // FP-151 review N4: no class levels: Java's hitPoints is CURRENTMAX alone.
+    return _bonusAcc.totalInt('HP', 'CURRENTMAX');
   }
 
   @override
@@ -965,7 +966,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           final base = (rawScore as num?)?.toInt() ?? 10;
           // FP-75: no level gains (PRESTAT): the score already has them.
           final itemBonus = _bonusAcc.totalIntWithAll('STAT', upper);
-          return ((base + itemBonus - 10) / 2).floor();
+          return _modForScore(_statByAbb[upper], base + itemBonus); // FP-151 review F1
         }
       }
     } catch (_) {}
@@ -2826,6 +2827,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return FormulaEvaluator.evaluate(f.replaceAll('SCORE', '$score'), const FormulaContext()).toInt();
   }
 
+  /// FP-151 review F1/N3: the modifier of [score] for [stat], by its STATMOD
+  /// (Java StatCalcFacet.getModFornumber), for the export and the widgets.
+  int modForScore(PCStat? stat, int score) => _modForScore(stat, score);
+
+  /// [modForScore] for the stat with abbreviation [abb].
+  int modForAbbScore(String abb, int score) => _modForScore(_statByAbb[abb.toUpperCase()], score);
+
   String? _statModFormula(PCStat? stat) {
     if (stat == null) return null;
     final v = stat.getSafeObject(CDOMObjectKey.getConstant<String>('STATMOD'));
@@ -4141,7 +4149,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final stat = _spellStatOf(cls);
     final statMod = stat == null
         ? _statModByAbb(cls.getSpellStat().isEmpty ? 'INT' : cls.getSpellStat())
-        : ((getEffectiveScore(stat) + _spellStatBonus(cls, stat) - 10) / 2).floor();
+        : _modForScore(stat, getEffectiveScore(stat) + _spellStatBonus(cls, stat)); // FP-151 review F1
     var type = cls.getSpellType().trim();
     if (type.toUpperCase() == 'NONE') type = '';
     return 10 + spellLevel + statMod +
@@ -6670,6 +6678,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
       final prereqCtx = _SimplePrereqCtxFacade(
         rules: checkRule, // FP-151 G3
+        hd: monsterLevelCount(), // FP-151 review N1
         variables: clVars,
         alignmentKey: _str('alignmentKey'),
         raceKey: _str('raceKey'),
@@ -7594,7 +7603,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           final score = getPartialScore(st, useTemp: temp, useEquip: equip);
           final tail = '${equip ? '' : '.NOEQUIP'}${temp ? '' : '.NOTEMP'}';
           out['STAT.$i$tail'] = score.toDouble();
-          out['STAT.$i.MOD$tail'] = ((score - 10) / 2).floor().toDouble();
+          out['STAT.$i.MOD$tail'] = _modForScore(st, score).toDouble(); // FP-151 review F1
         }
       }
     }
@@ -8083,6 +8092,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     }
     return _SimplePrereqCtxFacade(
       rules: checkRule, // FP-151 G3
+      hd: monsterLevelCount(), // FP-151 review N1
       alignmentKey: _str('alignmentKey'),
       raceKey: _str('raceKey'),
       totalLevel: (_data['classLevels'] as List?)?.length ?? 0,
@@ -8294,8 +8304,15 @@ class _SimplePrereqCtxFacade implements PrereqContext {
   @override
   bool ruleCheck(String key) => rules?.call(key) ?? SettingsHandler.getRuleCheck(key);
 
+  /// FP-151 review N1: the monster class levels, for PREPCLEVEL.
+  final int hd;
+
+  @override
+  int get monsterLevels => hd;
+
   _SimplePrereqCtxFacade({
     this.rules,
+    this.hd = 0,
     required this.alignmentKey,
     required this.raceKey,
     required this.totalLevel,
@@ -8401,3 +8418,8 @@ class _SimplePrereqCtxFacade implements PrereqContext {
   @override String get characterType => 'PC';
   @override String? getFact(String objectType, String fieldName) => null;
 }
+
+/// FP-151 review N3: the stat modifier a widget shows, from the facade (the
+/// stat's STATMOD, Java StatCalcFacet); the d20 one when there is no facade.
+int statModFor(Object? character, String abb, int score) =>
+    character is CharacterFacadeImpl ? character.modForAbbScore(abb, score) : ((score - 10) / 2).floor();

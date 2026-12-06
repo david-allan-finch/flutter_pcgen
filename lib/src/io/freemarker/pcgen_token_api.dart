@@ -560,8 +560,12 @@ class PcgenTokenContext extends FtlContext {
     if (parts.length == 2) return _stat([parts[0], parts[1], 'SCORE']);
     if (parts.length < 3) return '';
     final idx = int.tryParse(parts[1]);
-    if (idx == null || idx >= _statOrder.length) return '';
-    final abb = _statOrder[idx];
+    // FP-151 review F1: STAT.n is the game mode's n-th stat (Java StatToken
+    // indexes the character's stat list), not a fixed d20 order; without a
+    // data set, the d20 order as before.
+    final stats = _dataset?.stats as List?;
+    if (idx == null || idx < 0 || idx >= (stats?.length ?? _statOrder.length)) return '';
+    final abb = stats != null ? (stats[idx] as dynamic).getKeyName() as String : _statOrder[idx];
     final dataset = _dataset;
     // FP-75: a non-ability stat (DEFINESTAT:NONSTAT) prints "*" as its
     // score and base and "+0" as its modifiers (Java StatToken).
@@ -615,7 +619,7 @@ class PcgenTokenContext extends FtlContext {
         if (dataset != null) {
           try {
             final stat = (dataset.stats as List).firstWhere((s) => s.getKeyName() == abb);
-            return _signed(((_pc.getBaseStatFor(stat) - 10) / 2).floor());
+            return _signed(_pc.modForScore(stat, _pc.getBaseStatFor(stat))); // FP-151 review F1
           } catch (_) {}
         }
         return '+0';
@@ -631,13 +635,13 @@ class PcgenTokenContext extends FtlContext {
               final q = parts.sublist(3).map((e) => e.toUpperCase()).toSet();
               final partial = _pc.getPartialScore(stat,
                   useTemp: !q.contains('NOTEMP'), useEquip: !q.contains('NOEQUIP'));
-              return _signed(((partial - 10) / 2).floor());
+              return _signed(_pc.modForScore(stat, partial)); // FP-151 review F1
             }
             return _signed(_pc.getModTotal(stat));
           } catch (_) {}
         }
         final score = (_data('statScores')?[abb] as num?)?.toInt() ?? 10;
-        return _signed(((score - 10) / 2).floor());
+        return _signed(_pc.modForAbbScore(abb, score)); // FP-151 review F1
       }
       case 'BASE':
         if (dataset != null) {
@@ -679,7 +683,7 @@ class PcgenTokenContext extends FtlContext {
           try {
             final stat = (dataset.stats as List).firstWhere((s) => s.getKeyName() == abb);
             final noTemp = _pc.getScoreNoTemp(stat);
-            return _signed(((noTemp - 10) / 2).floor());
+            return _signed(_pc.modForScore(stat, noTemp)); // FP-151 review F1
           } catch (_) {}
         }
         return '+0';
