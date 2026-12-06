@@ -1476,7 +1476,7 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
   static void _clearAbilityEntries(CDOMObject obj, String category, String nature, String? item) {
     List<String> keep(String key, bool Function(String) drop) {
       final lk = ListKey.getConstant<String>(key);
-      final all = [for (final e in obj.getSafeListFor(lk)) '$e'];
+      final all = [...obj.getSafeListFor(lk)];
       final kept = [for (final e in all) if (!drop(e)) e];
       if (kept.length != all.length) {
         obj.removeListFor(lk);
