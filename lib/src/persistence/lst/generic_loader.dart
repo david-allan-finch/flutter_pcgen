@@ -582,8 +582,25 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           // granted twice under different PREs keeps both, FP-21 F2).
           final abTok = parseAbilityToken(value);
           if (abTok == null) return;
-          for (final e in abilityTokenEntries(abTok)) {
-            obj.addToListFor(ListKey.getConstant<String>('ABILITY_TOKEN_ENTRIES'), e);
+          // FP-143: as Java AbilityLst, `.CLEAR` (first item only) removes
+          // what earlier ABILITY tokens of this category and nature put on
+          // the object, and `.CLEAR.<item>` removes that item; neither may
+          // have PRExxx. Before, both were kept as ability keys.
+          final clears = abTok.items.where((i) => i.startsWith('.CLEAR')).toList();
+          if (clears.isNotEmpty) {
+            if (abTok.prereqs.isNotEmpty) return;
+            if (abTok.items.indexOf('.CLEAR') > 0) return;
+            if (abTok.items.any((i) => i == '.CLEAR.')) return;
+          }
+          for (final i in abTok.items) {
+            if (i == '.CLEAR') {
+              _clearAbilityEntries(obj, abTok.category, abTok.nature, null);
+            } else if (i.startsWith('.CLEAR.')) {
+              _clearAbilityEntries(obj, abTok.category, abTok.nature, i.substring(7));
+            } else {
+              obj.addToListFor(ListKey.getConstant<String>('ABILITY_TOKEN_ENTRIES'),
+                  [abTok.category, abTok.nature, i, ...abTok.prereqs].join('|'));
+            }
           }
           for (final key in automaticKeys(abTok)) {
             final ref = '${abTok.category}|$key';
@@ -1347,6 +1364,36 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
 
   /// FP-89 5c: `Name=level|Spell,Spell|Name=level|...` pairs as
   /// `Name|level|Spell` entries of [listKey]; a trailing PRE is left out.
+
+  /// FP-143: Java AbilityLst `.CLEAR` / `.CLEAR.<item>`: drops the ABILITY
+  /// entries of [category] and [nature] ([item] null: all of them) from
+  /// [obj], and for AUTOMATIC the grants they made (AUTO_ABILITY_REFS,
+  /// AUTO_ABILITY_REF_PRES, AUTO_ABILITIES).
+  static void _clearAbilityEntries(CDOMObject obj, String category, String nature, String? item) {
+    List<String> keep(String key, bool Function(String) drop) {
+      final lk = ListKey.getConstant<String>(key);
+      final all = [for (final e in obj.getSafeListFor(lk)) '$e'];
+      final kept = [for (final e in all) if (!drop(e)) e];
+      if (kept.length != all.length) {
+        obj.removeListFor(lk);
+        for (final e in kept) {
+          obj.addToListFor(lk, e);
+        }
+      }
+      return [for (final e in all) if (drop(e)) e];
+    }
+
+    keep('ABILITY_TOKEN_ENTRIES', (e) {
+      final f = e.split('|');
+      return f.length >= 3 && f[0] == category && f[1] == nature && (item == null || f[2] == item);
+    });
+    if (nature != 'AUTOMATIC') return;
+    bool isRef(String r) => item == null ? r.startsWith('$category|') : r == '$category|$item';
+    final gone = keep('AUTO_ABILITY_REFS', isRef);
+    keep('AUTO_ABILITY_REF_PRES', (e) => isRef(e.split('\t').first));
+    final keys = [for (final r in gone) r.substring(category.length + 1)];
+    keep('AUTO_ABILITIES', (k) => keys.remove(k));
+  }
   void _addObjectSpellEntries(T obj, String listKey, List<String> parts) {
     for (var i = 0; i + 1 < parts.length; i += 2) {
       final lp = parts[i].trim();

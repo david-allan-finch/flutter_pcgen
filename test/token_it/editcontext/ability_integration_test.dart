@@ -20,15 +20,6 @@ void main() {
   tearDownIt();
   // Java: one list per category and nature; .CLEAR (first) empties it, .CLEAR.x removes x.
   const skips = <String, String>{
-    'testRoundRobinRemove': 'ABILITY .CLEAR and .CLEAR.x kept as ability keys, not a clear or removal (AbilityLst)',
-    'testRoundRobinMixed': 'ABILITY .CLEAR and .CLEAR.x kept as ability keys, not a clear or removal (AbilityLst)',
-    'testRoundRobinNoSetDotClear': 'ABILITY .CLEAR and .CLEAR.x kept as ability keys, not a clear or removal (AbilityLst)',
-    'testRoundRobinNoResetDotClear': 'ABILITY .CLEAR and .CLEAR.x kept as ability keys, not a clear or removal (AbilityLst)',
-    'testRoundRobinMixedClearDot': 'ABILITY .CLEAR and .CLEAR.x kept as ability keys, not a clear or removal (AbilityLst)',
-    'testRoundRobinMixedDotClear': 'ABILITY .CLEAR and .CLEAR.x kept as ability keys, not a clear or removal (AbilityLst)',
-    'testRoundRobinNoSetClear': 'ABILITY .CLEAR and .CLEAR.x kept as ability keys, not a clear or removal (AbilityLst)',
-    'testRoundRobinNoResetClear': 'ABILITY .CLEAR and .CLEAR.x kept as ability keys, not a clear or removal (AbilityLst)',
-    'testRoundRobinClearOrder': 'ABILITY .CLEAR and .CLEAR.x kept as ability keys, not a clear or removal (AbilityLst)',
   };
   ownCases(ItKind.feat, 'ABILITY', _read, skips: skips, [
     ('testRoundRobinSimple', ["FEAT|NORMAL|Abil1"], ["FEAT|VIRTUAL|TYPE=TestType"], ["FEAT|NORMAL|Abil1", "FEAT|VIRTUAL|TYPE=TestType"]),
