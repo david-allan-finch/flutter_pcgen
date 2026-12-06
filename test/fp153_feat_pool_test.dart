@@ -91,14 +91,15 @@ void main() {
     }
   }
 
-  test("STARTFEATS and the game mode's start|range: 1 at levels 0-2, then +1 at 3, 6, 9", () {
+  test("STARTFEATS and the game mode's start|range: 0 at level 0 (PRELEVEL/PREHD), 1 at 1-2, +1 at 3, 6, 9", () {
     final c = load('Dwarf');
     final got = <int>[c.totalFeatSelections()];
     for (var l = 1; l <= 9; l++) {
       levels(c, 'Fighter', 1);
       got.add(c.totalFeatSelections());
     }
-    expect(got, [1, 1, 1, 2, 2, 2, 3, 3, 3, 4]);
+    expect(got, [0, 1, 1, 2, 2, 2, 3, 3, 3, 4],
+        reason: "StartfeatsToken's BONUS has PREMULT:1,[PREHD:MIN=1],[PRELEVEL:MIN=1]");
   });
 
   test('the start adjustment is taken once, off the first level\'s class (Fighter 4 / Wizard 2: 3)', () {

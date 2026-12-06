@@ -4520,7 +4520,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       fromLevels += _epsilonFloor(v);
     }
     final race = ds.findRace(getRaceKey());
-    var pool = _bonusAcc.total('FEAT', 'POOL') + (race?.getStartFeats() ?? 0);
+    var pool = _bonusAcc.total('FEAT', 'POOL');
+    // Java StartfeatsToken: BONUS:FEAT|POOL|n with
+    // PREMULT:1,[PREHD:MIN=1],[PRELEVEL:MIN=1]: only once there is a level
+    // or a hit die (review F1).
+    if (getTotalCharacterLevel() >= 1 || monsterLevelCount() >= 1) {
+      pool += race?.getStartFeats() ?? 0;
+    }
     pcpool += _bonusAcc.total('FEAT', 'PCPOOL');
     final startAdjust = range == 0 ? 0 : start ~/ range;
     final nonMonster = getTotalCharacterLevel() - max(monsterLevelCount(), 0);
@@ -4722,14 +4728,19 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     if (old.isEmpty || old == newKey) return const [];
     final ds = _dataset;
     if (ds is! DataSet) return const [];
+    // Review N1: only the classes with an EXCLASS can change, so with none
+    // there is nothing to rebuild.
+    final withEx = [
+      for (final k in _characterClassKeys())
+        if (ds.findClass(k) case final cls?)
+          if (cls.getSafeListFor(ListKey.getConstant<String>('EX_CLASS_LIST')).isNotEmpty) (k, cls),
+    ];
+    if (withEx.isEmpty) return const [];
     final out = <String>[];
     _data['alignmentKey'] = newKey;
     _rebuild();
     try {
-      for (final k in _characterClassKeys()) {
-        final cls = ds.findClass(k);
-        if (cls == null) continue;
-        if (cls.getSafeListFor(ListKey.getConstant<String>('EX_CLASS_LIST')).isEmpty) continue;
+      for (final (k, cls) in withEx) {
         if (!_objectQualifies(cls)) out.add(k);
       }
     } finally {
