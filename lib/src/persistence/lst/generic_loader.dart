@@ -786,7 +786,13 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
         }
 
         case 'SPROP':
-          // Special property for equipment — store for display
+          // Special property for equipment — store for display.
+          // FP-143: Java SpropToken (equipment and modifier): .CLEAR removes
+          // the list; before, it was kept as a property.
+          if (value.trim() == '.CLEAR') {
+            obj.removeListFor(ListKey.getConstant<String>('SPROP_LIST'));
+            return;
+          }
           try { obj.addToListFor(ListKey.getConstant<String>('SPROP_LIST'), value.trim()); } catch (_) {}
           return;
 

@@ -18,10 +18,6 @@ void main() {
   tearDownIt();
   // Java: each SPROP adds a SpecialProperty to ListKey.SPECIAL_PROPERTIES; .CLEAR removes them all.
   const skips = <String, String>{
-    'testRoundRobinDotClear': 'SPROP:.CLEAR kept as a property, not a removal (SpropToken)',
-    'testRoundRobinDotClearSet': 'SPROP:.CLEAR kept as a property, not a removal (SpropToken)',
-    'testRoundRobinNoOriginalClear': 'SPROP:.CLEAR kept as a property, not a removal (SpropToken)',
-    'testRoundRobinNoModClear': 'SPROP:.CLEAR kept as a property, not a removal (SpropToken)',
   };
   textPropertyFamily(ItKind.equipment, 'SPROP', (o) => _list(o, 'SPROP_LIST'), clearLegal: true, skips: skips);
 }
