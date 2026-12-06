@@ -15,6 +15,7 @@ import 'package:flutter_pcgen/src/core/settings_handler.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/lst/generic_loader.dart';
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
@@ -108,5 +109,27 @@ void main() {
     final ac = c.getAC();
     c.equipItem('Off Hand', 'Fine Shield');
     expect(c.getAC(), ac + 1 + 1 + 2, reason: 'shield 1, MWORK 1, PLUS1 2');
+  });
+
+  test("a customised item's saved EQMOD as DATA's first entry (DATA:EQMOD=DP&pipe;-1), as Java writes it", () {
+    CharacterFacadeImpl read(String data) => PCGCharacterIO.read([
+          'PCGVERSION:2.0',
+          'GAMEMODE:FP151EMode',
+          'CHARACTERNAME:T',
+          'STAT:DEX|SCORE:10',
+          'EQUIPNAME:Heavy Plate|OUTPUTORDER:1|COST:1|WT:1.0|QUANTITY:1.0|NOTE:|CUSTOMIZATION:[BASEITEM:Heavy Plate|$data]',
+          'EQUIPSET:Default Set|ID:0.1|USETEMPMODS:Y',
+          'EQUIPSET:Body|ID:0.1.02|VALUE:Heavy Plate|QUANTITY:1.0|USETEMPMODS:Y',
+          'CALCEQUIPSET:0.1',
+        ].join('\n'), dataset: ds)
+          ..restoreFromDataset(ds)
+          ..rebuildBonuses(ds);
+    final first = read(r'DATA:EQMOD=DP&pipe;-1.RES_FIRE&pipe;5');
+    final gear = (first.toJson()['gear'] as List).cast<Map>().firstWhere((g) => g['key'] == 'Heavy Plate');
+    expect(gear['eqmods'], ['DP', 'RES_FIRE']);
+    expect(gear['eqmodArgs'], {'DP': '-1', 'RES_FIRE': '5'});
+    expect(first.getVariable('ArmorDPValue'), -1, reason: "the saved -1, not the data item's -3");
+    final later = read(r'DATA:NAME=Heavy Plate$EQMOD=DP&pipe;-2');
+    expect(later.getVariable('ArmorDPValue'), -2, reason: r'after NAME, with $, as before');
   });
 }
