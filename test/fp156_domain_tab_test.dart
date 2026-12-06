@@ -96,6 +96,11 @@ void main() {
     c.setRace(ds.findRace('Dwarf')!); // Java refreshRaceRelatedFields: rebuilt
     expect(avail(c), ['Good', 'Sun']);
 
+    // Kept in its place, not moved to the end.
+    final m = pc(deity: 'Pelor', domains: ['Strength', 'War']);
+    m.removeChosenDomain('Strength');
+    expect(avail(m), ['Good', 'Sun', 'Strength', 'War']);
+
     final d = pc(deity: 'Pelor', domains: ['Strength']);
     d.removeChosenDomain('Strength');
     expect(avail(d), contains('Strength'));
