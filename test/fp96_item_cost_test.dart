@@ -50,6 +50,7 @@ Plain Plus\tKEY:PLAINPLUS\tTYPE:Weapon\tPLUS:2
 Longsword\tTYPE:Weapon.Melee.Martial.Standard.Slashing.Sword\tCOST:15\tWT:4\tEQMOD:STEEL\tWIELD:OneHanded\tSIZE:M
 Dagger\tTYPE:Weapon.Melee.Simple.Standard.Piercing\tCOST:2\tWT:1\tEQMOD:STEEL\tWIELD:Light\tSIZE:M
 Longsword +1\tTYPE:Magic.Weapon.Melee.Martial.Slashing.Sword\tCOST:15\tWT:4\tEQMOD:PLUS1W.STEEL\tWIELD:OneHanded
+Longsword +1 lc\tTYPE:Magic.Weapon.Melee.Martial.Slashing.Sword\tCOST:15\tWT:4\tEQMOD:plus1w.steel\tWIELD:OneHanded
 +1 Flaming Longsword\tTYPE:Magic.Weapon.Melee.Martial.Slashing.Sword\tCOST:15\tWT:4\tEQMOD:FLM_M.PLUS1W.STEEL\tWIELD:OneHanded
 Rod of Lordly Might Flaming Longsword\tTYPE:Magic.Enhancement.Weapon.Melee.Martial.Specific.Slashing.Sword\tCOST:15\tWT:4\tEQMOD:FLM_M.MAGIC_COST|-8315.PLUS1W.STEEL\tWIELD:OneHanded\tMODS:NO
 Masterwork Cold Iron Longsword\tTYPE:Weapon.Melee.Martial.Specific.Slashing.Sword\tCOST:15\tWT:4\tEQMOD:C_IRON.MWORKW\tWIELD:OneHanded
@@ -123,6 +124,7 @@ void main() {
   test('weapons: masterwork, +1 (2000 x plus squared), a flaming +1 counts as +2, as the RSRD prices them', () {
     expect(cost('Longsword'), 15);
     expect(cost('Longsword +1'), 2315, reason: '15 + 2000 + 300 masterwork');
+    expect(cost('Longsword +1 lc'), 2315, reason: 'a modifier key in lower case (Java ignores the case)');
     expect(cost('+1 Flaming Longsword'), 8315, reason: '15 + 2000 x 2 x 2 + 300');
     expect(cost('Masterwork Cold Iron Longsword'), 330, reason: '15 + cold iron 15 + 300: Java 330');
     expect(cost('Cold Iron Longsword +1'), 4330, reason: '15 + 15 + 2300 + 2000 for magic cold iron');
