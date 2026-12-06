@@ -7,6 +7,7 @@ import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/race.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 
 /// Tab for browsing and selecting a character's race.
@@ -20,12 +21,12 @@ class RaceInfoTab extends StatefulWidget {
 class RaceInfoTabState extends State<RaceInfoTab> {
   dynamic _character;
   Race? _selected;
-  bool _playerOnly = true;
+  // FP-153: Java RaceInfoTab's filter buttons, "No Racial HD" and
+  // "Qualified" (off at the start). Before, a "PC Races" filter with a
+  // fixed list of race types in the widget.
+  bool _noRacialHd = false;
+  bool _qualifiedOnly = false;
   final TextEditingController _search = TextEditingController();
-
-  static const _pcRaceTypes = {
-    'Humanoid', 'Fey', 'Monstrous Humanoid', 'Giant',
-  };
 
   void setCharacter(dynamic character) => setState(() => _character = character);
 
@@ -40,13 +41,15 @@ class RaceInfoTabState extends State<RaceInfoTab> {
     return ValueListenableBuilder<DataSet?>(
       valueListenable: loadedDataSet,
       builder: (context, dataset, _) {
-        final races = dataset?.races ?? const [];
         return ValueListenableBuilder(
           valueListenable: currentCharacter,
           builder: (context, character, _) {
+            // FP-153: the races and their qualification come from the facade
+            // (Java DataSet.initLists and isQualifiedFor).
+            final c = character is CharacterFacadeImpl ? character : null;
             return Row(
               children: [
-                Expanded(child: _buildList(races)),
+                Expanded(child: _buildList(c)),
                 const VerticalDivider(width: 1),
                 Expanded(child: _buildDetail(character, dataset)),
               ],
@@ -71,22 +74,12 @@ class RaceInfoTabState extends State<RaceInfoTab> {
     return 'Other';
   }
 
-  bool _isPlayerRace(Race race) {
-    try {
-      final tl = race.getSafeListFor(ListKey.getConstant<String>('TYPE'));
-      final raceType = tl.cast<String>()
-          .firstWhere((t) => t.startsWith('RACETYPE:'), orElse: () => '');
-      if (raceType.isNotEmpty) {
-        final typeName = raceType.substring(9);
-        return _pcRaceTypes.contains(typeName);
-      }
-    } catch (_) {}
-    return false;
-  }
-
-  Widget _buildList(List<Race> races) {
+  Widget _buildList(CharacterFacadeImpl? c) {
+    final races = c?.availableRaces() ?? const <Race>[];
     final query = _search.text.trim().toLowerCase();
-    var filtered = _playerOnly ? races.where(_isPlayerRace).toList() : races;
+    var filtered = races;
+    if (c != null && _noRacialHd) filtered = filtered.where((r) => c.raceMonsterLevels(r) == 0).toList();
+    if (c != null && _qualifiedOnly) filtered = filtered.where(c.isQualifiedForRace).toList();
     if (query.isNotEmpty) {
       filtered = filtered.where((r) => r.getDisplayName().toLowerCase().contains(query)).toList();
     }
@@ -121,11 +114,19 @@ class RaceInfoTabState extends State<RaceInfoTab> {
             ),
             const SizedBox(width: 6),
             FilterChip(
-              label: const Text('PC Races', style: TextStyle(fontSize: 11)),
-              selected: _playerOnly,
-              onSelected: (v) => setState(() => _playerOnly = v),
+              label: const Text('No Racial HD', style: TextStyle(fontSize: 11)),
+              selected: _noRacialHd,
+              onSelected: (v) => setState(() => _noRacialHd = v),
               visualDensity: VisualDensity.compact,
-              tooltip: 'Show only player-character races',
+              tooltip: 'Show only races with no monster class levels',
+            ),
+            const SizedBox(width: 4),
+            FilterChip(
+              label: const Text('Qualified', style: TextStyle(fontSize: 11)),
+              selected: _qualifiedOnly,
+              onSelected: (v) => setState(() => _qualifiedOnly = v),
+              visualDensity: VisualDensity.compact,
+              tooltip: 'Show only races the character qualifies for',
             ),
           ]),
         ),
@@ -160,8 +161,11 @@ class RaceInfoTabState extends State<RaceInfoTab> {
                         selected: _selected == race,
                         selectedTileColor: Theme.of(context)
                             .colorScheme.primaryContainer.withAlpha(80),
+                        // FP-153: not qualified in red, as Java's QualifiedTreeCellRenderer.
                         title: Text(race.getDisplayName(),
-                            style: const TextStyle(fontSize: 12)),
+                            style: TextStyle(
+                                fontSize: 12,
+                                color: c == null || c.isQualifiedForRace(race) ? null : Colors.red)),
                         onTap: () => setState(() => _selected = race),
                       )).toList(),
                     );

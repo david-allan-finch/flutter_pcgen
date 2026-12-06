@@ -6,6 +6,8 @@ import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/core/sub_class.dart';
 
 /// Tab for browsing available classes and managing character class levels.
 class ClassInfoTab extends StatefulWidget {
@@ -17,7 +19,9 @@ class ClassInfoTab extends StatefulWidget {
 
 class ClassInfoTabState extends State<ClassInfoTab> {
   PCClass? _selected;
-  bool _playerOnly = true;
+  // FP-153: Java ClassInfoTab's "Qualified" filter button (off at the
+  // start). Before, a "PC Classes" filter on a Monster type in the widget.
+  bool _qualifiedOnly = false;
   final TextEditingController _search = TextEditingController();
 
   @override
@@ -31,16 +35,18 @@ class ClassInfoTabState extends State<ClassInfoTab> {
     return ValueListenableBuilder<DataSet?>(
       valueListenable: loadedDataSet,
       builder: (context, dataset, _) {
-        final classes = dataset?.classes ?? const [];
         return ValueListenableBuilder(
           valueListenable: currentCharacter,
           builder: (context, character, _) {
+            // FP-153: the classes and their qualification come from the facade
+            // (Java DataSet.initLists and isQualifiedFor).
+            final c = character is CharacterFacadeImpl ? character : null;
             return Row(
               children: [
                 // Left: class browser
                 SizedBox(
                   width: 220,
-                  child: _buildList(classes),
+                  child: _buildList(c),
                 ),
                 const VerticalDivider(width: 1),
                 // Right: detail + level management
@@ -69,17 +75,11 @@ class ClassInfoTabState extends State<ClassInfoTab> {
     return 'Other';
   }
 
-  bool _isMonsterClass(PCClass cls) {
-    try {
-      final tl = cls.getSafeListFor(ListKey.getConstant<String>('TYPE'));
-      return tl.cast<String>().any((t) => t == 'Monster' || t.startsWith('Monster.'));
-    } catch (_) {}
-    return false;
-  }
-
-  Widget _buildList(List<PCClass> classes) {
+  Widget _buildList(CharacterFacadeImpl? c) {
+    final classes = c?.availableClasses() ?? const <PCClass>[];
     final query = _search.text.trim().toLowerCase();
-    var filtered = _playerOnly ? classes.where((c) => !_isMonsterClass(c)).toList() : classes;
+    var filtered = classes;
+    if (c != null && _qualifiedOnly) filtered = filtered.where(c.isQualifiedForClass).toList();
     if (query.isNotEmpty) {
       filtered = filtered.where((c) => c.getDisplayName().toLowerCase().contains(query)).toList();
     }
@@ -114,11 +114,11 @@ class ClassInfoTabState extends State<ClassInfoTab> {
             ),
             const SizedBox(width: 6),
             FilterChip(
-              label: const Text('PC Classes', style: TextStyle(fontSize: 11)),
-              selected: _playerOnly,
-              onSelected: (v) => setState(() => _playerOnly = v),
+              label: const Text('Qualified', style: TextStyle(fontSize: 11)),
+              selected: _qualifiedOnly,
+              onSelected: (v) => setState(() => _qualifiedOnly = v),
               visualDensity: VisualDensity.compact,
-              tooltip: 'Hide monster classes',
+              tooltip: 'Show only classes the character qualifies for',
             ),
           ]),
         ),
@@ -153,8 +153,11 @@ class ClassInfoTabState extends State<ClassInfoTab> {
                         selected: _selected == cls,
                         selectedTileColor: Theme.of(context)
                             .colorScheme.primaryContainer.withAlpha(80),
+                        // FP-153: not qualified in red, as Java's QualifiedTreeCellRenderer.
                         title: Text(cls.getDisplayName(),
-                            style: const TextStyle(fontSize: 12)),
+                            style: TextStyle(
+                                fontSize: 12,
+                                color: c == null || c.isQualifiedForClass(cls) ? null : Colors.red)),
                         onTap: () => setState(() => _selected = cls),
                       )).toList(),
                     );
@@ -462,11 +465,29 @@ class ClassInfoTabState extends State<ClassInfoTab> {
 
   // ---- Actions --------------------------------------------------------------
 
+  /// The level button's action, for widget tests.
+  @visibleForTesting
+  void addLevelForTest(dynamic character, PCClass cls) => _addLevel(character, cls);
+
   void _addLevel(dynamic character, PCClass cls) {
     try {
-      (character as dynamic).addCharacterLevels([cls]);
+      // FP-153: the facade checks the level as Java's validateAddLevel
+      // (qualified, MAXLEVEL) and gives Java's message.
+      String? refused;
+      if (character is CharacterFacadeImpl) {
+        refused = character.addClassLevel(cls);
+      } else {
+        (character as dynamic).addCharacterLevels([cls]);
+      }
+      if (refused != null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(refused)));
+        }
+        return;
+      }
       currentCharacter.notifyListeners();
       setState(() {});
+      if (character is CharacterFacadeImpl) _checkForSubClass(character, cls);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -474,6 +495,67 @@ class ClassInfoTabState extends State<ClassInfoTab> {
         );
       }
     }
+  }
+
+  /// FP-153 point 6: Java PCClass.setLevel runs
+  /// SubClassApplication.checkForSubClass when level 1 is taken: one choice
+  /// is taken as it is, several are asked (again while none is chosen and
+  /// the class itself is not allowed), then a subclass with a COST asks for
+  /// that many prohibited schools. The lists and checks are the facade's.
+  Future<void> _checkForSubClass(CharacterFacadeImpl c, PCClass cls) async {
+    final levels = [for (final l in (c.toJson()['classLevels'] as List?) ?? const []) if (l is Map && l['classKey'] == cls.getKeyName()) l];
+    if (levels.length != 1) return;
+    final choices = c.subClassChoices(cls);
+    if (choices.isEmpty) return;
+    PCClass? pick = choices.length == 1 ? choices.single : null;
+    while (pick == null && mounted) {
+      pick = await showDialog<PCClass>(
+        context: context,
+        barrierDismissible: c.baseClassAllowed(cls),
+        builder: (d) => SimpleDialog(
+          title: const Text('School of Specialization'),
+          children: [
+            for (final o in choices)
+              SimpleDialogOption(onPressed: () => Navigator.pop(d, o), child: Text(o.getDisplayName())),
+          ],
+        ),
+      );
+      if (pick == null && c.baseClassAllowed(cls)) return;
+    }
+    if (pick == null) return;
+    c.chooseSubClass(cls, pick);
+    final n = c.prohibitCount(cls);
+    final options = c.prohibitChoices(cls);
+    while (n > 0 && options.length >= n && mounted) {
+      final picked = <SubClass>[];
+      if (!mounted) return;
+      final ok = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (d) => StatefulBuilder(
+          builder: (d, setD) => AlertDialog(
+            title: Text('Prohibited School(s): choose $n'),
+            content: SizedBox(
+              width: 320,
+              child: ListView(shrinkWrap: true, children: [
+                for (final o in options)
+                  CheckboxListTile(
+                    dense: true,
+                    title: Text(o.getDisplayName()),
+                    value: picked.contains(o),
+                    onChanged: (v) => setD(() => v == true ? picked.add(o) : picked.remove(o)),
+                  ),
+              ]),
+            ),
+            actions: [
+              TextButton(onPressed: picked.length == n ? () => Navigator.pop(d, true) : null, child: const Text('OK')),
+            ],
+          ),
+        ),
+      );
+      if (ok == true && c.setProhibitedSchools(cls, picked) == null) break;
+    }
+    if (mounted) setState(() {});
   }
 
   void _removeLastLevel(dynamic character, PCClass cls) {

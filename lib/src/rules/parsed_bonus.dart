@@ -670,17 +670,28 @@ class ParsedPrereq {
     return op(ctx.ageSetIndex, want);
   }
 
+  /// FP-153 app check A3: Java's class token PRERACETYPE:x (PreracetypeToken:
+  /// one key, operand 1) and PreRaceTypeTester: the key matches the race
+  /// type (RACETYPE, any case) or is one of the critter types (the race's
+  /// joined TYPE, "Humanoid" with no race, each template's; exact). Before,
+  /// a value with no count ("PRERACETYPE:Aberration", every monster class)
+  /// passed, so 28 monster classes counted as qualified.
   bool _evalPreRaceType(PrereqContext ctx) {
     final parts = raw.split(',');
-    if (parts.length < 2) return true;
-    final needed = int.tryParse(parts[0].trim()) ?? 1;
-    final raceTypes = ctx.objectTypes
-        .where((t) => t.startsWith('RACETYPE:'))
-        .map((t) => t.substring(9).toLowerCase())
-        .toList();
+    final counted = parts.length > 1 && int.tryParse(parts[0].trim()) != null;
+    final needed = counted ? int.parse(parts[0].trim()) : 1;
+    final keys = counted ? parts.sublist(1) : [raw];
+    final raceTypes = [
+      for (final t in ctx.objectTypes)
+        if (t.toUpperCase().startsWith('RACETYPE:')) t.substring(9).trim().toLowerCase()
+    ];
+    final critterTypes = [
+      for (final t in ctx.objectTypes)
+        if (!t.toUpperCase().startsWith('RACETYPE:')) t
+    ];
     int met = 0;
-    for (int i = 1; i < parts.length; i++) {
-      if (raceTypes.contains(parts[i].trim().toLowerCase())) met++;
+    for (final k in keys.map((k) => k.trim())) {
+      if (raceTypes.contains(k.toLowerCase()) || critterTypes.contains(k)) met++;
     }
     return met >= needed;
   }
