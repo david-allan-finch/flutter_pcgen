@@ -2751,7 +2751,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     var method = gm.getRollMethod();
     if (method == GameMode.statMethodRolled && gm.getCurrentRollingMethod() == null) return;
     if (method == GameMode.statMethodUser) method = GameMode.statMethodAllTheSame;
-    if (gm.isPurchaseStatMode()) method = GameMode.statMethodPurchase;
+    // (Java's purchase-mode switch is here already: choosing a purchase method sets it.)
     final stats = _statList();
     final rolls = [
       for (var i = 0; i < stats.length; i++)
@@ -2802,8 +2802,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   int purchaseCostFor(int score) {
     final gm = _statGameMode();
     if (gm == null) return 0;
-    final lo = gm.getPurchaseScoreMin(), hi = gm.getPurchaseScoreMax();
-    if (score > hi) score = hi;
+    // Above the table: GameMode.getAbilityScoreCost gives the highest cost.
+    final lo = gm.getPurchaseScoreMin();
     return score >= lo ? gm.getAbilityScoreCost(score - lo) : 0;
   }
 

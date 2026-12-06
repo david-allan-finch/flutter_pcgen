@@ -174,6 +174,9 @@ void main() {
       expect(RollingMethods.roll('roll(3,6)'), inInclusiveRange(3, 18));
     }
     expect(RollingMethods.roll('roll(2,1)'), 2);
+    for (var i = 0; i < 20; i++) {
+      expect(RollingMethods.roll('roll(3,2,reroll(1))'), 6, reason: 'reroll(1): each d2 is 2');
+    }
     expect(RollingMethods.roll('roll(5,1,top(3))'), 3);
   });
 }
