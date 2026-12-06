@@ -4,6 +4,7 @@
 // half of each case is N/A here (the port does not write LST); each case
 // checks the runtime result of the same lines. See token_it_support.dart.
 // ignore_for_file: unused_import, unused_element
+import 'package:flutter_pcgen/src/core/qualified_domain.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
@@ -27,9 +28,8 @@ List<String> _split(String t) {
 void main() {
   tearDownIt();
   // Java: each domain (with its PREs) added to the level's ListKey.DOMAIN; .CLEAR removes the list.
-  // The port keeps level DOMAIN texts in the class's DOMAIN_GRANTS, without the level.
-  const skips = <String, String>{
-  };
-  listFamily(ItKind.classLevel(1), 'DOMAIN', (o) => [for (final t in _list(o, 'DOMAIN_GRANTS')) ..._split(t)],
+  // FP-146: the port keeps level entries in the class's list, with their level.
+  const skips = <String, String>{}; // FP-146: all pass
+  listFamily(ItKind.classLevel(1), 'DOMAIN', (o) => [for (final d in (o as dynamic).getSafeListFor(classDomainsKey) as List) if ((d as QualifiedDomain).level == 1) d.text], // FP-146
       typeLegal: false, allLegal: false, clearLegal: true, clearDotLegal: false, prereqLegal: true, skips: skips);
 }

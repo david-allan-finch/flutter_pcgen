@@ -5,6 +5,8 @@ import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/deity.dart';
 import 'package:flutter_pcgen/src/core/domain.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
+import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 
 class DomainInfoTab extends StatefulWidget {
   const DomainInfoTab({super.key});
@@ -46,9 +48,20 @@ class DomainInfoTabState extends State<DomainInfoTab> {
   Widget _buildContent(dynamic character, List<Deity> deities, List<Domain> domains) {
     final selectedDomainKeys = character != null ? _getDomainKeys(character) : const <String>[];
     final query = _search.text.trim().toLowerCase();
+    // FP-146: Java's list (CharacterFacadeImpl.buildAvailableDomainsList):
+    // the deity's domains, the classes' DOMAIN and ADDDOMAINS, and the
+    // character's own; not every domain in the data. The facade decides.
+    final available = character is CharacterFacadeImpl
+        ? character.availableDomains()
+        : const <({Domain domain, List<ParsedPrereq> prereqs})>[];
+    final qualified = <Domain, bool>{
+      for (final e in available) e.domain: (character as CharacterFacadeImpl).isDomainQualified(e),
+    };
+    final listed = [for (final e in available) e.domain];
     final filtered = query.isEmpty
-        ? domains
-        : domains.where((d) => d.getDisplayName().toLowerCase().contains(query)).toList();
+        ? listed
+        : listed.where((d) => d.getDisplayName().toLowerCase().contains(query)).toList();
+    final remaining = character is CharacterFacadeImpl ? character.remainingDomains() : 0;
 
     // Current deity key
     String deityKey = '';
@@ -78,15 +91,29 @@ class DomainInfoTabState extends State<DomainInfoTab> {
                         : const Text('— Select Deity —'),
                     items: [
                       const DropdownMenuItem(value: '', child: Text('(None)')),
+                      // FP-153 point 5: red when Java's LegalDeityFacet
+                      // would not allow it.
                       ...deities.map((d) => DropdownMenuItem(
                             value: d.getKeyName(),
-                            child: Text(d.getDisplayName()),
+                            child: Text(d.getDisplayName(),
+                                style: character is CharacterFacadeImpl && !character.canSelectDeity(d)
+                                    ? const TextStyle(color: Colors.red)
+                                    : null),
                           )),
                     ],
                     onChanged: character == null
                         ? null
                         : (v) {
-                            try { (character as dynamic).setDeityKey(v ?? ''); } catch (_) {}
+                            final d = deities.where((x) => x.getKeyName() == v).firstOrNull;
+                            if (character is CharacterFacadeImpl && d != null) {
+                              // Java setDeity: only a deity canSelectDeity allows.
+                              if (!character.selectDeity(d)) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text('${d.getDisplayName()} cannot be selected')));
+                              }
+                            } else {
+                              try { (character as dynamic).setDeityKey(v ?? ''); } catch (_) {}
+                            }
                             currentCharacter.notifyListeners();
                             setState(() {});
                           },
@@ -120,12 +147,12 @@ class DomainInfoTabState extends State<DomainInfoTab> {
                   children: [
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      child: Text('Available Domains (${filtered.length})',
+                      child: Text('Available Domains (${filtered.length}) · Remaining: $remaining',
                           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                     ),
                     Expanded(
                       child: filtered.isEmpty
-                          ? const Center(child: Text('No domains loaded.'))
+                          ? const Center(child: Text('No domains available (deity, class).'))
                           : ListView.builder(
                               itemCount: filtered.length,
                               itemBuilder: (context, i) {
@@ -134,7 +161,10 @@ class DomainInfoTabState extends State<DomainInfoTab> {
                                 return ListTile(
                                   dense: true,
                                   title: Text(domain.getDisplayName(),
-                                      style: const TextStyle(fontSize: 12)),
+                                      style: TextStyle(
+                                          fontSize: 12,
+                                          // Java: an unqualified domain is shown, and refused on add.
+                                          color: qualified[domain] == false ? Colors.red : null)),
                                   tileColor: isSelected ? Colors.green.withOpacity(0.07) : null,
                                   trailing: isSelected
                                       ? const Icon(Icons.check_circle, color: Colors.green, size: 16)
@@ -245,9 +275,17 @@ class DomainInfoTabState extends State<DomainInfoTab> {
     catch (_) { return []; }
   }
 
+  /// FP-146: Java CharacterFacadeImpl.addDomain: refused (with Java's
+  /// message) when not qualified or no slot is left.
   void _addDomain(dynamic character, String key) {
-    try { (character as dynamic).addDomainKey(key); currentCharacter.notifyListeners(); setState(() {}); }
-    catch (_) {}
+    if (character is! CharacterFacadeImpl) return;
+    final err = character.chooseDomain(key);
+    if (err != null) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(err)));
+      return;
+    }
+    currentCharacter.notifyListeners();
+    setState(() {});
   }
 
   void _removeDomain(dynamic character, String key) {

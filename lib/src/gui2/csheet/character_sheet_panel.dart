@@ -242,7 +242,7 @@ class _CharacterSheetView extends StatelessWidget {
                   final base = (baseScores[s] as num?)?.toInt() ?? 10;
                   final total = _effectiveTotal(s);
                   final bonus = total - base;
-                  final mod = ((total - 10) / 2).floor();
+                  final mod = statModFor(character, s, total); // FP-151 review N3
                   return TableRow(children: [
                     Padding(padding: const EdgeInsets.symmetric(vertical: 2),
                         child: Text(s, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
@@ -301,18 +301,11 @@ class _CharacterSheetView extends StatelessWidget {
     final ref    = _tryGet(() => (character as dynamic).getRefSave())     as int? ?? 0;
     final will   = _tryGet(() => (character as dynamic).getWillSave())    as int? ?? 0;
 
-    // Movement speeds from race
-    final raceSpeeds = Map<String, dynamic>.from(data['raceSpeeds'] as Map? ?? {});
-    // Add BONUS:MOVEADD bonuses to base speeds
-    final moveBonuses = _tryGet(() => (character as dynamic).getMovementBonuses())
-        as Map<String, int>? ?? {};
-    for (final entry in moveBonuses.entries) {
-      final cur = (raceSpeeds[entry.key] as num?)?.toInt() ?? 0;
-      if (cur > 0 || entry.value != 0) raceSpeeds[entry.key] = cur + entry.value;
-    }
-    final speedStr = raceSpeeds.isEmpty ? '' : raceSpeeds.entries
-        .map((e) => '${e.key} ${e.value} ft.')
-        .join(', ');
+    // FP-153 (from FP-157): the facade's movement, as Java's
+    // MovementResultFacet (MOVE, MOVECLONE, MOVEADD, MOVEMULT, POSTMOVEADD,
+    // armour and load). Before, the race's speeds plus MOVEADD, worked out
+    // here.
+    final speedStr = _tryGet(() => (character as dynamic).getMovementSummary()) as String? ?? '';
 
     // DR / SR from accumulator
     final drList = _tryGet(() => (character as dynamic).getDRList()) as List<String>? ?? const [];
@@ -455,7 +448,7 @@ class _CharacterSheetView extends StatelessWidget {
       } catch (_) {}
 
       final statTotal  = (statScores[statAbb] as num?)?.toInt() ?? 10;
-      final statMod    = ((statTotal - 10) / 2).floor();
+      final statMod    = statModFor(character, statAbb, statTotal); // FP-151 review N3
       final isClass    = classSkills.contains(key) || classSkills.contains(name);
       final csBonus    = (isClass && rank > 0) ? 3 : 0;
       int miscBonus    = 0;

@@ -20,14 +20,18 @@
 import 'package:flutter_pcgen/src/io/entity_encoder.dart';
 import 'package:flutter_pcgen/src/core/description.dart';
 import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
+import 'package:flutter_pcgen/src/core/qualified_domain.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_pcgen/src/core/size_adjustment.dart';
 import 'package:flutter_pcgen/src/core/special_ability.dart';
 import 'package:flutter_pcgen/src/core/spell_prohibitor.dart';
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
+import 'package:flutter_pcgen/src/core/pc_stat.dart'; // FP-153
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
+import 'package:flutter_pcgen/src/core/sub_class.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/map_key.dart';
 import 'package:flutter_pcgen/src/core/pc_template.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/formula_key.dart';
@@ -50,6 +54,36 @@ import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 import 'package:flutter_pcgen/src/rules/parsed_choose.dart';
 
 // Generic loader for CDOMObjects — creates an instance via [factory] then applies LST tokens.
+/// FP-147: Java's EqmodToken / AlteqmodToken.parseTokenWithSeparator. The
+/// value is split into modifiers at '.', and a modifier into its key and
+/// arguments at '|'. NONE is skipped; _WEIGHTADD|w puts the item's weight
+/// change (WEIGHT_MOD) and _DAMAGE|d its damage override (DAMAGE_OVERRIDE).
+/// Any other modifier is added: its key to EQMOD_KEYS and the modifier
+/// with its arguments ("key" or "key|arg|arg", each argument as written,
+/// "=" read as "|" when applied) to EQMOD_INFO; ALT_ for the secondary head.
+void _addEqMods(dynamic obj, String value, {required bool alt}) {
+  final pre = alt ? 'ALT_' : '';
+  for (final modInfo in value.split('.')) {
+    if (modInfo.isEmpty || modInfo.toUpperCase() == 'NONE') continue;
+    final parts = modInfo.split('|').where((t) => t.isNotEmpty).toList();
+    if (parts.isEmpty) continue;
+    final key = parts.first;
+    try {
+      if (key == '_WEIGHTADD') {
+        final w = parts.length > 1 ? double.tryParse(parts[1].replaceAll(',', '.')) : null;
+        if (w != null) obj.putObject(CDOMObjectKey.getConstant<double>('WEIGHT_MOD'), w);
+        continue;
+      }
+      if (key == '_DAMAGE') {
+        if (parts.length > 1) obj.putObject(CDOMObjectKey.getConstant<String>('DAMAGE_OVERRIDE'), parts[1]);
+        continue;
+      }
+      obj.addToListFor(ListKey.getConstant<String>('${pre}EQMOD_KEYS'), key);
+      obj.addToListFor(ListKey.getConstant<String>('${pre}EQMOD_INFO'), parts.join('|'));
+    } catch (_) {}
+  }
+}
+
 class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
   final T Function() factory;
   final List<Function(LoadContext, T, String, SourceEntry)> _tokenHandlers = [];
@@ -212,9 +246,12 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           }
           return;
         case 'STATMOD':
-          // Stat modifier formula (e.g. floor(SCORE/2)-5). The Dart port
-          // hardcodes the standard d20 formula in _statModByAbb() so this
-          // token is intentionally skipped — not a stub.
+          // Stat modifier formula (e.g. floor(SCORE/2)-5), Java's
+          // FormulaKey.STAT_MOD. FP-151 G12: kept, so a game mode with
+          // another formula (Killshot's SCORE) gets its own modifier.
+          try {
+            obj.putObject(CDOMObjectKey.getConstant<String>('STATMOD'), value);
+          } catch (_) {}
           return;
         case 'DEFINE':
           // DEFINE:VarName|formula (Java DefineLst), kept as "name|formula":
@@ -250,6 +287,13 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           return;
         case 'COST':
           try { obj.putString(StringKey.cost, value); } catch (_) {}
+          // FP-153: Java's subclass CostToken: IntegerKey.COST, the number
+          // of prohibited schools (SubClassApplication). Before, a string
+          // SubClass.getProhibitCost / COST never read.
+          if (obj is SubClass) {
+            final n = int.tryParse(value.trim());
+            if (n != null) obj.putInt(IntegerKey.cost, n);
+          }
           return;
         case 'WT':
           try {
@@ -287,15 +331,10 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           } catch (_) {}
           return;
         case 'EQMOD':
-          // EQMOD:STEEL|LEATHER — modifier keys; store raw for future processing
-          try {
-            for (final mod in value.split('|')) {
-              final m = mod.trim();
-              if (m.isNotEmpty) {
-                obj.addToListFor(ListKey.getConstant<String>('EQMOD_KEYS'), m);
-              }
-            }
-          } catch (_) {}
+          // FP-147: as Java's EqmodToken, '.' between modifiers, '|'
+          // before a modifier's arguments (EQMOD:MWORKW.PLUS1W,
+          // EQMOD:BNS_ENHC_AB|CHA=+2).
+          _addEqMods(obj, value, alt: false);
           return;
         case 'PROFICIENCY':
           // PROFICIENCY:WEAPON|SwordLong — store weapon proficiency name
@@ -437,8 +476,28 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           }
           return;
         case 'BONUSSPELLLEVEL':
-        case 'BASESTATSCORE':
         case 'STATRANGE':
+          // FP-153: Java's stat StatrangeToken: STATRANGE:min|max, the stat's
+          // MIN_VALUE and MAX_VALUE (0 and 1000 without it), for setting a
+          // base score and rolling. Before, dropped.
+          if (obj is PCStat) {
+            final parts = value.split('|');
+            final lo = parts.length == 2 ? int.tryParse(parts[0].trim()) : null;
+            final hi = parts.length == 2 ? int.tryParse(parts[1].trim()) : null;
+            if (lo != null && hi != null) {
+              obj.putInt(IntegerKey.minValue, lo);
+              obj.putInt(IntegerKey.maxValue, hi);
+            }
+          }
+          return;
+        case 'ROLLED':
+          // FP-153: Java's stat RolledToken (YES / NO): a stat not rolled is
+          // left out of rolling and of the purchase pool.
+          if (obj is PCStat) {
+            obj.putObject(CDOMObjectKey.getConstant<bool>('ROLLED'), !value.trim().toUpperCase().startsWith('N'));
+          }
+          return;
+        case 'BASESTATSCORE':
         case 'MAXLEVEL':
         case 'MAXHD':
           return;
@@ -802,10 +861,14 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           }
           return;
         case 'QUALITY':
-          // QUALITY:Name|value, as Java's MapKey.QUALITY (its own list here).
+          // FP-147: as Java's QualityToken, QUALITY:name|value puts name to
+          // value in MapKey QUALITY (a repeated name replaces its value).
           // FP-121: it wrote StringKey.nameText, where WIELD is kept, so a
           // Starfinder weapon's QUALITY:Bulk|2 replaced WIELD:TwoHanded.
-          try { obj.addToListFor(ListKey.getConstant<String>('QUALITY'), value.trim()); } catch (_) {}
+          final q = value.indexOf('|');
+          if (q > 0 && q == value.lastIndexOf('|') && q < value.length - 1) {
+            obj.addToMapFor(MapKey.named<String, String>('QUALITY'), value.substring(0, q), value.substring(q + 1));
+          }
           return;
         case 'CHARGES':
           // CHARGES:min|max — item charge limits (e.g. a wand)
@@ -957,7 +1020,18 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           try { obj.putObject(CDOMObjectKey.getConstant<int>('START_SKILL_PTS'), int.tryParse(value.trim()) ?? 2); } catch (_) {}
           return;
         case 'LEVELSPERFEAT':
-          try { obj.putObject(CDOMObjectKey.getConstant<int>('LEVELS_PER_FEAT'), int.tryParse(value.trim()) ?? 3); } catch (_) {}
+          // Java LevelsperfeatToken: LEVELSPERFEAT:<n>[|LEVELTYPE=<type>]
+          // (FP-153: before, the |LEVELTYPE= form was read as 3).
+          {
+            final parts = value.trim().split('|');
+            final n = int.tryParse(parts.first.trim());
+            if (n != null) {
+              obj.putObject(CDOMObjectKey.getConstant<int>('LEVELS_PER_FEAT'), n);
+              if (parts.length > 1 && parts[1].startsWith('LEVELTYPE=')) {
+                obj.putString(StringKey.levelType, parts[1].substring(10));
+              }
+            }
+          }
           return;
         case 'LEVELADJUSTMENT':
           try { obj.putObject(CDOMObjectKey.getConstant<int>('LEVEL_ADJUSTMENT'), int.tryParse(value.trim()) ?? 0); } catch (_) {}
@@ -1103,15 +1177,16 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           if (edr != null && edr >= 1) obj.putInt(IntegerKey.edr, edr);
           return;
         case 'DEITY':
-          // FP-143 part 3: Java pcclass DeityToken: each token empties
-          // ListKey.DEITY, then adds its deities (separated by '|'), so the
-          // last token wins. A value with an empty part is refused. Before,
-          // kept unread in EXTRA_TOKENS_MAP.
+          // FP-153: Java's class DeityToken: DEITY:x|y, the deities a member
+          // may follow (LegalDeityFacet). FP-143 part 3: as Java, each token
+          // empties ListKey.DEITY first, so the last token wins, and a value
+          // with an empty part is refused.
+          if (obj is! PCClass) return;
           if (value.isEmpty || value.startsWith('|') || value.endsWith('|') || value.contains('||')) return;
           final deityKey = ListKey.getConstant<String>('DEITY');
           obj.removeListFor(deityKey);
           for (final d in value.split('|')) {
-            obj.addToListFor(deityKey, d);
+            if (d.trim().isNotEmpty) obj.addToListFor(deityKey, d.trim());
           }
           return;
         case 'NAMEISPI':
@@ -1134,13 +1209,10 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
             if (err != null) LoadDropReport.drop('Spell DOMAINS', '${obj.getKeyName()}: $err');
             return;
           }
-          // DOMAINS:Air,Animal,Earth — domains granted by this deity
-          for (final d in value.split(',')) {
-            final dm = d.trim();
-            if (dm.isNotEmpty) {
-              try { obj.addToListFor(ListKey.getConstant<String>('DOMAIN_GRANTS'), dm); } catch (_) {}
-            }
-          }
+          // FP-146: a deity's domains as Java's deity DomainsToken (names,
+          // ALL, .CLEAR, .CLEAR.x, PREs), offered in the Domain tab. Before,
+          // each comma part (with any PRE text) went to a list nothing read.
+          applyDeityDomainsToken(obj, value);
           return;
 
         // ---- Alignment restrictions ----
@@ -1277,13 +1349,9 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           return;
 
         case 'ALTEQMOD':
-          // ALTEQMOD:STEEL|LEATHER — equipment mods for secondary head
-          for (final mod in value.split('|')) {
-            final m = mod.trim();
-            if (m.isNotEmpty) {
-              try { obj.addToListFor(ListKey.getConstant<String>('ALT_EQMOD_KEYS'), m); } catch (_) {}
-            }
-          }
+          // FP-147: the secondary head's modifiers, split as EQMOD
+          // (Java AlteqmodToken).
+          _addEqMods(obj, value, alt: true);
           return;
 
         case 'ALTTYPE':
@@ -1395,6 +1463,12 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           // PROHIBITCOST:N — XP cost to override a prohibited spell restriction
           try { obj.putObject(CDOMObjectKey.getConstant<int>('PROHIBIT_COST'),
               int.tryParse(value.trim()) ?? 0); } catch (_) {}
+          // FP-153: on a subclass, Java's IntegerKey.PROHIBIT_COST, which
+          // SubClass.getProhibitCost reads.
+          if (obj is SubClass) {
+            final n = int.tryParse(value.trim());
+            if (n != null) obj.putInt(IntegerKey.prohibitCost, n);
+          }
           return;
 
         // ---- Item creation feats ----
