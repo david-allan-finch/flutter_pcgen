@@ -5043,6 +5043,19 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     ];
   }
 
+  /// The abilities granted into [cat]'s pool (the last grant walk; the
+  /// ABILITY token's category), shown ones as [getShownGrantedByCategory].
+  List<Ability> grantedInPool(AbilityCategory cat) {
+    final prefix = '${cat.getKeyName().toLowerCase()}|';
+    return [
+      for (final a in getShownGrantedAbilities())
+        if (_grantedPoolRefs.contains('$prefix${a.getKeyName().toLowerCase()}') &&
+            !{'NO', 'EXPORT'}.contains(
+                (a.getSafeObject(CDOMObjectKey.getConstant<String>('VISIBLE')) ?? '').toString().toUpperCase()))
+          a,
+    ];
+  }
+
   /// Java AbilityChooserTab's add in a category: the ability is kept in its
   /// own category (the parent's, for Fighter Feat it is FEAT) with [pool]
   /// as the pool it was taken in, as a .pcg's ABILITY line has it.
