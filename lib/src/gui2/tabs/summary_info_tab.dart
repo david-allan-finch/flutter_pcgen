@@ -1,6 +1,7 @@
 // Copyright 2010 (C) Connor Petty <cpmeister@users.sourceforge.net>
 // LGPL 2.1 — Translation of pcgen.gui2.tabs.SummaryInfoTab
 
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'dart:math' show Random;
 
 import 'package:flutter/material.dart';
@@ -563,7 +564,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
       final data = (character as dynamic).toJson() as Map<String, dynamic>;
       final scores = data['statScores'] as Map? ?? {};
       final intScore = (scores['INT'] as num?)?.toInt() ?? 10;
-      intLangSlots = ((intScore - 10) / 2).floor().clamp(0, 20);
+      intLangSlots = statModFor(character, 'INT', intScore).clamp(0, 20); // FP-151 review N3
     } catch (_) {}
     // Rough estimate: auto-lang count = number of known languages minus INT extras
     final autoLangCount = _getAutoLangCount(character);
@@ -995,7 +996,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
     final canInc    = score < 18 && costUp <= remaining;
     final canDec    = score > 8;
     final effective = score + racial;
-    final mod       = ((effective - 10) / 2).floor();
+    final mod       = statModFor(character, statKey, effective); // FP-151 review N3
 
     void setScore(int newScore) {
       try {
@@ -1131,7 +1132,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
       try { racial     = (character as dynamic).getRacialBonus(statObj)    as int? ?? 0; } catch (_) {}
     }
     final effective = (assigned ?? 10) + racial;
-    final mod = ((effective - 10) / 2).floor();
+    final mod = statModFor(character, statKey, effective); // FP-151 review N3
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
