@@ -68,6 +68,8 @@ const _files = <String, String>{
       'Secret Strike\tCATEGORY:FEAT\tTYPE:Fighter\tVISIBLE:NO\n'
       'Flurry\tCATEGORY:FEAT\tTYPE:Monk\n'
       'Armor Training\tCATEGORY:Special Ability\tTYPE:FighterClassFeatures\n'
+      'Plate Gauntlet\tCATEGORY:Special Ability\tTYPE:Odd\tPREARMORTYPE:1,TYPE.Heavy\n'
+      'Rope Trick\tCATEGORY:Special Ability\tTYPE:Odd\tPREITEM:1,Rope\n'
       // As rsrd_abilities_feats.lst.
       'Armor Proficiency (Light)\tCATEGORY:FEAT\tTYPE:General\n'
       'Armor Proficiency (Medium)\tCATEGORY:FEAT\tTYPE:General'
@@ -183,6 +185,13 @@ void main() {
     expect(brute.isQualifiedForAbility(ab('Armor Proficiency (Medium)')), isFalse,
         reason: 'ARMORTYPE=Heavy does not provide TYPE.Light');
     expect(brute.isQualifiedForAbility(ab('Armor Proficiency (Heavy)')), isFalse);
+    // PREARMORTYPE (armour worn) and PREITEM are not proficiency PREs: they
+    // still pass, as before FP-158 (Java's worn-armour test is not ported).
+    // Judged as PREPROFWITHARMOR, Pathfinder's Heavy Armor Grants Gauntlet
+    // changed on three compat sheets.
+    Ability sa(String k) => ds.findAbility('Special Ability', k)!;
+    expect(c.isQualifiedForAbility(sa('Plate Gauntlet')), isTrue);
+    expect(c.isQualifiedForAbility(sa('Rope Trick')), isTrue);
   });
 
   testWidgets('the Feats tab greys a feat the character does not qualify for (every PRE, as Java)', (tester) async {
