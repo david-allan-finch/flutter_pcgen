@@ -18,6 +18,7 @@ import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
+import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -190,4 +191,34 @@ void main() {
     expect(pc('Fighter').isWeaponProficientByName(const ['Martial', 'Melee'], 'Longsword +1'), isTrue);
     expect(pc('Sorcerer').isWeaponProficientByName(const ['Martial', 'Melee'], 'Longsword'), isFalse);
   });
+
+  // FP-140 after FP-85: Java's PreWeaponProfTester looks the PRE's text up
+  // as a WeaponProf key, and FP-85 gives names. "Sword (Short)" has KEY
+  // Shortsword here (Pathfinder: "Bastard Sword" is KEY "Sword (Bastard)").
+  test('PREWEAPONPROF finds a proficiency whose name is not its key, by key and by TYPE', () {
+    final c = pc('Tanner');
+    expect(c.weaponProfsForPrereq(), ['Shortsword']); // one entry, the key
+    expect(c.weaponProfIsType('Shortsword', 'Martial'), isTrue);
+    expect(c.weaponProfIsType('Sword (Short)', 'Martial'), isTrue);
+    final ctx = _Hooks(c);
+    bool pass(String t) => ParsedPrereq.parse(t)!.evaluate(ctx);
+    expect(pass('PREWEAPONPROF:1,Shortsword'), isTrue);
+    expect(pass('PREWEAPONPROF:1,TYPE.Martial'), isTrue);
+    expect(pass('PREWEAPONPROF:2,TYPE.Martial'), isFalse, reason: 'one proficiency, counted once');
+    expect(pass('PREWEAPONPROF:1,Longsword'), isFalse);
+  });
+}
+
+/// The facade's PREWEAPONPROF hooks as a rule context.
+class _Hooks implements PrereqContext {
+  _Hooks(this.c);
+  final CharacterFacadeImpl c;
+  @override
+  List<String> get weaponProficiencies => c.weaponProfsForPrereq();
+  @override
+  bool weaponProfIsType(String prof, String type) => c.weaponProfIsType(prof, type);
+  @override
+  List<String>? deityWeapons() => null;
+  @override
+  dynamic noSuchMethod(Invocation i) => null;
 }
