@@ -252,7 +252,9 @@ void main() {
     expect(outfit, greaterThan(0));
 
     final inDefault = c.getCarriedWeight();
-    expect(totalWeight(c), inDefault.toStringAsFixed(1));
+    // FP-105: as Java's TotalToken, "#.##" and the unit ("120 lbs.").
+    expect(totalWeight(c), c.weightText(inDefault, unit: true));
+    expect(totalWeight(c), endsWith(' lbs.'));
     // The 14829 coins of the Default Set are "Not Carried".
     final coins = unit(c, 'Coin (Gold)') * 14829;
     expect(coins, greaterThan(0));
@@ -260,7 +262,7 @@ void main() {
 
     c.setActiveEquipmentSet(setNamed(c, 'Unarmored'));
     expect(c.getCarriedWeight(), closeTo(morningstar + 3 * outfit, 1e-9));
-    expect(totalWeight(c), (morningstar + 3 * outfit).toStringAsFixed(1));
+    expect(totalWeight(c), c.weightText(morningstar + 3 * outfit, unit: true));
 
     // An unsaved edit counts too: the morningstar taken off.
     equipped(c).remove('Primary Hand');

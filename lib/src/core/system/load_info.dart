@@ -2,11 +2,15 @@
 //
 // Translation of pcgen.core.system.LoadInfo
 
-import 'package:flutter_pcgen/src/cdom/base/loadable.dart';
+import 'dart:typed_data' show Float32List;
+
 
 /// Stores load-related information for a game mode: strength-to-load mapping,
 /// size multipliers, and load type multipliers.
-class LoadInfo implements Loadable {
+///
+/// FP-105: no longer `implements Loadable`: it never compiled (the file was
+/// not used), and nothing looks a LoadInfo up as a Loadable.
+class LoadInfo {
   Uri? _sourceUri;
   String? _loadInfoName;
 
@@ -23,19 +27,14 @@ class LoadInfo implements Loadable {
 
   String? modifyFormula;
 
-  @override
   Uri? getSourceURI() => _sourceUri;
 
-  @override
   void setSourceURI(Uri source) => _sourceUri = source;
 
-  @override
   String getKeyName() => _loadInfoName ?? '';
 
-  @override
   void setKeyName(String key) => _loadInfoName = key;
 
-  @override
   String getDisplayName() => _loadInfoName ?? '';
 
   void setLoadInfoName(String name) => _loadInfoName = name;
@@ -60,24 +59,36 @@ class LoadInfo implements Loadable {
     }
   }
 
+  /// The load for a load score, as Java's LoadInfo.getLoadScoreValue: 0
+  /// below the table; above it, LOADMULT times the value LOADMULTSTEP lower
+  /// (so 3.5e's STR 39 is 4 x STR 29; before, base x (LOADMULT x steps));
+  /// else the table's value, or the one of the nearest lower score.
   double getLoadScoreValue(int score) {
     if (score < minStrengthScoreWithLoad) return 0.0;
-    if (_strengthLoadMap.containsKey(score)) {
-      return _strengthLoadMap[score]!;
-    }
-    // Values above the table grow by loadScoreMultiplier per loadMultStep.
     if (score > maxStrengthScoreWithLoad) {
-      final base = _strengthLoadMap[maxStrengthScoreWithLoad] ?? 0.0;
-      final steps = (score - maxStrengthScoreWithLoad) ~/ loadMultStep;
-      return base * (loadScoreMultiplier * steps);
+      if (getLoadMultiplierCount() == 1) {
+        // Java: "TODO Isn't this a bug??", kept as Java.
+        return getLoadScoreValue(minStrengthScoreWithLoad);
+      }
+      return loadScoreMultiplier * getLoadScoreValue(score - loadMultStep);
     }
-    // Find nearest lower key.
+    final v = _strengthLoadMap[score];
+    if (v != null) return v;
     int best = minStrengthScoreWithLoad;
     for (final k in _strengthLoadMap.keys) {
-      if (k <= score && k > best) best = k;
+      if (k < score && k > best) best = k;
     }
     return _strengthLoadMap[best] ?? 0.0;
   }
+
+  /// SIZEMULT by size abbreviation (FP-105): Java keys them by the size
+  /// line, the port by its letter.
+  final Map<String, double> sizeMultByAbb = {};
+
+  /// Java getSizeAdjustment: the SIZEMULT of a size, 1 if none.
+  double sizeMultFor(String sizeAbb) => sizeMultByAbb[sizeAbb.toUpperCase()] ?? 1.0;
+
+  int getLoadMultiplierCount() => _loadMultiplierMap.length;
 
   void addSizeAdjustment(dynamic sizeRef, double multiplier) =>
       rawSizeMultiplierMap[sizeRef] = multiplier;
@@ -93,18 +104,22 @@ class LoadInfo implements Loadable {
 
   void addLoadMultiplier(
       String encumbranceType, double? value, String? formula, int? checkPenalty) {
-    _loadMultiplierMap[encumbranceType] =
-        _LoadMapEntry(value, formula, checkPenalty);
+    // Java EncumbranceToken upper-cases the name; LoadFacet asks "LIGHT".
+    // Java keeps the multiplier as a Float (1/3 is 0.33333334).
+    final f = value == null ? null : (Float32List(1)..[0] = value)[0];
+    _loadMultiplierMap[encumbranceType.toUpperCase()] =
+        _LoadMapEntry(f, formula, checkPenalty);
   }
 
   double? getLoadMultiplier(String encumbranceType) =>
-      _loadMultiplierMap[encumbranceType]?.value;
+      _loadMultiplierMap[encumbranceType.toUpperCase()]?.value;
 
   String? getLoadFormula(String encumbranceType) =>
-      _loadMultiplierMap[encumbranceType]?.formula;
+      _loadMultiplierMap[encumbranceType.toUpperCase()]?.formula;
 
-  int? getCheckPenalty(String encumbranceType) =>
-      _loadMultiplierMap[encumbranceType]?.checkPenalty;
+  /// Java getLoadCheckPenalty: 0 for a load the game mode does not name.
+  int getCheckPenalty(String encumbranceType) =>
+      _loadMultiplierMap[encumbranceType.toUpperCase()]?.checkPenalty ?? 0;
 
   void setModifyFormula(String formula) => modifyFormula = formula;
   String? getModifyFormula() => modifyFormula;

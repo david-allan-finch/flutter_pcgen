@@ -18,6 +18,7 @@ import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
+import 'package:flutter_pcgen/src/core/settings_handler.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
@@ -94,6 +95,10 @@ Swim Add\tCATEGORY:FEAT\tTYPE:SwimPack\tBONUS:MOVEADD|TYPE.Swim|1
 Swim Mult\tCATEGORY:FEAT\tTYPE:SwimPack\tBONUS:MOVEMULT|TYPE.Swim|2
 Swim Post\tCATEGORY:FEAT\tTYPE:SwimPack\tBONUS:POSTMOVEADD|TYPE.Swim|3
 Crawl Add\tCATEGORY:FEAT\tBONUS:MOVEADD|TYPE.Crawl|5
+Stride Up\tCATEGORY:FEAT\tBONUS:MOVEADD|TYPE.Walk|10|PREMOVE:1,Walk=40
+Stride More\tCATEGORY:FEAT\tBONUS:MOVEADD|TYPE.Walk|10|PREMOVE:1,Walk=50
+Restless\tCATEGORY:FEAT\tBONUS:MOVEADD|TYPE.Walk|10|!PREMOVE:1,Walk=40
+Swift Sense\tCATEGORY:FEAT\tBONUS:VAR|SwiftSense|1|PREMOVE:1,Walk=40\tDEFINE:SwiftSense|0
 Arcane Knack\tCATEGORY:FEAT\tBONUS:VAR|ArcaneKnack|1|PRECLASS:1,Wizard=1	DEFINE:ArcaneKnack|0
 Wizard Focus\tCATEGORY:FEAT\tBONUS:VAR|WizFocus|1|PREVARGTEQ:WizLvl,2	DEFINE:WizFocus|0
 Stout Echo\tCATEGORY:FEAT\tBONUS:VAR|StoutEcho|1|PREABILITY:1,CATEGORY=Internal,Stout Traits	DEFINE:StoutEcho|0
@@ -106,6 +111,10 @@ void main() {
   late DataSet ds;
 
   setUpAll(() async {
+    // FP-105: armour slows movement only with the "Apply Load Penalty to AC
+    // and Skills" rule (Java movementOfType); every game mode's rules.lst
+    // turns it on (DEFAULT:Yes). This test registers no game mode.
+    SettingsHandler.setRuleCheck('SYS_LDPACSK', true);
     tmp = Directory.systemTemp.createTempSync('fp64_unit_');
     final c = Campaign()
       ..setName('FP64 Unit')
@@ -177,6 +186,44 @@ void main() {
       c.rebuildBonuses(ds);
       expect(c.getMovementValues()['Fly'], 30);
       expect(v(c, 'WingDrag'), 1);
+    });
+  });
+
+  // FP-115 ac-check: breakages no test held.
+  group('FP-115 ac-check: speeds in the bonus pass, and its repeats', () {
+    test("a bonus's PREMOVE in the bonus pass is judged on the speeds", () {
+      expect(v(make('Plainfolk', chosen: [('FEAT', 'Swift Sense')]), 'SwiftSense'), 0); // Walk 30
+      expect(v(make('Plainfolk', chosen: [('FEAT', 'Swift Sense'), ('FEAT', 'Fleet Foot')]), 'SwiftSense'), 1);
+    });
+
+    // The feats are added, then one rebuild: make()'s own rebuilds would
+    // move the chain along first.
+    CharacterFacadeImpl oneRebuild(List<String> feats) {
+      final c = make('Plainfolk'); // Walk 30
+      final sel = (c.toJson()['selectedAbilities'] ??= <String, dynamic>{}) as Map;
+      ((sel['FEAT'] ??= <String>[]) as List).addAll(feats);
+      c.rebuildBonuses(ds);
+      return c;
+    }
+
+    test('a chain of speed-gated MOVEADDs, in one rebuild, needs a second repeat: '
+        '30 + 10, then at 40 + 10, then at 50 + 10', () {
+      expect(oneRebuild(['Fleet Foot', 'Stride Up', 'Stride More']).getMovementValues()['Walk'], 60);
+    });
+
+    test('a MOVEADD that turns itself off (!PREMOVE on the speed it gives) ends: the repeats are capped',
+        () {
+      // 30 -> 40 (applies at 30) -> 30 (not at 40) -> 40 ... Without the
+      // cap the rebuild would never end: the pass limit makes that a
+      // failure, not a hang.
+      CharacterFacadeImpl.passLimitForTest = 50;
+      try {
+        final c = oneRebuild(['Restless']);
+        expect(c.repeatPasses, 3);
+        expect([30, 40], contains(c.getMovementValues()['Walk']));
+      } finally {
+        CharacterFacadeImpl.passLimitForTest = null;
+      }
     });
   });
 

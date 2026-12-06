@@ -623,8 +623,15 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
         case 'FAVCLASS':
           try { obj.putString(StringKey.abbreviation, value); } catch (_) {}
           return;
-        case 'FACE':
         case 'LEGS':
+          // FP-105: Java IntegerKey.LEGS, for PRELEGS (the size lines'
+          // quadruped LOADMULT, PRELEGSGTEQ:4) and LegsFacet.
+          try {
+            final n = int.tryParse(value.trim());
+            if (n != null) obj.putObject(CDOMObjectKey.getConstant<int>('LEGS'), n);
+          } catch (_) {}
+          return;
+        case 'FACE':
         case 'HANDS':
         case 'ARMS':
         case 'TAIL':
@@ -1427,10 +1434,13 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
         }
         break;
       case 'WEAPONPROF':
+        // FP-85: TYPE=, ALL, %LIST and DEITYWEAPONS kept (the character
+        // works them out); before, TYPE= and %LIST were dropped. A PRE part
+        // is not a proficiency (its condition is not judged).
         for (final prof in autoValue.split('|')) {
           final p = prof.trim();
           // FP-116: TYPE=x kept; the facade makes it the profs of type x.
-          if (p.isNotEmpty && !p.startsWith('%')) {
+          if (p.isNotEmpty && !_isPrePart(p)) {
             try { obj.addToListFor(ListKey.getConstant<String>('AUTO_WEAPONPROF'), p); } catch (_) {}
           }
         }
@@ -1446,7 +1456,7 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
       case 'ARMORPROF':
         for (final prof in autoValue.split('|')) {
           final p = prof.trim();
-          if (p.isNotEmpty && !p.startsWith('%')) {
+          if (p.isNotEmpty && !_isPrePart(p)) { // FP-85: %LIST kept
             try { obj.addToListFor(ListKey.getConstant<String>('AUTO_ARMORPROF'), p); } catch (_) {}
           }
         }
@@ -1454,7 +1464,7 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
       case 'SHIELDPROF':
         for (final prof in autoValue.split('|')) {
           final p = prof.trim();
-          if (p.isNotEmpty && !p.startsWith('%')) {
+          if (p.isNotEmpty && !_isPrePart(p)) { // FP-85: %LIST kept
             try { obj.addToListFor(ListKey.getConstant<String>('AUTO_SHIELDPROF'), p); } catch (_) {}
           }
         }
@@ -1531,6 +1541,9 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
   // value is the list of raw values seen for that tag.
   //
   // Retrieve with [getExtraTokenValues].
+
+  /// FP-85: a PRExxx part of an AUTO: value (a condition, not an entry).
+  static bool _isPrePart(String p) => RegExp(r'^!?PRE[A-Z]+:').hasMatch(p.toUpperCase());
 
   static void _storeExtraToken(CDOMObject obj, String tag, String value) {
     final key = tag.trim().toUpperCase();

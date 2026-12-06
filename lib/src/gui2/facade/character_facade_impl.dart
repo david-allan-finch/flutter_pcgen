@@ -35,6 +35,7 @@ import 'package:flutter_pcgen/src/core/pc_stat.dart';
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/io/entity_encoder.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
+import 'package:flutter_pcgen/src/core/weapon_prof.dart';
 import 'package:flutter_pcgen/src/core/pc_template.dart';
 import 'package:flutter_pcgen/src/core/race.dart';
 import 'package:flutter_pcgen/src/core/sub_class.dart';
@@ -67,6 +68,7 @@ import 'package:flutter_pcgen/src/gui2/facade/temp_bonus_facade_impl.dart';
 import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
 import 'package:flutter_pcgen/src/core/game_mode.dart' show ACType, ACControl, GameMode;
 import 'package:flutter_pcgen/src/core/system_collections.dart';
+import 'package:flutter_pcgen/src/core/system/load_info.dart';
 
 /// Main implementation of CharacterFacade — the primary model object for an
 /// open character in the GUI. Wraps all character data and provides accessors
@@ -587,7 +589,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// The weight carried in the active set (Java TotalWeightFacet, FP-45
   /// review W1); without set lines, every gear item at its quantity.
   double getCarriedWeight() {
-    final w = EquipSets.carriedWeight(_data);
+    // FP-105: containers' constant / reduced weight, and the first worn
+    // clothing free unless the game mode's CLOTHINGENCUMBRANCE rule is on.
+    final w = EquipSets.carriedWeight(_data,
+        info: _itemWeightInfo, firstClothingFree: !checkRule('CLOTHINGENCUMBRANCE'));
     if (w != null) return w;
     var total = 0.0;
     for (final g in (_data['gear'] as List?) ?? const []) {
@@ -595,6 +600,155 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       total += ((g['weight'] as num?)?.toDouble() ?? 0) * ((g['qty'] as num?)?.toDouble() ?? 1);
     }
     return total;
+  }
+
+  // ---- Carried load, FP-105 (Java LoadFacet) ------------------------------
+
+  /// Java Globals.checkRule: false when the game mode's rules.lst does not
+  /// define [key]; else the setting, its default unless changed. (The port
+  /// keeps one setting per key for every game mode.)
+  bool checkRule(String key) {
+    dynamic gm;
+    try {
+      gm = SystemCollections.getGameModeNamed(getGameMode());
+    } catch (_) {}
+    if (gm == null) return SettingsHandler.getRuleCheck(key);
+    final d = (gm.ruleDefaults as Map<String, bool>)[key];
+    if (d == null) return false;
+    return SettingsHandler.hasRuleCheck(key) ? SettingsHandler.getRuleCheck(key) : d;
+  }
+
+  /// The data set's items by key and by name, lower-cased (FP-105).
+  Map<String, dynamic> _eqIndex = const {};
+  int _eqIndexFor = 0;
+
+  /// What the data says about an item line's weight (FP-105): its
+  /// CONTAINS's constant weight ('*') or weight reduction ("n%"), and
+  /// whether it is CLOTHING. A customized item is its base item's. Null
+  /// when the item is not in the data set.
+  ({bool constant, int reduce, bool clothing})? _itemWeightInfo(String value) {
+    final ds = _dataset;
+    if (ds == null) return null;
+    if (_eqIndexFor != identityHashCode(ds)) {
+      final idx = <String, dynamic>{};
+      for (final item in ((ds as dynamic).equipment as List? ?? const [])) {
+        if (item is! Equipment) continue;
+        idx.putIfAbsent(item.getKeyName().toLowerCase(), () => item);
+        idx.putIfAbsent(item.getDisplayName().toLowerCase(), () => item);
+      }
+      _eqIndex = idx;
+      _eqIndexFor = identityHashCode(ds);
+    }
+    final lv = value.toLowerCase();
+    Map? g;
+    for (final e in (_data['gear'] as List?) ?? const []) {
+      if (e is Map && (e['name'] as String? ?? '').toLowerCase() == lv) {
+        g = e;
+        break;
+      }
+    }
+    Equipment? item;
+    for (final k in [g?['dsKey'], g?['key'], g?['baseItem'], value]) {
+      if (k is String && k.isNotEmpty) item = _eqIndex[k.toLowerCase()] as Equipment?;
+      if (item != null) break;
+    }
+    if (item == null) return null;
+    var constant = false, reduce = 0;
+    final contains = item.getSafeListFor(ListKey.getConstant<String>('CONTAINS_LIST'));
+    if (contains.isNotEmpty) {
+      // Java ContainsToken: "*n" constant weight, "r%n" r per cent.
+      final w = contains.last.split('|').first.trim();
+      if (w.startsWith('*')) {
+        constant = true;
+      } else {
+        final p = w.indexOf('%');
+        if (p > 0) reduce = int.tryParse(w.substring(0, p)) ?? 0;
+      }
+    }
+    return (constant: constant, reduce: reduce, clothing: item.isType('CLOTHING'));
+  }
+
+  /// The game mode's load.lst (Java SettingsHandler.getGameAsProperty()
+  /// .getLoadInfo()); null when the game mode is not loaded.
+  LoadInfo? get _loadInfo {
+    try {
+      return SystemCollections.getGameModeNamed(getGameMode())?.loadInfo;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Java keeps these as Float: rounded so "1/3" of 300 is 100, not 99.
+  static double _f32(double v) => (Float32List(1)..[0] = v)[0];
+
+  /// The most the character can carry times [mult], as Java's
+  /// LoadFacet.getMaxLoad: the load.lst value for the LOADSCORE variable
+  /// (BONUS:VAR|LOADSCORE|STRSCORE in the stats), times the current size's
+  /// SIZEMULT plus BONUS:LOADMULT|TYPE=SIZE (the size lines' quadruped
+  /// legs), through the game mode's MODIFIER formula if it has one. 0
+  /// without the game mode's load.lst. Before, the sheet guessed it from
+  /// the STR modifier (STR x 3.33 / 6.67 / 10).
+  double getMaxLoad([double mult = 1.0]) {
+    final info = _loadInfo;
+    if (info == null) return 0;
+    final score = getVariable('LOADSCORE').toInt();
+    final value = info.getLoadScoreValue(score);
+    final sizeMult = info.sizeMultFor(getRaceSize()) + _bonusAcc.total('LOADMULT', 'TYPE=SIZE');
+    final f = info.getModifyFormula();
+    if (f != null && f.isNotEmpty) {
+      final formula = f.replaceAll(r'$$SCORE$$', (value * mult * sizeMult).toString());
+      try {
+        return FormulaEvaluator.evaluate(formula, _buildFormulaCtx()).toDouble().truncateToDouble();
+      } catch (_) {
+        return 0;
+      }
+    }
+    return _f32(value * mult * sizeMult);
+  }
+
+  /// Java CharacterDisplay.getLoadToken (WEIGHT.LIGHT and the like): the
+  /// max load times the load's multiplier, whole pounds; 0 for a load the
+  /// game mode does not name.
+  int loadLimit(String type) {
+    final m = _loadInfo?.getLoadMultiplier(type);
+    return m == null ? 0 : getMaxLoad(m).toInt();
+  }
+
+  /// The load the weight carried puts the character in, as Java's
+  /// LoadFacet.getLoadType: LIGHT, MEDIUM, HEAVY or OVERLOAD, by the
+  /// weight's share of the max load against the game mode's ENCUMBRANCE
+  /// multipliers; LIGHT when the "Apply Load Penalty to AC and Skills" rule
+  /// (SYS_LDPACSK) is off. As Java, nothing carried with a max load of 0 is
+  /// OVERLOAD (0/0). Before, always light.
+  String getLoadType() {
+    final info = _loadInfo;
+    if (info == null) return 'LIGHT';
+    final ratio = getCarriedWeight() / getMaxLoad();
+    if (!checkRule('SYS_LDPACSK')) return 'LIGHT';
+    for (final t in const ['LIGHT', 'MEDIUM', 'HEAVY']) {
+      final m = info.getLoadMultiplier(t);
+      if (m != null && ratio <= m) return t;
+    }
+    return 'OVERLOAD';
+  }
+
+  /// A weight in pounds in the game mode's unit set, as Java's
+  /// displayWeightInUnitSet (pattern "#.##"), with the unit ("98 lbs.") when
+  /// [unit] is set, as getWeightUnit.
+  String weightText(num lbs, {bool unit = false}) {
+    var factor = 1.0, u = 'lbs.';
+    try {
+      final us = SystemCollections.getGameModeNamed(getGameMode())?.getUnitSet();
+      if (us != null) {
+        factor = us.weightFactor;
+        u = us.weightUnit;
+      }
+    } catch (_) {}
+    final v = lbs * factor;
+    final n = v.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+    if (!unit) return n;
+    final shown = u == 'ftin' ? u : u.startsWith('~') ? u.substring(1) : ' $u';
+    return '$n$shown';
   }
 
   /// How many top-level equipment sets the character has.
@@ -996,13 +1150,16 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return (location) => at[location] ?? const [];
   }
 
-  /// Java's MODEQUIPMAXDEX term (processOldMaxDex) at light load, which is
-  /// all the port knows (FP-65 D1, review P2: it replaces the port's own
-  /// DEX-to-AC cap): the lowest MAXDEX of the equipped items that have one,
-  /// else 100; plus BONUS:MISC|MAXDEX from other than the stats; 0 to 100.
-  /// FP-87: [_modEquipMaxDex] for the export's MAXDEX (Java MaxDexToken).
+  /// FP-87: [_modEquipMaxDex] for the export's MAXDEX (Java MaxDexToken;
+  /// FP-105: with the load's cap, as Java's processOldMaxDex).
   int equipmentMaxDex() => _modEquipMaxDex();
 
+  /// Java's MODEQUIPMAXDEX term (processOldMaxDex; FP-65 D1, review P2: it
+  /// replaces the port's own DEX-to-AC cap): the lowest MAXDEX of the
+  /// equipped items that have one, else 100; plus BONUS:MISC|MAXDEX from
+  /// other than the stats; 0 to 100. FP-105: the load carried caps it as
+  /// Java: medium 3, heavy 1, overloaded 0, an item's lower MAXDEX still
+  /// counting (before, always light).
   int _modEquipMaxDex() {
     const maxMaxDex = 100;
     int? cap;
@@ -1026,7 +1183,16 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     for (final m in _itemMaxDexes) {
       if (m < maxMaxDex) cap = cap == null ? m : min(cap, m);
     }
-    final v = (cap ?? maxMaxDex) +
+    final byLoad = switch (getLoadType()) {
+      'MEDIUM' => 3,
+      'HEAVY' => 1,
+      'OVERLOAD' => 0,
+      _ => null,
+    };
+    final base = byLoad == null
+        ? (cap ?? maxMaxDex)
+        : (cap != null && cap < byLoad ? cap : byLoad);
+    final v = base +
         _bonusAcc.totalInt('MISC', 'MAXDEX') - _statLineAcc.totalInt('MISC', 'MAXDEX');
     return v.clamp(0, maxMaxDex);
   }
@@ -1396,10 +1562,31 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       _bonusAcc.totalIntWithAll('SAVE',   saveName) +
       _bonusAcc.totalIntWithAll('CHECKS', saveName);
 
-  /// Size modifier to AC: Fine +8 … Colossal −8.
-  int getSizeACModifier() {
-    const mods = {'F': 8, 'D': 4, 'T': 2, 'S': 1, 'M': 0, 'L': -1, 'H': -2, 'G': -4, 'C': -8};
-    return mods[getRaceSize().toUpperCase()] ?? 0;
+  /// The size modifier to AC: the COMBAT|AC bonuses of type Size (the
+  /// current size line's, 3.5e S.MOD `BONUS:COMBAT|AC|1|TYPE=Size`), as
+  /// Java's AC.Size. FP-105: before, a 3.5e table, for every game mode.
+  int getSizeACModifier() => _bonusAcc.totalIntOfType('COMBAT', 'AC', 'SIZE');
+
+  /// FP-105: the character's legs, as Java LegsFacet: the race's LEGS (2 if
+  /// it does not say), a template's LEGS in its place.
+  int getLegs() {
+    final race = _raceRef.get();
+    var legs = 2;
+    if (race != null) {
+      final l = (race as dynamic).getSafeObject(CDOMObjectKey.getConstant<int>('LEGS'));
+      if (l is int) legs = l;
+    }
+    final ds = _dataset;
+    if (ds is DataSet) {
+      final byKey = {for (final t in ds.templates) t.getKeyName(): t};
+      final templates = _walkedTemplates ??
+          [for (final k in getAppliedTemplateKeys()) if (byKey[k] case final PCTemplate t) t];
+      for (final t in templates) {
+        final l = t.getSafeObject(CDOMObjectKey.getConstant<int>('LEGS'));
+        if (l is int) legs = l;
+      }
+    }
+    return legs;
   }
 
   /// Lowest MAXDEX cap from all equipped armor/shield items.
@@ -1557,11 +1744,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   }
 
   /// The armour check penalty [skill] takes (FP-22; FP-84 as Java
-  /// SkillArmorCheck.calculateBonus): ACHECK:YES gives min(0, the items'
-  /// penalty + BONUS:MISC|ACCHECK), DOUBLE twice that, else 0. The load
-  /// penalty (Java's min with LoadInfo) is not worked: the port has no load
-  /// from weight carried yet, so it is light (0). [skill] is a Skill or
-  /// anything with getArmorCheckKind().
+  /// SkillArmorCheck.calculateBonus): ACHECK:YES gives min(the load's check
+  /// penalty, the items' penalty + BONUS:MISC|ACCHECK), DOUBLE twice that,
+  /// else 0. The load's and the items' count only with the game mode's
+  /// SYS_WTPSK rule ("Apply Weight Penalty to Skills"), the load's only with
+  /// SYS_LDPACSK (getLoadType; calculateMin: the game mode's ENCUMBRANCE penalty, heavy
+  /// for overloaded). FP-105: before, no load penalty. [skill] is a Skill
+  /// or anything with getArmorCheckKind().
   int getSkillArmorCheck(Object? skill) {
     String kind;
     try {
@@ -1571,7 +1760,23 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     }
     final mult = switch (kind) { 'YES' => 1, 'DOUBLE' => 2, _ => 0 };
     if (mult == 0) return 0;
-    return mult * min(0, getArmorCheckPenalty() + _bonusAcc.totalInt('MISC', 'ACCHECK'));
+    var low = 0, high = 0;
+    if (checkRule('SYS_WTPSK')) {
+      final load = getLoadType(); // LIGHT without SYS_LDPACSK
+      low = _loadInfo?.getCheckPenalty(load == 'OVERLOAD' ? 'HEAVY' : load) ?? 0;
+      high = getArmorCheckPenalty();
+    }
+    return mult * min(low, high + _bonusAcc.totalInt('MISC', 'ACCHECK'));
+  }
+
+  /// Java processOldAcCheck, the ACCHECK token and the MODEQUIPACCHECK
+  /// term (FP-105): the equipped items' penalty, no more than the load's
+  /// (medium -3, heavy -6, with SYS_LDPACSK; Java's own numbers, overloaded
+  /// 0), plus BONUS:MISC|ACCHECK. Before, the token was the items' only.
+  int processOldAcCheck() {
+    final load = getLoadType(); // LIGHT without SYS_LDPACSK
+    final forLoad = switch (load) { 'MEDIUM' => -3, 'HEAVY' => -6, _ => 0 };
+    return min(getArmorCheckPenalty(), forLoad) + _bonusAcc.totalInt('MISC', 'ACCHECK');
   }
 
   /// BONUS:SKILL total for a skill (from feats, racial traits, items, etc.)
@@ -4011,48 +4216,53 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   /// Natural attacks from race (name:count:damage strings).
   /// All weapon proficiencies the character has from all sources.
+  /// FP-85: as Java's WeaponProfModelFacet: AUTO:WEAPONPROF grants from the
+  /// race, the classes and their level lines, the selected abilities and
+  /// every ability they grant (a class's "Weapon and Armor Proficiency"
+  /// grants Internal abilities by TYPE=, which hold AUTO:WEAPONPROF|TYPE=
+  /// Martial). TYPE=a.b gives every weapon proficiency of those types, ALL
+  /// every one, %LIST the granting ability's choices; names as the data's
+  /// WEAPONPROF lines. Before, TYPE= and %LIST were dropped and the level
+  /// lines' abilities not walked, so "all martial" gave nothing.
   Set<String> getWeaponProficiencies() {
     final profs = <String>{};
     try {
-      // Race AUTO_WEAPONPROF
-      final race = _raceRef.get();
-      if (race != null) {
-        _collectChainWeaponProfs(race, _dataset, profs, {});
-      }
-      // Classes AUTO_WEAPONPROF via PROFICIENCY token
       final dataset = _dataset;
+      final grants = _autoProfGrants('AUTO_WEAPONPROF');
+      final all = dataset is DataSet ? dataset.weaponProfs : const <WeaponProf>[];
+      String nameOf(String key) {
+        for (final w in all) {
+          if (w.getKeyName().toLowerCase() == key.toLowerCase()) return w.getDisplayName();
+        }
+        return key;
+      }
+
+      for (final g in grants) {
+        final u = g.toUpperCase();
+        if (u == 'ALL') {
+          profs.addAll(all.map((w) => w.getDisplayName()));
+        } else if (u.startsWith('TYPE=') || u.startsWith('TYPE.')) {
+          profs.addAll(_ofTypes(all, g.substring(5)).map((w) => w.getDisplayName()));
+        } else if (u == 'DEITYWEAPONS') {
+          // the deity's weapons, below
+        } else {
+          profs.add(nameOf(g));
+        }
+      }
       if (dataset != null) {
+        // PROFICIENCY:WEAPON|Simple etc stored in targetArea
         final classLevels = _data['classLevels'] as List? ?? [];
         final usedKeys = <String>{};
         for (final l in classLevels) {
           if (l is! Map) continue;
           final key = l['classKey'] as String? ?? '';
           if (!usedKeys.add(key)) continue;
-          final classes = (dataset as dynamic).classes as List? ?? [];
-          for (final cls in classes) {
+          for (final cls in (dataset as dynamic).classes as List? ?? []) {
             if ((cls as dynamic).getKeyName() != key) continue;
-            _collectChainWeaponProfs(cls, dataset, profs, {});
-            // FP-40: a level line's AUTO:WEAPONPROF, from that level.
-            if (cls is PCClass) {
-              final lvl = classLevels.where((x) => x is Map && x['classKey'] == key).length;
-              for (final l in cls.levelsUpTo(lvl)) {
-                profs.addAll(l.getSafeListFor(ListKey.getConstant<String>('AUTO_WEAPONPROF')));
-              }
-            }
-            // PROFICIENCY:WEAPON|Simple etc stored in targetArea
             try {
               final p = (cls as dynamic).getString(StringKey.targetArea) as String?;
               if (p != null && p.isNotEmpty) profs.add(p);
             } catch (_) {}
-          }
-        }
-        // Selected abilities (Weapon Proficiency feats)
-        final selectedAbilities = _data['selectedAbilities'] as Map? ?? {};
-        for (final e in selectedAbilities.entries) {
-          if (e.value is! List || dataset is! DataSet) continue;
-          for (final stored in e.value as List) {
-            final ab = dataset.findSelectedAbility(e.key as String, stored.toString());
-            if (ab != null) _collectChainWeaponProfs(ab, dataset, profs, {});
           }
         }
       }
@@ -4067,7 +4277,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       // WeaponProfFacet.
       if (dataset is DataSet) {
         for (final a in walkGrantedAbilities(dataset)) {
-          profs.addAll(a.getSafeListFor(ListKey.getConstant<String>('AUTO_WEAPONPROF')));
+          // FP-85 keeps ALL, DEITYWEAPONS and %LIST in the list; the grants
+          // loop above works those out, so only names and TYPE= are taken here.
+          for (final p in a.getSafeListFor(ListKey.getConstant<String>('AUTO_WEAPONPROF'))) {
+            final u = p.toUpperCase();
+            if (u == 'ALL' || u == 'DEITYWEAPONS' || u.startsWith('%')) continue;
+            profs.add(p);
+          }
         }
       }
       // FP-116: AUTO:WEAPONPROF|TYPE=x (TYPE.x) is every weapon proficiency
@@ -4090,21 +4306,120 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return profs;
   }
 
-  void _collectChainWeaponProfs(
-      dynamic obj, dynamic dataset, Set<String> out, Set<String> seen) {
-    if (obj == null) return;
+  /// FP-85: the armour proficiencies granted (AUTO:ARMORPROF): names of
+  /// ARMORPROF lines, and `ARMORTYPE=x` for every armour of type x, as Java's
+  /// ArmorProfProvider.
+  Set<String> getArmorProficiencies() => _autoProfGrants('AUTO_ARMORPROF');
+
+  /// FP-85: the shield proficiencies granted (AUTO:SHIELDPROF), as
+  /// [getArmorProficiencies] with `SHIELDTYPE=x`.
+  Set<String> getShieldProficiencies() => _autoProfGrants('AUTO_SHIELDPROF');
+
+  /// FP-85: whether the character is proficient with armour or a shield
+  /// [eq], as Java's ArmorProfProvider / ShieldProfProvider: its
+  /// PROFICIENCY (the item's key when it names none) is granted by name, or
+  /// one granted ARMORTYPE= / SHIELDTYPE= types are all the item's types.
+  bool isProficientWithArmorOrShield(CDOMObject eq) {
+    final shield = eq.getSafeListFor(ListKey.getConstant<String>('TYPE'))
+        .any((t) => t.toString().toUpperCase() == 'SHIELD');
+    final grants = shield ? getShieldProficiencies() : getArmorProficiencies();
+    final typePrefix = shield ? 'SHIELDTYPE=' : 'ARMORTYPE=';
+    // PROFICIENCY:ARMOR|x / SHIELD|x is kept as targetArea (generic loader).
+    var prof = eq.getString(StringKey.targetArea) ?? '';
+    if (prof.isEmpty) prof = eq.getKeyName();
+    final types = {
+      for (final t in eq.getSafeListFor(ListKey.getConstant<String>('TYPE'))) t.toString().toUpperCase(),
+    };
+    for (final g in grants) {
+      final u = g.toUpperCase();
+      if (u == 'ALL') return true;
+      if (u.startsWith(typePrefix)) {
+        if (u.substring(typePrefix.length).split('.').every(types.contains)) return true;
+      } else if (u == prof.toUpperCase()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// FP-85: the `AUTO:<kind>PROF` entries ([listKey]) granted from the race,
+  /// the classes, their level lines up to the level held, the selected
+  /// abilities and every ability those grant (Java's ability grants on a
+  /// level line included). %LIST is the granting selection's choices.
+  Set<String> _autoProfGrants(String listKey) {
+    final out = <String>{};
+    final dataset = _dataset;
+    final seen = <String>{};
+    void walk(dynamic obj, List<String> choices) {
+      if (obj == null) return;
+      try {
+        final wp = (obj as dynamic).getSafeListFor(ListKey.getConstant<String>(listKey)) as List?;
+        for (final p in wp ?? const []) {
+          if (p is! String) continue;
+          if (p.toUpperCase() == '%LIST') {
+            out.addAll(choices);
+          } else {
+            out.add(p);
+          }
+        }
+      } catch (_) {}
+      try {
+        if (dataset is DataSet) {
+          for (final ability in _grantedAbilities(obj, dataset, seen)) {
+            walk(ability, const []);
+          }
+        }
+      } catch (_) {}
+    }
+
     try {
-      final wp = (obj as dynamic)
-          .getSafeListFor(ListKey.getConstant<String>('AUTO_WEAPONPROF')) as List?;
-      if (wp != null) for (final p in wp) { if (p is String) out.add(p); }
-    } catch (_) {}
-    try {
-      if (dataset is DataSet) {
-        for (final ability in _grantedAbilities(obj, dataset, seen)) {
-          _collectChainWeaponProfs(ability, dataset, out, seen);
+      walk(_raceRef.get(), const []);
+      if (dataset != null) {
+        final classLevels = _data['classLevels'] as List? ?? [];
+        final usedKeys = <String>{};
+        for (final l in classLevels) {
+          if (l is! Map) continue;
+          final key = l['classKey'] as String? ?? '';
+          if (!usedKeys.add(key)) continue;
+          for (final cls in (dataset as dynamic).classes as List? ?? []) {
+            if ((cls as dynamic).getKeyName() != key) continue;
+            walk(cls, const []);
+            if (cls is PCClass) {
+              final lvl = classLevels.where((x) => x is Map && x['classKey'] == key).length;
+              for (final cl in cls.levelsUpTo(lvl)) {
+                walk(cl, const []);
+              }
+            }
+          }
+        }
+        final selectedAbilities = _data['selectedAbilities'] as Map? ?? {};
+        for (final e in selectedAbilities.entries) {
+          if (e.value is! List || dataset is! DataSet) continue;
+          for (final stored in e.value as List) {
+            final st = stored.toString();
+            final ab = dataset.findSelectedAbility(e.key as String, st);
+            final bar = st.indexOf('|');
+            final choices = bar < 0
+                ? const <String>[]
+                : [for (final c in st.substring(bar + 1).split(',')) if (c.trim().isNotEmpty) c.trim()];
+            if (ab != null) walk(ab, choices);
+          }
         }
       }
     } catch (_) {}
+    return out;
+  }
+
+  /// FP-85: the proficiencies in [all] that have every type in [types]
+  /// (dot-separated), as Java's TYPE= reference.
+  static Iterable<CDOMObject> _ofTypes(List<CDOMObject> all, String types) {
+    final want = [for (final t in types.split('.')) if (t.isNotEmpty) t.toUpperCase()];
+    return all.where((w) {
+      final have = {
+        for (final t in w.getSafeListFor(ListKey.getConstant<String>('TYPE'))) t.toString().toUpperCase(),
+      };
+      return want.isNotEmpty && want.every(have.contains);
+    });
   }
 
   /// Whether the character is proficient with [weaponTypes] (TYPE list from the item).
@@ -4499,7 +4814,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// 5. equipped medium or heavy armour (not a shield) slows each, as Java's
   ///    Load.calcEncumberedMove, unless an UNENCUMBEREDMOVE (MediumArmor,
   ///    HeavyArmor) of the race, a template, class or ability ignores it.
-  /// The load from weight carried does not slow them yet (light).
+  /// 6. FP-105: so does the load carried (Java movementOfType: the slower
+  ///    of the two): medium and heavy as armour, overloaded 0, or the game
+  ///    mode's ENCUMBRANCE move formula ($$MOVE$$); unless UNENCUMBEREDMOVE
+  ///    (MediumLoad, HeavyLoad, Overload) ignores it. Both only with the
+  ///    "Apply Load Penalty to AC and Skills" rule (SYS_LDPACSK), as Java.
+  ///    Before, the load never slowed them.
   Map<String, int> getMovementValues() {
     // Java adjustMoveRates: no race, or a race with no MOVE (its base
     // movement), gives no movement at all, whatever else adds to it.
@@ -4571,7 +4891,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       return _bonusAcc.total(cat, 'TYPE.$u') + _bonusAcc.total(cat, 'TYPE=$u') +
           _bonusAcc.total(cat, u) + _bonusAcc.total(cat, 'TYPE.ALL') + _bonusAcc.total(cat, 'TYPE=ALL');
     }
-    final armorLoad = _armorMoveLoad(objs);
+    // Java movementOfType: armour slows only with SYS_LDPACSK (getLoadType
+    // is LIGHT without it).
+    final armorLoad = checkRule('SYS_LDPACSK') ? _armorMoveLoad(objs) : 0;
+    final load = getLoadType();
+    final loadIgnored = _loadIndex(load) <= _unencumberedLoad(objs);
     final out = <String, int>{};
     final kinds = rates.keys.toList()
       ..sort((a, b) => a == 'Walk' ? -1 : b == 'Walk' ? 1 : a.compareTo(b));
@@ -4582,7 +4906,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       if (mult > 0) calc = (calc * mult).truncateToDouble();
       final post = calc + bonusTo('POSTMOVEADD', k);
       move = calc > post ? calc : post;
-      if (armorLoad > 0) move = _encumberedMove(move);
+      final armorMove = armorLoad > 0 ? _encumberedMove(move) : move;
+      final loadMove = loadIgnored ? move : _loadMove(load, move);
+      move = armorMove < loadMove ? armorMove : loadMove;
       out[k] = move.toInt();
     }
     return out;
@@ -4593,6 +4919,46 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   static double _encumberedMove(double move) {
     if (move == 5 || move == 10) return 5;
     return (move / 15).floorToDouble() * 10 + (move.toInt() % 15);
+  }
+
+  /// Java Load's order: LIGHT 0, MEDIUM 1, HEAVY 2, OVERLOAD 3 (FP-105).
+  static int _loadIndex(String load) => const ['LIGHT', 'MEDIUM', 'HEAVY', 'OVERLOAD'].indexOf(load);
+
+  /// The heaviest load an UNENCUMBEREDMOVE of [sources] ignores, as Java's
+  /// UnencumberedLoadFacet.getBestLoad (FP-105): LightLoad 0 (none),
+  /// MediumLoad 1, HeavyLoad 2, Overload 3.
+  int _unencumberedLoad(List<Object> sources) {
+    var best = 0;
+    for (final o in sources) {
+      try {
+        for (final v in (o as dynamic).getSafeListFor(ListKey.getConstant<String>('UNENCUMBERED_MOVE')) as List) {
+          final i = const ['LIGHTLOAD', 'MEDIUMLOAD', 'HEAVYLOAD', 'OVERLOAD'].indexOf(v.toString().toUpperCase());
+          if (i > best) best = i;
+        }
+      } catch (_) {}
+    }
+    return best;
+  }
+
+  /// A move under [load], as Java's calcEncumberedMove (FP-105): the game
+  /// mode's ENCUMBRANCE move formula with $$MOVE$$ if it has one, else
+  /// Load.calcEncumberedMove (medium and heavy as armour, overloaded 0).
+  double _loadMove(String load, double move) {
+    final f = _loadInfo?.getLoadFormula(load) ?? '';
+    if (f.isNotEmpty) {
+      try {
+        return FormulaEvaluator.evaluate(
+                f.replaceAll(r'$$MOVE$$', move.floorToDouble().toString()), _buildFormulaCtx())
+            .toDouble();
+      } catch (_) {
+        return move;
+      }
+    }
+    return switch (load) {
+      'MEDIUM' || 'HEAVY' => _encumberedMove(move),
+      'OVERLOAD' => 0,
+      _ => move,
+    };
   }
 
   /// The armour load that slows movement (FP-68, Java movementOfType): 0
@@ -4919,6 +5285,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // [maxGrantRounds] rounds (Java logs from round 29 and stops after 31).
     // Before (FP-79), at most 4 passes, with grants judged on a list of
     // PRE kinds.
+    _passesThisRebuild = 0;
+    repeatPasses = 0;
     var granted = walkGrantedAbilities(dataset);
     var round = 1;
     for (;; round++) {
@@ -4940,13 +5308,17 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // (skillinfo, var("SKILL.x.MISC")) change.
     // FP-115: when the speeds changed, the grants are judged again first
     // (PREMOVE, var("MOVE[Fly]")), as Java's next calcActiveBonuses round.
+    // FP-105: and while the load the pass used changes (its LOADSCORE,
+    // size and LOADMULT come from the pass before: a first pass reads none).
     for (var i = 0; i < 3; i++) {
       final movesChanged = !mapEquals(getMovementValues(), _movesForPass);
       if (!movesChanged &&
+          getLoadType() == _loadForPass &&
           !_skillTermsChanged() &&
           setEquals(_bonusAcc.targetsOf('SKILLRANK'), _skillRankTargetsUsed)) {
         break;
       }
+      repeatPasses++;
       if (movesChanged) {
         // Review R2: cleared in a finally, so a throw in the walk leaves no
         // stale speeds for later walks.
@@ -4968,6 +5340,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   /// FP-84: the speeds the bonus pass used.
   Map<String, int> _movesForPass = const {};
+
+  /// FP-105: the load the bonus pass used (MODEQUIPMAXDEX, ENCUMBERANCE).
+  String _loadForPass = 'LIGHT';
 
   /// FP-115: the speeds a pass left, for the grant walk run before the next
   /// pass (null: [_movesForPass]).
@@ -5002,6 +5377,25 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// The rounds the last [_rebuildBonusPasses] took (FP-65 D2), for tests.
   int grantRounds = 0;
 
+  /// FP-115 ac-check: the passes the last [_rebuildBonusPasses] ran again
+  /// after the grants settled (speeds, load, skill terms), for tests: at
+  /// most 3.
+  int repeatPasses = 0;
+
+  /// FP-115 ac-check, for tests: when set, a rebuild that runs more bonus
+  /// passes than this throws, so a loop that would not end fails a test
+  /// instead of hanging the suite.
+  @visibleForTesting
+  static int? passLimitForTest;
+
+  /// FP-105 ac-check, for tests: the character's bonus total for
+  /// [category] and [target], as the last pass left it (bonuses nothing in
+  /// the port reads, such as a size line's ITEMWEIGHT, can only be seen so).
+  @visibleForTesting
+  double bonusTotalForTest(String category, String target) => _bonusAcc.total(category, target);
+
+  int _passesThisRebuild = 0;
+
   static bool _sameAbilities(List<Ability> a, List<Ability> b) {
     final sa = Set<Ability>.identity()..addAll(a);
     final sb = Set<Ability>.identity()..addAll(b);
@@ -5024,6 +5418,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // var("MOVE[Walk]") in this pass (they depend on the bonuses: MOVEADD).
     _movesForPass = getMovementValues();
     _passGen++;
+    final limit = passLimitForTest;
+    if (limit != null && ++_passesThisRebuild > limit) {
+      throw StateError('more than $limit bonus passes in one rebuild');
+    }
     _skillTermsUsed.clear();
 
     // Build abbreviation→keyName map from dataset stats (e.g. 'STR'→'Strength').
@@ -5281,16 +5679,20 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
     }
 
-    // FP-84: the current size's skill bonuses (3.5e S.MOD BONUS:SKILL|Hide|4|
-    // TYPE=SIZE; Java takes the size from getSizeAdjustment). The size's AC
-    // and attack parts are still _applySizeModifiers' (FP-105). (The stats'
-    // VAR bonuses, 3.5e's SynergyBonus, are FP-65 B's, above.)
+    // FP-84, FP-105: the current size line's bonuses, as Java, where the
+    // size (getSizeAdjustment) is one of the character's objects: AC, attack
+    // and grapple (3.5e S.MOD `BONUS:COMBAT|AC|1|TYPE=Size`,
+    // `TOHIT.GRAPPLE|-5`), Hide, LOADMULT (PRELEGSGTEQ:4), and the STR, DEX
+    // and CON of a size change (PREBASESIZELT). Not ITEMWEIGHT, ITEMCOST and
+    // ITEMCAPACITY: those size an item (Java's Equipment), not the
+    // character. Before, the SKILL bonuses only, and a 3.5e table
+    // (_applySizeModifiers) for AC, attack and grapple in every game mode.
     if (dataset is DataSet) {
       final sizeNow = getRaceSize().toUpperCase();
       for (final z in dataset.sizeAdjustments) {
         if (z.getKeyName().toUpperCase() != sizeNow) continue;
         for (final b in z.getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'))) {
-          if (b.category.toUpperCase() == 'SKILL') allBonuses.add(b);
+          if (!b.category.toUpperCase().startsWith('ITEM')) allBonuses.add(b);
         }
       }
     }
@@ -5756,7 +6158,17 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // Pathfinder's Intelligence line reads
     // var("STAT.3.MOD.NOEQUIP.NOTEMP") for MODSKILLPOINTS; it was 0.
     // Each round adds them (FP-87: the add before the rounds was dead).
-    final statTerms = dataset is DataSet ? statIndexTerms(dataset) : const <String, double>{};
+    // FP-105: with Java's ENCUMBERANCE term, the load's order (light 0,
+    // medium 1, heavy 2, overloaded 3; PCEncumberanceTermEvaluator), in
+    // every round: the 3.5e DEX line's BONUS:VAR|MXDXEN|n|
+    // PREVAREQ:ENCUMBERANCE,n. Before, always 0.
+    _loadForPass = getLoadType();
+    final statTerms = <String, double>{
+      if (dataset is DataSet) ...statIndexTerms(dataset),
+      'ENCUMBERANCE': _loadIndex(_loadForPass).toDouble(),
+      // FP-105: Java's LEGS term (PRELEGS: the size lines' quadruped LOADMULT).
+      'LEGS': getLegs().toDouble(),
+    };
     var lastRound = Map<String, double>.of(charVars);
     // FP-79: count("ABILITIES", ...) over the character's abilities, chosen
     // (NORMAL) and granted (AUTOMATIC), as Java's JepCountType ABILITIES
@@ -6044,7 +6456,6 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // FP-65 D1: Java terms the stat lines' formulas read. The DEX line's
     // `BONUS:COMBAT|AC|min(DEX,min(MXDXEN,MODEQUIPMAXDEX))|TYPE=Ability`.
     charVars['MODEQUIPMAXDEX'] = _modEquipMaxDex().toDouble();
-    charVars.putIfAbsent('ENCUMBERANCE', () => 0.0); // light load, as the movement
     final weaponsAt = _weaponLocations(); // FP-87
     final state = CharacterBonusState(
       statMods: statMods,
@@ -6066,6 +6477,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       },
       totalRank: _prereqTotalRank, // FP-115
       moves: _movesForPass, // FP-84
+      sizeKey: getRaceSize(), // FP-105
+      baseSizeKey: _raceBaseSize(),
       skillTerm: _skillTerm, // FP-107
       skillInfo: _skillInfoForPass,
       weaponsAt: weaponsAt, // FP-87
@@ -6223,9 +6636,6 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // pass above); adding them here again counted each twice (an untyped
     // STR -7 of ability damage gave -14). Java counts each once.
 
-    // Apply size modifiers (standard 3.5e/PF table).
-    _applySizeModifiers();
-
     // ---- ADD:SPELLCASTER advancement (prestige classes) ----------------------
     // For each class with ADD:SPELLCASTER level entries, accumulate the count
     // of advancements per type up to the character's level in that class, then
@@ -6236,6 +6646,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // CASTERLEVEL and PCLEVEL totals, for every PRE judged after it.
     final vars = _data['charVariables'];
     if (vars is Map) {
+      // FP-105: the load's terms, for getVariable and the sheet.
+      for (final k in const ['ENCUMBERANCE', 'MODEQUIPMAXDEX']) {
+        if (charVars[k] != null) vars[k] = charVars[k];
+      }
       vars.removeWhere((k, _) => k.toString().toUpperCase().startsWith('CL.SPELLCASTER'));
       vars.addAll(_spellcasterVars(dataset, counts,
           (cat, key) => _bonusAcc.total(cat, key.toUpperCase())));
@@ -6339,63 +6753,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     }
   }
 
-  // Standard 3.5e size modifier table: size abbreviation → (AC/Attack bonus, Grapple bonus)
-  // (AC and TOHIT, TOHIT.GRAPPLE): the size lines' COMBAT bonuses of 3e and
-  // 3.5e (rsrd__size.lst S.MOD: AC 1, TOHIT 1, TOHIT.GRAPPLE -5). FP-65 D1
-  // review N1: the second column was not used, and held other numbers.
-  static const _sizeMods = {
-    'F': (8,  -24), // Fine
-    'D': (4,  -16), // Diminutive
-    'T': (2,  -10), // Tiny
-    'S': (1,   -5), // Small
-    'M': (0,    0), // Medium
-    'L': (-1,   5), // Large
-    'H': (-2,  10), // Huge
-    'G': (-4,  16), // Gargantuan
-    'C': (-8,  24), // Colossal
-  };
-
-  /// The size line's COMBAT|TOHIT.GRAPPLE (FP-65 D1 review N1): 3e's and
-  /// 3.5e's size lines have it, Pathfinder's (CMB in place of grapple) do
-  /// not. The port does not load the size lines, so it is the table's.
-  int getSizeGrappleModifier() {
-    final mode = _str('gameMode').toLowerCase();
-    if (mode != '35e' && mode != '3e') return 0;
-    return _sizeMods[getRaceSize().toUpperCase()]?.$2 ?? 0;
-  }
-
-  void _applySizeModifiers() {
-    final sizeKey = getRaceSize().toUpperCase(); // FP-90: the current size
-    final mods = _sizeMods[sizeKey];
-    if (mods == null || mods.$1 == 0) return; // Medium has no modifier
-
-    final acAttackBonus = mods.$1.toDouble();
-
-    // AC size modifier
-    final acBonus = ParsedBonus(
-      category: 'COMBAT', targets: ['AC'],
-      formula: acAttackBonus.toString(), bonusType: 'Size', stack: BonusStack.normal,
-    );
-    _bonusAcc.add(acBonus, acAttackBonus);
-
-    // Attack size modifier
-    final hitBonus = ParsedBonus(
-      category: 'COMBAT', targets: ['TOHIT'],
-      formula: acAttackBonus.toString(), bonusType: 'Size', stack: BonusStack.normal,
-    );
-    _bonusAcc.add(hitBonus, acAttackBonus);
-
-    // Grapple size modifier (review N1), as Java's TOHIT.GRAPPLE size bonus.
-    final grapple = getSizeGrappleModifier().toDouble();
-    if (grapple != 0) {
-      _bonusAcc.add(
-          ParsedBonus(
-            category: 'COMBAT', targets: ['TOHIT.GRAPPLE'],
-            formula: grapple.toString(), bonusType: 'Size', stack: BonusStack.normal,
-          ),
-          grapple);
-    }
-  }
+  /// The size line's COMBAT|TOHIT.GRAPPLE (FP-65 D1 review N1; FP-105):
+  /// the grapple bonuses of type Size. 3e's and 3.5e's size lines have
+  /// them, Modern's and Spycraft's their own, Pathfinder's (CMB in place
+  /// of grapple) none. Before, a 3.5e table for "35e" and "3e" only.
+  int getSizeGrappleModifier() => _bonusAcc.totalIntOfType('COMBAT', 'TOHIT.GRAPPLE', 'SIZE');
 
   double _evalTempFormula(String formula) {
     final clean = formula.trim().replaceAll('+', '');

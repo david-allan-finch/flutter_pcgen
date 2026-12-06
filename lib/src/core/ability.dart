@@ -39,8 +39,10 @@ final class Ability extends PObject implements Categorized<Ability> {
   void clearCDOMCategory() { _category = null; }
 
   /// Returns true if this ability can be taken multiple times.
+  /// FP-111: the loader keeps MULT:YES as MULT_OK (as the Abilities tab
+  /// reads it); before, this read MULT, which nothing set, so always false.
   bool isMult() =>
-      getSafeObject(CDOMObjectKey.getConstant<bool>('MULT', defaultValue: false)) as bool? ?? false;
+      getSafeObject(CDOMObjectKey.getConstant<bool>('MULT_OK')) ?? false;
 
   /// Returns true if multiple copies of this ability stack.
   bool isStackable() =>

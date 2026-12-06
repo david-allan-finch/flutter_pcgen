@@ -20,6 +20,7 @@
 import 'package:flutter_pcgen/src/cdom/base/constants.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/type.dart';
 import 'package:flutter_pcgen/src/core/level_info.dart';
+import 'package:flutter_pcgen/src/core/system/load_info.dart';
 import 'package:flutter_pcgen/src/rules/context/load_context.dart';
 
 // ---------------------------------------------------------------------------
@@ -198,6 +199,13 @@ final class GameMode implements Comparable<Object> {
 
   // Text / display properties
   String _althpAbbrev = '';
+
+  /// The game mode's load.lst (FP-105), as Java's GameMode.getLoadInfo.
+  LoadInfo? loadInfo;
+
+  /// The rules its rules.lst defines, with their defaults (FP-105): Java's
+  /// Globals.checkRule is false for a rule the game mode does not define.
+  final Map<String, bool> ruleDefaults = {};
   String _althpName = '';
   String _acText = '';
   String _currencyUnit = 'gp';
