@@ -17,6 +17,7 @@
 //
 // Translation of pcgen.gui2.facade.CharacterFacadeImpl
 
+import 'package:flutter_pcgen/src/core/qualified_domain.dart';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_pcgen/src/core/settings_handler.dart';
@@ -2975,6 +2976,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       // the class level), as Java's GrantedAbilityFacet; a copy made them
       // NORMAL too, so the export listed them twice and the PCG wrote them
       // as TYPE:NORMAL (Java reads those as chosen, from the pool).
+
+      // FP-146: Java PCClass.addLevel: DomainApplication.addDomainsUpToLevel.
+      _rebuild();
+      _addClassDomainsUpToLevel(cls, getClassLevel(cls));
     }
     _rebuild();
     notifyListeners();
@@ -2984,9 +2989,37 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   void removeCharacterLevels(int count) {
     final list = _data['classLevels'];
     if (list is! List) return;
-    for (int i = 0; i < count && list.isNotEmpty; i++) list.removeLast();
+    final ds = _dataset;
+    for (int i = 0; i < count && list.isNotEmpty; i++) {
+      final last = list.removeLast();
+      // FP-146: Java PCClass.subLevel: DomainApplication.removeDomainsForLevel.
+      final cls = ds is DataSet && last is Map ? ds.findClass(last['classKey'] as String? ?? '') : null;
+      if (cls != null) {
+        _rebuild();
+        _removeClassDomainsForLevel(cls, getClassLevel(cls) + 1);
+      }
+      _validateCharacterDomains();
+    }
     _rebuild();
     notifyListeners();
+  }
+
+  /// FP-146 review N1: Java PlayerCharacter.validateCharacterDomains (run by
+  /// PCClass.subLevel): a domain whose source class level is now above the
+  /// character's level in that class (or whose class is gone) is removed.
+  /// A domain with no SOURCE is kept (Java would have one).
+  void _validateCharacterDomains() {
+    final rest = (_data['domainLineRest'] as Map?) ?? const {};
+    final levels = (_data['classLevels'] as List?) ?? const [];
+    final re = RegExp(r'NAME:([^|\]]+)\|LEVEL:(\d+)');
+    for (final key in [...getSelectedDomainKeys()]) {
+      final m = re.firstMatch((rest[key] ?? '').toString());
+      if (m == null) continue;
+      final name = m.group(1)!.toUpperCase();
+      final need = int.parse(m.group(2)!);
+      final have = levels.where((l) => l is Map && (l['classKey'] ?? '').toString().toUpperCase() == name).length;
+      if (have < need) removeDomainKey(key);
+    }
   }
 
   @override
@@ -3161,32 +3194,202 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return null;
   }
 
+  // ---- FP-146: domains as Java (CharacterFacadeImpl / DomainApplication) ----
+
+  /// The class keys the character has levels in, in the order first taken,
+  /// with their level (Java charDisplay.getClassList and getLevel).
+  Map<String, int> _classLevelCounts() {
+    final out = <String, int>{};
+    for (final l in (_data['classLevels'] as List?) ?? const []) {
+      if (l is! Map) continue;
+      final k = l['classKey'] as String? ?? '';
+      if (k.isNotEmpty) out[k] = (out[k] ?? 0) + 1;
+    }
+    return out;
+  }
+
+  Domain? _domainNamed(DataSet ds, String key) {
+    final up = key.toUpperCase();
+    for (final d in ds.domains) {
+      if (d.getKeyName().toUpperCase() == up) return d;
+    }
+    return null;
+  }
+
+  bool _passAll(List<ParsedPrereq> pres, DataSet ds) {
+    if (pres.isEmpty) return true;
+    final ctx = _grantPrereqCtx(ds);
+    for (final p in pres) {
+      try {
+        if (!judgePre(p, ctx, _operand())) return false;
+      } catch (_) {
+        return false; // Java PrereqHandler.passes
+      }
+    }
+    return true;
+  }
+
+  /// Java Domain.qualifies: the domain's own PREs.
+  bool _domainOwnPresPass(Domain d, DataSet ds) =>
+      _passAll(d.getSafeListFor(ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ')).toList(), ds);
+
+  /// Java CharacterFacadeImpl.buildAvailableDomainsList: the deity's
+  /// DOMAINS (with their PREs), then per class its class-line DOMAIN and
+  /// ADDDOMAINS, then each level up to the class level (ADDDOMAINS, then
+  /// DOMAIN), each domain once (the first entry's PREs); then the
+  /// character's domains not yet listed. Empty without a data set.
+  List<({Domain domain, List<ParsedPrereq> prereqs})> availableDomains() {
+    final ds = _dataset;
+    if (ds is! DataSet) return const [];
+    final out = <({Domain domain, List<ParsedPrereq> prereqs})>[];
+    bool listed(Domain d) => out.any((e) => identical(e.domain, d));
+    void add(Domain? d, List<ParsedPrereq> pres) {
+      if (d != null && !listed(d)) out.add((domain: d, prereqs: pres));
+    }
+
+    final deityKey = getDeityKey();
+    if (deityKey.isNotEmpty) {
+      final up = deityKey.toUpperCase();
+      final deity = ds.deities.where((x) => x.getKeyName().toUpperCase() == up).firstOrNull;
+      if (deity != null) {
+        for (final e in deity.getSafeListFor(deityDomainsKey)) {
+          if (e.isAll) {
+            for (final d in ds.domains) {
+              add(d, e.prereqs);
+            }
+          } else {
+            add(_domainNamed(ds, e.key), e.prereqs);
+          }
+        }
+      }
+    }
+    for (final c in _classLevelCounts().entries) {
+      final cls = ds.findClass(c.key);
+      if (cls == null) continue;
+      final doms = cls.getSafeListFor(classDomainsKey);
+      final adds = cls.getSafeListFor(allowedDomainsKey);
+      for (final e in doms.where((e) => e.level == 0)) {
+        add(_domainNamed(ds, e.key), e.prereqs);
+      }
+      for (final e in adds.where((e) => e.level == 0)) {
+        add(_domainNamed(ds, e.key), e.prereqs);
+      }
+      for (var lvl = 1; lvl <= c.value; lvl++) {
+        for (final e in adds.where((e) => e.level == lvl)) {
+          add(_domainNamed(ds, e.key), e.prereqs);
+        }
+        for (final e in doms.where((e) => e.level == lvl)) {
+          add(_domainNamed(ds, e.key), e.prereqs);
+        }
+      }
+    }
+    for (final k in getSelectedDomainKeys()) {
+      add(_domainNamed(ds, k), const []);
+    }
+    return out;
+  }
+
+  /// Java CharacterFacadeImpl.isQualifiedFor(QualifiedObject<Domain>): the
+  /// entry's PREs and the domain's own.
+  bool isDomainQualified(({Domain domain, List<ParsedPrereq> prereqs}) entry) {
+    final ds = _dataset;
+    if (ds is! DataSet) return true;
+    return _passAll(entry.prereqs, ds) && _domainOwnPresPass(entry.domain, ds);
+  }
+
+  /// Java PlayerCharacter.getMaxCharacterDomains: BONUS:DOMAIN|NUMBER.
+  int maxDomains() => _bonusAcc.totalInt('DOMAIN', 'NUMBER');
+
+  /// Java remainingDomains: the limit less the domains the character has.
+  int remainingDomains() => maxDomains() - getSelectedDomainKeys().length;
+
+  /// Java CharacterFacadeImpl.addDomain, from the Domain tab: refused when
+  /// the domain is not in [availableDomains], not qualified, or no slot is
+  /// left. Returns null when added, else Java's message.
+  String? chooseDomain(String key) {
+    final ds = _dataset;
+    if (ds is! DataSet) return 'No data loaded.';
+    final up = key.toUpperCase();
+    if (getSelectedDomainKeys().any((k) => k.toUpperCase() == up)) return null;
+    final entry = availableDomains().where((e) => e.domain.getKeyName().toUpperCase() == up).firstOrNull;
+    if (entry == null || !isDomainQualified(entry)) {
+      final name = entry?.domain.getDisplayName() ?? key;
+      return 'You do not meet the requirements for $name.'; // in_qualifyMess
+    }
+    if (getSelectedDomainKeys().length >= maxDomains()) {
+      return 'You cannot select any more domains.'; // in_errorNoMoreDomains
+    }
+    addDomainKey(entry.domain.getKeyName());
+    return null;
+  }
+
+  /// Java DomainApplication.addDomainsUpToLevel (PCClass.addLevel, not
+  /// while importing): the class line's DOMAIN entries and each level's up
+  /// to [level] whose PREs pass add their domain, when the domain's own
+  /// PREs pass (addDomain: Domain.qualifies), with the class and its level
+  /// as the source (ClassSource(cl, getLevel(cl))).
+  void _addClassDomainsUpToLevel(PCClass cls, int level) {
+    final ds = _dataset;
+    if (ds is! DataSet) return;
+    for (final e in cls.getSafeListFor(classDomainsKey)) {
+      if (e.level > level || !_passAll(e.prereqs, ds)) continue;
+      final d = _domainNamed(ds, e.key);
+      if (d == null || !_domainOwnPresPass(d, ds)) continue;
+      addDomainKey(d.getKeyName(), sourceClass: cls.getKeyName(), sourceLevel: getClassLevel(cls));
+    }
+  }
+
+  /// Java DomainApplication.removeDomainsForLevel (PCClass.subLevel): a
+  /// class-line DOMAIN whose PREs no longer pass, and a level DOMAIN on the
+  /// removed level or whose PREs no longer pass, take their domain away.
+  void _removeClassDomainsForLevel(PCClass cls, int removedLevel) {
+    final ds = _dataset;
+    if (ds is! DataSet) return;
+    for (final e in cls.getSafeListFor(classDomainsKey)) {
+      if (e.level > removedLevel) continue;
+      final drop = e.level == removedLevel && e.level > 0 || !_passAll(e.prereqs, ds);
+      if (!drop) continue;
+      final d = _domainNamed(ds, e.key);
+      final k = d?.getKeyName() ?? e.key;
+      final has = getSelectedDomainKeys().where((x) => x.toUpperCase() == k.toUpperCase()).firstOrNull;
+      if (has != null) removeDomainKey(has);
+    }
+  }
+
   List<String> getSelectedDomainKeys() {
     final list = _data['selectedDomains'];
     return list is List ? list.cast<String>() : [];
   }
 
-  void addDomainKey(String key) {
+  /// [sourceClass] / [sourceLevel]: FP-146, a class DOMAIN grant's source
+  /// (Java ClassSource(cl, level)); else the default domain source.
+  void addDomainKey(String key, {String? sourceClass, int? sourceLevel}) {
     final list = (_data['selectedDomains'] ??= <String>[]) as List;
     if (!list.contains(key)) {
       list.add(key);
-      // FP-89 review R1: the domain's source is the default domain source
-      // (Java CharacterFacadeImpl.addDomain: when there is none, the last
-      // class level added), saved as Java's PCGVer2Creator writes it.
-      final levels = (_data['classLevels'] as List?) ?? const [];
-      if (_data['defaultDomainSource'] == null && levels.isNotEmpty && levels.last is Map) {
-        final k = ((levels.last as Map)['classKey'] ?? '').toString();
-        _data['defaultDomainSource'] = {
-          'class': k,
-          'level': levels.where((l) => l is Map && l['classKey'] == k).length,
-        };
-      }
-      final src = _data['defaultDomainSource'];
-      if (src is Map) {
-        ((_data['domainSources'] ??= <String, dynamic>{}) as Map)[key] = src['class'];
-        final rest = (_data['domainLineRest'] ??= <String, dynamic>{}) as Map;
-        rest[key] ??= 'SOURCE:[TYPE:PCClass|NAME:${src['class']}|LEVEL:${src['level']}]';
-      }
+      if (sourceClass != null) {
+        ((_data['domainSources'] ??= <String, dynamic>{}) as Map)[key] = sourceClass;
+        ((_data['domainLineRest'] ??= <String, dynamic>{}) as Map)[key] =
+            'SOURCE:[TYPE:PCClass|NAME:$sourceClass|LEVEL:${sourceLevel ?? 1}]';
+      } else {
+        // FP-89 review R1: the domain's source is the default domain source
+        // (Java CharacterFacadeImpl.addDomain: when there is none, the last
+        // class level added), saved as Java's PCGVer2Creator writes it.
+        final levels = (_data['classLevels'] as List?) ?? const [];
+        if (_data['defaultDomainSource'] == null && levels.isNotEmpty && levels.last is Map) {
+          final k = ((levels.last as Map)['classKey'] ?? '').toString();
+          _data['defaultDomainSource'] = {
+            'class': k,
+            'level': levels.where((l) => l is Map && l['classKey'] == k).length,
+          };
+        }
+        final src = _data['defaultDomainSource'];
+        if (src is Map) {
+          ((_data['domainSources'] ??= <String, dynamic>{}) as Map)[key] = src['class'];
+          final rest = (_data['domainLineRest'] ??= <String, dynamic>{}) as Map;
+          rest[key] ??= 'SOURCE:[TYPE:PCClass|NAME:${src['class']}|LEVEL:${src['level']}]';
+        }
+      } // FP-146 review F1: only a chosen domain takes the default source.
       _grantDomainBenefits(key);
       _rebuild();
       notifyListeners();
