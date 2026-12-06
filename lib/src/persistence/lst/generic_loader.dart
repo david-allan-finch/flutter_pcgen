@@ -447,11 +447,34 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           return;
         case 'VISION':
           // VISION:Darkvision (60')|Low-Light Vision
-          for (final v in value.split('|')) {
-            final vt = v.trim();
-            if (vt.isNotEmpty) {
-              try { obj.addToListFor(ListKey.getConstant<String>('VISION_TYPES'), vt); } catch (_) {}
+          // FP-143 part 3: Java VisionLst's .CLEAR empties the object's
+          // visions and .CLEAR.<vision> removes that vision (Java's
+          // Vision.equals: the same type and distance, "Normal" is
+          // distance 0). A clear with PRExxx is refused: nothing changes.
+          final visionKey = ListKey.getConstant<String>('VISION_TYPES');
+          final parts = [for (final v in value.split('|')) if (v.trim().isNotEmpty) v.trim()];
+          final hasClear = parts.any((v) => v == '.CLEAR' || v.startsWith('.CLEAR.'));
+          if (hasClear && parts.any((v) => v.startsWith('PRE') || v.startsWith('!PRE'))) return;
+          if (hasClear) {
+            final list = [...obj.getSafeListFor(visionKey)];
+            for (final v in parts) {
+              if (v == '.CLEAR') {
+                list.clear();
+              } else if (v.startsWith('.CLEAR.')) {
+                final gone = visionIdentity(v.substring(7));
+                list.removeWhere((e) => visionIdentity(e) == gone);
+              } else {
+                list.add(v);
+              }
             }
+            obj.removeListFor(visionKey);
+            for (final v in list) {
+              try { obj.addToListFor(visionKey, v); } catch (_) {}
+            }
+            return;
+          }
+          for (final vt in parts) {
+            try { obj.addToListFor(visionKey, vt); } catch (_) {}
           }
           return;
         case 'NATURALATTACKS':
@@ -2081,4 +2104,17 @@ bool classListChoiceValid(String value) {
   final lists = parts.skip(1).toList();
   if (lists.any((l) => l.contains('='))) return false;
   return !(lists.contains('ALL') && lists.length > 1);
+}
+
+/// Java Vision.getVision's identity of a vision text: its type and its
+/// distance ("Darkvision (60')" and "Darkvision (60)" are the same;
+/// "Normal" has distance 0), as Vision.equals compares them.
+String visionIdentity(String text) {
+  final t = text.trim();
+  final open = t.indexOf('(');
+  if (open < 0) return '$t|0';
+  var d = t.substring(open + 1);
+  if (d.endsWith(')')) d = d.substring(0, d.length - 1);
+  if (d.endsWith("'")) d = d.substring(0, d.length - 1);
+  return '${t.substring(0, open).trim()}|${d.trim()}';
 }
