@@ -106,6 +106,8 @@ void main() {
     }
     expect(c.getFunds(), 0);
     expect(c.buyEquipment(item('Torch'), 1), isNotNull);
+    // 3 x 0.1 as a double is 0.30000000000000004: three at once still fit 0.30.
+    expect(character(money: '0.30').buyEquipment(item('Torch'), 3), isNull);
     final d = character(money: '0.03');
     for (var i = 0; i < 3; i++) {
       expect(d.buyEquipment(item('Candle'), 1), isNull, reason: 'candle ${i + 1}');
