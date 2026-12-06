@@ -82,6 +82,19 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
 
     // ---- Pattern-based dispatch (handles any subtype generically) ----
 
+    // FP-143: Java PreLst: PRE:.CLEAR empties the object's prerequisites
+    // (122 data lines, .MOD lines that swap a feat's PREs); any other PRE:
+    // value is refused. Before, it was kept as a PRE that passed, so the
+    // old PREs stayed as well as the new.
+    if (tagUp == 'PRE') {
+      if (value.trim() == '.CLEAR') {
+        obj.removeListFor(ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ'));
+      } else {
+        PCGenLogging.lstError('PRE: only PRE:.CLEAR is valid: $value');
+      }
+      return;
+    }
+
     // All PRE*/!PRE* tokens → ParsedPrereq regardless of specific subtype.
     if (LstUtils.isPrereqToken(tag)) {
       final prereq = ParsedPrereq.parse('$tag:$value');
