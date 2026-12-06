@@ -1,6 +1,7 @@
 // Translation of pcgen.gui2.tabs.AbilitiesInfoTab
 
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/source_format.dart';
 import 'package:flutter_pcgen/src/core/settings_handler.dart'; // FP-151 G3
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
@@ -389,7 +390,9 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
       prereqs = (ability.getSafeListFor(ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ')) as List?) ?? [];
     } catch (_) {}
     String? source;
-    try { source = ability.getSourceURI()?.toString(); } catch (_) {}
+    // FP-158 (app check): Java's "Source:" line, PObject.getSource
+    // (SourceFormat LONG with the page), not the data file's path.
+    try { source = SourceFormat.getFormattedString(ability, SourceFormat.long_, true); } catch (_) {}
 
     final isSelected = selectedKeys.contains(ability.getKeyName());
     final prereqResult = character != null ? _checkPrereqs(character, ability) : (true, '');
@@ -468,12 +471,12 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
             Text('Prerequisites',
                 style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey.shade700)),
             const SizedBox(height: 3),
-            Text(prereqs.map((p) => p is ParsedPrereq ? p.raw : p.toString()).join(', '),
+            Text(prereqs.map((p) => p is ParsedPrereq ? p.displayText() : p.toString()).join(', '),
                 style: const TextStyle(fontSize: 11, fontStyle: FontStyle.italic)),
           ],
           if (source != null && source.isNotEmpty) ...[
             const SizedBox(height: 10),
-            Text(source, style: const TextStyle(fontSize: 10, color: Colors.grey)),
+            Text('Source: $source', style: const TextStyle(fontSize: 10, color: Colors.grey)),
           ],
         ],
       ),

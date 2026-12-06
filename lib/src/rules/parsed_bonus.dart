@@ -37,6 +37,18 @@ class ParsedPrereq {
     this.negated = false,
   });
 
+  /// FP-158 (app check F1): the text Java's info panes show for this PRE
+  /// (the tester's toHtmlString). Only PRETOTALAB is worded as Java's
+  /// ("Base Attack at least 8", PreTotalABTester: PreAttack.toHtml); any
+  /// other shows its token, `TYPE:value`, not the bare value.
+  String displayText() {
+    final t = switch (type) {
+      'PRETOTALAB' => 'Base Attack ${negated ? 'less than' : 'at least'} ${int.tryParse(raw.trim()) ?? 1}',
+      _ => '${negated ? '!' : ''}$type:$raw',
+    };
+    return t;
+  }
+
   /// Parse a single PRE token like 'PREVAREQ:SomeVar,0' or '!PRETYPE:1,Undead'.
   static ParsedPrereq? parse(String token) {
     var t = token.trim();
@@ -478,6 +490,12 @@ class ParsedPrereq {
   }
 
   bool _evalTotalAb(PrereqContext ctx) {
+    // FP-158 F1: Java PreTotalABParser: the whole value is the operand (a
+    // bad one is taken as 1); PreTotalABTester: base attack bonus plus
+    // COMBAT|EPICAB at least that. Before, "PRETOTALAB:8" (no comma) always
+    // passed, so Improved Critical was offered at Fighter 1.
+    final javaBab = ctx is BabContext ? (ctx as BabContext).babForPre() : null;
+    if (javaBab != null) return javaBab >= (int.tryParse(raw.trim()) ?? 1);
     // PRETOTALAB:N,minBAB — raw = 'N,minBAB'
     final comma = raw.indexOf(',');
     if (comma < 0) return true;
@@ -954,6 +972,13 @@ typedef EquippedWeapon = ({String name, String baseItem, List<String> types});
 /// them (`ARMORTYPE=LIGHT`, `TYPE=x`, a proficiency key): Java's
 /// getArmorProfList / getShieldProfList. A context without it, or a null
 /// answer, lets PREPROFWITHARMOR/SHIELD pass, as before.
+/// FP-158 (app check F1): a [PrereqContext] that knows Java's
+/// PreTotalABTester value: baseAttackBonus() plus COMBAT|EPICAB. Without
+/// it (or with a null answer) PRETOTALAB is judged as before.
+abstract interface class BabContext {
+  int? babForPre();
+}
+
 abstract interface class ProfGrantsContext {
   Set<String>? profGrants({required bool shield});
 }

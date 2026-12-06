@@ -28,6 +28,7 @@ import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/lst/game_mode_loader.dart';
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
+import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -58,7 +59,8 @@ const _files = <String, String>{
   'FILE_RACE': 'Human\tSIZE:M\tMOVE:Walk,30\tSTARTFEATS:1\n',
   'FILE_SIZE': 'Medium\tABB:M\tDISPLAYNAME:Medium\tISDEFAULTSIZE:Y\n',
   'FILE_CLASS': 'CLASS:Fighter\tHD:10\tTYPE:Base.PC\n'
-      '1\tBONUS:ABILITYPOOL|Fighter Feat|1\tABILITY:Fighter Class Feature|AUTOMATIC|Armor Training'
+      '1\tBONUS:ABILITYPOOL|Fighter Feat|1\tBONUS:COMBAT|BASEAB|1|TYPE=Base'
+      '\tABILITY:Fighter Class Feature|AUTOMATIC|Armor Training'
       '\tAUTO:ARMORPROF|ARMORTYPE=Light|ARMORTYPE=Medium\n'
       'CLASS:Brute\tHD:12\tTYPE:Base.PC\n'
       '1\tAUTO:ARMORPROF|ARMORTYPE=Heavy\n',
@@ -69,6 +71,9 @@ const _files = <String, String>{
       'Flurry\tCATEGORY:FEAT\tTYPE:Monk\n'
       'Armor Training\tCATEGORY:Special Ability\tTYPE:FighterClassFeatures\n'
       'Plate Gauntlet\tCATEGORY:Special Ability\tTYPE:Odd\tPREARMORTYPE:1,TYPE.Heavy\n'
+      'Swing\tCATEGORY:Special Ability\tTYPE:Odd\tPRETOTALAB:1\n'
+      // As rsrd_abilities_feats.lst (app check F1).
+      'Improved Critical\tCATEGORY:FEAT\tTYPE:General\tPRETOTALAB:8\n'
       'Rope Trick\tCATEGORY:Special Ability\tTYPE:Odd\tPREITEM:1,Rope\n'
       // As rsrd_abilities_feats.lst.
       'Armor Proficiency (Light)\tCATEGORY:FEAT\tTYPE:General\n'
@@ -150,7 +155,7 @@ void main() {
     expect(names(f.abilitiesForCategory(cat('Fighter Feat'))), ['Power Attack'],
         reason: 'TYPE:Fighter; Secret Strike is VISIBLE:NO');
     expect(names(f.abilitiesForCategory(cat('FEAT'))), ['Aardvark Style', 'Alertness', 'Armor Proficiency (Heavy)',
-        'Armor Proficiency (Light)', 'Armor Proficiency (Medium)', 'Flurry', 'Power Attack'],
+        'Armor Proficiency (Light)', 'Armor Proficiency (Medium)', 'Flurry', 'Improved Critical', 'Power Attack'],
         reason: 'sorted by name, not in load order');
   });
 
@@ -194,6 +199,18 @@ void main() {
     expect(c.isQualifiedForAbility(sa('Rope Trick')), isTrue);
   });
 
+  test('PRETOTALAB as Java (app check F1): base attack bonus at least the value', () {
+    Ability ab(String k) => ds.findAbility('FEAT', k)!;
+    Ability sa(String k) => ds.findAbility('Special Ability', k)!;
+    final f = fighter(); // BAB +1
+    expect(f.isQualifiedForAbility(ab('Improved Critical')), isFalse, reason: 'PRETOTALAB:8; was offered at Fighter 1');
+    expect(f.isQualifiedForAbility(sa('Swing')), isTrue, reason: 'PRETOTALAB:1');
+    final c = load()..setRace(ds.findRace('Human')!); // BAB 0
+    expect(c.isQualifiedForAbility(sa('Swing')), isFalse);
+    expect(const ParsedPrereq(type: 'PRETOTALAB', raw: '8').displayText(), 'Base Attack at least 8');
+    expect(const ParsedPrereq(type: 'PREVARGTEQ', raw: 'X,2').displayText(), 'PREVARGTEQ:X,2');
+  });
+
   testWidgets('the Feats tab greys a feat the character does not qualify for (every PRE, as Java)', (tester) async {
     final c = load()..setRace(ds.findRace('Human')!);
     tester.view.physicalSize = const Size(1600, 2400);
@@ -211,6 +228,12 @@ void main() {
     expect(colour('Armor Proficiency (Light)'), isNull);
     expect(colour('Armor Proficiency (Heavy)'), Colors.grey.shade500,
         reason: 'PREPROFWITHARMOR: no armour proficiency yet; was offered before');
+    expect(colour('Improved Critical'), Colors.grey.shade500, reason: 'PRETOTALAB:8 (app check F1)');
+    // The details pane: Java's requirement text, and no data file path.
+    await tester.tap(find.text('Improved Critical'));
+    await tester.pump();
+    expect(find.text('Base Attack at least 8'), findsOneWidget);
+    expect(find.textContaining('file:'), findsNothing, reason: 'the pane printed the .lst path');
   });
 
   testWidgets("the Feats tab: a tab per display location, the pool table, a category's own list", (tester) async {

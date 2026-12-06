@@ -9995,6 +9995,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     }
     return _SimplePrereqCtxFacade(
       profs: _profGrantsForPre, // FP-158
+      bab: () => _babTotal() + _bonusAcc.totalInt('COMBAT', 'EPICAB'), // FP-158 F1
       rules: checkRule, // FP-151 G3
       hd: monsterLevelCount(), // FP-151 review N1
       alignmentKey: _str('alignmentKey'),
@@ -10134,7 +10135,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 // Minimal PrereqContext used inside rebuildBonuses for class bonus evaluation
 // ---------------------------------------------------------------------------
 
-class _SimplePrereqCtxFacade implements PrereqContext, ProfGrantsContext {
+class _SimplePrereqCtxFacade implements PrereqContext, ProfGrantsContext, BabContext {
+  /// FP-158 F1: Java baseAttackBonus() + COMBAT|EPICAB (null: not known).
+  final int? Function()? bab;
+
+  @override
+  int? babForPre() => bab?.call();
+
   /// FP-158: the character's armour or shield proficiency grants (null:
   /// not known here, PREPROFWITHARMOR passes, as before).
   final Set<String>? Function(bool shield)? profs;
@@ -10251,6 +10258,7 @@ class _SimplePrereqCtxFacade implements PrereqContext, ProfGrantsContext {
     this.objectTypes = const [],
     List<EquippedWeapon> Function(String location)? weaponsAt,
     this.profs,
+    this.bab,
   })  : _weaponsAt = weaponsAt, // ignore: prefer_initializing_formals
         _statMods = statMods,
         _statScores = statScores,
