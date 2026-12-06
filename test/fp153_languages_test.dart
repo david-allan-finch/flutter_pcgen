@@ -105,6 +105,7 @@ void main() {
     expect(c.removeLanguageKey('Orc'), isTrue);
     expect(known(c), ['Common', 'Elven']);
     expect(c.bonusLanguagesRemaining(), 2);
+    expect(PCGCharacterIO.write(c), isNot(contains('KEY:*LANGBONUS|APPLIEDTO:Orc')), reason: 'the choice goes from the ability too');
   });
 
   test('after level 1 no bonus languages remain unless the INTBONUSLANG rule is on', () {
