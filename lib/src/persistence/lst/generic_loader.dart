@@ -809,14 +809,16 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           try { obj.putString(StringKey.abbreviation, value.split('|').first.trim()); } catch (_) {}
           return;
         case 'WEAPONBONUS':
-          // WEAPONBONUS:TOHIT|N — bonus to attack with a specific weapon type
-          // Store as a BONUS entry for weapon type
-          try {
-            final wp = value.split('|');
-            if (wp.length >= 2) {
-              obj.addToListFor(ListKey.getConstant<String>('WEAPON_BONUS_LIST'), value);
-            }
-          } catch (_) {}
+          // FP-143: Java WeaponbonusToken: WEAPONBONUS:<prof>|TYPE=<t>|...|ALL,
+          // the weapon proficiencies offered as a bonus choice. Each item is
+          // its own list entry (ListKey.WEAPONBONUS); an empty item, or ALL
+          // with another item, refuses the line. Before, a line with one prof
+          // was dropped and a longer one kept whole.
+          final wp = value.split('|');
+          if (wp.any((t) => t.isEmpty) || (wp.contains('ALL') && wp.length > 1)) return;
+          for (final t in wp) {
+            obj.addToListFor(ListKey.getConstant<String>('WEAPON_BONUS_LIST'), t);
+          }
           return;
         case 'SPELLKNOWN':
           // FP-89 5c: SPELLKNOWN:CLASS|Wizard=1|Spell,Spell|... (Java's
