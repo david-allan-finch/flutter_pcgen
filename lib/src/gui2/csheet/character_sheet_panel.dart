@@ -241,7 +241,7 @@ class _CharacterSheetView extends StatelessWidget {
                   final base = (baseScores[s] as num?)?.toInt() ?? 10;
                   final total = _effectiveTotal(s);
                   final bonus = total - base;
-                  final mod = ((total - 10) / 2).floor();
+                  final mod = statModFor(character, s, total); // FP-151 review N3
                   return TableRow(children: [
                     Padding(padding: const EdgeInsets.symmetric(vertical: 2),
                         child: Text(s, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
@@ -447,7 +447,7 @@ class _CharacterSheetView extends StatelessWidget {
       } catch (_) {}
 
       final statTotal  = (statScores[statAbb] as num?)?.toInt() ?? 10;
-      final statMod    = ((statTotal - 10) / 2).floor();
+      final statMod    = statModFor(character, statAbb, statTotal); // FP-151 review N3
       final isClass    = classSkills.contains(key) || classSkills.contains(name);
       final csBonus    = (isClass && rank > 0) ? 3 : 0;
       int miscBonus    = 0;

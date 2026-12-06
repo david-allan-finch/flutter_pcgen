@@ -1,6 +1,7 @@
 // Translation of pcgen.gui2.tabs.PurchaseInfoTab
 
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/pc_stat.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
@@ -113,7 +114,7 @@ class PurchaseInfoTabState extends State<PurchaseInfoTab> {
               ),
               ...statKeys.map((key) {
                 final score = statScores[key] ?? 10;
-                final mod = ((score - 10) / 2).floor();
+                final mod = statModFor(character, key, score); // FP-151 review N3
                 final cost = _pbCost(score);
                 final stat = statObjects.where((s) => s.getKeyName() == key).firstOrNull;
                 return TableRow(children: [

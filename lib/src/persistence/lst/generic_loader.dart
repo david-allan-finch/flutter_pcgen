@@ -27,6 +27,7 @@ import 'package:flutter_pcgen/src/core/pc_stat.dart'; // FP-153
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/core/sub_class.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/map_key.dart';
 import 'package:flutter_pcgen/src/core/pc_template.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
@@ -48,6 +49,36 @@ import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 import 'package:flutter_pcgen/src/rules/parsed_choose.dart';
 
 // Generic loader for CDOMObjects — creates an instance via [factory] then applies LST tokens.
+/// FP-147: Java's EqmodToken / AlteqmodToken.parseTokenWithSeparator. The
+/// value is split into modifiers at '.', and a modifier into its key and
+/// arguments at '|'. NONE is skipped; _WEIGHTADD|w puts the item's weight
+/// change (WEIGHT_MOD) and _DAMAGE|d its damage override (DAMAGE_OVERRIDE).
+/// Any other modifier is added: its key to EQMOD_KEYS and the modifier
+/// with its arguments ("key" or "key|arg|arg", each argument as written,
+/// "=" read as "|" when applied) to EQMOD_INFO; ALT_ for the secondary head.
+void _addEqMods(dynamic obj, String value, {required bool alt}) {
+  final pre = alt ? 'ALT_' : '';
+  for (final modInfo in value.split('.')) {
+    if (modInfo.isEmpty || modInfo.toUpperCase() == 'NONE') continue;
+    final parts = modInfo.split('|').where((t) => t.isNotEmpty).toList();
+    if (parts.isEmpty) continue;
+    final key = parts.first;
+    try {
+      if (key == '_WEIGHTADD') {
+        final w = parts.length > 1 ? double.tryParse(parts[1].replaceAll(',', '.')) : null;
+        if (w != null) obj.putObject(CDOMObjectKey.getConstant<double>('WEIGHT_MOD'), w);
+        continue;
+      }
+      if (key == '_DAMAGE') {
+        if (parts.length > 1) obj.putObject(CDOMObjectKey.getConstant<String>('DAMAGE_OVERRIDE'), parts[1]);
+        continue;
+      }
+      obj.addToListFor(ListKey.getConstant<String>('${pre}EQMOD_KEYS'), key);
+      obj.addToListFor(ListKey.getConstant<String>('${pre}EQMOD_INFO'), parts.join('|'));
+    } catch (_) {}
+  }
+}
+
 class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
   final T Function() factory;
   final List<Function(LoadContext, T, String, SourceEntry)> _tokenHandlers = [];
@@ -215,9 +246,12 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           }
           return;
         case 'STATMOD':
-          // Stat modifier formula (e.g. floor(SCORE/2)-5). The Dart port
-          // hardcodes the standard d20 formula in _statModByAbb() so this
-          // token is intentionally skipped — not a stub.
+          // Stat modifier formula (e.g. floor(SCORE/2)-5), Java's
+          // FormulaKey.STAT_MOD. FP-151 G12: kept, so a game mode with
+          // another formula (Killshot's SCORE) gets its own modifier.
+          try {
+            obj.putObject(CDOMObjectKey.getConstant<String>('STATMOD'), value);
+          } catch (_) {}
           return;
         case 'DEFINE':
           // DEFINE:VarName|formula (Java DefineLst), kept as "name|formula":
@@ -297,15 +331,10 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           } catch (_) {}
           return;
         case 'EQMOD':
-          // EQMOD:STEEL|LEATHER — modifier keys; store raw for future processing
-          try {
-            for (final mod in value.split('|')) {
-              final m = mod.trim();
-              if (m.isNotEmpty) {
-                obj.addToListFor(ListKey.getConstant<String>('EQMOD_KEYS'), m);
-              }
-            }
-          } catch (_) {}
+          // FP-147: as Java's EqmodToken, '.' between modifiers, '|'
+          // before a modifier's arguments (EQMOD:MWORKW.PLUS1W,
+          // EQMOD:BNS_ENHC_AB|CHA=+2).
+          _addEqMods(obj, value, alt: false);
           return;
         case 'PROFICIENCY':
           // PROFICIENCY:WEAPON|SwordLong — store weapon proficiency name
@@ -757,10 +786,14 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           }
           return;
         case 'QUALITY':
-          // QUALITY:Name|value, as Java's MapKey.QUALITY (its own list here).
+          // FP-147: as Java's QualityToken, QUALITY:name|value puts name to
+          // value in MapKey QUALITY (a repeated name replaces its value).
           // FP-121: it wrote StringKey.nameText, where WIELD is kept, so a
           // Starfinder weapon's QUALITY:Bulk|2 replaced WIELD:TwoHanded.
-          try { obj.addToListFor(ListKey.getConstant<String>('QUALITY'), value.trim()); } catch (_) {}
+          final q = value.indexOf('|');
+          if (q > 0 && q == value.lastIndexOf('|') && q < value.length - 1) {
+            obj.addToMapFor(MapKey.named<String, String>('QUALITY'), value.substring(0, q), value.substring(q + 1));
+          }
           return;
         case 'CHARGES':
           // CHARGES:min|max — item charge limits (e.g. a wand)
@@ -1182,13 +1215,9 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           return;
 
         case 'ALTEQMOD':
-          // ALTEQMOD:STEEL|LEATHER — equipment mods for secondary head
-          for (final mod in value.split('|')) {
-            final m = mod.trim();
-            if (m.isNotEmpty) {
-              try { obj.addToListFor(ListKey.getConstant<String>('ALT_EQMOD_KEYS'), m); } catch (_) {}
-            }
-          }
+          // FP-147: the secondary head's modifiers, split as EQMOD
+          // (Java AlteqmodToken).
+          _addEqMods(obj, value, alt: true);
           return;
 
         case 'ALTTYPE':
