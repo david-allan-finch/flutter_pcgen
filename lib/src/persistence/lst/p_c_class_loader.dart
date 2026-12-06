@@ -524,7 +524,7 @@ class PCClassLoader extends GenericLoader<PCClass> {
         GenericLoader.applyTypeToken(pcClass, value); // FP-143: Java TypeLst
         return true;
       case 'DESC':
-        pcClass.putString(StringKey.description, value);
+        GenericLoader.applyDescToken(pcClass, value); // FP-143: Java DescLst
         return true;
       case 'SOURCELONG':
         pcClass.putString(StringKey.sourceLong, value);

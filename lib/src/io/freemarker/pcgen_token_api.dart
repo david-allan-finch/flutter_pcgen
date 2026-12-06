@@ -1580,10 +1580,9 @@ class PcgenTokenContext extends FtlContext {
       case 'DESC': {
         final obj = _findAbilityInDataset(ref);
         if (obj != null) {
-          try {
-            final d = (obj as dynamic).getString(StringKey.description) as String?;
-            if (d != null && d.isNotEmpty) return d;
-          } catch (_) {}
+          // FP-143: the DESC list for this character (descriptionOf).
+          final d = _pc.descriptionOf(obj);
+          if (d.isNotEmpty) return d;
         }
         // Fall back to DESC stored directly in the PCG ABILITY: line.
         return (_data('abilityDescs') as Map?)?[_displayName(ab)] as String? ?? '';
@@ -1848,8 +1847,9 @@ class PcgenTokenContext extends FtlContext {
       case 'SOURCESHORT': return a == null ? '' : SourceFormat.formatShort(a, 8);
       case 'DESC': {
         if (a != null) {
-          final d = a.getString(StringKey.description);
-          if (d != null && d.isNotEmpty) return d;
+          // FP-143: the DESC list for this character, %CHOICE its choices.
+          final d = _pc.descriptionOf(a, choices: r.associations.toList());
+          if (d.isNotEmpty) return d;
         }
         return (_data('abilityDescs') as Map?)?[r.key] as String? ?? '';
       }
@@ -2044,10 +2044,9 @@ class PcgenTokenContext extends FtlContext {
       case 'DESC': {
         final obj = _findAbilityInDataset(ref);
         if (obj != null) {
-          try {
-            final d = (obj as dynamic).getString(StringKey.description) as String?;
-            if (d != null && d.isNotEmpty) return d;
-          } catch (_) {}
+          // FP-143: the DESC list for this character (descriptionOf).
+          final d = _pc.descriptionOf(obj);
+          if (d.isNotEmpty) return d;
         }
         return (_data('abilityDescs') as Map?)?[_displayName(ab)] as String? ?? '';
       }

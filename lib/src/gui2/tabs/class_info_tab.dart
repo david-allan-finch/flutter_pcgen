@@ -1,5 +1,6 @@
 // Translation of pcgen.gui2.tabs.ClassInfoTab
 
+import 'package:flutter_pcgen/src/core/description.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
@@ -199,7 +200,7 @@ class ClassInfoTabState extends State<ClassInfoTab> {
     List<String> types = [];
     try {
       hd = cls.getHD();
-      desc = cls.getString(StringKey.description) ?? '';
+      desc = Description.plainText(cls.getSafeListFor(ListKey.getConstant<Description>('DESCRIPTION')), cls.getDisplayName()); // FP-143
       sourceShort = cls.getString(StringKey.sourceShort) ??
           cls.getString(StringKey.sourceLong) ?? '';
       abbrev = cls.getString(StringKey.abbKr) ?? '';

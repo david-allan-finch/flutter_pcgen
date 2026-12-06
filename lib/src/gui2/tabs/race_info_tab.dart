@@ -1,5 +1,6 @@
 // Translation of pcgen.gui2.tabs.RaceInfoTab
 
+import 'package:flutter_pcgen/src/core/description.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
@@ -268,7 +269,7 @@ class RaceInfoTabState extends State<RaceInfoTab> {
     final info = _RaceInfo();
 
     try {
-      desc = race.getString(StringKey.description) ?? '';
+      desc = Description.plainText(race.getSafeListFor(ListKey.getConstant<Description>('DESCRIPTION')), race.getDisplayName()); // FP-143
       sourceShort = race.getString(StringKey.sourceShort) ??
                     race.getString(StringKey.sourceLong) ?? '';
       size = race.getSafeObject(CDOMObjectKey.getConstant<String>('RACE_SIZE')) ?? '';

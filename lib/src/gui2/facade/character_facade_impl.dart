@@ -17,6 +17,8 @@
 //
 // Translation of pcgen.gui2.facade.CharacterFacadeImpl
 
+import 'package:flutter_pcgen/src/core/analysis/output_name_formatting.dart';
+import 'package:flutter_pcgen/src/core/description.dart';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_pcgen/src/core/spell/prepared_spells.dart' as prep;
@@ -4066,7 +4068,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// [classKey] (none: the text as written). Keys are the token's labels.
   Map<String, String> spellFields(Spell spell, {String? classKey}) {
     final cl = classKey == null ? null : getCasterLevel(classKey);
-    final desc = spell.getString(StringKey.description) ?? '';
+    // FP-143: Java SpellMemToken: parseSpellString(getDescription(spell)).
+    final desc = descriptionOf(spell);
     final effect = parseSpellString(desc, cl);
     final target = parseSpellString(spell.getString(StringKey.targetArea) ?? '', cl);
     final sr = spell.getListString('SPELLRES');
@@ -6653,6 +6656,47 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     } catch (_) {
       return 0;
     }
+  }
+
+  /// FP-143: [obj]'s description for this character, as Java's
+  /// PlayerCharacter.getDescription: each DESC entry whose PREs pass, its
+  /// variables filled (Description.getDescription: %NAME the output name,
+  /// %CHOICE the first of [choices], %LIST them sorted and joined, a
+  /// "literal" its text, else the variable's whole value; %FEAT= is not
+  /// ported and gives ''), joined with a space. Before, one string with
+  /// the PREs dropped and the variables left as "text|var".
+  String descriptionOf(CDOMObject obj, {List<String> choices = const []}) {
+    final list = obj.getSafeListFor(ListKey.getConstant<Description>('DESCRIPTION'));
+    if (list.isEmpty) return '';
+    final ds = _dataset;
+    final ctx = ds is DataSet ? _grantPrereqCtx(ds) : null;
+    final operand = _operand();
+    final out = <String>[];
+    for (final d in list) {
+      if (ctx != null &&
+          !d.parsedPrereqs.every((p) {
+            try {
+              return judgePre(p, ctx, operand);
+            } catch (_) {
+              return false; // Java PrereqHandler.passes
+            }
+          })) {
+        continue;
+      }
+      final s = d.resolve((v) {
+        if (v == '%NAME') return OutputNameFormatting.getOutputName(obj);
+        if (v == '%CHOICE') return choices.isEmpty ? '' : choices.first;
+        if (v == '%LIST') {
+          final l = [...choices]..sort();
+          return l.join(l.length == 2 ? ' and ' : ', ');
+        }
+        if (v.startsWith('%FEAT=')) return '';
+        if (v.length > 1 && v.startsWith('"') && v.endsWith('"')) return v.substring(1, v.length - 1);
+        return '${_saVariable(v)}';
+      });
+      if (s.isNotEmpty) out.add(s);
+    }
+    return out.join(' ');
   }
 
   /// Java SAProcessor: `%CHOICE` becomes the source's choices. The port
