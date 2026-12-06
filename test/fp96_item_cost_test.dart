@@ -1,0 +1,204 @@
+// FP-96 part 2: an item's price as Java's Equipment.getCost, with its
+// EQMODs' costs (EqModCost: the ITEMCOST bonuses, the COST formulas with
+// their choices, the pluses, the material per piece, double cost for an item
+// with no fixed place), and buying at that price. The data is the 3.5e
+// RSRD's (rsrd_equipmods.lst, rsrd_equip*.lst). Also the FP-147 loader
+// cases its ac-check found no test for. Tiny data in a temp folder, nothing
+// saved.
+import 'dart:io';
+
+import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/map_key.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
+import 'package:flutter_pcgen/src/core/analysis/item_cost.dart';
+import 'package:flutter_pcgen/src/core/campaign.dart';
+import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
+import 'package:flutter_pcgen/src/core/equipment.dart';
+import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
+import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
+import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+
+const _mode = 'FP96Cost';
+
+class _QuietDelegate implements UIDelegate {
+  @override
+  dynamic noSuchMethod(Invocation i) => null;
+}
+
+// The modifiers as the RSRD writes them (names, descriptions and source
+// pages left out).
+const _files = <String, String>{
+  'FILE_EQUIP_MOD': '''
+Steel\tKEY:STEEL\tTYPE:BaseMaterial.Mundane.Ammunition.Armor.Shield.Weapon\tCOST:0\tITYPE:Metal
+Masterwork\tKEY:MWORKW\tTYPE:MasterworkQuality.Ammunition.Weapon\tCOST:0\tITYPE:Masterwork\tBONUS:ITEMCOST|TYPE=Ammunition|6\tBONUS:ITEMCOST|TYPE=Weapon|300
++1 (Enhancement to Weapon or Ammunition)\tKEY:PLUS1W\tTYPE:Ammunition.Weapon\tPLUS:1\tITYPE:Masterwork.Enhancement.Magic.Plus1\tBONUS:ITEMCOST|TYPE=Ammunition|40*PLUSTOTAL*PLUSTOTAL\tBONUS:ITEMCOST|TYPE=Weapon|2000*HEADPLUSTOTAL*HEADPLUSTOTAL\tBONUS:ITEMCOST|TYPE=Ammunition|6|!PRETYPE:1,EQMODTYPE=MasterworkQuality\tBONUS:ITEMCOST|TYPE=Weapon|300|!PRETYPE:1,EQMODTYPE=MasterworkQuality
+Flaming\tKEY:FLM_M\tTYPE:Weapon.Melee.Thrown\tPLUS:1\tPRETYPE:2,Enhancement,Weapon\tPRETYPE:1,Melee,Thrown
+Magical Enhancment Cost\tKEY:MAGIC_COST\tCOST:%CHOICE
+Cold Iron\tKEY:C_IRON\tTYPE:BaseMaterial.Ammunition.Weapon\tCOST:(BASECOST)\tITYPE:Metal.ColdIron\tBONUS:ITEMCOST|TYPE.Enhancement.Ammunition|40\tBONUS:ITEMCOST|TYPE.Enhancement.Weapon|2000
+Alchemical Silver (FIM)\tKEY:FIM_ALCHM\tTYPE:BaseMaterial.Ammunition.Weapon\tCOST:0\tITYPE:Metal.Silver\tBONUS:ITEMCOST|TYPE.Ammunition|2\tBONUS:ITEMCOST|TYPE.Weapon|20|PREWIELD:1,Light\tBONUS:ITEMCOST|TYPE.Weapon|90|PREWIELD:1,OneHanded\tBONUS:ITEMCOST|TYPE.Weapon|180|PREWIELD:1,TwoHanded
+Ability Bonus (Enhancement)\tKEY:BNS_ENHC_AB\tTYPE:Armor.Shield.Weapon.Amulet.Belt.Bracer.Cape.Glove.Headgear.Ring.Wondrous\tCOST:(1000*%CHOICE*%CHOICE)\tITYPE:Enhancement.Magic\tBONUS:STAT|%CHOICE|TYPE=Enhancement
+Spell Effect (50 Charges/Spell Trigger)\tKEY:SPL_CHRG\tTYPE:Wand\tCOST:((15*(max(%SPELLLEVEL,(1/2)))*%CASTERLEVEL)+%SPELLCOST+(5*%SPELLXPCOST))*%CHARGES\tITYPE:Enhancement.Magic
+Plain Plus\tKEY:PLAINPLUS\tTYPE:Weapon\tPLUS:2
+''',
+  'FILE_EQUIP': '''
+Longsword\tTYPE:Weapon.Melee.Martial.Standard.Slashing.Sword\tCOST:15\tWT:4\tEQMOD:STEEL\tWIELD:OneHanded\tSIZE:M
+Dagger\tTYPE:Weapon.Melee.Simple.Standard.Piercing\tCOST:2\tWT:1\tEQMOD:STEEL\tWIELD:Light\tSIZE:M
+Longsword +1\tTYPE:Magic.Weapon.Melee.Martial.Slashing.Sword\tCOST:15\tWT:4\tEQMOD:PLUS1W.STEEL\tWIELD:OneHanded
++1 Flaming Longsword\tTYPE:Magic.Weapon.Melee.Martial.Slashing.Sword\tCOST:15\tWT:4\tEQMOD:FLM_M.PLUS1W.STEEL\tWIELD:OneHanded
+Rod of Lordly Might Flaming Longsword\tTYPE:Magic.Enhancement.Weapon.Melee.Martial.Specific.Slashing.Sword\tCOST:15\tWT:4\tEQMOD:FLM_M.MAGIC_COST|-8315.PLUS1W.STEEL\tWIELD:OneHanded\tMODS:NO
+Masterwork Cold Iron Longsword\tTYPE:Weapon.Melee.Martial.Specific.Slashing.Sword\tCOST:15\tWT:4\tEQMOD:C_IRON.MWORKW\tWIELD:OneHanded
+Cold Iron Longsword +1\tTYPE:Magic.Weapon.Melee.Martial.Slashing.Sword\tCOST:15\tWT:4\tEQMOD:C_IRON.PLUS1W\tWIELD:OneHanded
+Demon Armor Claw Attack\tTYPE:Magic.Weapon.Melee.Simple.Unarmed.Piercing.Slashing\tCOST:-2300\tEQMOD:MWORKW.PLUS1W.STEEL
+Alchemical Silver Longsword\tTYPE:Weapon.Melee.Martial.Slashing.Sword\tCOST:15\tWT:4\tEQMOD:FIM_ALCHM\tWIELD:OneHanded
+Alchemical Silver Dagger\tTYPE:Weapon.Melee.Simple.Piercing\tCOST:2\tWT:1\tEQMOD:FIM_ALCHM\tWIELD:Light
+Arrows (20)\tTYPE:Ammunition.Arrow\tCOST:1\tWT:3\tBASEQTY:20\tEQMOD:STEEL
+Arrows +1 (20)\tTYPE:Magic.Ammunition.Arrow\tCOST:1\tWT:3\tBASEQTY:20\tEQMOD:PLUS1W.STEEL
+Cold Iron Arrows (20)\tTYPE:Ammunition.Arrow\tCOST:1\tWT:3\tBASEQTY:20\tEQMOD:C_IRON
+Circlet of Charisma +2\tTYPE:Magic.Headgear\tCOST:0\tWT:1\tEQMOD:BNS_ENHC_AB|CHA=+2
+Stone of Charisma +2\tTYPE:Magic.Wondrous\tCOST:0\tWT:0\tEQMOD:BNS_ENHC_AB|CHA=+2
+Belt of Health and Might +2\tTYPE:Magic.Belt\tCOST:0\tWT:1\tEQMOD:BNS_ENHC_AB|STR=+2|CON=+2
+Wand of Magic Missile\tTYPE:Magic.Wand\tCOST:0\tEQMOD:SPL_CHRG|SPELLNAME[Magic Missile]SPELLLEVEL[1]CASTERLEVEL[1]CHARGES[50]
+Wand of Stoneskin\tTYPE:Magic.Wand\tCOST:0\tEQMOD:SPL_CHRG|SPELLNAME[Stoneskin]SPELLLEVEL[4]CASTERLEVEL[7]CHARGES[50]
+Plain +2 Sword\tTYPE:Magic.Weapon.Melee\tCOST:10\tEQMOD:PLAINPLUS
+Ring of Spell Storing\tTYPE:Magic.Ring\tCOST:0\tMODS:REQUIRED\tEQMOD:STEEL
+Ring of Spell Storing (Filled)\tTYPE:Magic.Ring\tCOST:0\tMODS:REQUIRED\tEQMOD:BNS_ENHC_AB|CHA=+1
+Odd Sword\tTYPE:Weapon.Melee\tCOST:10\tEQMOD:NONE.STEEL._WEIGHTADD|2,5._DAMAGE|2d6\tQUALITY:Aura|Faint|Strong\tQUALITY:|Empty\tQUALITY:Bulk|
+''',
+  'FILE_SPELL': '''
+Magic Missile\tTYPE:Arcane\tCLASSES:Wizard=1
+Stoneskin\tTYPE:Arcane\tCLASSES:Wizard=4\tCOST:250
+''',
+};
+
+void main() {
+  late Directory tmp;
+  late DataSet ds;
+  late ItemCost ic;
+
+  setUpAll(() async {
+    tmp = Directory.systemTemp.createTempSync('fp96_cost_');
+    final c = Campaign()
+      ..setName('FP96 Cost')
+      ..setKeyName('FP96 Cost');
+    c.addToListFor(ListKey.getConstant<String>('GAMEMODES'), _mode);
+    var n = 0;
+    for (final e in _files.entries) {
+      final f = File(p.join(tmp.path, 'f${n++}.lst'))..writeAsStringSync(e.value);
+      c.addToListFor(ListKey.getConstant<CampaignSourceEntry>(e.key), CampaignSourceEntry(c, f.uri.toString()));
+    }
+    final l = SourceFileLoader(_QuietDelegate(), [c], _mode);
+    await l.run();
+    ds = l.getDataSetFacade() as DataSet;
+    ic = ItemCost.of(ds);
+  });
+  tearDownAll(() {
+    try {
+      tmp.deleteSync(recursive: true);
+    } on FileSystemException {/* a load may still hold a file */}
+  });
+
+  Equipment item(String key) => ds.equipment.firstWhere((e) => e is! EqModEquipment && e.getKeyName() == key);
+  double cost(String key) => ic.getCost(item(key));
+
+  test('weapons: masterwork, +1 (2000 x plus squared), a flaming +1 counts as +2, as the RSRD prices them', () {
+    expect(cost('Longsword'), 15);
+    expect(cost('Longsword +1'), 2315, reason: '15 + 2000 + 300 masterwork');
+    expect(cost('+1 Flaming Longsword'), 8315, reason: '15 + 2000 x 2 x 2 + 300');
+    expect(cost('Masterwork Cold Iron Longsword'), 330, reason: '15 + cold iron 15 + 300: Java 330');
+    expect(cost('Cold Iron Longsword +1'), 4330, reason: '15 + 15 + 2300 + 2000 for magic cold iron');
+  });
+
+  test('review N2: a negative COST is brought back by the EQMOD costs; MAGIC_COST|-8315 cancels them', () {
+    expect(cost('Demon Armor Claw Attack'), 0, reason: '-2300 + 300 + 2000');
+    expect(cost('Rod of Lordly Might Flaming Longsword'), 0, reason: '15 + 8300 - 8315');
+  });
+
+  test('a bonus PREWIELD is judged on the item: alchemical silver +90 one-handed, +20 light', () {
+    expect(cost('Alchemical Silver Longsword'), 105);
+    expect(cost('Alchemical Silver Dagger'), 22);
+  });
+
+  test('ammunition: the batch of BASEQTY, material per piece', () {
+    expect(cost('Arrows (20)'), 1);
+    expect(cost('Arrows +1 (20)'), 921, reason: '1 + 20 x (40 + 6)');
+    expect(cost('Cold Iron Arrows (20)'), 2, reason: 'BASECOST/20 per arrow, times 20');
+  });
+
+  test('wondrous items: a slotless item costs double, a slotted one adds its second power again', () {
+    expect(cost('Circlet of Charisma +2'), 4000, reason: '1000 x 2 x 2 (%CHOICE of CHA=+2)');
+    expect(cost('Stone of Charisma +2'), 8000, reason: 'no fixed place: double');
+    expect(cost('Belt of Health and Might +2'), 12000, reason: '4000 + 4000, the cheaper once more');
+  });
+
+  test('a wand: %SPELLLEVEL, %CASTERLEVEL, %CHARGES and %SPELLCOST from the spell', () {
+    expect(cost('Wand of Magic Missile'), 750, reason: '15 x 1 x 1 x 50');
+    expect(cost('Wand of Stoneskin'), (15 * 4 * 7 + 250) * 50);
+  });
+
+  test('the game mode PLUSCOST for the first item type that has one, else ANY', () {
+    expect(cost('Plain +2 Sword'), 10, reason: 'no PLUSCOST: the plus costs nothing');
+    final withPlus = ItemCost.of(ds, plusCosts: {'Weapon': '(2000*PLUS*PLUS)+(2000*ALTPLUS*ALTPLUS)'});
+    expect(withPlus.getCost(item('Plain +2 Sword')), 8010);
+    expect(ItemCost.of(ds, plusCosts: {'ANY': '100*PLUS'}).getCost(item('Plain +2 Sword')), 210);
+  });
+
+  test("a customised item's own EQMODs replace the data's", () {
+    expect(ic.getCost(item('Longsword'), eqModInfo: ['STEEL', 'PLUS1W']), 2315);
+    expect(ic.getCost(item('Longsword'), eqModInfo: ['MWORKW']), 315);
+  });
+
+  group('buying at the Java price', () {
+    CharacterFacadeImpl character(String money) => PCGCharacterIO.read([
+          'PCGVERSION:2.0',
+          'CHARACTERNAME:FP96 Cost',
+          'GAMEMODE:$_mode',
+          'ALLOWDEBT:N',
+          'MONEY:$money',
+        ].join('\n'), dataset: ds)
+          ..restoreFromDataset(ds);
+
+    test('a +1 longsword costs 2315 gp; the gear keeps that price', () {
+      final c = character('2314.00');
+      expect(c.itemCost(item('Longsword +1')), 2315);
+      expect(c.buyEquipment(item('Longsword +1'), 1), 'Insufficient funds for purchase of 1 Longsword +1');
+      c.adjustFunds(1);
+      expect(c.buyEquipment(item('Longsword +1'), 1), isNull);
+      expect(c.getFunds(), 0);
+      expect(((c.toJson()['gear'] as List).single as Map)['cost'], 2315);
+      expect(c.getWealth(), 2315);
+    });
+
+    test('review N2: buying the Demon Armor Claw Attack (COST:-2300) adds no gold', () {
+      final c = character('0.00');
+      expect(c.buyEquipment(item('Demon Armor Claw Attack'), 1), isNull);
+      expect(c.getFunds(), 0);
+    });
+
+    test('review N3: MODS:REQUIRED is refused until a modifier other than its material is on it', () {
+      final c = character('100000.00');
+      expect(c.buyEquipment(item('Ring of Spell Storing'), 1), CharacterFacadeImpl.mustCustomizeMessage);
+      expect(c.toJson()['gear'], isEmpty);
+      expect(c.buyEquipment(item('Ring of Spell Storing (Filled)'), 1), isNull);
+      expect(c.getFunds(), 100000 - 1000);
+    });
+  });
+
+  // FP-147's ac-check: Java's EqmodToken skips NONE, puts _WEIGHTADD|w (a
+  // decimal comma read as a point) in WEIGHT_MOD and _DAMAGE|d in
+  // DAMAGE_OVERRIDE; QualityToken refuses a value with two bars or an empty
+  // side.
+  test('FP-147 loader: NONE skipped, _WEIGHTADD and _DAMAGE kept apart, QUALITY needs exactly name|value', () {
+    final o = item('Odd Sword');
+    expect([for (final s in o.getSafeListFor<String>(ListKey.getConstant<String>('EQMOD_INFO'))) s], ['STEEL']);
+    expect([for (final s in o.getSafeListFor<String>(ListKey.getConstant<String>('EQMOD_KEYS'))) s], ['STEEL']);
+    expect(o.getSafeObject(CDOMObjectKey.getConstant<double>('WEIGHT_MOD')), 2.5);
+    expect(o.getSafeObject(CDOMObjectKey.getConstant<String>('DAMAGE_OVERRIDE')), '2d6');
+    expect(o.getMapFor(MapKey.named<String, String>('QUALITY')), isEmpty);
+    expect(cost('Odd Sword'), 10);
+  });
+}

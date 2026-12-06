@@ -28,6 +28,7 @@ import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/gear_buy_sell_scheme.dart';
+import 'package:flutter_pcgen/src/core/analysis/item_cost.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/skill.dart';
@@ -2807,8 +2808,29 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return total;
   }
 
-  /// The price of one [item]: its COST.
-  double itemCost(Equipment item) => double.tryParse(item.getString(StringKey.cost) ?? '') ?? 0;
+  /// The price of one [item], as Java's Equipment.getCost: its COST with
+  /// its EQMODs' costs (FP-96 part 2).
+  double itemCost(Equipment item) => _itemCostCalc()?.getCost(item) ??
+      double.tryParse(item.getString(StringKey.cost) ?? '') ?? 0;
+
+  ItemCost? _itemCost;
+  Object? _itemCostFor;
+
+  /// The price calculator for the data set (its modifiers and the game
+  /// mode's PLUSCOST), made again when the data set changes.
+  ItemCost? _itemCostCalc() {
+    final ds = _dataset;
+    if (ds is! DataSet) return null;
+    if (!identical(_itemCostFor, ds)) {
+      _itemCostFor = ds;
+      final gm = SystemCollections.getGameModeNamed(getGameMode());
+      _itemCost = ItemCost.of(ds, plusCosts: gm?.getAllPlusCosts() ?? const {});
+    }
+    return _itemCost;
+  }
+
+  /// Java's message for an item with MODS:REQUIRED bought as it is.
+  static const mustCustomizeMessage = "You cannot buy this item as is, you must 'customize' it first.";
 
   /// Java calcItemCost: [qty] (negative for a sale) times the buy or sell
   /// rate (the cash-sell rate for a coin, gem or trade good) times the
@@ -2828,6 +2850,14 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// (by name, case ignored, as getEquipmentNamed) gains the quantity.
   String? buyEquipment(Equipment item, int quantity, {bool free = false}) {
     if (quantity <= 0) return null;
+    // Java: an item with MODS:REQUIRED is bought only once customised (a
+    // modifier other than its material).
+    final calc = _itemCostCalc();
+    if (item.getSafeObject(CDOMObjectKey.getConstant<String>('MOD_CONTROL')) == 'REQUIRED' &&
+        calc != null &&
+        !calc.hasBeenAdjusted(item)) {
+      return mustCustomizeMessage;
+    }
     final unit = itemCost(item);
     final cost = calcItemCost(unit, quantity.toDouble());
     // Java compares BigDecimals, which are exact: here whole cents (review

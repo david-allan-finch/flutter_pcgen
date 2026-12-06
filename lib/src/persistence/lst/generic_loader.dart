@@ -780,8 +780,11 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           }
           return;
         case 'MODS':
-          // MODS:YES/NO — whether equipment mods can be applied
-          return; // metadata only
+          // MODS:YES/NO/REQUIRED — whether equipment mods can be applied;
+          // FP-96: REQUIRED items are bought only customised (Java
+          // EqModControl.getModifiersRequired).
+          try { obj.putObject(CDOMObjectKey.getConstant<String>('MOD_CONTROL'), value.trim().toUpperCase()); } catch (_) {}
+          return;
         case 'VARIANTS':
           // VARIANTS:name1|name2 — alternate equipment names (cosmetic)
           return;

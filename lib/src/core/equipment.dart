@@ -245,9 +245,10 @@ class Equipment extends PObject {
   int getMinCharges()   => getSafeInt(IntegerKey.minCharges);
   int getNumAttacks()   => 1;
 
+  /// The WIELD (the loader keeps it as StringKey.nameText).
   String getWieldName() {
     final wield = getSafeObject(CDOMObjectKey.getConstant<dynamic>('WIELD'));
-    return wield?.toString() ?? '';
+    return wield?.toString() ?? getString(StringKey.nameText) ?? '';
   }
 
   /// Armor check penalty (0 or negative). E.g. Chainmail → -5.

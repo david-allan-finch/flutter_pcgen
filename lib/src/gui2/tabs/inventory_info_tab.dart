@@ -190,8 +190,7 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
                                 style: const TextStyle(
                                     fontSize: 11, color: Colors.grey)),
                             children: items.map((item) {
-                              String cost = '';
-                              try { cost = item.getString(StringKey.cost) ?? ''; } catch (_) {}
+                              final cost = _price(item, character);
                               return ListTile(
                                 dense: true,
                                 contentPadding: const EdgeInsets.only(
@@ -229,14 +228,27 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
     );
   }
 
+  /// FP-96 part 2: the price Java shows (Equipment.getCost, with the
+  /// EQMOD costs), from the facade; the COST as written without one.
+  String _price(Equipment item, dynamic character) {
+    if (character is CharacterFacadeImpl) {
+      final c = (character.itemCost(item) * 100).round() / 100;
+      return c == c.roundToDouble() ? '${c.toInt()}' : '$c';
+    }
+    try {
+      return item.getString(StringKey.cost) ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
   Widget _buildItemDetail(Equipment item, dynamic character) {
     // Pull parsed LST data
-    String cost = '';
+    final cost = _price(item, character);
     String wt = '';
     String damage = '';
     String wield = '';
     List<String> types = [];
-    try { cost = item.getString(StringKey.cost) ?? ''; } catch (_) {}
     try {
       final w = item.getSafeObject(cdom.CDOMObjectKey.getConstant<double>('WEIGHT'));
       if (w != null) wt = '${w} lb';

@@ -148,11 +148,11 @@ class ParsedPrereq {
       case 'PREEQUIPSECONDARY': result = _evalPreEquipAt(ctx, 'SECONDARY'); break;
       case 'PREEQUIPBOTH':      result = _evalPreEquipAt(ctx, 'BOTH'); break;
       case 'PREEQUIPTWOWEAPON': result = _evalPreEquipAt(ctx, 'TWO_HANDS'); break;
+      case 'PREWIELD':        result = _evalWield(ctx); break;
       case 'PREITEM':
       case 'PREARMORTYPE':
       case 'PREPROFWITHARMOR':
       case 'PREPROFWITHSHIELD':
-      case 'PREWIELD':
       case 'PRESREQ':
       case 'PREEQUIP':
       case 'PREREGION':
@@ -164,6 +164,20 @@ class ParsedPrereq {
   }
 
   // ---- Evaluators ----------------------------------------------------------
+
+  /// FP-96: Java PreWieldTester, `n,wield,wield...`: at least n of the
+  /// names are the item's WIELD (case ignored). With no item, it passes.
+  bool _evalWield(PrereqContext ctx) {
+    if (ctx is! WieldSource) return true;
+    final wield = (ctx as WieldSource).wieldName;
+    final parts = raw.split(',');
+    final needed = int.tryParse(parts.first.trim()) ?? 1;
+    var matched = 0;
+    for (final w in parts.skip(1)) {
+      if (w.trim().toLowerCase() == wield.toLowerCase()) matched++;
+    }
+    return matched >= needed;
+  }
 
   /// FP-87: Java's PreEquippedTester.passesPreEquipHandleTokens for the
   /// weapons equipped at [location] (PRIMARY, SECONDARY, BOTH, TWO_HANDS).
@@ -886,6 +900,13 @@ extension on String {
 
 /// FP-87: a weapon the character has equipped, for the PREEQUIP kinds.
 typedef EquippedWeapon = ({String name, String baseItem, List<String> types});
+
+/// FP-96: a prerequisite context that judges an item's bonus: the item's
+/// WIELD, for PREWIELD (Java PreWieldTester). Any other context passes
+/// PREWIELD, as before.
+abstract interface class WieldSource {
+  String get wieldName;
+}
 
 abstract class PrereqContext {
   /// FP-87: the weapons equipped at [location] (PRIMARY, SECONDARY, BOTH,
