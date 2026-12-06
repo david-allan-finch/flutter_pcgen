@@ -20,12 +20,12 @@ void main() {
   tearDownIt();
   // Java: ObjectKey.IS_MONSTER (YES/NO), the last wins.
   const skips = <String, String>{
-    'testRoundRobinSimple': 'class ISMONSTER not stored (Java ObjectKey.IS_MONSTER)',
-    'testRoundRobinRemove': 'class ISMONSTER not stored (Java ObjectKey.IS_MONSTER)',
-    'testRoundRobinNoSet': 'class ISMONSTER not stored (Java ObjectKey.IS_MONSTER)',
-    'testRoundRobinNoReset': 'class ISMONSTER not stored (Java ObjectKey.IS_MONSTER)',
-    'testRoundRobinYesSet': 'class ISMONSTER not stored (Java ObjectKey.IS_MONSTER)',
-    'testRoundRobinYesReset': 'class ISMONSTER not stored (Java ObjectKey.IS_MONSTER)',
+    'testRoundRobinSimple': 'class ISMONSTER not stored, fixed by FP-132 (isMonsterFlag)',
+    'testRoundRobinRemove': 'class ISMONSTER not stored, fixed by FP-132 (isMonsterFlag)',
+    'testRoundRobinNoSet': 'class ISMONSTER not stored, fixed by FP-132 (isMonsterFlag)',
+    'testRoundRobinNoReset': 'class ISMONSTER not stored, fixed by FP-132 (isMonsterFlag)',
+    'testRoundRobinYesSet': 'class ISMONSTER not stored, fixed by FP-132 (isMonsterFlag)',
+    'testRoundRobinYesReset': 'class ISMONSTER not stored, fixed by FP-132 (isMonsterFlag)',
   };
   ownCases(ItKind.pcClass, 'ISMONSTER', _read, skips: skips, [
     ('testRoundRobinSimple', ["NO"], ["YES"], true),
