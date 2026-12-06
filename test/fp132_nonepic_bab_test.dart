@@ -47,7 +47,12 @@ void main() {
       'FILE_CLASS': write('classes.lst', [
         'CLASS:Sorcerer\tHD:4\tTYPE:Base.PC\tMAXLEVEL:20'
             '\tBONUS:COMBAT|BASEAB|classlevel("APPLIEDAS=NONEPIC")/2|TYPE=Base.REPLACE'
-            '\tBONUS:SAVE|BASE.Will|classlevel("APPLIEDAS=NONEPIC")/2+2',
+            '\tBONUS:SAVE|BASE.Will|classlevel("APPLIEDAS=NONEPIC")/2+2'
+            // FP-132 tests: the non-epic level in a DEFINE, a VAR bonus and
+            // the CASTERLEVEL bonus PRECLASS SPELLCASTER reads.
+            '\tDEFINE:SorcDef|classlevel("APPLIEDAS=NONEPIC")\tDEFINE:SorcVar|0'
+            '\tBONUS:VAR|SorcVar|classlevel("APPLIEDAS=NONEPIC")'
+            '\tBONUS:CASTERLEVEL|Sorcerer|classlevel("APPLIEDAS=NONEPIC")',
         'CLASS:Rogue\tHD:6\tTYPE:Base.PC\tMAXLEVEL:20'
             '\tBONUS:COMBAT|BASEAB|classlevel("APPLIEDAS=NONEPIC")*3/4|TYPE=Base.REPLACE'
             '\tBONUS:SAVE|BASE.Will|classlevel("APPLIEDAS=NONEPIC")/3',
@@ -55,8 +60,14 @@ void main() {
             '\tBONUS:COMBAT|BASEAB|classlevel()*3/4|TYPE=Base.REPLACE',
         'CLASS:Drake\tHD:8\tTYPE:Companion\tMAXLEVEL:NOLIMIT',
         'CLASS:Tamed\tHD:8\tTYPE:Monster\tISMONSTER:NO\tMAXLEVEL:NOLIMIT',
+        // A monster by its CLASSTYPE alone (no Monster TYPE); one in another case.
+        'CLASS:Brute\tHD:8\tTYPE:Base\tFACT:CLASSTYPE|Monster\tMAXLEVEL:NOLIMIT',
+        'CLASS:Ogre\tHD:8\tTYPE:Base\tFACT:CLASSTYPE|MONSTER\tMAXLEVEL:NOLIMIT',
       ]),
-      'FILE_RACE': write('races.lst', ['Gnome\tSIZE:S\tBONUS:SAVE|Will|max(((TL-HD)-20)/2,0)|TYPE=Epic']),
+      'FILE_RACE': write('races.lst', [
+        'Gnome\tSIZE:S\tBONUS:SAVE|Will|max(((TL-HD)-20)/2,0)|TYPE=Epic'
+            '\tBONUS:SAVE|BASE.Fortitude|7|PRECLASS:1,SPELLCASTER=17',
+      ]),
     };
     for (final gm in ['FP132Epic', 'FP132NoEpic']) {
       final c = Campaign()..setName('FP132 $gm');
@@ -138,5 +149,34 @@ void main() {
     final c = character('FP132NoEpic', order);
     expect(c.nonEpicClassLevels(), isEmpty);
     expect(c.getBABInt(), 9 + 3);
+  });
+
+  // FP-132 fix-forward (ac-check): the breakages no test caught.
+  test("a class's CLASSTYPE names a monster class type, the class having no Monster TYPE", () {
+    final c = character('FP132Epic', [for (var i = 0; i < 4; i++) 'Brute', ...order]);
+    expect(c.monsterLevelCount(), 4);
+  });
+
+  test("the game mode's class type is found with case ignored (CLASSTYPE|MONSTER)", () {
+    final c = character('FP132Epic', [for (var i = 0; i < 4; i++) 'Ogre', ...order]);
+    expect(c.monsterLevelCount(), 4);
+  });
+
+  test("a class's DEFINE formula reads the non-epic class level", () {
+    final c = character('FP132Epic', order);
+    expect(c.getVariable('SorcDef'), 16, reason: 'Sorcerer 19, 16 of them non-epic');
+  });
+
+  test("a class's VAR bonus reads the non-epic class level", () {
+    final c = character('FP132Epic', order);
+    expect(c.getVariable('SorcVar'), 16);
+  });
+
+  test('the CASTERLEVEL bonus that PRECLASS SPELLCASTER reads uses the non-epic class level', () {
+    // Sorcerer 16 non-epic levels: SPELLCASTER=17 fails, so no +7 Fortitude.
+    final c = character('FP132Epic', order);
+    expect(c.savePart('Fortitude', 'BASE'), 0);
+    final low = character('FP132NoEpic', order);
+    expect(low.savePart('Fortitude', 'BASE'), 7, reason: 'no limit: Sorcerer 19 >= 17');
   });
 }
