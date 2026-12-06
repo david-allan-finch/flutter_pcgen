@@ -595,7 +595,7 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
       final abilityKey  = ability.getKeyName().toLowerCase();
       if (_characterQualifies(character, abilityName, abilityKey)) return (true, '');
 
-      final ctx = _buildPrereqContext(character);
+      final ctx = buildPrereqContext(character);
       final failures = <String>[];
       for (final p in prereqList) {
         if (p is ParsedPrereq && !p.evaluate(ctx)) {
@@ -641,7 +641,8 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
     return false;
   }
 
-  _SimplePrereqCtx _buildPrereqContext(dynamic character) {
+  /// The Abilities tab's rule context (public for tests, FP-140).
+  static PrereqContext buildPrereqContext(dynamic character) {
     Map<String, dynamic> data = {};
     try { data = (character as dynamic).toJson() as Map<String, dynamic>; } catch (_) {}
 
@@ -687,7 +688,17 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
           e.key.toString(): (e.value as List?)?.cast<String>() ?? []
       },
       skillRanks: skillRanks,
+      hooks: _tryHooks(character),
     );
+  }
+
+  /// FP-140: the facade's hooks (weapon proficiencies, PREVAR export).
+  static PrereqCharacterHooks? _tryHooks(dynamic character) {
+    try {
+      return (character as dynamic).prereqHooks as PrereqCharacterHooks?;
+    } catch (_) {
+      return null;
+    }
   }
 
   // 3.5e feat budget:
@@ -914,6 +925,7 @@ class _SimplePrereqCtx implements PrereqContext {
     required Map<String, List<String>> selectedAbilities,
     required this.skillRanks,
     Map<String, double> charVars = const {},
+    this.hooks,
   }) : _selectedAbilities = selectedAbilities,
        _charVars = charVars;
 
@@ -948,7 +960,12 @@ class _SimplePrereqCtx implements PrereqContext {
   @override List<String> get languageNames => const [];
   @override List<String> get visionTypes => const [];
   @override List<String> get templateKeys => const [];
-  @override List<String> get weaponProficiencies => const [];
+  final PrereqCharacterHooks? hooks;
+  @override List<String> get weaponProficiencies => hooks?.weaponProfs() ?? const [];
+  @override bool weaponProfIsType(String prof, String type) =>
+      hooks?.weaponProfIsType(prof, type) ?? false;
+  @override double? exportVariable(String term) => hooks?.exportVariable(term);
+  @override int? baseAttackTotal() => hooks?.baseAttackTotal?.call();
   @override String get sizeKey => 'M';
   @override String get baseSizeKey => sizeKey;
   @override List<String> get raceTypes => const [];
