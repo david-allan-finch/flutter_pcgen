@@ -18,6 +18,7 @@ import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/core/pc_stat.dart';
 import 'package:flutter_pcgen/src/core/pc_template.dart';
 import 'package:flutter_pcgen/src/core/race.dart';
+import 'package:flutter_pcgen/src/core/settings_handler.dart';
 import 'package:flutter_pcgen/src/core/weapon_prof.dart';
 import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
@@ -44,7 +45,7 @@ T withTokens<T extends CDOMObject>(T obj, List<String> toks) {
   return obj;
 }
 
-Future<CharacterFacadeImpl> character({List<String> feats = const [], int str = 16, bool buckler = false, bool shieldBorn = false}) async {
+Future<CharacterFacadeImpl> character({List<String> feats = const [], int str = 16, bool buckler = false, bool shieldBorn = false, bool bothHands = false, bool sizeMod = false}) async {
   final ds = DataSet()..gameModeStr = 'FP121';
   final ctx = RuntimeLoadContext();
   final loader = PCClassLoader();
@@ -53,7 +54,12 @@ Future<CharacterFacadeImpl> character({List<String> feats = const [], int str = 
   for (final c in ctx.getReferenceContext().getAllConstructed<PCClass>(PCClass)) {
     ds.addClass(c);
   }
-  ds.addRace(withTokens(Race()..setName('Human'), ['SIZE:M', 'BONUS:COMBAT|BASEAB|6|TYPE=Base.REPLACE']));
+  ds.addRace(withTokens(Race()..setName('Human'), [
+    'SIZE:M', 'BONUS:COMBAT|BASEAB|6|TYPE=Base.REPLACE',
+    // FP-150: SIZEMOD reads category TOHIT (Java getSizeAdjustmentBonusTo("TOHIT", "TOHIT")),
+    // so the COMBAT one does not count.
+    if (sizeMod) ...['BONUS:TOHIT|TOHIT|1|TYPE=Size', 'BONUS:COMBAT|TOHIT|2|TYPE=Size'],
+  ]));
   // The Strength line as the data has it: its damage to melee and thrown
   // weapons, and the hands' multipliers.
   ds.addStat(withTokens(PCStat()..setName('Strength'), [
@@ -116,11 +122,12 @@ Future<CharacterFacadeImpl> character({List<String> feats = const [], int str = 
     gear('Javelin (Large)', 9, 'BASEITEM:Javelin|DATA:NAME=Javelin (Large)\$SIZE=L'),
     gear('Sling', 10),
     if (buckler) gear('Buckler', 11),
+    gear('Greatsword (Large)', 12, 'BASEITEM:Greatsword|DATA:NAME=Greatsword (Large)\$SIZE=L'),
     'EQUIPSET:Default Set|ID:0.1|USETEMPMODS:Y',
-    'EQUIPSET:Primary Hand|ID:0.1.1|VALUE:Longsword|QUANTITY:1.0|USETEMPMODS:Y',
+    'EQUIPSET:${bothHands ? 'Both Hands' : 'Primary Hand'}|ID:0.1.1|VALUE:Longsword|QUANTITY:1.0|USETEMPMODS:Y',
     'EQUIPSET:Secondary Hand|ID:0.1.2|VALUE:Dagger|QUANTITY:1.0|USETEMPMODS:Y',
     for (final (i, n) in ['Greatsword', 'Dagger (Small)', 'Longsword (Silver)', 'Club (Silver)', 'Flask', 'Javelin',
-        'Javelin (Large)', 'Sling'].indexed)
+        'Javelin (Large)', 'Sling', 'Greatsword (Large)'].indexed)
       'EQUIPSET:Carried|ID:0.1.${i + 3}|VALUE:$n|QUANTITY:1.0|USETEMPMODS:Y',
     if (buckler) 'EQUIPSET:Shield|ID:0.1.20|VALUE:Buckler|QUANTITY:1.0|USETEMPMODS:Y',
     'CALCEQUIPSET:0.1',
@@ -232,6 +239,38 @@ void main() {
     expect(sword('BASEDAMAGEBONUS'), '+0');
     expect(sword('THDAMAGEBONUS'), '+4');
     expect(sword('OHDAMAGEBONUS'), '+1');
+  });
+
+  // FP-150: the FP-121 behaviours its ac-check found no test for.
+  test('a two-handed weapon one size too big is N/A in every hand, two hands too', () async {
+    final w = weapon(await character(), 'Greatsword (Large)');
+    for (final t in ['BASEHIT', 'THHIT', 'OHHIT', 'BASICDAMAGE', 'THDAMAGE', 'DAMAGE']) {
+      expect(w(t), 'N/A', reason: t);
+    }
+    expect(weapon(await character(), 'Greatsword')('THHIT'), isNot('N/A'));
+  });
+
+  test('a one-handed weapon in Both Hands has its two-handed DAMAGE (STR x 1.5)', () async {
+    final w = weapon(await character(bothHands: true), 'Longsword');
+    expect(w('DAMAGE'), '1d8+4');
+    expect(weapon(await character(), 'Longsword')('DAMAGE'), '1d8+3');
+  });
+
+  test("SIZEMOD is the character's Size to-hit bonus", () async {
+    expect(weapon(await character(sizeMod: true), 'Longsword')('SIZEMOD'), '+1');
+  });
+
+  test('with rule SYS_35WP off, a weapon of another size takes no EQSIZEPENALTY', () async {
+    final c = await character();
+    final javelin = first(weapon(c, 'Javelin')('TOTALHIT'));
+    expect(first(weapon(c, 'Javelin (Large)')('TOTALHIT')), javelin - 2);
+    SettingsHandler.setRuleCheck('SYS_35WP', false);
+    try {
+      final off = await character();
+      expect(first(weapon(off, 'Javelin (Large)')('TOTALHIT')), first(weapon(off, 'Javelin')('TOTALHIT')));
+    } finally {
+      SettingsHandler.setRuleCheck('SYS_35WP', true);
+    }
   });
 
   test("FP-117 review N1: WEAPONPROF=TYPE.<type> short-range bonuses count at short range", () async {
