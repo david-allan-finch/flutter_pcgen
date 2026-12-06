@@ -8,6 +8,7 @@ import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
 import 'package:flutter_pcgen/src/core/equipment.dart';
+import 'package:flutter_pcgen/src/core/size_adjustment.dart';
 import 'package:flutter_pcgen/src/rules/formula_evaluator.dart';
 import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 
@@ -60,6 +61,73 @@ class ItemCost {
         ..._head(eqModInfo ?? _info(item, 'EQMOD_INFO')),
         ..._head(altEqModInfo ?? _info(item, 'ALT_EQMOD_INFO')),
       ].any((m) => !_isType(m.mod, 'BaseMaterial'));
+
+  /// The item's types as Java's Equipment.typeList(true): its TYPEs and
+  /// its modifiers' ITYPEs (upper case, MAGIC first).
+  List<String> typeList(Equipment item, {List<String>? eqModInfo}) =>
+      _Calc(this, item, _head(eqModInfo ?? _info(item, 'EQMOD_INFO')), const []).types;
+
+  // ---- Sizes: ITEMCOST, ITEMWEIGHT and ITEMCAPACITY on the size lines ------
+
+  /// The data set's size called [name] (its key, name or display name, case
+  /// ignored), or the one whose name starts with the letter [name] ("M").
+  SizeAdjustment? sizeNamed(String name) {
+    final sizes = dataSet?.sizeAdjustments ?? const <SizeAdjustment>[];
+    final n = name.trim().toLowerCase();
+    if (n.isEmpty) return null;
+    for (final z in sizes) {
+      if (z.getKeyName().toLowerCase() == n || z.getDisplayName().toLowerCase() == n) return z;
+    }
+    if (n.length == 1) {
+      for (final z in sizes) {
+        if (z.getKeyName().toLowerCase().startsWith(n)) return z;
+      }
+    }
+    return null;
+  }
+
+  /// Java PlayerCharacter.getSizeBonusTo(size, bonusType, typeList,
+  /// default): the size line's [bonusType] bonus to `TYPE.<type>` for the
+  /// first of [types] that has one other than 0; else [defaultValue].
+  static double sizeBonusTo(SizeAdjustment? size, String bonusType, List<String> types, double defaultValue) {
+    if (size == null) return defaultValue;
+    final bonuses = [
+      ...size.getSafeListFor<ParsedBonus>(ListKey.getConstant<ParsedBonus>('PARSED_BONUS')),
+      // A game mode's size lines keep their BONUS tokens as text.
+      for (final t in size.rawTokens)
+        if (t.toUpperCase().startsWith('BONUS:')) ?ParsedBonus.parse(t.substring(6)),
+    ];
+    for (final type in types) {
+      final target = 'TYPE.$type'.toUpperCase();
+      var a = 0.0;
+      for (final b in bonuses) {
+        if (b.category.toUpperCase() != bonusType) continue;
+        if (!b.targets.any((t) => _Calc._target(t).toUpperCase() == target)) continue;
+        a += FormulaEvaluator.evaluate(b.formula, const FormulaContext());
+      }
+      if (a != 0) return a;
+    }
+    return defaultValue;
+  }
+
+  /// Java Equipment.getCostAdjustedForSize: the COST times ITEMCOST of the
+  /// new size over ITEMCOST of the base size.
+  double costSizeMultiplier(Equipment item, SizeAdjustment? newSize, SizeAdjustment? baseSize) {
+    final types = typeList(item);
+    return sizeBonusTo(newSize, 'ITEMCOST', types, 1) / sizeBonusTo(baseSize, 'ITEMCOST', types, 1);
+  }
+
+  /// Java Equipment.getWeightMultiplier: ITEMWEIGHT of the new size over
+  /// ITEMWEIGHT of the item's size.
+  double weightSizeMultiplier(Equipment item, SizeAdjustment? newSize, SizeAdjustment? currentSize) {
+    final types = typeList(item);
+    return sizeBonusTo(newSize, 'ITEMWEIGHT', types, 1) / sizeBonusTo(currentSize, 'ITEMWEIGHT', types, 1);
+  }
+
+  /// Java Equipment.resizeItem: a container's capacity times ITEMCAPACITY
+  /// of the new size.
+  double capacitySizeMultiplier(Equipment item, SizeAdjustment? newSize) =>
+      sizeBonusTo(newSize, 'ITEMCAPACITY', typeList(item), 1);
 
   static List<String> _info(Equipment item, String key) =>
       [for (final s in item.getSafeListFor<String>(ListKey.getConstant<String>(key))) s];

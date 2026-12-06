@@ -68,7 +68,20 @@ Wand of Stoneskin\tTYPE:Magic.Wand\tCOST:0\tEQMOD:SPL_CHRG|SPELLNAME[Stoneskin]S
 Plain +2 Sword\tTYPE:Magic.Weapon.Melee\tCOST:10\tEQMOD:PLAINPLUS
 Ring of Spell Storing\tTYPE:Magic.Ring\tCOST:0\tMODS:REQUIRED\tEQMOD:STEEL
 Ring of Spell Storing (Filled)\tTYPE:Magic.Ring\tCOST:0\tMODS:REQUIRED\tEQMOD:BNS_ENHC_AB|CHA=+1
+Backpack\tTYPE:Goods.Container\tCOST:2\tWT:2\tSIZE:M
 Odd Sword\tTYPE:Weapon.Melee\tCOST:10\tEQMOD:NONE.STEEL._WEIGHTADD|2,5._DAMAGE|2d6\tQUALITY:Aura|Faint|Strong\tQUALITY:|Empty\tQUALITY:Bulk|
+''',
+  // rsrd__size.lst's item lines.
+  'FILE_SIZE': '''
+Small\tABB:S\tDISPLAYNAME:Small\tBONUS:ITEMCOST|TYPE=Ammunition,TYPE=Armor,TYPE=Shield,TYPE=Weapon|1
+S.MOD\tBONUS:ITEMWEIGHT|TYPE=Ammunition,TYPE=Armor,TYPE=Shield,TYPE=Weapon|0.5\tBONUS:ITEMWEIGHT|TYPE=Goods|0.25
+S.MOD\tBONUS:ITEMCAPACITY|TYPE=Goods|0.25
+Medium\tABB:M\tDISPLAYNAME:Medium\tBONUS:ITEMCOST|TYPE=Ammunition,TYPE=Armor,TYPE=Shield,TYPE=Weapon|1
+M.MOD\tBONUS:ITEMWEIGHT|TYPE=Ammunition,TYPE=Armor,TYPE=Shield,TYPE=Weapon|1\tBONUS:ITEMWEIGHT|TYPE=Goods|1
+M.MOD\tBONUS:ITEMCAPACITY|TYPE=Goods|1\tISDEFAULTSIZE:Y
+Large\tABB:L\tDISPLAYNAME:Large\tBONUS:ITEMCOST|TYPE=Ammunition,TYPE=Armor,TYPE=Shield,TYPE=Weapon|2
+L.MOD\tBONUS:ITEMWEIGHT|TYPE=Ammunition,TYPE=Armor,TYPE=Shield,TYPE=Weapon|2\tBONUS:ITEMWEIGHT|TYPE=Goods|1
+L.MOD\tBONUS:ITEMCAPACITY|TYPE=Goods|1
 ''',
   'FILE_SPELL': '''
 Magic Missile\tTYPE:Arcane\tCLASSES:Wizard=1
@@ -152,6 +165,28 @@ void main() {
   test("a customised item's own EQMODs replace the data's", () {
     expect(ic.getCost(item('Longsword'), eqModInfo: ['STEEL', 'PLUS1W']), 2315);
     expect(ic.getCost(item('Longsword'), eqModInfo: ['MWORKW']), 315);
+  });
+
+  test('the size lines: ITEMCOST, ITEMWEIGHT and ITEMCAPACITY as Java getSizeBonusTo', () {
+    final s = ic.sizeNamed('S'), m = ic.sizeNamed('Medium'), l = ic.sizeNamed('L');
+    expect([s, m, l].map((z) => z?.getDisplayName()), ['Small', 'Medium', 'Large']);
+    expect(ic.sizeNamed('Huge'), isNull);
+    final sword = item('Longsword'), pack = item('Backpack');
+    expect(ItemCost.sizeBonusTo(l, 'ITEMCOST', ic.typeList(sword), 1), 2);
+    expect(ItemCost.sizeBonusTo(l, 'ITEMCOST', ic.typeList(pack), 1), 1, reason: 'no Goods line: the default');
+    expect(ItemCost.sizeBonusTo(null, 'ITEMCOST', ic.typeList(sword), 7), 7);
+    // A Large longsword costs double and weighs double; a Small one weighs half.
+    expect(ic.costSizeMultiplier(sword, l, m), 2);
+    expect(ic.costSizeMultiplier(sword, s, m), 1);
+    expect(ic.costSizeMultiplier(sword, m, l), 0.5, reason: 'a Large one made Medium');
+    expect(ic.weightSizeMultiplier(sword, l, m), 2);
+    expect(ic.weightSizeMultiplier(sword, s, m), 0.5);
+    expect(ic.weightSizeMultiplier(sword, m, s), 2, reason: 'back from Small');
+    // A Small backpack weighs and holds a quarter.
+    expect(ic.weightSizeMultiplier(pack, s, m), 0.25);
+    expect(ic.capacitySizeMultiplier(pack, s), 0.25);
+    expect(ic.capacitySizeMultiplier(pack, l), 1);
+    expect(ic.capacitySizeMultiplier(sword, s), 1, reason: 'no Weapon capacity line');
   });
 
   group('buying at the Java price', () {
