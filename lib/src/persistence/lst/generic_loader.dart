@@ -140,12 +140,7 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
     if (value.isNotEmpty) {
       switch (tagUp) {
         case 'TYPE':
-          // TYPE:Fighter.Magic — dot-separated list of type tags.
-          for (final t in value.split('.')) {
-            if (t.isNotEmpty) {
-              try { obj.addToListFor(ListKey.getConstant<String>('TYPE'), t); } catch (_) {}
-            }
-          }
+          applyTypeToken(obj, value);
           return;
         case 'DESC':
           // Java's DescLst adds each DESC to ListKey.DESCRIPTION with its
@@ -632,7 +627,13 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           try { obj.putObject(CDOMObjectKey.getConstant<int>('REACH'), int.tryParse(value.trim()) ?? 5); } catch (_) {}
           return;
         case 'SR':
-          try { obj.putObject(CDOMObjectKey.getConstant<String>('SR_FORMULA'), value.trim()); } catch (_) {}
+          // FP-143: Java SrLst: .CLEAR removes the SR; before, it was kept
+          // as the formula ".CLEAR".
+          if (value.trim() == '.CLEAR') {
+            obj.removeObject(CDOMObjectKey.getConstant<String>('SR_FORMULA'));
+          } else {
+            try { obj.putObject(CDOMObjectKey.getConstant<String>('SR_FORMULA'), value.trim()); } catch (_) {}
+          }
           return;
         case 'DR':
           try { obj.addToListFor(ListKey.getConstant<String>('DR_LIST'), value.trim()); } catch (_) {}
@@ -751,20 +752,10 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
 
         // ---- Class skill lists ----
         case 'CSKILL':
-          for (final s in value.split('|')) {
-            final skill = s.trim();
-            if (skill.isNotEmpty) {
-              try { obj.addToListFor(ListKey.getConstant<String>('CLASS_SKILLS'), skill); } catch (_) {}
-            }
-          }
+          applySkillCostToken(obj, 'CSKILL', 'CLASS_SKILLS', value);
           return;
         case 'CCSKILL':
-          for (final s in value.split('|')) {
-            final skill = s.trim();
-            if (skill.isNotEmpty) {
-              try { obj.addToListFor(ListKey.getConstant<String>('CROSS_CLASS_SKILLS'), skill); } catch (_) {}
-            }
-          }
+          applySkillCostToken(obj, 'CCSKILL', 'CROSS_CLASS_SKILLS', value);
           return;
         case 'MONCSKILL':
           for (final s in value.split('|')) {
@@ -1227,8 +1218,10 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           try { obj.putString(StringKey.targetArea, value.trim()); } catch (_) {}
           return;
 
-        // ---- Pure metadata — discard ----
         case 'SOURCELINK':
+          // FP-143: Java StringKey.SOURCE_LINK (AbstractStringToken, the
+          // last wins); before, dropped. The SOURCELINK export token reads it.
+          obj.putString(StringKey.sourceLink, value);
           return;
 
         // ---- Everything else: store generically so nothing is silently lost ----
@@ -1650,4 +1643,114 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
     return copy;
   }
 
+  /// FP-143: Java TypeLst (plugin/lsttokens/TypeLst.java). "a.b" adds a and
+  /// b, a type already there is not added again; .CLEAR empties the list
+  /// first (".CLEAR.a.b" then adds); REMOVE.x removes x; ADD.x adds x.
+  /// Types ignore case (Java Type.getConstant). A token Java refuses
+  /// (".CLEARx", ".." or an end dot, REMOVE.ADD, ADD.REMOVE, CLEAR inside,
+  /// REMOVE or ADD last) changes nothing (Java rolls the token back).
+  /// Before, every part was added: TYPE:.CLEAR gave a type "CLEAR" (168
+  /// data lines), REMOVE.x the types REMOVE and x, and a type twice.
+  static void applyTypeToken(CDOMObject obj, String value) {
+    final key = ListKey.getConstant<String>('TYPE');
+    var v = value;
+    var clear = false;
+    void fail(String why) => PCGenLogging.lstError('TYPE: $why: $value');
+    if (v.startsWith('.CLEAR')) {
+      clear = true;
+      if (v.length == 6) {
+        obj.removeListFor(key);
+        return;
+      }
+      if (v[6] != '.') return fail('started with .CLEAR but the next character is not .');
+      v = v.substring(7);
+      if (v.isEmpty) return fail('started with .CLEAR. but no type after it');
+    }
+    if (v.isEmpty || v.startsWith('.') || v.endsWith('.') || v.contains('..')) {
+      return fail('an empty type between dots');
+    }
+    final ops = <(bool, String)>[]; // (remove, type)
+    var remove = false, add = false;
+    for (final t in v.split('.')) {
+      if (t == 'ADD') {
+        if (remove) return fail('REMOVE.ADD');
+        add = true;
+      } else if (t == 'REMOVE') {
+        if (add) return fail('ADD.REMOVE');
+        remove = true;
+      } else if (t == 'CLEAR') {
+        return fail('CLEAR inside the list');
+      } else {
+        ops.add((remove, t));
+        remove = false;
+        add = false;
+      }
+    }
+    if (remove) return fail('ended with REMOVE');
+    if (add) return fail('ended with ADD');
+    if (clear) obj.removeListFor(key);
+    for (final (rem, t) in ops) {
+      final have = obj.getSafeListFor(key);
+      final same = [for (final x in have) if (x.toLowerCase() == t.toLowerCase()) x];
+      if (rem) {
+        for (final x in same) {
+          obj.removeFromListFor(key, x);
+        }
+      } else if (same.isEmpty) {
+        obj.addToListFor(key, t);
+      }
+    }
+  }
+
+  /// FP-143: Java CskillLst / CcskillLst: the |-separated skill references
+  /// in order (a name, TYPE=, ALL, LIST); .CLEAR (first only) empties the
+  /// list; .CLEAR.x removes x (a name, TYPE=, ALL or LIST). ALL with a named
+  /// skill, or .CLEAR not first, is refused and changes nothing. Before,
+  /// ".CLEAR" and ".CLEAR.x" were kept as skill names (49 + 62 data lines).
+  static void applySkillCostToken(CDOMObject obj, String token, String listKey, String value) {
+    final key = ListKey.getConstant<String>(listKey);
+    String norm(String s) {
+      final u = s.toUpperCase();
+      return u.startsWith('TYPE.') ? 'TYPE=${u.substring(5)}' : u;
+    }
+
+    final ops = <(int, String)>[]; // 0 clear, 1 remove, 2 add
+    var first = true, foundAll = false, foundOther = false;
+    for (final raw in value.split('|')) {
+      final t = raw.trim();
+      if (t.isEmpty) continue; // Java's StringTokenizer skips empty parts
+      if (t == '.CLEAR') {
+        if (!first) {
+          PCGenLogging.lstError('$token: .CLEAR was not the first list item: $value');
+          return;
+        }
+        ops.add((0, ''));
+      } else if (t.startsWith('.CLEAR.')) {
+        ops.add((1, t.substring(7)));
+      } else {
+        if (t == 'ALL') {
+          foundAll = true;
+        } else {
+          foundOther = true;
+        }
+        ops.add((2, t));
+      }
+      first = false;
+    }
+    if (foundAll && foundOther) {
+      PCGenLogging.lstError('$token: contains ALL and a specific reference: $value');
+      return;
+    }
+    for (final (op, t) in ops) {
+      if (op == 0) {
+        obj.removeListFor(key);
+      } else if (op == 1) {
+        for (final x in [...obj.getSafeListFor(key)]) {
+          if (norm(x) == norm(t)) obj.removeFromListFor(key, x);
+        }
+      } else {
+        obj.addToListFor(key, t);
+      }
+    }
+  }
 }

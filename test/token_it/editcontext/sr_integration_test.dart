@@ -21,12 +21,7 @@ void main() {
   // Java SrLst: ObjectKey.SR (a formula), the last wins; .CLEAR removes it.
   formulaFamily(ItKind.equipment, 'SR', _read, negative: false, skips: const {});
 
-  const skips = <String, String>{
-        'testRoundRobinClearMod': 'SR:.CLEAR is kept as the formula, not removed (Java SrLst)',
-        'testRoundRobinIdenticalClear': 'SR:.CLEAR is kept as the formula, not removed (Java SrLst)',
-        'testRoundRobinNoSetClear': 'SR:.CLEAR is kept as the formula, not removed (Java SrLst)',
-        'testRoundRobinNoResetClear': 'SR:.CLEAR is kept as the formula, not removed (Java SrLst)',
-      };
+  const skips = <String, String>{}; // FP-143: all pass
   Future<void> check(List<String>? base, List<String>? mod, String? want) async {
     expect(_read(await loadIt(ItKind.equipment, 'SR', base, mod)), want);
   }

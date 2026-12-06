@@ -521,11 +521,7 @@ class PCClassLoader extends GenericLoader<PCClass> {
         pcClass.putString(StringKey.hdFormula, value);
         return true;
       case 'TYPE':
-        for (final t in value.split('.')) {
-          if (t.isNotEmpty) {
-            try { pcClass.addToListFor(ListKey.getConstant<String>('TYPE'), t); } catch (_) {}
-          }
-        }
+        GenericLoader.applyTypeToken(pcClass, value); // FP-143: Java TypeLst
         return true;
       case 'DESC':
         pcClass.putString(StringKey.description, value);
@@ -546,12 +542,7 @@ class PCClassLoader extends GenericLoader<PCClass> {
         try { pcClass.putObject(CDOMObjectKey.getConstant<int>('START_SKILL_PTS'), int.tryParse(value) ?? 2); } catch (_) {}
         return true;
       case 'CSKILL':
-        for (final s in value.split('|')) {
-          final skill = s.trim();
-          if (skill.isNotEmpty) {
-            try { pcClass.addToListFor(ListKey.getConstant<String>('CLASS_SKILLS'), skill); } catch (_) {}
-          }
-        }
+        GenericLoader.applySkillCostToken(pcClass, 'CSKILL', 'CLASS_SKILLS', value); // FP-143: Java CskillLst
         try { pcClass.putString(StringKey.listtype, value); } catch (_) {}
         return true;
       case 'OUTPUTNAME':
