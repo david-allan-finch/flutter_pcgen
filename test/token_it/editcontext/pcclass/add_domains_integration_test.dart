@@ -4,6 +4,7 @@
 // case is N/A here (the port does not write LST); each case checks the
 // runtime result of the same base and .MOD lines. See token_it_support.dart.
 // ignore_for_file: unused_import, unused_element
+import 'package:flutter_pcgen/src/core/qualified_domain.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
@@ -27,6 +28,6 @@ void main() {
   tearDownIt();
   // Java: each domain (with its PREs) added to the class's domain choice list.
   const skips = <String, String>{};
-  listFamily(ItKind.pcClass, 'ADDDOMAINS', (o) => [for (final t in _list(o, 'DOMAIN_GRANTS_CONDITIONAL')) ..._split(t.substring(t.indexOf(':') + 1))],
+  listFamily(ItKind.pcClass, 'ADDDOMAINS', (o) => [for (final d in (o as dynamic).getSafeListFor(allowedDomainsKey) as List) (d as QualifiedDomain).text], // FP-146
       typeLegal: false, allLegal: false, clearLegal: false, clearDotLegal: false, prereqLegal: true, skips: skips);
 }

@@ -5,6 +5,7 @@
 // runtime result of the same base and .MOD lines. See token_it_support.dart.
 // ignore_for_file: unused_import, unused_element
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/map_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 

@@ -31,6 +31,9 @@ class AbilityCategory implements Category<Ability> {
 
   static AbilityCategory? get(String key) => _registry[key.toUpperCase()];
 
+  /// Every category made so far (the game mode's and the data's).
+  static Iterable<AbilityCategory> all() => _registry.values;
+
   /// Alias for [get] — used by loaders that call AbilityCategory.getCategory().
   static AbilityCategory? getCategory(String key) => get(key);
 

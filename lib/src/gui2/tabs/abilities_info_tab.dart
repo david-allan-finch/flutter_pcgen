@@ -8,7 +8,6 @@ import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
-import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 import 'package:flutter_pcgen/src/rules/parsed_choose.dart';
@@ -70,10 +69,12 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
               );
             }
 
-            final featBudget = _computeFeatBudget(character, dataset);
-            final featUsed   = character != null
-                ? (_getSelectedKeys(character, 'FEAT')).length
-                : 0;
+            // FP-153 point 3: the feat pool from the facade, as Java's
+            // CharacterAbilities getTotalSelections / getRemainingSelections.
+            final c = character is CharacterFacadeImpl ? character : null;
+            final featBudget = c?.totalFeatSelections() ?? 0;
+            final featUsed = c?.featPoolSpent() ?? 0;
+            final featRemaining = c?.remainingFeatSelections() ?? 0;
 
             // ValueKey causes DefaultTabController to reset whenever the
             // category set changes (e.g. when a dataset is first loaded).
@@ -96,7 +97,7 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
                           final idx = ctrl.index.clamp(0, cats.length - 1);
                           final isFeat = cats[idx].getKeyName().toUpperCase() == 'FEAT';
                           if (!isFeat) return const SizedBox.shrink();
-                          final remaining = featBudget - featUsed;
+                          final remaining = featRemaining;
                           final over = remaining < 0;
                           return Container(
                             color: over
@@ -597,68 +598,6 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
     } catch (_) {
       return (true, '');
     }
-  }
-
-  // 3.5e feat budget:
-  //   • 1 feat at level 1, then every 3 character levels (3, 6, 9, 12…)
-  //   • Humans get 1 bonus feat
-  //   • Fighters get 1 bonus feat at level 1 and every 2 fighter levels (2, 4, 6…)
-  //   • Wizards get 1 bonus metamagic/item-creation feat at level 5, 10, 15, 20
-  int _computeFeatBudget(dynamic character, DataSet? dataset) {
-    if (character == null) return 0;
-
-    List classLevels = [];
-    String raceKey = '';
-    try {
-      final data = (character as dynamic).toJson() as Map<String, dynamic>;
-      classLevels = data['classLevels'] as List? ?? [];
-      raceKey = data['raceKey'] as String? ?? '';
-    } catch (_) {}
-
-    final totalLevel = classLevels.length;
-    if (totalLevel == 0) return 1; // even a level-0 character gets 1 feat eventually
-
-    // Base feats: 1 at level 1, then +1 every 3 levels
-    int feats = 1 + (totalLevel / 3).floor();
-
-    // Racial bonus feat (Human, Half-Human races in 3.5e)
-    final raceKeyLower = raceKey.toLowerCase();
-    if (raceKeyLower.contains('human') && !raceKeyLower.contains('halfhuman') == false ||
-        raceKeyLower == 'human' ||
-        raceKeyLower.startsWith('human_')) {
-      feats += 1;
-    }
-
-    // Class bonus feats
-    final classes = dataset?.classes ?? const <PCClass>[];
-    final counts = <String, int>{};
-    for (final l in classLevels) {
-      if (l is Map) {
-        final k = l['classKey'] as String? ?? '';
-        counts[k] = (counts[k] ?? 0) + 1;
-      }
-    }
-    for (final entry in counts.entries) {
-      final cls = classes.where((c) => c.getKeyName() == entry.key).firstOrNull;
-      if (cls == null) continue;
-      final clsName = cls.getDisplayName().toLowerCase();
-      final lvl = entry.value;
-      if (clsName.contains('fighter')) {
-        // Fighter: 1 bonus feat at lvl 1, then every 2 levels
-        feats += 1 + ((lvl - 1) / 2).floor();
-      } else if (clsName.contains('wizard')) {
-        // Wizard: bonus feat at 5, 10, 15, 20
-        feats += (lvl / 5).floor();
-      }
-    }
-
-    // Add BONUS:ABILITYPOOL|FEAT|N from accumulator
-    try {
-      final poolBonus = (character as dynamic).getFeatPoolBonus() as int? ?? 0;
-      feats += poolBonus;
-    } catch (_) {}
-
-    return feats;
   }
 }
 

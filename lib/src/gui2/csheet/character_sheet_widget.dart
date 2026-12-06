@@ -141,18 +141,10 @@ class CharacterSheetWidget extends StatelessWidget {
     final cmb = pc.getCMB();
     final cmd = pc.getCMD();
 
-    // Speed: base from race + any bonuses
-    final baseSpeeds = pc.toJson()['raceSpeeds'] as Map? ?? {};
-    final bonusSpeeds = pc.getMovementBonuses();
-    final allSpeeds = <String, int>{};
-    for (final e in baseSpeeds.entries) {
-      allSpeeds[e.key as String] = (e.value as num).toInt();
-    }
-    for (final e in bonusSpeeds.entries) {
-      allSpeeds[e.key] = (allSpeeds[e.key] ?? 0) + e.value;
-    }
-    final speedStr = allSpeeds.isEmpty ? '30 ft.'
-        : allSpeeds.entries.map((e) => '${e.key} ${e.value} ft.').join(', ');
+    // FP-153 (from FP-157): the facade's movement, as Java's
+    // MovementResultFacet. Before, the race's speeds plus MOVEADD worked out
+    // here, and "30 ft." when there were none.
+    final speedStr = pc.getMovementSummary();
 
     final drList = pc.getDRList();
     final sr     = pc.getSR();
@@ -163,7 +155,7 @@ class CharacterSheetWidget extends StatelessWidget {
       _statRow('Initiative',  _signed(pc.getInitiative())),
       _statRow('Max HP',      '${pc.getMaxHP()}'),
       _statRow('CMB / CMD',   '${_signed(cmb)} / ${cmd}'),
-      _statRow('Speed',       speedStr),
+      if (speedStr.isNotEmpty) _statRow('Speed', speedStr),
       if (drList.isNotEmpty) _statRow('DR', drList.join('; ')),
       if (sr > 0)            _statRow('SR', '$sr'),
     ]));
@@ -560,7 +552,7 @@ class CharacterSheetWidget extends StatelessWidget {
     return (pc.toJson()['statScores']?[abb] as num?)?.toInt() ?? 10;
   }
 
-  int _mod(String abb) => ((_score(abb) - 10) / 2).floor();
+  int _mod(String abb) => statModFor(pc, abb, _score(abb)); // FP-151 review N3
   String _signed(int n) => n >= 0 ? '+$n' : '$n';
 
   List<Map<String, dynamic>> _classBreakdown() {
