@@ -1276,8 +1276,16 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
 
         // ---- Unarmed multiplier ----
         case 'UMULT':
-          // UMULT:TYPE=*N — unarmed damage multiplier by attack type
-          try { obj.addToListFor(ListKey.getConstant<String>('UMULT_LIST'), value); } catch (_) {}
+          // UMULT:N — the unarmed damage multiplier. FP-143: as Java UmultLst
+          // (IntegerKey.UMULT, AbstractIntToken min 1): one number, the last
+          // wins, .CLEAR removes it, anything else is refused. Before, a list
+          // of the texts (read nowhere).
+          if (value == '.CLEAR') {
+            obj.removeInt(IntegerKey.umult);
+          } else {
+            final n = int.tryParse(value);
+            if (n != null && n >= 1) obj.putInt(IntegerKey.umult, n);
+          }
           return;
 
         // ---- Deity/follower validity ----
