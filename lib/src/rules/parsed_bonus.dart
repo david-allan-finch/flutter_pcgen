@@ -1030,7 +1030,8 @@ class ParsedBonus {
     // CLASS or LEVEL (CLASS=Animal;LEVEL=1 is CLASS.Animal;LEVEL.1, the form
     // PCLevelInfo asks for). Before, a monster race's SKILLPOOL bonus
     // reached no level, and MOVEADD|TYPE=Walk no getMovementBonuses.
-    bool Function(String upper)? dots;
+    // Java's startsWith is case-sensitive (FP-149 ac-check): type= stays.
+    bool Function(String target)? dots;
     if (category == 'SKILL') {
       dots = (u) => u.startsWith('TYPE=') || u.startsWith('STAT=');
     } else if (_typeDotCategories.contains(category)) {
@@ -1039,7 +1040,7 @@ class ParsedBonus {
       dots = (u) => u.startsWith('CLASS') || u.startsWith('LEVEL');
     }
     if (dots != null) {
-      targets = [for (final t in targets) dots(t.toUpperCase()) ? t.replaceAll('=', '.') : t];
+      targets = [for (final t in targets) dots(t) ? t.replaceAll('=', '.') : t];
     }
     final formula  = parts[baseOffset + 2].trim();
 

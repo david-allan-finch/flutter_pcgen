@@ -1027,6 +1027,11 @@ void main() {
       expect(ParsedBonus.parse('$cat|TYPE=Walk|1')!.targets, ['TYPE.Walk'], reason: cat);
     }
     expect(ParsedBonus.parse('MOVEADD|Walk|1')!.targets, ['Walk']);
+    // Java's startsWith is case-sensitive: only the exact upper-case forms, the target's case kept.
+    expect(ParsedBonus.parse('SKILL|type=Knowledge,Stat=WIS,TYPE=Craft|1')!.targets,
+        ['type=Knowledge', 'Stat=WIS', 'TYPE.Craft']);
+    expect(ParsedBonus.parse('MOVEADD|type=Walk|1')!.targets, ['type=Walk']);
+    expect(ParsedBonus.parse('SKILLPOOL|class=Animal;LEVEL=1|1')!.targets, ['class=Animal;LEVEL=1']);
     final none = load();
     final c = load([feat('Pooled')]);
     expect(c.skillPointsForNewLevel('Animal', 1, 1), none.skillPointsForNewLevel('Animal', 1, 1) + 3);
