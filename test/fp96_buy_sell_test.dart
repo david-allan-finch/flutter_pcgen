@@ -38,6 +38,8 @@ void main() {
         'Longsword\tTYPE:Weapon.Melee.Martial\tCOST:15\tWT:4',
         'Studded Leather\tTYPE:Armor.Light.Suit\tCOST:25\tWT:20',
         'Ruby\tTYPE:Gem\tCOST:50\tWT:0',
+        'Candle\tTYPE:Goods\tCOST:0.01\tWT:0',
+        'Torch\tTYPE:Goods\tCOST:0.1\tWT:1',
       ].join('\n'));
     final c = Campaign()..setName('FP96 Test');
     c.addToListFor(ListKey.getConstant<CampaignSourceEntry>('FILE_EQUIP'), CampaignSourceEntry(c, f.uri.toString()));
@@ -50,15 +52,16 @@ void main() {
   tearDown(() {
     SettingsHandler.setGearTab_BuyRate(100);
     SettingsHandler.setGearTab_SellRate(50);
+    SettingsHandler.setGearTab_AllowDebt(false);
   });
 
   Equipment item(String key) => ds.equipment.firstWhere((e) => e.getKeyName() == key);
 
-  CharacterFacadeImpl character({String money = '0.00', String allowDebt = 'N'}) => PCGCharacterIO.read([
+  CharacterFacadeImpl character({String money = '0.00', String? allowDebt = 'N'}) => PCGCharacterIO.read([
         'PCGVERSION:2.0',
         'CHARACTERNAME:FP96',
         'GAMEMODE:FP96Mode',
-        'ALLOWDEBT:$allowDebt',
+        if (allowDebt != null) 'ALLOWDEBT:$allowDebt',
         'MONEY:$money',
       ].join('\n'), dataset: ds)
         ..restoreFromDataset(ds);
@@ -94,6 +97,35 @@ void main() {
     expect(c.getWealth(), 30, reason: '2 x 15');
     expect(saved(c, 'ALLOWDEBT').single, 'ALLOWDEBT:Y');
     expect(character(allowDebt: 'Y').buyEquipment(item('Longsword'), 1), isNull);
+  });
+
+  test('review F1: the funds check is exact to the cent, as Java BigDecimal: 0.30 gp buys three 0.1 gp torches', () {
+    final c = character(money: '0.30');
+    for (var i = 0; i < 3; i++) {
+      expect(c.buyEquipment(item('Torch'), 1), isNull, reason: 'torch ${i + 1}');
+    }
+    expect(c.getFunds(), 0);
+    expect(c.buyEquipment(item('Torch'), 1), isNotNull);
+    final d = character(money: '0.03');
+    for (var i = 0; i < 3; i++) {
+      expect(d.buyEquipment(item('Candle'), 1), isNull, reason: 'candle ${i + 1}');
+    }
+    expect(d.getFunds(), 0);
+    // Sold back at 50%: 0.05 gp each, the funds stay whole cents.
+    c.sellGearAt(0, 3);
+    expect(c.getFunds(), 0.15);
+    expect(saved(c, 'MONEY').single, 'MONEY:0.15');
+  });
+
+  test('review N1: with no ALLOWDEBT read (a new character), the GearTab.allowDebt preference', () {
+    expect(character(allowDebt: null).isAllowDebt(), isFalse);
+    expect(saved(character(allowDebt: null), 'ALLOWDEBT').single, 'ALLOWDEBT:N');
+    SettingsHandler.setGearTab_AllowDebt(true);
+    final c = character(allowDebt: null);
+    expect(c.isAllowDebt(), isTrue);
+    expect(c.buyEquipment(item('Longsword'), 1), isNull);
+    expect(saved(c, 'ALLOWDEBT').single, 'ALLOWDEBT:Y');
+    expect(character(allowDebt: 'N').isAllowDebt(), isFalse, reason: 'a saved N wins over the preference');
   });
 
   test('a free purchase costs nothing; buying an item carried adds to its quantity', () {

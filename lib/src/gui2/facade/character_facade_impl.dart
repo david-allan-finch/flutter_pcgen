@@ -2778,9 +2778,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// ALLOWDEBT setting (Java PlayerCharacter.isAllowDebt, written back as
   /// ALLOWDEBT:Y/N). Java's facade keeps the Allow Debt box in a field of
   /// its own that starts unticked; here the box and the saved setting are
-  /// one, so a saved ALLOWDEBT:Y is honoured.
+  /// one, so a saved ALLOWDEBT:Y is honoured. With no ALLOWDEBT read (a new
+  /// character), the preference GearTab.allowDebt, as Java's isAllowDebt.
   @override
-  bool isAllowDebt() => ((_data['pcgSettings'] as Map?)?['ALLOWDEBT'] as String?)?.toUpperCase() == 'Y';
+  bool isAllowDebt() {
+    final read = (_data['pcgSettings'] as Map?)?['ALLOWDEBT'] as String?;
+    return read == null ? SettingsHandler.getGearTab_AllowDebt() : read.toUpperCase() == 'Y';
+  }
 
   @override
   void setAllowDebt(bool allowed) {
@@ -2826,7 +2830,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     if (quantity <= 0) return null;
     final unit = itemCost(item);
     final cost = calcItemCost(unit, quantity.toDouble());
-    if (!free && !isAllowDebt() && cost > getFunds()) {
+    // Java compares BigDecimals, which are exact: here whole cents (review
+    // F1: at 0.30 gp, a third 0.1 gp item was refused at 0.0999...).
+    if (!free && !isAllowDebt() && _cents(cost) > _cents(getFunds())) {
       return 'Insufficient funds for purchase of $quantity ${item.getName()}';
     }
     final gear = (_data['gear'] ??= <Map<String, dynamic>>[]) as List;
@@ -2844,10 +2850,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         'weight': item.getSafeObject(CDOMObjectKey.getConstant<double>('WEIGHT')) ?? 0.0,
       });
     }
-    if (!free) _data['funds'] = getFunds() - cost;
+    if (!free) _data['funds'] = (_cents(getFunds()) - _cents(cost)) / 100;
     equipmentChanged();
     return null;
   }
+
+  /// An amount of gold in whole cents (MONEY is saved to 2 places).
+  static int _cents(double gp) => (gp * 100).round();
 
   /// Java removePurchasedEquipment: [quantity] (at most what is carried) of
   /// the gear entry at [index] leave; unless [free] (Remove), the funds
@@ -2865,7 +2874,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       final item = ds is DataSet ? ds.equipment.where((e) => e.getKeyName().toLowerCase() == k).firstOrNull : null;
       final cash = item != null && _sellAsCash(item);
       final unit = (g['cost'] as num?)?.toDouble() ?? 0;
-      _data['funds'] = getFunds() - calcItemCost(unit, -removed, sellAsCash: cash);
+      _data['funds'] = (_cents(getFunds()) - _cents(calcItemCost(unit, -removed, sellAsCash: cash))) / 100;
     }
     if (prev - removed <= 0) {
       removeGearAt(index);
