@@ -6029,9 +6029,19 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     }
   }
 
+  /// The weapon's name in a [getNaturalAttacks] entry. The loader keeps
+  /// those as `name:count:damage` (NATURALATTACKS `Claw,types,*2,1d4` is
+  /// `Claw:2:1d4`), so the name is what is left without the last two parts.
+  /// Before, the name was cut at ',', which those entries do not have, so a
+  /// claw was the proficiency "Claw:2:1d4" and no PREWEAPONPROF named it.
   static String _naturalAttackName(String def) {
-    final i = def.indexOf(',');
-    return (i < 0 ? def : def.substring(0, i)).trim();
+    var s = def;
+    for (var k = 0; k < 2; k++) {
+      final i = s.lastIndexOf(':');
+      if (i < 0) break;
+      s = s.substring(0, i);
+    }
+    return s.trim();
   }
 
   /// FP-140: Java PreWeaponProfTester's type test: the proficiency's TYPE

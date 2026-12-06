@@ -41,6 +41,9 @@ Far Sight\tCATEGORY:FEAT\tPREVARGTEQ:SightRange,2
 Gate Feat\tCATEGORY:FEAT\tQUALIFY:FEAT|Locked Feat
 Locked Feat\tCATEGORY:FEAT\tPREDEITY:1,Nobody
 Plain Feat\tCATEGORY:FEAT
+Hidden Gift\tCATEGORY:FEAT\tKEY:HG_Key\tPREDEITY:1,Nobody
+Name Gate\tCATEGORY:FEAT\tQUALIFY:FEAT|Hidden Gift
+Key Gate\tCATEGORY:FEAT\tQUALIFY:FEAT|HG_Key
 '''),
   ('FILE_TEMPLATE', '''
 Marked Blood\tVISIBLE:YES\tDEFINE:SightRange|0\tBONUS:VAR|SightRange|2
@@ -114,6 +117,13 @@ void main() {
   test('QUALIFY on a chosen ability lets its target pass (the tab rule, now in the facade)', () {
     expect(fails(make(), 'Locked Feat'), isNotEmpty);
     expect(fails(make(feats: ['Gate Feat']), 'Locked Feat'), isEmpty);
+  });
+
+  // FP-138 ac-check: QUALIFY names its target by name or by key, any case.
+  test('QUALIFY matches the target by its name as well as its key', () {
+    expect(fails(make(), 'HG_Key'), isNotEmpty);
+    expect(fails(make(feats: ['Name Gate']), 'HG_Key'), isEmpty, reason: 'by name');
+    expect(fails(make(feats: ['Key Gate']), 'HG_Key'), isEmpty, reason: 'by key');
   });
 
   testWidgets('the tab shows the facade judgement (lock and "Requires:" only where the facade fails it)',
