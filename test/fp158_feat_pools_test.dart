@@ -35,7 +35,8 @@ class _QuietDelegate implements UIDelegate {
 
 const _files = <String, String>{
   // As rsrd_abilitycategories.lst.
-  'FILE_ABILITY_CATEGORY': 'ABILITYCATEGORY:Fighter Feat\tVISIBLE:QUALIFY\tEDITABLE:YES\tEDITPOOL:YES'
+  'FILE_ABILITY_CATEGORY': 'ABILITYCATEGORY:Special Ability\tVISIBLE:NO\tCATEGORY:Special Ability\n'
+      'ABILITYCATEGORY:Fighter Feat\tVISIBLE:QUALIFY\tEDITABLE:YES\tEDITPOOL:YES'
       '\tCATEGORY:FEAT\tTYPE:Fighter\tPLURAL:Fighter Feats\tDISPLAYLOCATION:Feats\n'
       'ABILITYCATEGORY:Monk Feat\tVISIBLE:QUALIFY\tEDITABLE:YES\tCATEGORY:FEAT\tTYPE:Monk\tDISPLAYLOCATION:Feats\n'
       'ABILITYCATEGORY:Fighter Class Feature\tVISIBLE:QUALIFY\tEDITABLE:YES\tCATEGORY:Special Ability'

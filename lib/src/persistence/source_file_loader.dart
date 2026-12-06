@@ -272,6 +272,12 @@ class SourceFileLoader extends PCGenTask {
     for (final ability in ref.getAllConstructed<Ability>(Ability)) {
       _dataset!.addAbilityFlat(ability);
     }
+    // FP-158: a category abilities were made in but neither the game mode
+    // nor the data declared (a game mode made in a test, the built-in FEAT)
+    // is listed too, after the declared ones.
+    for (final c in _dataset!.abilities.keys) {
+      if (!_dataset!.abilityCategories.contains(c)) _dataset!.abilityCategories.add(c);
+    }
 
     final allAbilities = _dataset!.getAllAbilities();
     print('DataSet populated: ${_dataset!.races.length} races, '
