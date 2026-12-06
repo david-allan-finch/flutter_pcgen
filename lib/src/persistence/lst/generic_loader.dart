@@ -23,6 +23,7 @@ import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_pcgen/src/core/size_adjustment.dart';
 import 'package:flutter_pcgen/src/core/special_ability.dart';
+import 'package:flutter_pcgen/src/core/spell_prohibitor.dart';
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
@@ -1235,6 +1236,21 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           return;
 
         // ---- Spell prohibition ----
+        case 'PROHIBITED':
+          // FP-143: Java pcclass ProhibitedToken: PROHIBITED:<school>,...;
+          // each value but None is a SCHOOL and a SUBSCHOOL SpellProhibitor
+          // on ListKey.PROHIBITED_SPELLS (SpellProhibitorFacet reads them).
+          // No .CLEAR, as Java. Before, dropped.
+          for (final v in value.split(',')) {
+            if (v.isEmpty || v.toLowerCase() == 'none') continue;
+            for (final t in [ProhibitedSpellType.school, ProhibitedSpellType.subSchool]) {
+              obj.addToListFor(ListKey.getConstant<SpellProhibitor>('PROHIBITED_SPELLS'),
+                  SpellProhibitor()
+                    ..type = t
+                    ..addValue(v));
+            }
+          }
+          return;
         case 'PROHIBITSPELL':
           // PROHIBITSPELL:ALIGNMENT.Evil — prohibited spell school/alignment
           try { obj.addToListFor(ListKey.getConstant<String>('PROHIBIT_SPELLS'), value); } catch (_) {}
