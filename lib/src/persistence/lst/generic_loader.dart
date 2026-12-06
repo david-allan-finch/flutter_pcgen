@@ -23,7 +23,10 @@ import 'package:flutter_pcgen/src/core/size_adjustment.dart';
 import 'package:flutter_pcgen/src/core/special_ability.dart';
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
+import 'package:flutter_pcgen/src/core/pc_stat.dart'; // FP-153
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/core/pc_class.dart';
+import 'package:flutter_pcgen/src/core/sub_class.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/map_key.dart';
 import 'package:flutter_pcgen/src/core/pc_template.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
@@ -284,6 +287,13 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           return;
         case 'COST':
           try { obj.putString(StringKey.cost, value); } catch (_) {}
+          // FP-153: Java's subclass CostToken: IntegerKey.COST, the number
+          // of prohibited schools (SubClassApplication). Before, a string
+          // SubClass.getProhibitCost / COST never read.
+          if (obj is SubClass) {
+            final n = int.tryParse(value.trim());
+            if (n != null) obj.putInt(IntegerKey.cost, n);
+          }
           return;
         case 'WT':
           try {
@@ -437,8 +447,28 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           return;
         case 'FUMBLERANGE':
         case 'BONUSSPELLLEVEL':
-        case 'BASESTATSCORE':
         case 'STATRANGE':
+          // FP-153: Java's stat StatrangeToken: STATRANGE:min|max, the stat's
+          // MIN_VALUE and MAX_VALUE (0 and 1000 without it), for setting a
+          // base score and rolling. Before, dropped.
+          if (obj is PCStat) {
+            final parts = value.split('|');
+            final lo = parts.length == 2 ? int.tryParse(parts[0].trim()) : null;
+            final hi = parts.length == 2 ? int.tryParse(parts[1].trim()) : null;
+            if (lo != null && hi != null) {
+              obj.putInt(IntegerKey.minValue, lo);
+              obj.putInt(IntegerKey.maxValue, hi);
+            }
+          }
+          return;
+        case 'ROLLED':
+          // FP-153: Java's stat RolledToken (YES / NO): a stat not rolled is
+          // left out of rolling and of the purchase pool.
+          if (obj is PCStat) {
+            obj.putObject(CDOMObjectKey.getConstant<bool>('ROLLED'), !value.trim().toUpperCase().startsWith('N'));
+          }
+          return;
+        case 'BASESTATSCORE':
         case 'MAXLEVEL':
         case 'MAXHD':
           return;
@@ -907,7 +937,18 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           try { obj.putObject(CDOMObjectKey.getConstant<int>('START_SKILL_PTS'), int.tryParse(value.trim()) ?? 2); } catch (_) {}
           return;
         case 'LEVELSPERFEAT':
-          try { obj.putObject(CDOMObjectKey.getConstant<int>('LEVELS_PER_FEAT'), int.tryParse(value.trim()) ?? 3); } catch (_) {}
+          // Java LevelsperfeatToken: LEVELSPERFEAT:<n>[|LEVELTYPE=<type>]
+          // (FP-153: before, the |LEVELTYPE= form was read as 3).
+          {
+            final parts = value.trim().split('|');
+            final n = int.tryParse(parts.first.trim());
+            if (n != null) {
+              obj.putObject(CDOMObjectKey.getConstant<int>('LEVELS_PER_FEAT'), n);
+              if (parts.length > 1 && parts[1].startsWith('LEVELTYPE=')) {
+                obj.putString(StringKey.levelType, parts[1].substring(10));
+              }
+            }
+          }
           return;
         case 'LEVELADJUSTMENT':
           try { obj.putObject(CDOMObjectKey.getConstant<int>('LEVEL_ADJUSTMENT'), int.tryParse(value.trim()) ?? 0); } catch (_) {}
@@ -1081,6 +1122,15 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
               value.trim().toUpperCase() == 'YES'); } catch (_) {}
           return;
 
+        case 'DEITY':
+          // FP-153: Java's class DeityToken: DEITY:x|y, the deities a member
+          // may follow (LegalDeityFacet). Before, dropped.
+          if (obj is PCClass) {
+            for (final d in value.split('|')) {
+              if (d.trim().isNotEmpty) obj.addToListFor(ListKey.getConstant<String>('DEITY'), d.trim());
+            }
+          }
+          return;
         case 'EXCLASS':
           // EXCLASS:Wizard — class an ex-member cannot re-take
           for (final c in value.split('|')) {
@@ -1226,6 +1276,12 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           // PROHIBITCOST:N — XP cost to override a prohibited spell restriction
           try { obj.putObject(CDOMObjectKey.getConstant<int>('PROHIBIT_COST'),
               int.tryParse(value.trim()) ?? 0); } catch (_) {}
+          // FP-153: on a subclass, Java's IntegerKey.PROHIBIT_COST, which
+          // SubClass.getProhibitCost reads.
+          if (obj is SubClass) {
+            final n = int.tryParse(value.trim());
+            if (n != null) obj.putInt(IntegerKey.prohibitCost, n);
+          }
           return;
 
         // ---- Item creation feats ----
