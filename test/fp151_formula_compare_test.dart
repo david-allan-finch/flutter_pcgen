@@ -92,5 +92,12 @@ void n2() {
     expect(FormulaEvaluator.evaluate('5--2+(0,0)', const FormulaContext()), 7, reason: 'a sign after an operator');
     // A formula with no stray comma is not changed.
     expect(FormulaEvaluator.evaluate('max(floor(5.5),0)', const FormulaContext()), 5);
+    // Review F1: names in the legacy parser as Java lookupVariable: a
+    // variable in any case, then the internal and export terms.
+    expect(FormulaEvaluator.evaluate('Foo_LVL+max(1),0', const FormulaContext(variables: {'Foo_LVL': 5})), 5);
+    expect(FormulaEvaluator.evaluate('STR+TL+(0,0)', const FormulaContext(statMods: {'STR': 2}, totalLevel: 3)), 5);
+    expect(
+        FormulaEvaluator.evaluate('SKILLX+(0,0)', FormulaContext(termFn: (t) => t == 'SKILLX' ? 4.0 : null)), 4,
+        reason: 'an export term');
   });
 }

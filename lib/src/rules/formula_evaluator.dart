@@ -259,7 +259,7 @@ class FormulaEvaluator {
         next = c;
       }
       if (val.isNotEmpty) {
-        final f = double.tryParse(val) ?? context.variables[val] ?? 0.0;
+        final f = double.tryParse(val) ?? _legacyTerm(val, context);
         total = switch (mode) {
           '-' => total - f,
           '*' => total * f,
@@ -272,6 +272,17 @@ class FormulaEvaluator {
       val = '';
     }
     return total;
+  }
+
+  /// FP-151 review F1: a name in a legacy formula, as Java
+  /// VariableProcessor.lookupVariable: a variable (any case; the formula is
+  /// upper-cased), else an internal term (STR, CL, TL) or an export term.
+  /// Before, only a variable stored in upper case was found.
+  static double _legacyTerm(String name, FormulaContext context) {
+    for (final e in context.variables.entries) {
+      if (e.key.toUpperCase() == name) return e.value;
+    }
+    return context.termFn?.call(name) ?? context.resolve(name) ?? 0.0;
   }
 
   /// Java Float.toString for the values put back into a legacy formula
