@@ -17,6 +17,8 @@ import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/csheet/character_sheet_panel.dart';
 import 'package:flutter_pcgen/src/gui2/csheet/character_sheet_widget.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
+import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -49,6 +51,9 @@ void main() {
     // As Toughness: a bonus to the maximum the panel's own rule left out.
     file('FILE_RACE', 'Plainfolk\tSIZE:M\tMOVE:Walk,30\tBONUS:HP|CURRENTMAX|3');
     file('FILE_CLASS', 'CLASS:Fighter\tHD:10\tTYPE:Base.PC');
+    // FP-116: two weapons, one equipped, one carried (melee and thrown).
+    file('FILE_EQUIP', 'Longsword\tTYPE:Weapon.Melee.Martial.Standard\tDAMAGE:1d8\tCRITRANGE:2\tCRITMULT:x2\n'
+        'Dagger\tTYPE:Weapon.Melee.Ranged.Simple.Thrown.Standard\tDAMAGE:1d4\tCRITRANGE:2\tCRITMULT:x2\tRANGE:10');
     final l = SourceFileLoader(_QuietDelegate(), [c], _mode);
     await l.run();
     ds = l.getDataSetFacade() as DataSet;
@@ -94,6 +99,37 @@ void main() {
     for (final (label, v) in [('Fort', c.getFortSave()), ('Ref', c.getRefSave()), ('Will', c.getWillSave())]) {
       final row = find.ancestor(of: find.text(label), matching: find.byType(Row)).first;
       expect(find.descendant(of: row, matching: find.text(signed(v))), findsOneWidget, reason: label);
+    }
+  });
+
+  testWidgets("FP-116: the panel's weapon rows are the export's, carried ones too", (tester) async {
+    final c = PCGCharacterIO.read([
+      'PCGVERSION:2.0',
+      'CHARACTERNAME:W',
+      'GAMEMODE:$_mode',
+      'RACE:Plainfolk',
+      'EQUIPNAME:Longsword|OUTPUTORDER:1|COST:0|WT:0.0|QUANTITY:1.0',
+      'EQUIPNAME:Dagger|OUTPUTORDER:2|COST:0|WT:0.0|QUANTITY:1.0',
+      'EQUIPSET:Default Set|ID:0.1|USETEMPMODS:Y',
+      'EQUIPSET:Primary Hand|ID:0.1.1|VALUE:Longsword|QUANTITY:1.0|USETEMPMODS:Y',
+      'EQUIPSET:Carried|ID:0.1.2|VALUE:Dagger|QUANTITY:1.0|USETEMPMODS:Y',
+      'CALCEQUIPSET:0.1',
+    ].join('\n'), dataset: ds)
+      ..restoreFromDataset(ds)
+      ..rebuildBonuses(ds);
+    registerLoadedSources(_mode, ds, const ['FP65DW']);
+    currentCharacter.value = c;
+    final t = PcgenTokenContext(c, ds);
+    final rows = [
+      for (var i = 0; i < int.parse(t.pcstring('COUNT[EQTYPE.WEAPON]')); i++)
+        (t.pcstring('WEAPON.$i.NAME'), t.pcstring('WEAPON.$i.TOTALHIT')),
+    ];
+    expect([for (final r in rows) r.$1], ['*Longsword', 'Dagger', 'Dagger (Thrown)'],
+        reason: 'the panel showed the equipped longsword only');
+    await show(tester, CharacterSheetPanel(character: c));
+    for (final (name, hit) in rows) {
+      final row = find.ancestor(of: find.text(name), matching: find.byType(Table)).first;
+      expect(find.descendant(of: row, matching: find.text(hit)), findsWidgets, reason: name);
     }
   });
 

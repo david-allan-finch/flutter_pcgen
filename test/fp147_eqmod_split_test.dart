@@ -127,9 +127,10 @@ void main() {
     expect(plain.getItemWeaponBonus('Flail', 'TOHIT'), 0);
     expect(magic.getItemWeaponBonus('Flail +1', 'TOHIT'), 1);
     expect(magic.getItemWeaponBonus('Flail +1', 'DAMAGE'), 1);
-    final bab = magic.getBABAsInt();
-    expect(tp.pcstring('WEAPON.0.TOTALHIT'), startsWith('+$bab'));
-    expect(tm.pcstring('WEAPON.0.TOTALHIT'), startsWith('+${bab + 1}'));
+    // The same character and penalties (no proficiency: Java's -4, and the
+    // armour's -5 on attacks), so the +1 flail hits 1 better.
+    int firstHit(PcgenTokenContext t) => int.parse(t.pcstring('WEAPON.0.TOTALHIT').split('/').first);
+    expect(firstHit(tm), firstHit(tp) + 1);
     expect(tp.pcstring('WEAPON.0.DAMAGE'), '1d8');
     expect(tm.pcstring('WEAPON.0.DAMAGE'), '1d8+1');
     // AC: 10 + armour 5 + DEX +1 = 16; the +1 armour 17.

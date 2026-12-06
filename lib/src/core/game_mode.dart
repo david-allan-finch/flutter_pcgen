@@ -218,7 +218,9 @@ final class GameMode implements Comparable<Object> {
   bool _displayVariableValue = false;
   int _defaultMaxLevel = 20;
   bool _skillPointsPerLevelModified = true;
-  int _maxNonEpicLevel = 20;
+  // Java GameMode: Integer.MAX_VALUE when MAXNONEPICLEVEL is not set (only
+  // 35e sets it, to 19). FP-132.
+  int _maxNonEpicLevel = 0x7fffffff;
   String _levelUpMessage = '';
   String _hpAbbrev = 'HP';
   String _hpName = 'Hit Points';
@@ -529,11 +531,15 @@ final class GameMode implements Comparable<Object> {
   // ---------------------------------------------------------------------------
 
   ClassType? getClassTypeByName(String aClassKey) {
+    // Java: the reference context, case ignored (FP-132 R2).
+    final k = aClassKey.toUpperCase();
     for (final ct in _classTypes) {
-      if (ct.name == aClassKey) return ct;
+      if (ct.name.toUpperCase() == k) return ct;
     }
     return null;
   }
+
+  bool get hasClassTypes => _classTypes.isNotEmpty;
 
   void addClassType(ClassType ct) { _classTypes.add(ct); }
 
@@ -612,8 +618,22 @@ final class GameMode implements Comparable<Object> {
 
   UnitSet? getUnitSet([String? name]) {
     final key = name ?? _defaultUnitSet;
-    return _unitSets[key];
+    if (name != null) return _unitSets[key];
+    // FP-117: Java's SettingsHandler.setGame selects the default unit set,
+    // else "Imperial", which GameModeFileLoader.addDefaultUnitSet adds to
+    // every game mode without one (distance ~' in #). Starfinder names
+    // Imperial but defines only its own set, so Java shows 20'.
+    return _unitSets[key] ?? _unitSets['Imperial'] ?? standardUnitSet;
   }
+
+  /// Java's built-in "Imperial" unit set (Constants.STANDARD_UNITSET_*).
+  static const standardUnitSet = UnitSet(
+    name: 'Imperial',
+    heightPattern: '#.#',
+    distanceUnit: "~'",
+    distancePattern: '#',
+    weightPattern: '#.###',
+  );
 
   String getPurchaseModeMethodName() => _purchaseModeMethodName;
   String getDefaultXPTableName() => _defaultXPTableName;
@@ -661,6 +681,10 @@ final class GameMode implements Comparable<Object> {
 
   void addWeaponCategoryName(String name) { _weaponCategoryNames.add(name); }
   List<String> getWeaponCategoryNames() => List.unmodifiable(_weaponCategoryNames);
+
+  /// FP-116: WEAPONNONPROFPENALTY (Java GameMode.getNonProfPenalty, -4 when
+  /// not set).
+  int nonProfPenalty = -4;
 
   // ---------------------------------------------------------------------------
   // Wield categories (named with HANDS/SIZEDIFF)
@@ -754,6 +778,12 @@ final class GameMode implements Comparable<Object> {
 
   void addBaseDice(String entry) { _baseDice.add(entry); }
   List<String> getBaseDice() => List.unmodifiable(_baseDice);
+
+  // FP-121: EQSIZEPENALTY's BONUS fields (without "BONUS:"), Java's
+  // EqSizePenalty: every item gets them while SYS_35WP is on.
+  final List<String> _eqSizePenaltyBonuses = [];
+  void addEqSizePenaltyBonus(String b) { _eqSizePenaltyBonuses.add(b); }
+  List<String> getEqSizePenaltyBonuses() => List.unmodifiable(_eqSizePenaltyBonuses);
 
   void addInfoSheet(String type, String path) { _infoSheets[type] = path; }
   Map<String, String> getAllInfoSheets() => Map.unmodifiable(_infoSheets);

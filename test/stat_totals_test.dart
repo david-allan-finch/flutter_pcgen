@@ -57,8 +57,8 @@ Free\tDEFINESTAT:UNLOCK|DEX
   'FILE_EQUIP': '''
 Circlet\tTYPE:Headgear\tCOST:10\tWT:1
 Pink Stone\tTYPE:Magic.Wondrous\tCOST:10\tWT:0\tBONUS:STAT|CON|2|TYPE=Enhancement
-Flail\tTYPE:Weapon.Melee.Martial\tCOST:8\tWT:5\tDAMAGE:1d8\tCRITRANGE:1\tCRITMULT:x2
-Sling\tTYPE:Weapon.Ranged.Simple\tCOST:1\tWT:0\tDAMAGE:1d4\tRANGE:50\tCRITRANGE:1\tCRITMULT:x2
+Flail\tTYPE:Weapon.Melee.Martial\tPROFICIENCY:WEAPON|Flail\tCOST:8\tWT:5\tDAMAGE:1d8\tCRITRANGE:1\tCRITMULT:x2
+Sling\tTYPE:Weapon.Ranged.Simple\tPROFICIENCY:WEAPON|Sling\tCOST:1\tWT:0\tDAMAGE:1d4\tRANGE:50\tCRITRANGE:1\tCRITMULT:x2
 ''',
   'FILE_EQUIP_MOD': '''
 Ability Bonus (Enhancement)\tKEY:BNS_ENHC_AB\tTYPE:Headgear\tBONUS:STAT|%CHOICE|TYPE=Enhancement\tCHOOSE:STATBONUS|MIN=-6|MAX=6
@@ -161,7 +161,11 @@ void main() {
     'EQUIPNAME:Sling|OUTPUTORDER:2|COST:0.0|WT:0.0|QUANTITY:1.0|NOTE:',
     'EQUIPSET:Main|ID:0.1|USETEMPMODS:Y',
     'EQUIPSET:Primary Hand|ID:0.1.1|VALUE:Flail +1|QUANTITY:1.0|USETEMPMODS:Y',
-    'EQUIPSET:Secondary Hand|ID:0.1.2|VALUE:Sling|QUANTITY:1.0|USETEMPMODS:Y',
+    // FP-116: carried, so the flail is not wielded with a second weapon
+    // (Java's two-weapon -6).
+    'EQUIPSET:Carried|ID:0.1.2|VALUE:Sling|QUANTITY:1.0|USETEMPMODS:Y',
+    // FP-116: proficient, so no -4 (Java's non-proficiency penalty).
+    'WEAPONPROF:[WEAPON:Flail|WEAPON:Sling]',
   ];
 
   test("a magic weapon's own +1 counts on its own line, not on the attack totals", () {

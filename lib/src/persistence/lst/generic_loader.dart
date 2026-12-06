@@ -334,8 +334,13 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           try { obj.putString(StringKey.damage, value); } catch (_) {}
           return;
         case 'RANGE':
-          // Weapon range in feet — store in itemcreate for now
+          // Weapon range in feet. FP-117: as Java's IntegerKey.RANGE (read
+          // by Equipment.getRange and the RANGE term); still in itemcreate too.
           try { obj.putString(StringKey.itemcreate, value); } catch (_) {}
+          final feet = int.tryParse(value.trim());
+          if (feet != null) {
+            try { obj.putInt(IntegerKey.range, feet); } catch (_) {}
+          }
           return;
         case 'SCHOOL':
           // Spell school (Evocation, Conjuration, etc.)
@@ -460,6 +465,9 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
                   ListKey.getConstant<String>('NATURAL_ATTACKS'),
                   '$name:$count:$damage',
                 );
+                // FP-116: the whole definition (types, a '*' fixed count),
+                // for the weapon rows.
+                obj.addToListFor(ListKey.getConstant<String>('NATURAL_ATTACK_DEFS'), attack.trim());
               } catch (_) {}
             }
           }
@@ -722,8 +730,9 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           return;
         case 'QUALITY':
           // FP-147: as Java's QualityToken, QUALITY:name|value puts name to
-          // value in MapKey QUALITY (a repeated name replaces its value). It
-          // used StringKey.nameText, which WIELD uses too.
+          // value in MapKey QUALITY (a repeated name replaces its value).
+          // FP-121: it wrote StringKey.nameText, where WIELD is kept, so a
+          // Starfinder weapon's QUALITY:Bulk|2 replaced WIELD:TwoHanded.
           final q = value.indexOf('|');
           if (q > 0 && q == value.lastIndexOf('|') && q < value.length - 1) {
             obj.addToMapFor(MapKey.named<String, String>('QUALITY'), value.substring(0, q), value.substring(q + 1));
@@ -1456,6 +1465,7 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
         // is not a proficiency (its condition is not judged).
         for (final prof in autoValue.split('|')) {
           final p = prof.trim();
+          // FP-116: TYPE=x kept; the facade makes it the profs of type x.
           if (p.isNotEmpty && !_isPrePart(p)) {
             try { obj.addToListFor(ListKey.getConstant<String>('AUTO_WEAPONPROF'), p); } catch (_) {}
           }

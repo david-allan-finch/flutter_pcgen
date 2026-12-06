@@ -217,11 +217,9 @@ final class GameModeLoader {
         gm.addWeaponCategoryName(value);
 
       case 'WEAPONNONPROFPENALTY':
-        // TODO: store on GameMode and apply as attack penalty for non-proficiency
-        if (kDebugMode && _reportedStubs.add('WEAPONNONPROFPENALTY')) {
-          // ignore: avoid_print
-          print('PCGen STUB: game mode WEAPONNONPROFPENALTY=$value (not yet applied to combat rolls)');
-        }
+        // FP-116: a weapon row's to-hit without the proficiency (WeaponToken).
+        final v = int.tryParse(value.trim());
+        if (v != null) gm.nonProfPenalty = v;
 
       case 'WEAPONTYPE':
         // WEAPONTYPE:Name|Abbrev
@@ -308,10 +306,11 @@ final class GameModeLoader {
         }
 
       case 'EQSIZEPENALTY':
-        // TODO: parse inline BONUS tokens and apply to equipment size penalty system
-        if (kDebugMode && _reportedStubs.add('EQSIZEPENALTY')) {
-          // ignore: avoid_print
-          print('PCGen STUB: game mode EQSIZEPENALTY (complex inline BONUS — not yet evaluated)');
+        // FP-121: Java's EqSizePenalty: its BONUS fields, applied to every
+        // item (CharacterFacadeImpl, with the item's and the PC's size).
+        for (final f in fullLine.split('	')) {
+          final t = f.trim();
+          if (t.startsWith('BONUS:')) gm.addEqSizePenaltyBonus(t.substring(6));
         }
 
       case 'MAXNONEPICLEVEL':
