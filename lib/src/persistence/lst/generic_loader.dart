@@ -632,6 +632,12 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           }
           return;
         case 'DR':
+          // FP-143: Java DrLst: DR:.CLEAR removes the list at load. Before,
+          // it was stored as a DR.
+          if (value.trim() == '.CLEAR') {
+            obj.removeListFor(ListKey.getConstant<String>('DR_LIST'));
+            return;
+          }
           try { obj.addToListFor(ListKey.getConstant<String>('DR_LIST'), value.trim()); } catch (_) {}
           return;
         case 'TEMPLATE': {
