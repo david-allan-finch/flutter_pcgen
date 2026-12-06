@@ -208,15 +208,23 @@ class CompanionInfoTabState extends State<CompanionInfoTab> {
       return;
     }
     final path = comp['path'] as String?;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    void notFound() => messenger?.showSnackBar(SnackBar(
+        content: Text('The file of ${comp['name'] ?? 'the companion'} was not found.')));
     if (path == null || path.isEmpty) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
-          content: Text('The file of ${comp['name'] ?? 'the companion'} was not found.')));
+      notFound();
       return;
     }
-    if (frame != null) {
-      await frame.openCharacterFile(path);
-    } else {
-      await openFileForTest?.call(path);
+    // Review N2: the file can be gone since it was read (Java shows an
+    // error when the load fails).
+    try {
+      if (frame != null) {
+        await frame.openCharacterFile(path);
+      } else {
+        await openFileForTest?.call(path);
+      }
+    } on FileSystemException {
+      notFound();
     }
     if (mounted) setState(() {});
   }
@@ -237,7 +245,13 @@ class CompanionInfoTabState extends State<CompanionInfoTab> {
     );
     if (yes == true) {
       _removeCompanion(character, index);
-      if (_selected == index) _selected = -1;
+      // Review N1: the selection stays on the same companion when a row
+      // above it goes.
+      if (_selected == index) {
+        _selected = -1;
+      } else if (_selected > index) {
+        _selected--;
+      }
     }
   }
 

@@ -123,4 +123,34 @@ void main() {
     await tester.pumpAndSettle();
     expect((m.toJson()['companions'] as List), isEmpty);
   });
+
+  testWidgets('review N1: removing a row above keeps the selection on the same companion', (tester) async {
+    final m = CharacterFacadeImpl({
+      'name': 'Merla',
+      'companions': [
+        {'name': 'Rex', 'type': 'Follower'},
+        {'name': 'Fido', 'type': 'Familiar', 'file': 'Fido.pcg', 'path': fidoPath, 'found': true},
+      ],
+    });
+    await pump(tester, m);
+    await tester.tap(find.byKey(const ValueKey('companion-row-1')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('companion-remove-0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Yes'));
+    await tester.pumpAndSettle();
+    final selected = tester.widgetList<ListTile>(find.byType(ListTile)).where((t) => t.selected).toList();
+    expect(selected, hasLength(1));
+    expect((selected.single.title as Text).data, 'Fido');
+  });
+
+  testWidgets('review N2: a file gone since the read shows "not found"', (tester) async {
+    CompanionInfoTabState.openFileForTest = (path) async => throw FileSystemException('gone', path);
+    await pump(tester, master());
+    await tester.tap(find.byKey(const ValueKey('companion-row-0')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('companion-load')));
+    await tester.pump();
+    expect(find.text('The file of Fido was not found.'), findsOneWidget);
+  });
 }
