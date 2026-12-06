@@ -108,6 +108,9 @@ void main() {
     final list = todo(c);
     expect(list, contains('Select bonus languages. These must be selected before you add your second level.'));
     expect(list, contains('PF Enemy remain to be selected.'));
+    expect(list.indexOf('Select bonus languages. These must be selected before you add your second level.'),
+        lessThan(list.indexOf('PF Enemy remain to be selected.')),
+        reason: 'Java sorts by tab first (Summary before Feats), then priority (110 after 1)');
     expect(list.where((m) => m.endsWith('remain to be selected.') && m.startsWith('Feat')), hasLength(1),
         reason: 'STARTFEATS:1, none chosen');
     // Choosing them clears them.
