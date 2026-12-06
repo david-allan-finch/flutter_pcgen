@@ -19,15 +19,11 @@ int? _int(String? s) => s == null ? null : int.tryParse(s);
 void main() {
   tearDownIt();
   // Java: ObjectKey.SKILLLIST_CHOICE: "n|list|list" is one choice, put, so the last token wins (isMerge false).
-  // The port ignores the token on a class line.
+  // The port keeps the last token's text (SKILLLIST_CHOICE_TEXT, FP-143 part 3).
   const skips = <String, String>{
-    'testRoundRobinAdd': 'class SKILLLIST not stored (Java ObjectKey.SKILLLIST_CHOICE)',
-    'testRoundRobinAddAll': 'class SKILLLIST not stored (Java ObjectKey.SKILLLIST_CHOICE)',
-    'testRoundRobinAddSame': 'class SKILLLIST not stored (Java ObjectKey.SKILLLIST_CHOICE)',
-    'testRoundRobinNoMod': 'class SKILLLIST not stored (Java ObjectKey.SKILLLIST_CHOICE)',
-    'testRoundRobinNoOriginal': 'class SKILLLIST not stored (Java ObjectKey.SKILLLIST_CHOICE)',
-    'testRoundRobinStartAll': 'class SKILLLIST not stored (Java ObjectKey.SKILLLIST_CHOICE)',
   };
-  listFamily(ItKind.pcClass, 'SKILLLIST', (o) => const <String>[], prefix: '1|', merge: false, overwrite: true,
+  listFamily(ItKind.pcClass, 'SKILLLIST',
+      (o) => [if ((o as dynamic).getObject(CDOMObjectKey.getConstant<String>('SKILLLIST_CHOICE_TEXT')) case final String v) v],
+      prefix: '1|', merge: false, overwrite: true,
       typeLegal: false, allLegal: true, clearLegal: false, clearDotLegal: false, prereqLegal: false, skips: skips);
 }

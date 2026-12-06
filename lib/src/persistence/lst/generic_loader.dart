@@ -902,8 +902,16 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           }
           return; // handled by class loader; ignore extra entries
         case 'SPELLLIST':
-          // SPELLLIST:1|CLASS.ClassName — extra spell lists
-          return; // class-level handling; ignore in generic loader
+        case 'SKILLLIST':
+          // FP-143 part 3: Java SpelllistToken / SkilllistToken on a class
+          // line: "count|list|list" is one choice, put in
+          // ObjectKey.SPELLLIST_CHOICE / SKILLLIST_CHOICE, so the last
+          // token wins. Kept as its text (the facets that drive the choice
+          // are not wired); a token Java refuses is dropped.
+          if (classListChoiceValid(value)) {
+            try { obj.putObject(CDOMObjectKey.getConstant<String>('${tagUp}_CHOICE_TEXT'), value); } catch (_) {}
+          }
+          return;
         case 'ADDSPELLLEVEL':
           // ADDSPELLLEVEL:N — adds N levels to effective spell casting level
           // (used by some prestige class abilities)
@@ -2060,4 +2068,17 @@ String? followersToken(dynamic obj, String value) {
     ..addResolution(list);
   obj.addToListFor(ListKey.getConstant<FollowerLimit>('FOLLOWERS'), FollowerLimit(ref, num));
   return null;
+}
+
+/// Java SpelllistToken / SkilllistToken (AbstractTokenWithSeparator): no
+/// empty part, a count that is a whole number above 0, at least one list,
+/// no `TYPE=` (a list is named), and ALL not with a named list.
+bool classListChoiceValid(String value) {
+  if (value.isEmpty || value.startsWith('|') || value.endsWith('|') || value.contains('||')) return false;
+  final parts = value.split('|');
+  final count = int.tryParse(parts.first.trim());
+  if (count == null || count <= 0 || parts.length < 2) return false;
+  final lists = parts.skip(1).toList();
+  if (lists.any((l) => l.contains('='))) return false;
+  return !(lists.contains('ALL') && lists.length > 1);
 }
