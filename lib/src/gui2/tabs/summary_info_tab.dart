@@ -458,33 +458,20 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
   }
 
   // ---- Languages section ----------------------------------------------------
+  // FP-153 point 4: as Java's Summary tab: the languages, Java's two
+  // choosers (the bonus languages and the Speak Language skill) with what
+  // each has left, and removal only of a language that is not automatic.
+  // Every count and check is the facade's.
 
   Widget _buildLanguagesSection(dynamic character, DataSet? dataset) {
+    final c = character is CharacterFacadeImpl ? character : null;
     final available = dataset?.languages ?? const <Language>[];
-    final selected = _getLanguageKeys(character);
-
-    // Racial bonus language choices not yet learned
-    List<String> bonusChoices = const [];
-    try {
-      bonusChoices =
-          (character as dynamic).getRaceBonusLanguages() as List<String>? ?? [];
-    } catch (_) {}
-    final unlearnedBonus = bonusChoices
-        .where((l) => !selected.contains(l))
-        .toList();
-
-    // INT modifier grants bonus language slots in 3.5e/PF
-    int intLangSlots = 0;
-    try {
-      final data = (character as dynamic).toJson() as Map<String, dynamic>;
-      final scores = data['statScores'] as Map? ?? {};
-      final intScore = (scores['INT'] as num?)?.toInt() ?? 10;
-      intLangSlots = ((intScore - 10) / 2).floor().clamp(0, 20);
-    } catch (_) {}
-    // Rough estimate: auto-lang count = number of known languages minus INT extras
-    final autoLangCount = _getAutoLangCount(character);
-    final intSlotsUsed = (selected.length - autoLangCount).clamp(0, 99);
-    final intSlotsRemaining = (intLangSlots - intSlotsUsed).clamp(0, 99);
+    final known = [for (final l in (c?.toJson()['languageKeys'] as List?) ?? const []) '$l'];
+    final bonusLeft = c?.bonusLanguagesRemaining() ?? 0;
+    final skill = c?.speakLanguageSkill();
+    final skillLeft = c?.skillLanguagesRemaining() ?? 0;
+    final choices = c?.bonusLanguageChoices() ?? const <String>[];
+    String nameOf(String key) => available.where((l) => l.getKeyName() == key).firstOrNull?.getDisplayName() ?? key;
 
     return Card(
       child: Padding(
@@ -492,66 +479,54 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(children: [
-              Text('Languages', style: Theme.of(context).textTheme.titleMedium),
-              if (intLangSlots > 0)
-                Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: Text(
-                    '($intSlotsRemaining INT bonus slot${intSlotsRemaining == 1 ? '' : 's'} remaining)',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: intSlotsRemaining > 0
-                          ? Colors.blue.shade700
-                          : Colors.grey.shade500,
-                    ),
-                  ),
-                ),
-              const Spacer(),
-              if (available.isNotEmpty && character != null)
-                TextButton.icon(
-                  icon: const Icon(Icons.add, size: 14),
-                  label: const Text('Add'),
-                  onPressed: () => _showAddLanguageDialog(context, character, available, selected),
-                ),
-            ]),
-            if (selected.isEmpty)
-              const Text('No languages selected.',
-                  style: TextStyle(color: Colors.grey, fontSize: 12))
+            Text('Languages', style: Theme.of(context).textTheme.titleMedium),
+            if (known.isEmpty)
+              const Text('No languages selected.', style: TextStyle(color: Colors.grey, fontSize: 12))
             else
               Wrap(
-                spacing: 6, runSpacing: 4,
-                children: selected.map((key) {
-                  final lang = available.where((l) => l.getKeyName() == key).firstOrNull;
-                  return InputChip(
-                    label: Text(lang?.getDisplayName() ?? key,
-                        style: const TextStyle(fontSize: 12)),
-                    onDeleted: character == null
-                        ? null
-                        : () => _removeLanguage(character, key),
-                  );
-                }).toList(),
-              ),
-            // Racial bonus language choices not yet taken
-            if (unlearnedBonus.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text('Racial bonus language choices:',
-                  style: TextStyle(
-                      fontSize: 11,
-                      color: Colors.grey.shade600,
-                      fontStyle: FontStyle.italic)),
-              const SizedBox(height: 4),
-              Wrap(
-                spacing: 4,
+                spacing: 6,
                 runSpacing: 4,
-                children: unlearnedBonus.map((lang) => ActionChip(
-                  label: Text('+ $lang', style: const TextStyle(fontSize: 11)),
-                  backgroundColor: Colors.green.shade50,
-                  onPressed: character == null
-                      ? null
-                      : () => _addLanguage(character, lang),
-                )).toList(),
+                children: [
+                  for (final key in known)
+                    InputChip(
+                      label: Text(nameOf(key), style: const TextStyle(fontSize: 12)),
+                      onDeleted: c == null || !c.isLanguageRemovable(key)
+                          ? null
+                          : () {
+                              c.removeLanguageKey(key);
+                              currentCharacter.notifyListeners();
+                              setState(() {});
+                            },
+                    ),
+                ],
               ),
+            if (c != null) ...[
+              const SizedBox(height: 6),
+              Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                Text('Bonus languages remaining: $bonusLeft', style: const TextStyle(fontSize: 12)),
+                TextButton(
+                  onPressed: bonusLeft > 0 && choices.isNotEmpty
+                      ? () => _chooseLanguage(context, 'Bonus language', choices, nameOf, c.addBonusLanguage)
+                      : null,
+                  child: const Text('Add bonus language'),
+                ),
+              ]),
+              if (skill != null)
+                Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                  Text('${skill.getDisplayName()} remaining: $skillLeft',
+                      style: TextStyle(fontSize: 12, color: skillLeft < 0 ? Colors.red : null)),
+                  TextButton(
+                    onPressed: skillLeft > 0
+                        ? () => _chooseLanguage(
+                            context,
+                            skill.getDisplayName(),
+                            [for (final l in available) if (!known.contains(l.getKeyName())) l.getKeyName()],
+                            nameOf,
+                            c.addSkillLanguage)
+                        : null,
+                    child: Text('Add with ${skill.getDisplayName()}'),
+                  ),
+                ]),
             ],
           ],
         ),
@@ -559,78 +534,35 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
     );
   }
 
-  int _getAutoLangCount(dynamic character) {
-    // Returns the number of languages the race grants automatically
-    try {
-      final race = (character as dynamic).getRaceRef()?.get();
-      if (race != null) {
-        return ((race as dynamic).getAutoLanguages() as List?)?.length ?? 0;
-      }
-    } catch (_) {}
-    return 0;
-  }
-
-  List<String> _getLanguageKeys(dynamic character) {
-    if (character == null) return [];
-    try {
-      final data = (character as dynamic).toJson() as Map<String, dynamic>;
-      final list = data['languageKeys'];
-      if (list is List) return list.cast<String>();
-    } catch (_) {}
-    return [];
-  }
-
-  void _addLanguage(dynamic character, String key) {
-    try {
-      final data = (character as dynamic).toJson() as Map<String, dynamic>;
-      final list = (data['languageKeys'] ??= <String>[]) as List;
-      if (!list.contains(key)) {
-        list.add(key);
-        currentCharacter.notifyListeners();
-        setState(() {});
-      }
-    } catch (_) {}
-  }
-
-  void _removeLanguage(dynamic character, String key) {
-    try {
-      final data = (character as dynamic).toJson() as Map<String, dynamic>;
-      final list = data['languageKeys'] as List?;
-      if (list != null && list.remove(key)) {
-        currentCharacter.notifyListeners();
-        setState(() {});
-      }
-    } catch (_) {}
-  }
-
-  void _showAddLanguageDialog(BuildContext context, dynamic character,
-      List<Language> available, List<String> selected) {
+  /// One of Java's language choosers: pick from [keys]; [add] is the
+  /// facade's, and its refusal shows.
+  void _chooseLanguage(BuildContext context, String title, List<String> keys, String Function(String) nameOf,
+      String? Function(String) add) {
     showDialog(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Add Language'),
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
         content: SizedBox(
-          width: 280, height: 360,
-          child: ListView.builder(
-            itemCount: available.length,
-            itemBuilder: (context, i) {
-              final lang = available[i];
-              final isSelected = selected.contains(lang.getKeyName());
-              return ListTile(
+          width: 280,
+          height: 360,
+          child: ListView(children: [
+            for (final k in keys)
+              ListTile(
                 dense: true,
-                title: Text(lang.getDisplayName()),
-                trailing: isSelected ? const Icon(Icons.check, color: Colors.green) : null,
-                onTap: isSelected ? null : () {
-                  _addLanguage(character, lang.getKeyName());
-                  Navigator.pop(context);
+                title: Text(nameOf(k)),
+                onTap: () {
+                  final refused = add(k);
+                  Navigator.pop(dialogContext);
+                  if (refused != null) {
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(refused)));
+                  }
+                  currentCharacter.notifyListeners();
+                  setState(() {});
                 },
-              );
-            },
-          ),
+              ),
+          ]),
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
-        ],
+        actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Close'))],
       ),
     );
   }

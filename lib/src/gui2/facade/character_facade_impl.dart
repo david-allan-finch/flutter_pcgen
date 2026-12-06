@@ -43,6 +43,7 @@ import 'package:flutter_pcgen/src/core/special_ability.dart';
 import 'package:flutter_pcgen/src/core/spell/spell.dart';
 import 'package:flutter_pcgen/src/core/spell/spell_lists.dart';
 import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
+import 'package:flutter_pcgen/src/rules/parsed_choose.dart';
 import 'package:flutter_pcgen/src/rules/bonus_accumulator.dart';
 import 'package:flutter_pcgen/src/core/equipment.dart';
 import 'package:flutter_pcgen/src/rules/formula_evaluator.dart';
@@ -4442,6 +4443,139 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// Java CharacterAbilities.getRemainingSelections(FEAT).
   int remainingFeatSelections() =>
       (_bonusFeatPool().floorToDouble() + _userFeatPool() - featPoolSpent()).truncate();
+
+  // ---- FP-153 point 4: languages, as Java ---------------------------------
+  // CharacterFacadeImpl.refreshLanguageList / getLanguageChoosers /
+  // removeLanguage / isAutomatic / isRemovable. A bonus language is an
+  // association of the virtual *LANGBONUS ability (the .pcg line
+  // ABILITY:*LANGBONUS|TYPE:VIRTUAL|CATEGORY:*LANGBONUS|KEY:*LANGBONUS|
+  // APPLIEDTO:<language>); a language beyond those comes from the Speak
+  // Language skill (the skill whose CHOOSE is LANG). Before, the Summary tab
+  // counted INT bonus slots itself (known minus the race's automatic ones)
+  // and offered every language with no limit.
+
+  static const _langBonus = '*LANGBONUS';
+
+  List<String> _knownLanguages() => [for (final l in (_data['languageKeys'] as List?) ?? const []) '$l'];
+
+  /// The languages the character has automatically (Java getAutoLanguages:
+  /// the race's chain of LANGAUTO).
+  Set<String> automaticLanguages() {
+    final out = <String>{};
+    final ds = _dataset;
+    final race = ds is DataSet ? ds.findRace(getRaceKey()) : null;
+    if (race != null) {
+      try {
+        _collectChainLanguages(race, ds, out, <String>{}, {});
+      } catch (_) {}
+    }
+    return out;
+  }
+
+  /// The languages taken with the *LANGBONUS ability (Java currBonusLangs).
+  List<String> bonusLanguagesTaken() {
+    final known = _knownLanguages().toSet();
+    return [
+      for (final s in getSelectedAbilityKeys(_langBonus))
+        if (s.startsWith('$_langBonus|') && known.contains(s.substring(_langBonus.length + 1)))
+          s.substring(_langBonus.length + 1)
+    ];
+  }
+
+  /// Java PlayerCharacter.getBonusLanguageCount: BONUS:LANG|BONUS (the
+  /// Intelligence line's BONUS:LANG|BONUS|INT), at least 0, plus
+  /// BONUS:LANGUAGES|NUMBER when the character has a race.
+  int bonusLanguageCount() {
+    var i = max(0, _bonusAcc.total('LANG', 'BONUS').truncate());
+    if (getRaceKey().isNotEmpty) i += _bonusAcc.total('LANGUAGES', 'NUMBER').truncate();
+    return i;
+  }
+
+  /// Java refreshLanguageList's numBonusLang: the count less those taken; 0
+  /// after the first level unless the INTBONUSLANG rule is on.
+  int bonusLanguagesRemaining() {
+    if (!checkRule('INTBONUSLANG') && getTotalCharacterLevel() > 1) return 0;
+    return bonusLanguageCount() - bonusLanguagesTaken().length;
+  }
+
+  /// The languages the bonus chooser offers: the race chain's LANGBONUS not
+  /// yet known.
+  List<String> bonusLanguageChoices() {
+    final known = _knownLanguages().toSet();
+    return [for (final l in getRaceBonusLanguages()) if (!known.contains(l)) l];
+  }
+
+  /// Java DataSet.getSpeakLanguageSkill: the skill whose CHOOSE is LANG.
+  Skill? speakLanguageSkill() {
+    final ds = _dataset;
+    if (ds is! DataSet) return null;
+    Skill? found;
+    for (final s in ds.skills) {
+      final c = s.getSafeObject(CDOMObjectKey.getConstant<ParsedChoose>('PARSED_CHOOSE'));
+      if (c is ParsedChoose && c.raw.split('|').first.trim().toUpperCase() == 'LANG') found = s;
+    }
+    return found;
+  }
+
+  /// The languages from the Speak Language skill: those known that are not
+  /// automatic and not bonus languages (Java getLaguageOwner).
+  List<String> skillLanguagesTaken() {
+    final auto = automaticLanguages();
+    final bonus = bonusLanguagesTaken().toSet();
+    return [for (final l in _knownLanguages()) if (!auto.contains(l) && !bonus.contains(l)) l];
+  }
+
+  /// Java refreshLanguageList's numSkillLang: the skill's total rank less
+  /// the languages taken with it (below 0: too many).
+  int skillLanguagesRemaining() {
+    final sk = speakLanguageSkill();
+    if (sk == null) return 0;
+    return getSkillTotalRank(sk).truncate() - skillLanguagesTaken().length;
+  }
+
+  /// Take [lang] with the bonus chooser: null when taken, else why not.
+  String? addBonusLanguage(String lang) {
+    if (bonusLanguagesRemaining() <= 0) return 'No bonus languages remain';
+    if (!bonusLanguageChoices().contains(lang)) return '$lang is not a bonus language choice';
+    _addKnownLanguage(lang);
+    addSelectedAbility(_langBonus, '$_langBonus|$lang');
+    ((_data['abilityNatures'] ??= <String, String>{}) as Map)['$_langBonus|$_langBonus|$lang'] = 'VIRTUAL';
+    final e = (_data['abilityAppliedEmpty'] as List?);
+    e?.remove('$_langBonus|$_langBonus|$lang');
+    _rebuild();
+    notifyListeners();
+    return null;
+  }
+
+  /// Take [lang] with the Speak Language skill: null when taken, else why not.
+  String? addSkillLanguage(String lang) {
+    if (skillLanguagesRemaining() <= 0) return 'No Speak Language ranks remain';
+    if (_knownLanguages().contains(lang)) return '$lang is already known';
+    _addKnownLanguage(lang);
+    _rebuild();
+    notifyListeners();
+    return null;
+  }
+
+  void _addKnownLanguage(String lang) {
+    final list = (_data['languageKeys'] ??= <String>[]) as List;
+    if (!list.contains(lang)) list.add(lang);
+  }
+
+  /// Java isRemovable: not an automatic language.
+  bool isLanguageRemovable(String lang) => !automaticLanguages().contains(lang);
+
+  /// Java removeLanguage: from its owner (the bonus ability or the skill);
+  /// an automatic language stays. True when removed.
+  bool removeLanguageKey(String lang) {
+    if (!isLanguageRemovable(lang)) return false;
+    final list = _data['languageKeys'] as List?;
+    if (list == null || !list.remove(lang)) return false;
+    removeSelectedAbility(_langBonus, '$_langBonus|$lang');
+    _rebuild();
+    notifyListeners();
+    return true;
+  }
 
   /// Bonus to skill points per level from BONUS:MODSKILLPOINTS (e.g. Pathfinder INT bonus feats).
   int getSkillPointBonus() => _bonusAcc.totalInt('MODSKILLPOINTS', 'NUMBER');
