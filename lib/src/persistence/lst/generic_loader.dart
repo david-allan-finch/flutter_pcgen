@@ -17,6 +17,7 @@
 // Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 //
 // Translation of pcgen.persistence.lst.GenericLoader
+import 'package:flutter_pcgen/src/core/qualified_domain.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_pcgen/src/core/size_adjustment.dart';
 import 'package:flutter_pcgen/src/core/special_ability.dart';
@@ -968,13 +969,10 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
             if (err != null) LoadDropReport.drop('Spell DOMAINS', '${obj.getKeyName()}: $err');
             return;
           }
-          // DOMAINS:Air,Animal,Earth — domains granted by this deity
-          for (final d in value.split(',')) {
-            final dm = d.trim();
-            if (dm.isNotEmpty) {
-              try { obj.addToListFor(ListKey.getConstant<String>('DOMAIN_GRANTS'), dm); } catch (_) {}
-            }
-          }
+          // FP-146: a deity's domains as Java's deity DomainsToken (names,
+          // ALL, .CLEAR, .CLEAR.x, PREs), offered in the Domain tab. Before,
+          // each comma part (with any PRE text) went to a list nothing read.
+          applyDeityDomainsToken(obj, value);
           return;
 
         // ---- Alignment restrictions ----
