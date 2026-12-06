@@ -52,6 +52,8 @@ class ItKind {
       (ds) => ds.templates.where((t) => t.getKeyName() == 'TestObj').firstOrNull);
   static final skill = ItKind('FILE_SKILL', 'TestObj', 'TestObj.MOD', (ds) => ds.findSkill('TestObj'));
   static final pcClass = ItKind('FILE_CLASS', 'CLASS:TestObj', 'CLASS:TestObj.MOD', (ds) => ds.findClass('TestObj'));
+  static final subClass = ItKind('FILE_CLASS', 'CLASS:Parent\nSUBCLASS:TestObj', 'CLASS:Parent.MOD\nSUBCLASS:TestObj',
+      (ds) => ds.findClass('Parent')?.getSubClassKeyed('TestObj'));
   /// Java's BuildUtilities.getFeatCat(): an Ability in category FEAT.
   static final feat = ItKind('FILE_ABILITY', 'TestObj\tCATEGORY:FEAT', 'CATEGORY=FEAT|TestObj.MOD',
       (ds) => ds.findAbility('FEAT', 'TestObj'));
@@ -136,29 +138,29 @@ void stringFamily(ItKind kind, String token, String? Function(dynamic o) read,
 /// (doesOverwrite), .CLEAR removes it where allowed.
 void integerFamily(ItKind kind, String token, int? Function(dynamic o) read,
     {required bool zero, required bool negative, required bool positive, required bool overwrite,
-    required bool clear, Map<String, String> skips = const {}}) {
-  Future<void> check(List<String>? base, List<String>? mod, int? want) async {
-    expect(read(await loadIt(kind, token, base, mod)), want);
-  }
+    required bool clear, Map<String, String> skips = const {}, Map<String, int?> javaOverride = const {}}) {
+  void k(String name, List<String>? base, List<String>? mod, int? want) => itCase(name, skips, () async {
+        expect(read(await loadIt(kind, token, base, mod)), javaOverride.containsKey(name) ? javaOverride[name] : want);
+      });
 
   itCase('testArchitectire', skips, () async => expect(positive || negative, isTrue));
-  if (positive) itCase('testRoundRobinSimple', skips, () => check(['1'], ['2'], 2));
-  if (positive && overwrite) itCase('testRoundRobinSimpleOverwrite', skips, () => check(['1', '2'], null, 2));
-  if (negative && overwrite) itCase('testRoundRobinNegativeOverwrite', skips, () => check(['-1', '-2'], null, -2));
-  if (positive) itCase('testRoundRobinIdentical', skips, () => check(['1'], ['1'], 1));
-  if (zero && negative) itCase('testRoundRobinZero', skips, () => check(['-4', '1'], ['0'], 0));
-  if (negative) itCase('testRoundRobinNegative', skips, () => check(['-1'], ['-2'], -2));
-  itCase('testRoundRobinNoSet', skips,
-      () => positive ? check(null, ['2'], 2) : check(null, ['-3'], -3));
-  itCase('testRoundRobinNoReset', skips,
-      () => positive ? check(['3'], [], 3) : check(['-2'], [], -2));
+  if (positive) k('testRoundRobinSimple', ['1'], ['2'], 2);
+  if (positive && overwrite) k('testRoundRobinSimpleOverwrite', ['1', '2'], null, 2);
+  if (negative && overwrite) k('testRoundRobinNegativeOverwrite', ['-1', '-2'], null, -2);
+  if (positive) k('testRoundRobinIdentical', ['1'], ['1'], 1);
+  if (zero && negative) k('testRoundRobinZero', ['-4', '1'], ['0'], 0);
+  if (negative) k('testRoundRobinNegative', ['-1'], ['-2'], -2);
+  positive ? k('testRoundRobinNoSet', null, ['2'], 2) : k('testRoundRobinNoSet', null, ['-3'], -3);
+  positive ? k('testRoundRobinNoReset', ['3'], [], 3) : k('testRoundRobinNoReset', ['-2'], [], -2);
   if (clear) {
-    itCase('testRoundRobinSimpleClear', skips,
-        () => positive ? check(['.CLEAR'], ['3'], 3) : check(['.CLEAR'], ['-2'], -2));
-    itCase('testRoundRobinClearSet', skips,
-        () => positive ? check(['.CLEAR', '3'], null, 3) : check(['.CLEAR', '-2'], null, -2));
-    itCase('testRoundRobinClearNoSet', skips, () => check(null, ['.CLEAR'], null));
-    itCase('testRoundRobinClearNoReset', skips, () => check(['.CLEAR'], [], null));
+    positive
+        ? k('testRoundRobinSimpleClear', ['.CLEAR'], ['3'], 3)
+        : k('testRoundRobinSimpleClear', ['.CLEAR'], ['-2'], -2);
+    positive
+        ? k('testRoundRobinClearSet', ['.CLEAR', '3'], null, 3)
+        : k('testRoundRobinClearSet', ['.CLEAR', '-2'], null, -2);
+    k('testRoundRobinClearNoSet', null, ['.CLEAR'], null);
+    k('testRoundRobinClearNoReset', ['.CLEAR'], [], null);
   }
 }
 
@@ -226,14 +228,22 @@ void typeSafeListFamily(ItKind kind, String token, List<String> Function(dynamic
 void listFamily(ItKind kind, String token, List<String> Function(dynamic o) read,
     {String prefix = '', String allString = 'ALL', required bool typeLegal, required bool allLegal,
     required bool clearLegal, required bool clearDotLegal, required bool prereqLegal,
-    bool merge = true, Map<String, String> skips = const {}}) {
-  final p = prefix;
+    bool merge = true, String join = '|', String clear = '.CLEAR', bool overwrite = false,
+    Map<String, String> skips = const {}}) {
+  final p = prefix, j = join;
   Future<void> check(List<String>? base, List<String>? mod, List<String> want) async {
     expect(read(await loadIt(kind, token, base, mod)), want);
   }
 
+  // [overwrite]: Java puts one object per token (the last token wins), so
+  // the result is the last token's text.
+  List<String> lastOf(List<String>? base, List<String>? mod) {
+    final last = (mod != null && mod.isNotEmpty) ? mod.last : base?.last;
+    return last == null || last == '$p$clear' ? [] : [last];
+  }
+
   void c(String name, List<String>? base, List<String>? mod, List<String> want) =>
-      itCase(name, skips, () => check(base, mod, want));
+      itCase(name, skips, () => check(base, mod, overwrite ? lastOf(base, mod) : want));
   // An entry as the port should hold it: [item] with the prefix when the
   // token keeps its text whole.
   String e(String item) => '$p$item';
@@ -256,20 +266,20 @@ void listFamily(ItKind kind, String token, List<String> Function(dynamic o) read
         [e('TYPE=TestAltType.TestThirdType.TestType'), e('TestWP2')]);
   }
   if (allLegal) c('testRoundRobinStartAll', ['$p$allString'], ['${p}TestWP2'], [e(allString), e('TestWP2')]);
-  if (clearLegal) c('testRoundRobinDotClear', ['${p}TestWP2'], ['$p.CLEAR'], []);
+  if (clearLegal) c('testRoundRobinDotClear', ['${p}TestWP2'], ['$p$clear'], []);
   if (clearDotLegal) {
-    c('testRoundRobinDotClearDot', ['${p}TestWP1|TestWP2'], ['$p.CLEAR.TestWP1'], [e('TestWP2')]);
+    c('testRoundRobinDotClearDot', ['${p}TestWP1${j}TestWP2'], ['$p.CLEAR.TestWP1'], [e('TestWP2')]);
     if (typeLegal) {
-      c('testRoundRobinDotClearDotType', ['${p}TestWP1|TYPE=TestType'], ['$p.CLEAR.TYPE=TestType'], [e('TestWP1')]);
+      c('testRoundRobinDotClearDotType', ['${p}TestWP1${j}TYPE=TestType'], ['$p.CLEAR.TYPE=TestType'], [e('TestWP1')]);
     }
     if (allLegal) c('testRoundRobinDotClearDotAll', ['$p$allString'], ['$p.CLEAR.$allString'], []);
-    c('testRoundRobinDotClearDotComplete', ['${p}TestWP1|TestWP2'], ['$p.CLEAR.TestWP1|.CLEAR.TestWP2'], []);
+    c('testRoundRobinDotClearDotComplete', ['${p}TestWP1${j}TestWP2'], ['$p.CLEAR.TestWP1$j.CLEAR.TestWP2'], []);
   }
   c('testRoundRobinNoOriginal', null, ['${p}TestWP2'], [e('TestWP2')]);
   c('testRoundRobinNoMod', ['${p}TestWP2'], [], [e('TestWP2')]);
   if (clearLegal) {
-    c('testRoundRobinNoOriginalClear', null, ['$p.CLEAR'], []);
-    c('testRoundRobinNoModClear', ['$p.CLEAR'], [], []);
+    c('testRoundRobinNoOriginalClear', null, ['$p$clear'], []);
+    c('testRoundRobinNoModClear', ['$p$clear'], [], []);
   }
 }
 
