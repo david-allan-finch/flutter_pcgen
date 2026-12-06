@@ -50,7 +50,10 @@ const _files = <String, String>{
       '\tDISPLAYLOCATION:Racial Abilities\n'
       'ABILITYCATEGORY:GM Awards\tVISIBLE:YES\tCATEGORY:Special Ability\tTYPE:GM_Award\tDISPLAYLOCATION:Misc\n'
       'ABILITYCATEGORY:Class Ability\tVISIBLE:NO\tCATEGORY:Special Ability\tTYPE:ClassAbility'
-      '\tDISPLAYLOCATION:Class Features\n',
+      '\tDISPLAYLOCATION:Class Features\n'
+      // As rsrd_divine_abilitycategories.lst: no DISPLAYLOCATION.
+      'ABILITYCATEGORY:Salient Divine Ability\tVISIBLE:YES\tEDITABLE:YES\tCATEGORY:Salient Divine Ability'
+      '\tPLURAL:Salient Divine Abilities\n',
   'FILE_STAT': 'Strength\tSORTKEY:1\tABB:STR\tKEY:STR\tSTATMOD:floor(SCORE/2)-5\n',
   'FILE_RACE': 'Human\tSIZE:M\tMOVE:Walk,30\tSTARTFEATS:1\n',
   'FILE_SIZE': 'Medium\tABB:M\tDISPLAYNAME:Medium\tISDEFAULTSIZE:Y\n',
@@ -125,14 +128,16 @@ void main() {
       'Racial Ability', // RACIAL ABILITIES
       'Fighter Class Feature', // then the other locations by name: CLASS FEATURES
       'GM Awards', // MISC
+      'Salient Divine Ability', // no DISPLAYLOCATION: its plural, SALIENT DIVINE ABILITIES (was first: "")
     ], reason: 'VISIBLE:NO (Internal, Class Ability) left out');
   });
 
   test('a character sees a QUALIFY category only with a pool or an ability in its pool', () {
-    expect(keys(load().activeAbilityCategories()), ['FEAT', 'GM Awards'], reason: 'no class: YES ones only');
+    expect(keys(load().activeAbilityCategories()), ['FEAT', 'GM Awards', 'Salient Divine Ability'],
+        reason: 'no class: YES ones only');
     final f = fighter();
     expect(f.totalAbilitySelections(cat('Fighter Feat')), 1);
-    expect(keys(f.activeAbilityCategories()), ['FEAT', 'Fighter Feat', 'Fighter Class Feature', 'GM Awards'],
+    expect(keys(f.activeAbilityCategories()), ['FEAT', 'Fighter Feat', 'Fighter Class Feature', 'GM Awards', 'Salient Divine Ability'],
         reason: 'the Fighter Feat pool; Armor Training granted into Fighter Class Feature; no Monk Feat');
     f.addAbilityInPool(cat('Monk Feat'), 'Flurry');
     expect(keys(f.activeAbilityCategories()), contains('Monk Feat'), reason: 'an ability in its pool, no pool');
@@ -212,7 +217,7 @@ void main() {
     });
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: AbilitiesInfoTab())));
     await tester.pump();
-    expect([for (final t in tester.widgetList<Tab>(find.byType(Tab))) t.text], ['Feats', 'Class Features', 'Misc'],
+    expect([for (final t in tester.widgetList<Tab>(find.byType(Tab))) t.text], ['Feats', 'Class Features', 'Misc', 'Salient Divine Abilities'],
         reason: "Java's AbilityTabsModel: the active categories' locations, in order");
     Finder inTable(String t) => find.descendant(of: find.byType(Table), matching: find.text(t));
     expect(inTable('Feat'), findsOneWidget);

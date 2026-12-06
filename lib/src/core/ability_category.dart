@@ -119,7 +119,10 @@ class AbilityCategory implements Category<Ability> {
 
   // DISPLAYLOCATION: — where this category appears in the UI
   String _displayLocation = '';
-  String getDisplayLocation() => _displayLocation;
+  /// Java getDisplayLocation: DISPLAYLOCATION, else the plural name (FP-158:
+  /// 3.5e's Salient Divine Ability has none, and sorts and shows as
+  /// "Salient Divine Abilities").
+  String getDisplayLocation() => _displayLocation.trim().isEmpty ? getPluralName() : _displayLocation;
   void setDisplayLocation(String v) { _displayLocation = v; }
 
   // ABILITYLIST: — pipe-delimited list of specific ability keys in this category

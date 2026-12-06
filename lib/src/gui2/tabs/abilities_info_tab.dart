@@ -50,10 +50,7 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
   }
 
   /// A category's tab: its DISPLAYLOCATION (Java AbilityCategory.getType).
-  static String _location(AbilityCategory c) {
-    final l = c.getDisplayLocation().trim();
-    return l.isEmpty ? c.getPluralName() : l;
-  }
+  static String _location(AbilityCategory c) => c.getDisplayLocation();
 
   @override
   Widget build(BuildContext context) {
