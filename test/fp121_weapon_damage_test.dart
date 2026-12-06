@@ -1,0 +1,234 @@
+// FP-121: weapon damage as Java's WeaponToken: the hand modes (getDamage,
+// DAMAGEMULT), two-handed and N/A, the die of a resized weapon, an item's
+// EQMOD bonuses judged on the item, the non-proficiency penalty of a weapon
+// with no PROFICIENCY, EQSIZEPENALTY, the common export fields. In memory
+// and a temp folder only: nothing is saved.
+
+import 'dart:io';
+
+import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
+import 'package:flutter_pcgen/src/core/ability.dart';
+import 'package:flutter_pcgen/src/core/ability_category.dart';
+import 'package:flutter_pcgen/src/core/campaign.dart';
+import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
+import 'package:flutter_pcgen/src/core/equipment.dart';
+import 'package:flutter_pcgen/src/core/game_mode.dart';
+import 'package:flutter_pcgen/src/core/pc_class.dart';
+import 'package:flutter_pcgen/src/core/pc_stat.dart';
+import 'package:flutter_pcgen/src/core/race.dart';
+import 'package:flutter_pcgen/src/core/weapon_prof.dart';
+import 'package:flutter_pcgen/src/core/system_collections.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
+import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
+import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
+import 'package:flutter_pcgen/src/persistence/lst/generic_loader.dart';
+import 'package:flutter_pcgen/src/persistence/lst/p_c_class_loader.dart';
+import 'package:flutter_pcgen/src/rules/context/runtime_load_context.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+late Directory tmp;
+var fileNo = 0;
+
+CampaignSourceEntry entry(String text) {
+  final f = File('${tmp.path}/f${fileNo++}.lst')..writeAsStringSync(text);
+  return CampaignSourceEntry(Campaign(), Uri.file(f.path).toString());
+}
+
+T withTokens<T extends CDOMObject>(T obj, List<String> toks) {
+  for (final t in toks) {
+    GenericLoader<CDOMObject>(() => obj).processToken(RuntimeLoadContext(), obj, entry(''), t);
+  }
+  return obj;
+}
+
+Future<CharacterFacadeImpl> character({List<String> feats = const [], int str = 16, bool buckler = false}) async {
+  final ds = DataSet()..gameModeStr = 'FP121';
+  final ctx = RuntimeLoadContext();
+  final loader = PCClassLoader();
+  await loader.loadLstFiles(ctx, [entry('CLASS:Fighter\tHD:10\n')]);
+  loader.loadSubLines(ctx);
+  for (final c in ctx.getReferenceContext().getAllConstructed<PCClass>(PCClass)) {
+    ds.addClass(c);
+  }
+  ds.addRace(withTokens(Race()..setName('Human'), ['SIZE:M', 'BONUS:COMBAT|BASEAB|6|TYPE=Base.REPLACE']));
+  // The Strength line as the data has it: its damage to melee and thrown
+  // weapons, and the hands' multipliers.
+  ds.addStat(withTokens(PCStat()..setName('Strength'), [
+    'ABB:STR', 'KEY:STR', 'STATMOD:floor(SCORE/2)-5',
+    'BONUS:COMBAT|DAMAGE.Melee,DAMAGE.Thrown|STR',
+    'BONUS:COMBAT|DAMAGEMULT:0|0.5', 'BONUS:COMBAT|DAMAGEMULT:1|1', 'BONUS:COMBAT|DAMAGEMULT:2|1.5',
+  ]));
+  for (final (name, type) in [('Longsword', 'Martial'), ('Greatsword', 'Martial'), ('Dagger', 'Simple'),
+      ('Club', 'Simple'), ('Javelin', 'Simple'), ('Sling', 'Simple')]) {
+    ds.addWeaponProf(withTokens(WeaponProf()..setName(name), ['TYPE:$type']));
+  }
+  ds.addAbility(AbilityCategory.feat, withTokens(Ability()
+    ..setName('Spear Eye')
+    ..setCDOMCategory(AbilityCategory.feat), ['BONUS:WEAPONPROF=TYPE.Simple|TOHIT-SHORTRANGE|1']));
+  ds.addAbility(AbilityCategory.feat, withTokens(Ability()
+    ..setName('Shield Drill')
+    ..setCDOMCategory(AbilityCategory.feat), ['AUTO:SHIELDPROF|SHIELDTYPE=Buckler']));
+  ds.addEquipment(withTokens(Equipment()..setName('Buckler'),
+      ['TYPE:Shield.Light.Buckler', 'PROFICIENCY:SHIELD|Buckler', 'ACCHECK:-1']));
+  for (final (name, toks) in [
+    ('Longsword', ['TYPE:Weapon.Melee.Martial.Standard.Slashing', 'PROFICIENCY:WEAPON|Longsword', 'DAMAGE:1d8', 'WIELD:OneHanded']),
+    ('Greatsword', ['TYPE:Weapon.Melee.Martial.Standard.Slashing', 'PROFICIENCY:WEAPON|Greatsword', 'DAMAGE:2d6',
+        'WIELD:TwoHanded', 'QUALITY:Bulk|2']),
+    ('Dagger', ['TYPE:Weapon.Melee.Simple.Standard.Piercing', 'PROFICIENCY:WEAPON|Dagger', 'DAMAGE:1d4', 'WIELD:Light']),
+    ('Club', ['TYPE:Weapon.Melee.Simple.Standard.Bludgeoning', 'PROFICIENCY:WEAPON|Club', 'DAMAGE:1d6', 'WIELD:OneHanded',
+        'BONUS:WEAPON|ATTACKS|1']),
+    ('Flask', ['TYPE:Weapon.Ranged.Thrown.Splash', 'DAMAGE:1d6', 'RANGE:10']),
+    // No PROFICIENCY, though the character has a proficiency of its name.
+    ('Sling', ['TYPE:Weapon.Ranged.Simple.Standard.Bludgeoning', 'DAMAGE:1d4', 'RANGE:50']),
+    ('Javelin', ['TYPE:Weapon.Ranged.Thrown.Simple.Standard.Piercing', 'PROFICIENCY:WEAPON|Javelin', 'DAMAGE:1d6', 'RANGE:30']),
+  ]) {
+    ds.addEquipment(withTokens(Equipment()..setName(name), toks));
+  }
+  ds.addEquipment(withTokens(EqModEquipment()..setName('Silvered'),
+      ['KEY:SILV', 'TYPE:Weapon', 'BONUS:WEAPON|DAMAGE|-1|PRETYPE:1,Piercing,Slashing']));
+  String gear(String name, int n, [String custom = '']) =>
+      'EQUIPNAME:$name|OUTPUTORDER:$n|COST:0|WT:0.0|QUANTITY:1.0${custom.isEmpty ? '' : '|CUSTOMIZATION:[$custom]'}';
+  return PCGCharacterIO.read([
+    'PCGVERSION:2.0',
+    'CHARACTERNAME:FD',
+    'GAMEMODE:FP121',
+    'RACE:Human',
+    'STAT:STR|SCORE:$str',
+    'CLASS:Fighter|LEVEL:1',
+    'CLASSABILITIESLEVEL:Fighter=1|HITPOINTS:10',
+    'WEAPONPROF:[WEAPON:Longsword|WEAPON:Greatsword|WEAPON:Dagger|WEAPON:Club|WEAPON:Javelin|WEAPON:Sling]',
+    for (final f in feats) 'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:$f|TYPE:x',
+    gear('Longsword', 1),
+    gear('Dagger', 2),
+    gear('Greatsword', 3),
+    gear('Dagger (Small)', 4, 'BASEITEM:Dagger|DATA:NAME=Dagger (Small)\$SIZE=S'),
+    gear('Longsword (Silver)', 5, 'BASEITEM:Longsword|DATA:NAME=Longsword (Silver)\$EQMOD=SILV'),
+    gear('Club (Silver)', 6, 'BASEITEM:Club|DATA:NAME=Club (Silver)\$EQMOD=SILV'),
+    gear('Flask', 7),
+    gear('Javelin', 8),
+    gear('Javelin (Large)', 9, 'BASEITEM:Javelin|DATA:NAME=Javelin (Large)\$SIZE=L'),
+    gear('Sling', 10),
+    if (buckler) gear('Buckler', 11),
+    'EQUIPSET:Default Set|ID:0.1|USETEMPMODS:Y',
+    'EQUIPSET:Primary Hand|ID:0.1.1|VALUE:Longsword|QUANTITY:1.0|USETEMPMODS:Y',
+    'EQUIPSET:Secondary Hand|ID:0.1.2|VALUE:Dagger|QUANTITY:1.0|USETEMPMODS:Y',
+    for (final (i, n) in ['Greatsword', 'Dagger (Small)', 'Longsword (Silver)', 'Club (Silver)', 'Flask', 'Javelin',
+        'Javelin (Large)', 'Sling'].indexed)
+      'EQUIPSET:Carried|ID:0.1.${i + 3}|VALUE:$n|QUANTITY:1.0|USETEMPMODS:Y',
+    if (buckler) 'EQUIPSET:Shield|ID:0.1.20|VALUE:Buckler|QUANTITY:1.0|USETEMPMODS:Y',
+    'CALCEQUIPSET:0.1',
+  ].join('\n'), dataset: ds)
+    ..restoreFromDataset(ds)
+    ..rebuildBonuses(ds);
+}
+
+/// The token reader for the row named [name] ('*' for an equipped one).
+String Function(String) weapon(CharacterFacadeImpl c, String name) {
+  final t = PcgenTokenContext(c, c.dataSet);
+  final n = int.parse(t.pcstring('COUNT[EQTYPE.WEAPON]'));
+  final i = [for (var i = 0; i < n; i++) t.pcstring('WEAPON.$i.NAME.NOSTAR')].indexOf(name);
+  expect(i, isNonNegative, reason: name);
+  return (String s) => t.pcstring('WEAPON.$i.$s');
+}
+
+int first(String hits) => int.parse(hits.split('/').first);
+
+void main() {
+  setUpAll(() {
+    tmp = Directory.systemTemp.createTempSync('fp121_');
+    SystemCollections.addToGameModeList(GameMode('FP121')
+      ..setShortRangeDistance(30)
+      ..setRangePenalty(-2)
+      ..addBaseDice('BASEDICE:1d4\tUP:1d6,1d8,2d6\tDOWN:1d3,1d2,1')
+      ..addBaseDice('BASEDICE:1d6\tUP:1d8,2d6,3d6\tDOWN:1d4,1d3,1d2')
+      ..addEqSizePenaltyBonus('WEAPON|TOHIT|(EQUIP.SIZE.INT-PC.SIZE.INT)*-2|PREVARGT:EQUIP.SIZE.INT,PC.SIZE.INT|'
+          'TYPE=DifferentEQSizePenalty|!PRETYPE:2,Melee,Natural'));
+  });
+  tearDownAll(() => tmp.deleteSync(recursive: true));
+
+  test('each hand mode takes its share of Strength (DAMAGEMULT 0.5, 1, 1.5); DAMAGE by where the weapon is', () async {
+    final c = await character();
+    final sword = weapon(c, 'Longsword'), dagger = weapon(c, 'Dagger');
+    expect(sword('BASICDAMAGE'), '1d8+3');
+    expect(sword('OHDAMAGE'), '1d8+1', reason: '3 x 0.5, truncated');
+    expect(sword('THDAMAGE'), '1d8+4', reason: '3 x 1.5, truncated');
+    expect(sword('DAMAGE'), '1d8+3', reason: 'in the primary hand');
+    expect(dagger('DAMAGE'), '1d4+1', reason: 'in the off hand');
+    expect(dagger('THDAMAGE'), '1d4+3', reason: "a light weapon's two hands count as one");
+  });
+
+  test('a two-handed weapon is N/A outside two hands; carried, its DAMAGE is two-handed (QUALITY keeps WIELD)', () async {
+    final w = weapon(await character(), 'Greatsword');
+    expect(w('BASICDAMAGE'), 'N/A');
+    expect(w('OHDAMAGE'), 'N/A');
+    expect(w('THDAMAGE'), '2d6+4');
+    expect(w('DAMAGE'), '2d6+4');
+  });
+
+  test("a resized weapon's die moves by the game mode's BASEDICE", () async {
+    final c = await character();
+    expect(weapon(c, 'Dagger (Small)')('BASICDAMAGE'), '1d3+3');
+    expect(weapon(c, 'Javelin (Large)')('DAMAGE'), '1d8');
+  });
+
+  test("an EQMOD's bonus is judged on the item (PRETYPE:1,Piercing,Slashing)", () async {
+    final c = await character();
+    expect(weapon(c, 'Longsword (Silver)')('BASICDAMAGE'), '1d8+2');
+    expect(weapon(c, 'Longsword (Silver)')('MAGICDAMAGE'), '-1');
+    expect(weapon(c, 'Club (Silver)')('BASICDAMAGE'), '1d6+3', reason: 'a club is bludgeoning');
+  });
+
+  test("Java truncates Strength's share alone, before the item's own bonus", () async {
+    final w = weapon(await character(str: 12), 'Longsword (Silver)');
+    expect(w('BASICDAMAGE'), '1d8', reason: 'STR +1, silver -1');
+    expect(w('OHDAMAGE'), '1d8-1', reason: '1 x 0.5 is 0, then -1 (not -0.5 truncated to 0)');
+  });
+
+  test('a weapon with no PROFICIENCY takes the non-proficiency penalty; EQSIZEPENALTY for a ranged one', () async {
+    final c = await character();
+    final javelin = first(weapon(c, 'Javelin')('TOTALHIT'));
+    expect(first(weapon(c, 'Flask')('TOTALHIT')), javelin + c.nonProficiencyPenalty());
+    expect(c.nonProficiencyPenalty(), lessThan(0));
+    expect(first(weapon(c, 'Sling')('TOTALHIT')), javelin + c.nonProficiencyPenalty(),
+        reason: "Java's ref == null: no PROFICIENCY, though a proficiency has its name");
+    expect(first(weapon(c, 'Javelin (Large)')('TOTALHIT')), javelin - 2, reason: 'one size up: -2');
+  });
+
+  test("a shield worn without proficiency puts its armour check penalty on every attack", () async {
+    final plain = first(weapon(await character(), 'Longsword')('BASEHIT'));
+    final c = await character(buckler: true);
+    expect(c.armorNonProficiencyToHit(), -1);
+    expect(first(weapon(c, 'Longsword')('BASEHIT')), plain - 1);
+    final drilled = await character(buckler: true, feats: ['Shield Drill']);
+    expect(drilled.armorNonProficiencyToHit(), 0, reason: 'AUTO:SHIELDPROF|SHIELDTYPE=Buckler');
+    expect(first(weapon(drilled, 'Longsword')('BASEHIT')), plain);
+  });
+
+  test('the common fields: ATTACKS, HEFT, ISLIGHT, SIZEMOD, MISC and the damage bonus tokens', () async {
+    final c = await character();
+    final sword = weapon(c, 'Longsword');
+    expect(sword('ATTACKS'), '0');
+    expect(weapon(c, 'Club (Silver)')('ATTACKS'), '1');
+    expect(sword('HEFT'), 'MEDIUM');
+    expect(weapon(c, 'Dagger (Small)')('HEFT'), 'LIGHT');
+    expect(weapon(c, 'Javelin (Large)')('HEFT'), 'HEAVY');
+    expect(sword('ISLIGHT'), 'FALSE');
+    expect(weapon(c, 'Dagger')('ISLIGHT'), 'TRUE');
+    expect(sword('SIZEMOD'), '+0');
+    expect(sword('MISC'), '+0');
+    expect(sword('DAMAGEBONUS'), '+3');
+    expect(sword('BASEDAMAGE'), '1d8');
+    expect(sword('BASEDAMAGEBONUS'), '+0');
+    expect(sword('THDAMAGEBONUS'), '+4');
+    expect(sword('OHDAMAGEBONUS'), '+1');
+  });
+
+  test("FP-117 review N1: WEAPONPROF=TYPE.<type> short-range bonuses count at short range", () async {
+    final w = weapon(await character(feats: ['Spear Eye']), 'Javelin');
+    final hit = first(w('TOTALHIT'));
+    expect(first(w('RANGELIST.0.TOTALHIT')), hit + 1, reason: '30 ft.: WEAPONPROF=TYPE.Simple|TOHIT-SHORTRANGE');
+    expect(first(w('RANGELIST.1.TOTALHIT')), hit - 2, reason: '60 ft.: no short-range bonus, one increment');
+  });
+}
