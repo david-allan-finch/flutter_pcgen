@@ -161,6 +161,12 @@ class FormulaContext {
 class FormulaEvaluator {
   /// Evaluate [formula] against the given [context].
   /// Returns 0.0 on any parse/evaluation error.
+  /// FP-63 part B: Java's MASTERVAR("name") (MasterVarCommand): the
+  /// variable's value on the character's open master. Set by a companion's
+  /// facade while its bonuses are worked out; null (MASTERVAR unknown, 0)
+  /// otherwise, as Java's "PC had no master".
+  static double? Function(String name)? masterVar;
+
   static double evaluate(String formula, FormulaContext context) {
     final trimmed = formula.trim();
     if (trimmed.isEmpty) return 0.0;
@@ -380,7 +386,8 @@ class _Parser {
       // Special case: classlevel("ClassName") and mastervar("VarName") —
       // we need the raw string argument, not a numeric evaluation.
       final nameLower = name.toLowerCase();
-      if (nameLower == 'charbonusto' || nameLower == 'skillinfo' || nameLower == 'count') {
+      if (nameLower == 'charbonusto' || nameLower == 'skillinfo' || nameLower == 'count' ||
+          nameLower == 'mastervar') {
         // Functions that take string arguments and access character state.
         final strArgs = <String>[];
         _skipWs();
@@ -407,6 +414,10 @@ class _Parser {
         }
         if (nameLower == 'skillinfo' && strArgs.isNotEmpty && _ctx.skillinfo != null) {
           return _ctx.skillinfo!(strArgs[0]);
+        }
+        if (nameLower == 'mastervar' && strArgs.isNotEmpty) {
+          final v = FormulaEvaluator.masterVar?.call(strArgs[0]);
+          if (v != null) return v;
         }
         if (nameLower == 'count' && strArgs.isNotEmpty) {
           final withArgs = _ctx.countArgs;
