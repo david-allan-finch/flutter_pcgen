@@ -25,7 +25,9 @@ import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/cdom/inst/pc_class_level.dart';
 import 'package:flutter_pcgen/src/util/enumeration/attack_type.dart';
+import 'package:flutter_pcgen/src/core/game_mode.dart';
 import 'package:flutter_pcgen/src/core/pc_stat.dart';
+import 'package:flutter_pcgen/src/core/settings_handler.dart';
 import 'package:flutter_pcgen/src/core/pcobject.dart';
 import 'package:flutter_pcgen/src/core/sub_class.dart';
 import 'package:flutter_pcgen/src/core/substitution_class.dart';
@@ -225,7 +227,28 @@ class PCClass extends PObject {
 
   String getBaseStat() => getSpellBaseStat();
 
-  bool isMonster() => isType('Monster');
+  /// FP-132 R2: the class's ISMONSTER token (Java ObjectKey.IS_MONSTER);
+  /// null when the class does not set it.
+  bool? isMonsterFlag;
+
+  /// Java PCClass.isMonster: the ISMONSTER token if set; else the game
+  /// mode's CLASSTYPE named by the class's CLASSTYPE, or by any of its
+  /// TYPEs, with ISMONSTER:YES. Every game mode has Monster and Companion
+  /// so (miscinfo.lst), so a TYPE:Companion class is a monster class (its
+  /// levels are HD). Before, only TYPE Monster counted. [gm] defaults to
+  /// the current game mode; one with no CLASSTYPE lines (a bare test game
+  /// mode) keeps the old TYPE Monster test.
+  bool isMonster([GameMode? gm]) {
+    final mon = isMonsterFlag;
+    if (mon != null) return mon;
+    final g = gm ?? SettingsHandler.getGameAsProperty();
+    if (!g.hasClassTypes) return isType('Monster');
+    if (g.getClassTypeByName(getClassType())?.isMonster ?? false) return true;
+    for (final t in getTrueTypeList(false)) {
+      if (g.getClassTypeByName(t)?.isMonster ?? false) return true;
+    }
+    return false;
+  }
   bool hasXPPenalty() => getSafeInt(IntegerKey.levelAdjustment) != 0;
 
   /// Java: LEVEL_LIMIT is set and is not NO_LEVEL_LIMIT (MAXLEVEL token).

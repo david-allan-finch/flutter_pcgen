@@ -17,17 +17,24 @@
 // Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 //
 // Translation of pcgen.persistence.lst.GenericLoader
+import 'package:flutter_pcgen/src/core/qualified_domain.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_pcgen/src/core/size_adjustment.dart';
 import 'package:flutter_pcgen/src/core/special_ability.dart';
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/map_key.dart';
 import 'package:flutter_pcgen/src/core/pc_template.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/skill.dart';
 import 'package:flutter_pcgen/src/base/logging/pcgen_logging.dart';
+import 'package:flutter_pcgen/src/cdom/base/basic_class_identity.dart';
+import 'package:flutter_pcgen/src/cdom/base/formula_factory.dart';
+import 'package:flutter_pcgen/src/cdom/helper/follower_limit.dart';
+import 'package:flutter_pcgen/src/cdom/list/companion_list.dart';
+import 'package:flutter_pcgen/src/cdom/reference/cdom_simple_single_ref.dart';
 import 'package:flutter_pcgen/src/persistence/lst/ability_token.dart';
 import 'package:flutter_pcgen/src/core/spell/spell.dart';
 import 'package:flutter_pcgen/src/persistence/lst/load_drop_report.dart';
@@ -39,6 +46,36 @@ import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 import 'package:flutter_pcgen/src/rules/parsed_choose.dart';
 
 // Generic loader for CDOMObjects — creates an instance via [factory] then applies LST tokens.
+/// FP-147: Java's EqmodToken / AlteqmodToken.parseTokenWithSeparator. The
+/// value is split into modifiers at '.', and a modifier into its key and
+/// arguments at '|'. NONE is skipped; _WEIGHTADD|w puts the item's weight
+/// change (WEIGHT_MOD) and _DAMAGE|d its damage override (DAMAGE_OVERRIDE).
+/// Any other modifier is added: its key to EQMOD_KEYS and the modifier
+/// with its arguments ("key" or "key|arg|arg", each argument as written,
+/// "=" read as "|" when applied) to EQMOD_INFO; ALT_ for the secondary head.
+void _addEqMods(dynamic obj, String value, {required bool alt}) {
+  final pre = alt ? 'ALT_' : '';
+  for (final modInfo in value.split('.')) {
+    if (modInfo.isEmpty || modInfo.toUpperCase() == 'NONE') continue;
+    final parts = modInfo.split('|').where((t) => t.isNotEmpty).toList();
+    if (parts.isEmpty) continue;
+    final key = parts.first;
+    try {
+      if (key == '_WEIGHTADD') {
+        final w = parts.length > 1 ? double.tryParse(parts[1].replaceAll(',', '.')) : null;
+        if (w != null) obj.putObject(CDOMObjectKey.getConstant<double>('WEIGHT_MOD'), w);
+        continue;
+      }
+      if (key == '_DAMAGE') {
+        if (parts.length > 1) obj.putObject(CDOMObjectKey.getConstant<String>('DAMAGE_OVERRIDE'), parts[1]);
+        continue;
+      }
+      obj.addToListFor(ListKey.getConstant<String>('${pre}EQMOD_KEYS'), key);
+      obj.addToListFor(ListKey.getConstant<String>('${pre}EQMOD_INFO'), parts.join('|'));
+    } catch (_) {}
+  }
+}
+
 class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
   final T Function() factory;
   final List<Function(LoadContext, T, String, SourceEntry)> _tokenHandlers = [];
@@ -206,9 +243,12 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           }
           return;
         case 'STATMOD':
-          // Stat modifier formula (e.g. floor(SCORE/2)-5). The Dart port
-          // hardcodes the standard d20 formula in _statModByAbb() so this
-          // token is intentionally skipped — not a stub.
+          // Stat modifier formula (e.g. floor(SCORE/2)-5), Java's
+          // FormulaKey.STAT_MOD. FP-151 G12: kept, so a game mode with
+          // another formula (Killshot's SCORE) gets its own modifier.
+          try {
+            obj.putObject(CDOMObjectKey.getConstant<String>('STATMOD'), value);
+          } catch (_) {}
           return;
         case 'DEFINE':
           // DEFINE:VarName|formula (Java DefineLst), kept as "name|formula":
@@ -281,15 +321,10 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           } catch (_) {}
           return;
         case 'EQMOD':
-          // EQMOD:STEEL|LEATHER — modifier keys; store raw for future processing
-          try {
-            for (final mod in value.split('|')) {
-              final m = mod.trim();
-              if (m.isNotEmpty) {
-                obj.addToListFor(ListKey.getConstant<String>('EQMOD_KEYS'), m);
-              }
-            }
-          } catch (_) {}
+          // FP-147: as Java's EqmodToken, '.' between modifiers, '|'
+          // before a modifier's arguments (EQMOD:MWORKW.PLUS1W,
+          // EQMOD:BNS_ENHC_AB|CHA=+2).
+          _addEqMods(obj, value, alt: false);
           return;
         case 'PROFICIENCY':
           // PROFICIENCY:WEAPON|SwordLong — store weapon proficiency name
@@ -308,8 +343,13 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           try { obj.putString(StringKey.damage, value); } catch (_) {}
           return;
         case 'RANGE':
-          // Weapon range in feet — store in itemcreate for now
+          // Weapon range in feet. FP-117: as Java's IntegerKey.RANGE (read
+          // by Equipment.getRange and the RANGE term); still in itemcreate too.
           try { obj.putString(StringKey.itemcreate, value); } catch (_) {}
+          final feet = int.tryParse(value.trim());
+          if (feet != null) {
+            try { obj.putInt(IntegerKey.range, feet); } catch (_) {}
+          }
           return;
         case 'SCHOOL':
           // Spell school (Evocation, Conjuration, etc.)
@@ -434,6 +474,9 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
                   ListKey.getConstant<String>('NATURAL_ATTACKS'),
                   '$name:$count:$damage',
                 );
+                // FP-116: the whole definition (types, a '*' fixed count),
+                // for the weapon rows.
+                obj.addToListFor(ListKey.getConstant<String>('NATURAL_ATTACK_DEFS'), attack.trim());
               } catch (_) {}
             }
           }
@@ -581,6 +624,18 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
             obj.addToListFor(ListKey.getConstant<String>('AUTO_ABILITY_REFS'), ref);
             obj.addToListFor(ListKey.getConstant<String>('AUTO_ABILITY_REF_PRES'), [ref, ...abTok.prereqs].join('\t'));
           }
+          // FP-130: a VIRTUAL token grants as an AUTOMATIC one (Java
+          // AbilityLst puts both in the object's AbilityList of that nature,
+          // and every nature's abilities apply: CNAbility bonuses), kept in
+          // lists of its own (VIRTUAL_ABILITY_REFS, _PRES) for the nature.
+          if (abTok.nature == 'VIRTUAL') {
+            for (final i in abTok.items) {
+              if (i == '%LIST' || i.startsWith('.CLEAR')) continue;
+              final ref = '${abTok.category}|$i';
+              obj.addToListFor(ListKey.getConstant<String>('VIRTUAL_ABILITY_REFS'), ref);
+              obj.addToListFor(ListKey.getConstant<String>('VIRTUAL_ABILITY_REF_PRES'), [ref, ...abTok.prereqs].join('\t'));
+            }
+          }
           // FP-68: an AUTOMATIC `TYPE=a.b` item grants every ability of the
           // category with those TYPEs (DataSet.autoGrantedAbilities expands
           // it); it is a grant reference, not a key.
@@ -693,10 +748,22 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
         case 'ARMORTYPE':
           // ARMORTYPE:LIGHT/MEDIUM/HEAVY — armour category for proficiency checks.
           try { obj.putObject(CDOMObjectKey.getConstant<dynamic>('ARMOR_TYPE'), value.trim().toUpperCase()); } catch (_) {}
+          // FP-136: on an EQMOD, `ARMORTYPE:<from>|<to>` changes the item's
+          // armour type (Java ChangeArmorType, ListKey.ARMORTYPE; the 3.5e
+          // mithral mods: Medium|Light, Heavy|Medium). Every token is kept.
+          if (value.contains('|')) {
+            obj.addToListFor(ListKey.getConstant<String>('ARMORTYPE_CHANGES'), value.trim());
+          }
           return;
         case 'QUALITY':
-          // QUALITY:Name|description — item quality tag
-          try { obj.putString(StringKey.nameText, value.split('|').first.trim()); } catch (_) {}
+          // FP-147: as Java's QualityToken, QUALITY:name|value puts name to
+          // value in MapKey QUALITY (a repeated name replaces its value).
+          // FP-121: it wrote StringKey.nameText, where WIELD is kept, so a
+          // Starfinder weapon's QUALITY:Bulk|2 replaced WIELD:TwoHanded.
+          final q = value.indexOf('|');
+          if (q > 0 && q == value.lastIndexOf('|') && q < value.length - 1) {
+            obj.addToMapFor(MapKey.named<String, String>('QUALITY'), value.substring(0, q), value.substring(q + 1));
+          }
           return;
         case 'CHARGES':
           // CHARGES:min|max — item charge limits (e.g. a wand)
@@ -958,13 +1025,10 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
             if (err != null) LoadDropReport.drop('Spell DOMAINS', '${obj.getKeyName()}: $err');
             return;
           }
-          // DOMAINS:Air,Animal,Earth — domains granted by this deity
-          for (final d in value.split(',')) {
-            final dm = d.trim();
-            if (dm.isNotEmpty) {
-              try { obj.addToListFor(ListKey.getConstant<String>('DOMAIN_GRANTS'), dm); } catch (_) {}
-            }
-          }
+          // FP-146: a deity's domains as Java's deity DomainsToken (names,
+          // ALL, .CLEAR, .CLEAR.x, PREs), offered in the Domain tab. Before,
+          // each comma part (with any PRE text) went to a list nothing read.
+          applyDeityDomainsToken(obj, value);
           return;
 
         // ---- Alignment restrictions ----
@@ -1048,13 +1112,12 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
 
         // ---- Companions / followers ----
         case 'FOLLOWERS':
-          // FOLLOWERS:CompanionType=N — max followers of a given companion type
-          for (final f in value.split('|')) {
-            final ft = f.trim();
-            if (ft.isNotEmpty) {
-              try { obj.addToListFor(ListKey.getConstant<String>('FOLLOWERS_LIST'), ft); } catch (_) {}
-            }
-          }
+          // FP-63 N5: as Java's FollowersLst: FOLLOWERS:<list>|<formula>, split
+          // on '|' outside () and [], is one FollowerLimit (a CompanionList
+          // and a formula) on ListKey FOLLOWERS. Before, the two parts were
+          // two loose strings that nothing read.
+          final err = followersToken(obj, value);
+          if (err != null) PCGenLogging.lstError(err);
           return;
 
         case 'COMPANIONLIST':
@@ -1102,13 +1165,9 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           return;
 
         case 'ALTEQMOD':
-          // ALTEQMOD:STEEL|LEATHER — equipment mods for secondary head
-          for (final mod in value.split('|')) {
-            final m = mod.trim();
-            if (m.isNotEmpty) {
-              try { obj.addToListFor(ListKey.getConstant<String>('ALT_EQMOD_KEYS'), m); } catch (_) {}
-            }
-          }
+          // FP-147: the secondary head's modifiers, split as EQMOD
+          // (Java AlteqmodToken).
+          _addEqMods(obj, value, alt: true);
           return;
 
         case 'ALTTYPE':
@@ -1429,6 +1488,7 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
         // is not a proficiency (its condition is not judged).
         for (final prof in autoValue.split('|')) {
           final p = prof.trim();
+          // FP-116: TYPE=x kept; the facade makes it the profs of type x.
           if (p.isNotEmpty && !_isPrePart(p)) {
             try { obj.addToListFor(ListKey.getConstant<String>('AUTO_WEAPONPROF'), p); } catch (_) {}
           }
@@ -1650,4 +1710,41 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
     return copy;
   }
 
+}
+
+/// FP-63 N5: Java's FollowersLst.parseToken: [value] is
+/// `<follower type>|<formula>`, split on '|' outside () and [] (Java's
+/// ParsingSeparator with those grouping pairs). Adds one [FollowerLimit] to
+/// [obj]'s ListKey FOLLOWERS, or returns Java's error and adds nothing.
+String? followersToken(dynamic obj, String value) {
+  if (value.isEmpty) return 'Argument in FOLLOWERS cannot be empty';
+  final parts = <String>[];
+  var depth = 0;
+  var start = 0;
+  for (var i = 0; i < value.length; i++) {
+    final ch = value[i];
+    if (ch == '(' || ch == '[') depth++;
+    if (ch == ')' || ch == ']') depth--;
+    if (ch == '|' && depth == 0) {
+      parts.add(value.substring(start, i));
+      start = i + 1;
+    }
+  }
+  parts.add(value.substring(start));
+  if (parts[0].isEmpty) return 'Follower Type in FOLLOWERS cannot be empty';
+  if (parts.length < 2) {
+    return 'FOLLOWERS has no PIPE character: Must be of the form <follower type>|<formula>';
+  }
+  if (parts.length > 2) {
+    return 'FOLLOWERS has too many PIPE characters: Must be of the form <follower type>|<formula';
+  }
+  if (parts[1].isEmpty) return 'Follower Count in FOLLOWERS cannot be empty';
+  final num = FormulaFactory.getFormulaFor(parts[1]);
+  if (!num.isValid()) return 'Number of Followers in FOLLOWERS was not valid: $num';
+  final list = CompanionList()..setName(parts[0]);
+  final ref = CDOMSimpleSingleRef<CompanionList>(
+      BasicClassIdentity<CompanionList>(CompanionList, 'COMPANIONLIST', () => CompanionList()), parts[0])
+    ..addResolution(list);
+  obj.addToListFor(ListKey.getConstant<FollowerLimit>('FOLLOWERS'), FollowerLimit(ref, num));
+  return null;
 }

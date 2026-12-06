@@ -11,6 +11,7 @@ import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/character_text_export.dart';
 import 'package:flutter_pcgen/src/io/freemarker/character_export_action.dart';
+import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
 import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 
 /// Rendered character sheet panel.
@@ -240,7 +241,7 @@ class _CharacterSheetView extends StatelessWidget {
                   final base = (baseScores[s] as num?)?.toInt() ?? 10;
                   final total = _effectiveTotal(s);
                   final bonus = total - base;
-                  final mod = ((total - 10) / 2).floor();
+                  final mod = statModFor(character, s, total); // FP-151 review N3
                   return TableRow(children: [
                     Padding(padding: const EdgeInsets.symmetric(vertical: 2),
                         child: Text(s, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
@@ -453,7 +454,7 @@ class _CharacterSheetView extends StatelessWidget {
       } catch (_) {}
 
       final statTotal  = (statScores[statAbb] as num?)?.toInt() ?? 10;
-      final statMod    = ((statTotal - 10) / 2).floor();
+      final statMod    = statModFor(character, statAbb, statTotal); // FP-151 review N3
       final isClass    = classSkills.contains(key) || classSkills.contains(name);
       final csBonus    = (isClass && rank > 0) ? 3 : 0;
       int miscBonus    = 0;
@@ -528,236 +529,31 @@ class _CharacterSheetView extends StatelessWidget {
     );
   }
 
-  // Slots that are inherently weapon positions — show regardless of TYPE.
-  static const _weaponSlots = {'Primary Hand', 'Off Hand', 'Both Hands', 'Natural-Primary', 'Natural-Secondary'};
-  static const _naturalAttackSlots = {'Natural-Primary', 'Natural-Secondary'};
-
   Widget _weaponsCard(BuildContext context, ThemeData theme, Map data) {
-    final dataset = _ds;
-    final equippedSlots = data['equippedSlots'] as Map? ?? {};
+    // FP-116 point 4 (W2): the rows are the export's (WEAPON.n, Java's
+    // WeaponToken over getExpandedWeapons): every weapon of the equip set,
+    // the equipped ones starred, with their to-hit (proficiency, the item's
+    // own bonuses, two-weapon fighting, natural attacks), damage, critical
+    // and category. The panel had its own maths, for the equipped ones only.
+    final c = character;
     final weapons = <_WeaponEntry>[];
-
-    int bab = 0, strMod = 0;
-    int tohitMelee = 0, tohitRanged = 0, damageMelee = 0, damageRanged = 0;
-    try { bab          = (character as dynamic).getBABAsInt()                              as int? ?? 0; } catch (_) {}
-    try { strMod       = _tryGet(() => (character as dynamic).getStatModByAbb('STR'))      as int? ?? 0; } catch (_) {}
-    try { tohitMelee   = _tryGet(() => (character as dynamic).getTohitBonusMelee())        as int? ?? 0; } catch (_) {}
-    try { tohitRanged  = _tryGet(() => (character as dynamic).getTohitBonusRanged())       as int? ?? 0; } catch (_) {}
-    try { damageMelee  = _tryGet(() => (character as dynamic).getDamageBonusMelee())       as int? ?? 0; } catch (_) {}
-    try { damageRanged = _tryGet(() => (character as dynamic).getDamageBonusRanged())      as int? ?? 0; } catch (_) {}
-    final gearRaw = data['gear'] as List? ?? [];
-
-    // Build gear lookup maps (keyed by the original name-derived gear key,
-    // which is unique per item even when two items share the same base type).
-    final keyToName     = <String, String>{};         // gearKey → display name
-    final keyToDsKey    = <String, String>{};         // gearKey → dataset key
-    final keyToBaseItem = <String, String>{};         // gearKey → base item key
-    final keyToEqmods   = <String, List<String>>{};   // gearKey → EQMOD key list
-    final keyToEqmodArgs = <String, Map<String, String>>{}; // gearKey → EQMOD args
-    for (final g in gearRaw) {
-      if (g is! Map) continue;
-      final k  = g['key']      as String? ?? '';
-      final n  = g['name']     as String? ?? '';
-      final b  = g['baseItem'] as String? ?? '';
-      final ds = g['dsKey']    as String? ?? '';
-      if (k.isNotEmpty) {
-        if (n.isNotEmpty)  keyToName[k]    = n;
-        if (ds.isNotEmpty) keyToDsKey[k]   = ds;
-        if (b.isNotEmpty)  keyToBaseItem[k] = b;
-        final em = g['eqmods'];
-        if (em is List) keyToEqmods[k] = em.cast<String>();
-        final ea = g['eqmodArgs'];
-        if (ea is Map) keyToEqmodArgs[k] = Map<String, String>.from(ea.map(
-            (k2, v2) => MapEntry(k2.toString().toUpperCase(), v2.toString())));
-      }
-    }
-    final gear = gearRaw.whereType<Map>().cast<Map<String, dynamic>>().toList();
-
-    // Collect weapon candidates: hand/natural slots + carried items + containers.
-    // Maps gearKey → slot label.
-    final weaponCandidates = <String, String>{};
-    for (final entry in equippedSlots.entries) {
-      final slot = entry.key as String;
-      final key  = entry.value as String?;
-      if (key == null || key.isEmpty) continue;
-      weaponCandidates[key] = slot;
-    }
-    // Carried items — show if they are weapon type.
-    for (final carriedKey in (data['carriedItems'] as List? ?? [])) {
-      if (carriedKey is String && carriedKey.isNotEmpty &&
-          !weaponCandidates.containsKey(carriedKey)) {
-        weaponCandidates[carriedKey] = 'Carried';
-      }
-    }
-    // Weapons inside hand-slot containers (e.g. Glove of Storing).
-    try {
-      final containers = (data['containerContents'] as Map? ?? {})
-          .cast<String, List<dynamic>>();
-      for (final cEntry in containers.entries) {
-        final containerName = cEntry.key;
-        final containerSlot = equippedSlots.entries
-            .where((e) => (_gearNameForKey(gear, e.value as String? ?? '')) == containerName)
-            .map((e) => e.key as String)
-            .firstOrNull;
-        if (containerSlot == null) continue;
-        for (final itemName in cEntry.value) {
-          final key = gear
-              .where((g) => g['name'] == itemName)
-              .map((g) => g['key'] as String? ?? '')
-              .firstOrNull ?? '';
-          if (key.isNotEmpty) weaponCandidates[key] = 'in $containerName';
-        }
-      }
-    } catch (_) {}
-
-    for (final entry in weaponCandidates.entries) {
-      final key  = entry.key;
-      final slot = entry.value;
-
-      // Look up the dataset item. Use dsKey (resolved base type) first, then
-      // fall back to the raw gear key, then the baseItem name.
-      dynamic item;
-      if (dataset != null) {
-        final dsKey = keyToDsKey[key] ?? key;
-        for (final e in dataset.equipment as List) {
-          if ((e as dynamic).getKeyName() == dsKey) { item = e; break; }
-        }
-        if (item == null && dsKey != key) {
-          for (final e in dataset.equipment as List) {
-            if ((e as dynamic).getKeyName() == key) { item = e; break; }
-          }
-        }
-        if (item == null) {
-          final base = keyToBaseItem[key] ?? '';
-          if (base.isNotEmpty) {
-            for (final e in dataset.equipment as List) {
-              if ((e as dynamic).getKeyName() == base) { item = e; break; }
-            }
-          }
-        }
-      }
-
-      // Determine whether this is a weapon via TYPE list.
-      final typeList = <String>[];
-      if (item != null) {
-        try {
-          final tl = (item as dynamic).getSafeListFor(ListKey.getConstant<String>('TYPE')) as List?;
-          if (tl != null) for (final t in tl) { if (t is String) typeList.add(t.toUpperCase()); }
-        } catch (_) {}
-      }
-      final isWeaponByType  = typeList.any((t) => t == 'WEAPON' || t.endsWith('WEAPON'));
-      final isWeaponBySlot  = _weaponSlots.contains(slot);
-      if (!isWeaponByType && !isWeaponBySlot) continue;
-
-      // Use actual gear entry name (not base-item name) for display.
-      final displayName = keyToName[key] ?? (item != null ? (item as dynamic).getDisplayName() as String? ?? key : key);
-
-      // Compute EQMOD bonuses to attack and damage (e.g. PLUS3W → +3/+3)
-      final eqmodList = keyToEqmods[key] ?? [];
-      final eqArgs    = keyToEqmodArgs[key] ?? {};
-      final bowstrRating = int.tryParse(eqArgs['BOWSTR'] ?? '') ?? 0;
-      final (eqTohit, eqDamage) = _eqmodBonuses(eqmodList, dataset,
-          strMod: strMod, bowstrRating: bowstrRating);
-
-      String dmg = '—', critStr = '20', wield = 'Melee';
-      bool isRanged = false;
-      if (item != null) {
-        try { dmg = (item as dynamic).getDamageString() as String? ?? '—'; } catch (_) {}
-        try {
-          final critR = (item as dynamic).getCritRange() as int? ?? 1;
-          final critM = (item as dynamic).getCritMult()  as String? ?? '';
-          final thrRange = critR <= 1 ? '20' : '${21 - critR}–20';
-          critStr = critM.isNotEmpty ? '$thrRange / $critM' : thrRange;
-        } catch (_) {}
-        isRanged = typeList.contains('RANGED');
-      }
-
-      // Natural attacks are always proficient — no prof check needed.
-      bool proficient = _naturalAttackSlots.contains(slot);
-      if (!proficient) {
-        try {
-          final weaponName = keyToName[key] ?? key;
-          proficient = (character as dynamic)
-              .isWeaponProficientByName(typeList, weaponName) as bool? ?? true;
-        } catch (_) { proficient = true; }
-      }
-
-      // FP-65 D1: STR / DEX are the stat lines' TOHIT bonuses, in tohitBonus.
-      final nonprof = proficient ? 0 : -4;
-      // Use melee or ranged specific tohit/damage bonuses (splits TOHIT.MELEE from ranged).
-      final tohitBonus  = isRanged ? tohitRanged  : tohitMelee;
-      final damageBonus = isRanged ? damageRanged : damageMelee;
-
-      // BONUS:WEAPONPROF=<Type>|TOHIT and DAMAGE (e.g. Bracers of Archery)
-      int weaponProfTohit = 0, weaponProfDamage = 0;
+    if (c is CharacterFacadeImpl) {
       try {
-        for (final t in typeList) {
-          weaponProfTohit  += (character as dynamic).getWeaponTypeTohitBonus(t)  as int? ?? 0;
-          weaponProfDamage += (character as dynamic).getWeaponTypeDamageBonus(t) as int? ?? 0;
-        }
-      } catch (_) {}
-
-      // PBS short-range bonus (BONUS:COMBAT|TOHIT-SHORTRANGE / DAMAGE-SHORTRANGE)
-      // Always include for ranged weapons since sheet shows close-range attack.
-      int shortRangeTohit = 0, shortRangeDamage = 0;
-      if (isRanged) {
-        try {
-          shortRangeTohit  = (character as dynamic).getShortRangeTohitBonus()  as int? ?? 0;
-          shortRangeDamage = (character as dynamic).getShortRangeDamageBonus() as int? ?? 0;
-        } catch (_) {}
-      }
-
-      final atkBonus = bab + tohitBonus + nonprof + eqTohit + weaponProfTohit + shortRangeTohit;
-      final atkParts = <String>[];
-      if (bab >= 6) {
-        int b = bab;
-        while (b > 0) {
-          final a = b + (atkBonus - bab);
-          atkParts.add('${a >= 0 ? '+' : ''}$a');
-          b -= 5;
-        }
-      } else {
-        atkParts.add('${atkBonus >= 0 ? '+' : ''}$atkBonus');
-      }
-      final atkStr   = '${atkParts.join('/')}${proficient ? '' : '*'}';
-      // Ranged: no STR to damage unless composite bow (BOWSTR handled in eqDamage).
-      // FP-65 D1: melee STR is the Strength line's DAMAGE.Melee, in damageBonus.
-      final totalDmg = (isRanged ? 0 : damageBonus) +
-                       eqDamage + weaponProfDamage + shortRangeDamage;
-      final dmgSuffix = totalDmg > 0 ? '+$totalDmg' : (totalDmg < 0 ? '$totalDmg' : '');
-      final dmgStr   = dmg.isNotEmpty && dmg != '—' ? '$dmg$dmgSuffix' : '—';
-
-      wield = isRanged ? 'Ranged' : 'Melee';
-
-      weapons.add(_WeaponEntry(
-        slot: slot,
-        name: displayName,
-        attack: atkStr,
-        damage: dmgStr,
-        crit: critStr,
-        wield: wield,
-      ));
-    }
-
-    // Natural attacks from race chain
-    try {
-      final natAttacks = (character as dynamic).getNaturalAttacks() as List<String>? ?? [];
-      for (final entry in natAttacks) {
-        final parts = entry.split(':');
-        if (parts.length >= 3) {
-          final natAtk = bab + tohitMelee; // FP-65 D1: STR is in it
+        final t = PcgenTokenContext(c, _ds);
+        final n = int.tryParse(t.pcstring('COUNT[EQTYPE.WEAPON]')) ?? 0;
+        for (var i = 0; i < n; i++) {
+          final category = t.pcstring('WEAPON.$i.CATEGORY');
           weapons.add(_WeaponEntry(
-            slot: 'Natural',
-            name: '${parts[0]} (×${parts[1]})',
-            attack: '${natAtk >= 0 ? '+' : ''}$natAtk',
-            damage: parts[2],
-            crit: '20 / ×2',
-            wield: 'Natural',
+            slot: category.contains('Natural') ? 'Natural' : '',
+            name: t.pcstring('WEAPON.$i.NAME'),
+            attack: t.pcstring('WEAPON.$i.TOTALHIT'),
+            damage: t.pcstring('WEAPON.$i.DAMAGE'),
+            crit: t.pcstring('WEAPON.$i.CRIT'),
+            wield: category.contains('-') ? category.substring(category.indexOf('-') + 1) : category,
           ));
         }
-      }
-    } catch (_) {}
-
+      } catch (_) {}
+    }
     if (weapons.isEmpty) return const SizedBox.shrink();
 
     return Card(
@@ -767,9 +563,8 @@ class _CharacterSheetView extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('WEAPONS', style: theme.textTheme.titleSmall),
-            if (!weapons.every((w) => w.slot == 'Natural'))
-              const Text('* non-proficient (−4 penalty)',
-                  style: TextStyle(fontSize: 10, color: Colors.grey)),
+            const Text('* equipped',
+                style: TextStyle(fontSize: 10, color: Colors.grey)),
             const SizedBox(height: 6),
             Table(
               columnWidths: const {
@@ -897,69 +692,6 @@ class _CharacterSheetView extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  static String _gearNameForKey(List<Map<String, dynamic>> gear, String key) {
-    try { return gear.firstWhere((g) => g['key'] == key)['name'] as String; }
-    catch (_) { return key; }
-  }
-
-  /// Returns (tohit bonus, damage bonus) from EQMOD entries on a gear item.
-  /// Handles PLUS1W–PLUS5W, masterwork, BOWSTR (composite bow STR damage),
-  /// and falls back to reading BONUS:WEAPON tokens from the dataset EqMod object.
-  static (int, int) _eqmodBonuses(List<String> eqmods, dynamic dataset,
-      {int strMod = 0, int bowstrRating = 0}) {
-    int tohit = 0, damage = 0;
-    // First pass: find BOWSTR rating from eqmods list (it strips the |arg).
-    // The arg was lost at parse time; we use the passed-in bowstrRating instead.
-    for (final key in eqmods) {
-      // Enhancement bonus from key name: PLUS1W, PLUS2W, etc.
-      final plusMatch = RegExp(r'^PLUS(\d+)W$', caseSensitive: false).firstMatch(key);
-      if (plusMatch != null) {
-        final n = int.tryParse(plusMatch.group(1)!) ?? 0;
-        tohit  += n;
-        damage += n;
-        continue;
-      }
-      // Masterwork: +1 attack only
-      if (key.toUpperCase() == 'MWORKW') { tohit += 1; continue; }
-      // BOWSTR: composite bow adds min(strMod, bowstrRating) to damage.
-      // bowstrRating is passed in (extracted from the EQMOD arg).
-      if (key.toUpperCase() == 'BOWSTR') {
-        final bowDmg = bowstrRating > 0
-            ? (strMod < bowstrRating ? strMod : bowstrRating)
-            : strMod;
-        damage += bowDmg > 0 ? bowDmg : 0;
-        continue;
-      }
-
-      // For other EQMODs, look them up in the dataset and read BONUS:WEAPON tokens.
-      if (dataset == null) continue;
-      try {
-        // Use a loop instead of .firstOrNull: extensions aren't visible at runtime
-        // on dynamic iterable results.
-        final equipment = ((dataset as dynamic).equipment as List<dynamic>?) ?? <dynamic>[];
-        dynamic eqmod;
-        for (final e in equipment) {
-          if ((e as dynamic).getKeyName() == key) { eqmod = e; break; }
-        }
-        if (eqmod == null) continue;
-        final bonuses = (eqmod as dynamic)
-            .getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS')) as List?;
-        if (bonuses == null) continue;
-        for (final b in bonuses) {
-          if (b is! ParsedBonus || b.category != 'WEAPON') continue;
-          final val = int.tryParse(b.formula) ?? 0;
-          if (val == 0) continue;
-          for (final t in b.targets) {
-            final tu = t.toUpperCase();
-            if (tu == 'TOHIT')  tohit  += val;
-            if (tu == 'DAMAGE') damage += val;
-          }
-        }
-      } catch (_) {}
-    }
-    return (tohit, damage);
   }
 
   static Widget _th(String text) => Padding(
