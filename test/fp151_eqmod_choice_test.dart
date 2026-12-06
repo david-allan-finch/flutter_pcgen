@@ -129,6 +129,8 @@ void main() {
     expect(gear['eqmods'], ['DP', 'RES_FIRE']);
     expect(gear['eqmodArgs'], {'DP': '-1', 'RES_FIRE': '5'});
     expect(first.getVariable('ArmorDPValue'), -1, reason: "the saved -1, not the data item's -3");
+    final sized = read(r'DATA:SIZE=L$EQMOD=DP&pipe;-1');
+    expect((sized.toJson()['gear'] as List).cast<Map>().first['customSize'], 'L', reason: 'DATA:SIZE= first');
     final later = read(r'DATA:NAME=Heavy Plate$EQMOD=DP&pipe;-2');
     expect(later.getVariable('ArmorDPValue'), -2, reason: r'after NAME, with $, as before');
   });

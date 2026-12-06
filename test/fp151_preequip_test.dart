@@ -116,5 +116,9 @@ void main() {
     expect(h.getAC(), 13, reason: 'Armor.Medium: no Insight');
     final r = character()..equipItem('Ring', 'Ring of Warding');
     expect(r.getAC(), 13, reason: 'Ring of% matches Ring of Warding');
+    // Java PreEquipTester: any equipped item may match the TYPE, not only
+    // the first one.
+    r.equipItem('Armor', 'Leather Jerkin');
+    expect(r.getAC(), 10 + 1 + 2 + 1 + 1, reason: 'ring first, then the light armour: Insight still counts');
   });
 }

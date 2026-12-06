@@ -62,7 +62,8 @@ void main() {
 void g7() {
   test('var() of a dotted name that is no variable asks the term function', () {
     double termFn(String t) => t == 'SKILL.Balance.MISC' ? -1 : 0;
-    final ctx = FormulaContext(termFn: (t) => t.startsWith('SKILL.') ? termFn(t) : null, variables: const {'A.B': 5});
+    final ctx = FormulaContext(
+        termFn: (t) => t.startsWith('SKILL.') ? termFn(t) : (t == 'A.B' ? 99 : null), variables: const {'A.B': 5});
     expect(FormulaEvaluator.evaluate('var("SKILL.Balance.MISC")', ctx), -1);
     expect(FormulaEvaluator.evaluate('var("SKILL.Craft (X).MISC")', ctx), 0);
     expect(FormulaEvaluator.evaluate('var("A.B")', ctx), 5, reason: 'a variable with that name wins');

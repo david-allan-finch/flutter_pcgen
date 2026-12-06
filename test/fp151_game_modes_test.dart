@@ -81,6 +81,7 @@ CLASS:Mage\tHD:6\tTYPE:Base.PC\tBONUS:HP|CURRENTMAX|9
   'FILE_SKILL': '''
 Swim\tKEYSTAT:STR\tUSEUNTRAINED:YES\tACHECK:WEIGHT
 Climb\tKEYSTAT:STR\tUSEUNTRAINED:YES\tACHECK:YES
+Ride\tKEYSTAT:STR\tUSEUNTRAINED:YES\tACHECK:NONPROF
 ''',
 };
 
@@ -200,6 +201,19 @@ void main() {
     final climb = ds.skills.firstWhere((s) => s.getKeyName() == 'Climb');
     expect(c.getSkillArmorCheck(swim), -6); // -(32 / 5), truncated as Java's (int)
     expect(c.getSkillArmorCheck(climb), 0); // YES: no armour worn
+  });
+
+  test('ACHECK:NONPROF has no load part (Java calculateMin 0); YES has', () {
+    final c = load(cls: fighter, extra: [
+      'EQUIPNAME:Anvil|OUTPUTORDER:1|COST:5.0|WT:32.0|QUANTITY:2.0',
+      'EQUIPSET:Main|ID:0.1|USETEMPMODS:Y',
+      'EQUIPSET:Carried|ID:0.1.1|VALUE:Anvil|QUANTITY:2.0|USETEMPMODS:Y',
+      'CALCEQUIPSET:0.1',
+    ]);
+    expect(c.getLoadType(), 'MEDIUM'); // 64 of 100
+    dynamic s(String k) => ds.skills.firstWhere((x) => x.getKeyName() == k);
+    expect(c.getSkillArmorCheck(s('Climb')), -3, reason: "the load's penalty");
+    expect(c.getSkillArmorCheck(s('Ride')), 0);
   });
 
   test("G12: a stat's STATMOD and its own DEFINESTAT:LOCK, as Killshot", () {
