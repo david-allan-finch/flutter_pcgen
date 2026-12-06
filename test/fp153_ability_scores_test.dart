@@ -13,6 +13,7 @@ import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/game_mode.dart';
+import 'package:flutter_pcgen/src/core/pc_stat.dart';
 import 'package:flutter_pcgen/src/core/rolling_methods.dart';
 import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
@@ -85,7 +86,7 @@ void main() {
     ..restoreFromDataset(ds);
 
   int score(CharacterFacadeImpl c, String k) => c.getScoreBase(ds.stats.firstWhere((s) => s.getKeyName() == k));
-  final str = () => ds.stats.firstWhere((s) => s.getKeyName() == 'STR');
+  PCStat str() => ds.stats.firstWhere((s) => s.getKeyName() == 'STR');
 
   test('the point-buy table as Java: a gap takes the cost below, the base score is the free one', () {
     expect([for (var i = 0; i <= 11; i++) gm.getAbilityScoreCost(i)], [-1, 0, 1, 2, 3, 3, 5, 6, 6, 6, 6, 16]);
