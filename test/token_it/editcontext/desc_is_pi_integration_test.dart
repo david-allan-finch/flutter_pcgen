@@ -19,9 +19,12 @@ void main() {
   tearDownIt();
   // Java: ObjectKey.DESC_PI (YES/NO), the last wins; read with its default false.
   const skips = <String, String>{
-    'testRoundRobinSimple': 'DESCISPI not stored (loader case spelled DESCISIP; Java ObjectKey.DESC_PI)',
-    'testRoundRobinYesSet': 'DESCISPI not stored (loader case spelled DESCISIP; Java ObjectKey.DESC_PI)',
-    'testRoundRobinYesReset': 'DESCISPI not stored (loader case spelled DESCISIP; Java ObjectKey.DESC_PI)',
+    'testRoundRobinSimple': 'DESCISPI not stored (loader case spelled DESCISIP; Java ObjectKey.DESC_PI); NO passes only by the default',
+    'testRoundRobinRemove': 'DESCISPI not stored (loader case spelled DESCISIP; Java ObjectKey.DESC_PI); NO passes only by the default',
+    'testRoundRobinNoSet': 'DESCISPI not stored (loader case spelled DESCISIP; Java ObjectKey.DESC_PI); NO passes only by the default',
+    'testRoundRobinNoReset': 'DESCISPI not stored (loader case spelled DESCISIP; Java ObjectKey.DESC_PI); NO passes only by the default',
+    'testRoundRobinYesSet': 'DESCISPI not stored (loader case spelled DESCISIP; Java ObjectKey.DESC_PI); NO passes only by the default',
+    'testRoundRobinYesReset': 'DESCISPI not stored (loader case spelled DESCISIP; Java ObjectKey.DESC_PI); NO passes only by the default',
   };
   ownCases(ItKind.pcClass, 'DESCISPI', _read, skips: skips, [
     ('testRoundRobinSimple', ["NO"], ["YES"], true),

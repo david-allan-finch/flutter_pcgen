@@ -19,11 +19,11 @@ void main() {
   tearDownIt();
   // Java: each DR added to ListKey.DAMAGE_REDUCTION; .CLEAR removes the list.
   const skips = <String, String>{
-    'testRoundRobinClearBase': 'DR:.CLEAR kept as a value, not a removal (DrLst)',
-    'testRoundRobinClearMod': 'DR:.CLEAR kept as a value, not a removal (DrLst)',
-    'testRoundRobinClearBoth': 'DR:.CLEAR kept as a value, not a removal (DrLst)',
-    'testRoundRobinNoSetClear': 'DR:.CLEAR kept as a value, not a removal (DrLst)',
-    'testRoundRobinNoResetClear': 'DR:.CLEAR kept as a value, not a removal (DrLst)',
+    'testRoundRobinClearBase': 'DR:.CLEAR stored as a DR by the loader (the facade clears it since FP-80; DrLst removes the list at load)',
+    'testRoundRobinClearMod': 'DR:.CLEAR stored as a DR by the loader (the facade clears it since FP-80; DrLst removes the list at load)',
+    'testRoundRobinClearBoth': 'DR:.CLEAR stored as a DR by the loader (the facade clears it since FP-80; DrLst removes the list at load)',
+    'testRoundRobinNoSetClear': 'DR:.CLEAR stored as a DR by the loader (the facade clears it since FP-80; DrLst removes the list at load)',
+    'testRoundRobinNoResetClear': 'DR:.CLEAR stored as a DR by the loader (the facade clears it since FP-80; DrLst removes the list at load)',
   };
   ownCases(ItKind.feat, 'DR', _read, skips: skips, [
     ('testRoundRobinSimple', ["10/+1 and Silver"], ["10/+1"], ["10/+1 and Silver", "10/+1"]),
