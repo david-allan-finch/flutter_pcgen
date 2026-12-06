@@ -91,6 +91,7 @@ void main() {
     c.setAllowDebt(true);
     expect(c.buyEquipment(item('Longsword'), 2), isNull);
     expect(c.getFunds(), -30);
+    expect(c.getWealth(), 30, reason: '2 x 15');
     expect(saved(c, 'ALLOWDEBT').single, 'ALLOWDEBT:Y');
     expect(character(allowDebt: 'Y').buyEquipment(item('Longsword'), 1), isNull);
   });
