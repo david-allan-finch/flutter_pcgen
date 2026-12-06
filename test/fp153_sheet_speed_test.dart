@@ -15,7 +15,6 @@ import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/csheet/character_sheet_panel.dart';
 import 'package:flutter_pcgen/src/gui2/csheet/character_sheet_widget.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
-import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
 import 'package:flutter_test/flutter_test.dart';
