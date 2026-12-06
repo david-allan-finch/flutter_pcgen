@@ -28,6 +28,7 @@ import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/gear_buy_sell_scheme.dart';
+import 'package:flutter_pcgen/src/core/analysis/eq_mod_choice.dart';
 import 'package:flutter_pcgen/src/core/analysis/item_cost.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/ability_category.dart';
@@ -2998,14 +2999,162 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   String? buyWithStrengthRating(Equipment item, String rating, int quantity, {bool free = false}) {
     if (quantity <= 0) return null;
     final mod = strengthRatingModFor(item);
-    final calc = _itemCostCalc();
-    if (mod == null || calc == null) return mustCustomizeMessage;
+    if (mod == null || _itemCostCalc() == null) return mustCustomizeMessage;
     if (!strengthRatingChoices(item).contains(rating)) return 'No strength rating $rating for ${item.getDisplayName()}';
-    final own = [for (final s in item.getSafeListFor<String>(ListKey.getConstant<String>('EQMOD_INFO'))) s];
-    final info = [...own, '${mod.getKeyName()}|$rating'];
-    final unit = calc.getCost(item, eqModInfo: info);
+    // FP-159 phase 2: the bow is one case of the customiser's one choice.
+    return buyCustomised(item, mod, rating, quantity, free: free);
+  }
+
+  // ---- FP-159 phase 2: the one choice a MODS:REQUIRED item needs ---------
+  //
+  // Java's customiser (EquipmentBuilderFacadeImpl) offers the modifiers of
+  // TYPE ALL or of one of the item's types that are visible on it; adding
+  // one asks for its CHOOSE (EquipmentChoiceDriver); the item is then named
+  // from its modifiers and bought (addPurchasedEquipment). An item with
+  // MODS:REQUIRED is bought once a modifier other than its material is on
+  // it (hasBeenAdjusted). Here the purchase asks for that one modifier and
+  // its choice. Phase 2b: EQBUILDER.SPELL and the other CHOOSE kinds.
+
+  bool _mustCustomise(Equipment item, ItemCost calc) =>
+      item.getSafeObject(CDOMObjectKey.getConstant<String>('MOD_CONTROL')) == 'REQUIRED' &&
+      !calc.hasBeenAdjusted(item);
+
+  static String _choiceString(Equipment mod) =>
+      mod.getSafeObject(CDOMObjectKey.getConstant<String>('CHOICE_STRING')) as String? ?? '';
+
+  /// The modifiers that make [item] (MODS:REQUIRED, not yet customised)
+  /// buyable: Java's customiser list ([ItemCost.availableMods]) less the
+  /// base materials (they do not count as customising, hasBeenAdjusted)
+  /// and less those whose choice is not handled yet (phase 2b). Empty for
+  /// any other item. Sorted by name, as the customiser's table.
+  List<EqModEquipment> customChoiceMods(Equipment item) {
+    final calc = _itemCostCalc();
+    if (calc == null || !_mustCustomise(item, calc)) return const [];
+    final mods = [
+      for (final m in calc.availableMods(item))
+        if (m is EqModEquipment &&
+            !m.getSafeListFor<String>(ListKey.getConstant<String>('TYPE')).any((t) => t.toUpperCase() == 'BASEMATERIAL') &&
+            (_choiceString(m).isEmpty || customChoiceFor(m) != null))
+          m,
+    ];
+    mods.sort((a, b) => a.getDisplayName().toLowerCase().compareTo(b.getDisplayName().toLowerCase()));
+    return mods;
+  }
+
+  /// [mod]'s choice as Java's EquipmentChoice builds it (the stats and
+  /// skills of the data set); null when it has none, or a kind not handled.
+  EqModChoice? customChoiceFor(EqModEquipment mod) {
+    final cs = _choiceString(mod);
+    if (cs.isEmpty) return null;
+    final ds = _dataset;
+    return EqModChoice.parse(cs,
+        stats: ds is DataSet ? [for (final s in ds.stats) s.getKeyName()] : const [],
+        skills: ds is DataSet
+            ? [
+                for (final sk in ds.skills)
+                  (sk.getKeyName(), sk.getSafeListFor<String>(ListKey.getConstant<String>('TYPE')).toList()),
+              ]
+            : const []);
+  }
+
+  /// Java EqModNameOpt.returnName for [mod] with its [assocs]: the
+  /// associations joined by ", " (NORMAL: "Name (a, b)", NONAME: the list,
+  /// NOLIST: the name, NOTHING: "", TEXT=x: x), every '|' as a space.
+  static String _modNamePart(Equipment mod, List<String> assocs) {
+    final opt = mod.getSafeObject(CDOMObjectKey.getConstant<String>('NAME_OPT')) as String? ?? 'NORMAL';
+    final list = assocs.join(', ');
+    final name = mod.getDisplayName();
+    final s = switch (opt) {
+      'NOTHING' => '',
+      'NONAME' => list,
+      'NOLIST' => name,
+      'TEXT' => mod.getSafeObject(CDOMObjectKey.getConstant<String>('EQMOD_NAME_TEXT')) as String? ?? '',
+      _ => list.isEmpty ? name : '$name ($list)',
+    };
+    return s.replaceAll('|', ' ').trim();
+  }
+
+  /// Java Equipment.getItemNameFromModifiers for [baseName] (a one-headed
+  /// item of its base size) with the added [mods] (each with its
+  /// associations): the FRONT parts, the name less its parentheses, the
+  /// MIDDLE parts, its parentheses, then the PARENS parts after a '/'
+  /// (FORMATCAT, PARENS when not given). Modifiers with VISIBLE:NO are
+  /// left out; each part's modifiers are sorted by name and joined by '/'.
+  static String customisedNameFor(String baseName, List<(Equipment, List<String>)> mods) {
+    String desc(String cat) {
+      final these = [
+        for (final m in mods)
+          if (m.$1.getSafeObject(CDOMObjectKey.getConstant<String>('VISIBLE')) != 'NO' &&
+              (m.$1.getSafeObject(CDOMObjectKey.getConstant<String>('FORMAT')) as String? ?? 'PARENS') == cat)
+            m,
+      ]..sort((a, b) => a.$1.getDisplayName().compareTo(b.$1.getDisplayName()));
+      final b = StringBuffer();
+      for (final (mod, assocs) in these) {
+        final part = _modNamePart(mod, assocs);
+        if (b.isNotEmpty && part.isNotEmpty) b.write('/');
+        b.write(part);
+      }
+      return b.toString();
+    }
+
+    final name = StringBuffer(desc('FRONT'));
+    if (name.isNotEmpty) name.write(' ');
+    final base = baseName.trim();
+    final idx = base.indexOf('(');
+    name.write(idx > 0 ? base.substring(0, idx - 1).trim() : base);
+    final middle = desc('MIDDLE');
+    if (middle.isNotEmpty) name.write(' $middle');
+    if (idx > 0) name.write(' ${base.substring(idx)}');
+    var s = name.toString();
+    final close = s.lastIndexOf(')');
+    s = close >= 0 ? '${s.substring(0, close)}/' : '$s (';
+    s += desc('PARENS');
+    if (s.endsWith('/') || s.endsWith(';')) s = s.substring(0, s.length - 1);
+    s += ')';
+    final empty = s.indexOf(' ()');
+    return empty >= 0 ? s.substring(0, empty) : s;
+  }
+
+  /// The name [item] has once [mod] is added with [association].
+  String customisedName(Equipment item, EqModEquipment mod, String association) =>
+      customisedNameFor(item.getName(), [(mod, association.isEmpty ? const <String>[] : [association])]);
+
+  List<String> _customInfo(Equipment item, EqModEquipment mod, String association) => [
+        for (final s in item.getSafeListFor<String>(ListKey.getConstant<String>('EQMOD_INFO'))) s,
+        association.isEmpty ? mod.getKeyName() : '${mod.getKeyName()}|$association',
+      ];
+
+  /// Java getCost for [item] once [mod] is added with [association].
+  double customisedCost(Equipment item, EqModEquipment mod, String association) {
+    final calc = _itemCostCalc();
+    if (calc == null) return itemCost(item);
+    // ItemCost reads a modifier's arguments with '=' for the '|' inside one
+    // (as the data's EQMOD:BNS_ENHC_AB|CHA=+2).
+    final info = _customInfo(item, mod, association);
+    info[info.length - 1] =
+        association.isEmpty ? mod.getKeyName() : '${mod.getKeyName()}|${association.replaceAll('|', '=')}';
+    return calc.getCost(item, eqModInfo: info);
+  }
+
+  /// Buy [quantity] of [item] customised with [mod] (one of
+  /// [customChoiceMods]) and [association] (Java's association: one of its
+  /// choice's options, or "option|number" after a second step; empty when
+  /// it has no choice), as Java's customiser then addPurchasedEquipment:
+  /// named from its modifiers, at Java's cost, kept as a customised item
+  /// (base item, EQMOD with the choice; saved as Java's CUSTOMIZATION).
+  /// Null when bought, else why not.
+  String? buyCustomised(Equipment item, EqModEquipment mod, String association, int quantity, {bool free = false}) {
+    if (quantity <= 0) return null;
+    final calc = _itemCostCalc();
+    if (calc == null || !customChoiceMods(item).contains(mod)) return mustCustomizeMessage;
+    final choice = customChoiceFor(mod);
+    if (choice == null ? association.isNotEmpty : !choice.accepts(association)) {
+      return 'No choice $association for ${mod.getDisplayName()}';
+    }
+    final info = _customInfo(item, mod, association);
+    final unit = customisedCost(item, mod, association);
     final cost = calcItemCost(unit, quantity.toDouble());
-    final name = strengthRatedName(item.getName(), rating);
+    final name = customisedName(item, mod, association);
     if (!free && !isAllowDebt() && _cents(cost) > _cents(getFunds())) {
       return 'Insufficient funds for purchase of $quantity $name';
     }
@@ -3026,7 +3175,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         'baseItem': item.getKeyName(),
         'customName': name,
         'eqmods': keys,
-        'eqmodArgs': {mod.getKeyName().toUpperCase(): rating},
+        'eqmodArgs': {if (association.isNotEmpty) mod.getKeyName().toUpperCase(): association},
         'customization': _customization(item.getKeyName(), name, info),
       });
     }
