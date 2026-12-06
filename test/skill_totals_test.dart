@@ -24,6 +24,7 @@ import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/lst/level_loader.dart';
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
+import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -116,6 +117,7 @@ ABILITYCATEGORY:FEAT\tVISIBLE:YES\tEDITABLE:YES\tEDITPOOL:YES\tFRACTIONALPOOL:NO
 Gifted\tCATEGORY:FEAT\tTYPE:General\tMULT:YES\tSTACK:YES\tCHOOSE:PCSTAT|ALL\tBONUS:STAT|%LIST|2\tBONUS:SKILL|Listen|1
 Weapon Focus\tCATEGORY:FEAT\tTYPE:General\tMULT:YES\tCHOOSE:WEAPONPROFICIENCY|ALL\tBONUS:WEAPONPROF=%LIST|TOHIT|1
 Steady\tCATEGORY:FEAT\tTYPE:General\tBONUS:SKILL|Spot|1
+Knower\tCATEGORY:FEAT\tTYPE:General\tBONUS:SKILL|TYPE=Craft|2\tBONUS:SKILL|STAT=WIS|1
 Skill Focus\tCATEGORY:FEAT\tTYPE:General\tMULT:YES\tCHOOSE:SKILL|ALL
 Lore Seeker\tCATEGORY:FEAT\tTYPE:General\tMULT:YES\tCHOOSE:SKILL|ALL\tCSKILL:LIST
 Outsider\tCATEGORY:FEAT\tTYPE:General\tMULT:YES\tCHOOSE:SKILL|ALL\tCCSKILL:LIST
@@ -992,5 +994,21 @@ void main() {
     expect(info.maxClassSkillRankFor(5, (f) => f == '5+3' ? 8 : -1), 8);
     expect(info.maxCrossClassSkillRankFor(5, (f) => f == '(5+3)/2' ? 4 : -1), 4);
     expect(gm.getLevelInfoFor('Default', 0), isNull);
+  });
+
+  // FP-149: Java's BONUS:SKILL token stores TYPE=x and STAT=x with '.'
+  // (TYPE.x), as every skill lookup asks. Pathfinder's Bardic Knowledge
+  // (BONUS:SKILL|TYPE=Knowledge|...) reached no skill: a bard 1's Knowledge
+  // (Untrained) was -1 for Java's 0 (java-built p3-pfkit).
+  test('FP-149: BONUS:SKILL|TYPE=x and |STAT=x reach the skills of that type and key stat', () {
+    expect(ParsedBonus.parse('SKILL|TYPE=Knowledge,STAT=WIS,Listen|1')!.targets,
+        ['TYPE.Knowledge', 'STAT.WIS', 'Listen']);
+    expect(ParsedBonus.parse('COMBAT|TYPE=x|1')!.targets, ['TYPE=x'], reason: 'SKILL only, as Java');
+    final none = load();
+    final c = load([feat('Knower')]);
+    expect(c.getSkillBonus('Basketry', 'Basketry'), none.getSkillBonus('Basketry', 'Basketry') + 2,
+        reason: 'TYPE:Intelligence.Craft');
+    expect(c.getSkillBonus('Listen', 'Listen'), none.getSkillBonus('Listen', 'Listen') + 1, reason: 'KEYSTAT:WIS');
+    expect(c.getSkillBonus('Climb', 'Climb'), none.getSkillBonus('Climb', 'Climb'));
   });
 }
