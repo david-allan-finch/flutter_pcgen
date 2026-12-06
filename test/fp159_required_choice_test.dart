@@ -60,12 +60,14 @@ Gem Value\tKEY:GEM\tNAMEOPT:NOTHING\tTYPE:Gem\tCOST:0\tVISIBLE:QUALIFY\tPRETYPE:
 Bane\tKEY:BANE_A\tTYPE:Ammunition\tPLUS:1\tVISIBLE:QUALIFY\tPRETYPE:2,Enhancement,Ammunition\tCHOOSE:STRING|Aberrations|Animals
 Hidden Charm\tKEY:HIDDEN_CHARM\tTYPE:Headgear\tCOST:5\tVISIBLE:NO
 Front Charm\tKEY:FRONT_CHARM\tTYPE:Headgear\tCOST:7\tFORMATCAT:FRONT
+Odd Bonus\tKEY:ODD_AB\tTYPE:Headgear\tCOST:(10+%CHOICE)\tCHOOSE:STATBONUS|MIN=1|MAX=3|TITLE=Ability
 ''',
   'FILE_EQUIP': '''
 Hat\tTYPE:Clothing.Headgear\tCOST:0\tWT:0\tMODS:REQUIRED
 Gem (Azurite)\tSORTKEY:Gem_Random\tOUTPUTNAME:[NAME]\tTYPE:Goods.Gem\tCOST:0\tWT:0\tMODS:REQUIRED
 Potion\tTYPE:Potion.Consumable\tCOST:0\tWT:0\tMODS:REQUIRED
 Torch\tTYPE:Goods\tCOST:1\tWT:1
+Circlet\tTYPE:Clothing.Headgear\tCOST:0\tWT:0\tMODS:REQUIRED\tEQMOD:FRONT_CHARM
 ''',
 };
 
@@ -157,7 +159,7 @@ void main() {
     test("a Hat: the visible modifiers of its types, not materials, not another item's", () {
       final c = character();
       expect(keys(c.customChoiceMods(item('Hat'))),
-          ['FRONT_CHARM', 'BNS_ENHC_AB', 'BNS_AC_DEFL', 'BNS_SKL_CMP'],
+          ['FRONT_CHARM', 'ODD_AB', 'BNS_ENHC_AB', 'BNS_AC_DEFL', 'BNS_SKL_CMP'],
           reason: "sorted by name (the RSRD's names start with '|'); Hidden Charm is VISIBLE:NO; Steel a material; Bane and Gem Value of other types");
     });
 
@@ -167,6 +169,12 @@ void main() {
       expect(c.customChoiceMods(item('Potion')), isEmpty);
       expect(c.buyEquipment(item('Potion'), 1), CharacterFacadeImpl.mustCustomizeMessage);
       expect(c.customChoiceMods(item('Torch')), isEmpty);
+    });
+
+    test('an item with MODS:REQUIRED its data already customises: none, bought as it is', () {
+      final c = character();
+      expect(c.customChoiceMods(item('Circlet')), isEmpty);
+      expect(c.buyEquipment(item('Circlet'), 1), isNull);
     });
 
     test("the choice uses the data set's stats and skills", () {
@@ -199,6 +207,8 @@ void main() {
       expect(c.customisedCost(item('Hat'), mod('BNS_AC_DEFL'), '+3'), 18000);
       expect(c.customisedCost(item('Hat'), mod('BNS_SKL_CMP'), 'Climb|+5'), 2500);
       expect(c.customisedCost(item('Gem (Azurite)'), mod('GEM'), '+500'), 500);
+      // One association "STR|+2", not two ("STR" and "+2"): 10 + 2.
+      expect(c.customisedCost(item('Hat'), mod('ODD_AB'), 'STR|+2'), 12);
     });
   });
 
