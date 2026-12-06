@@ -1244,6 +1244,48 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   }
 
   /// Raw integer BAB (before attack sequence expansion). Use getBAB() for display.
+  /// FP-132: each class's levels among the character's first levels up to
+  /// the game mode's MAXNONEPICLEVEL, in the order taken (the PCG's
+  /// CLASSABILITIESLEVEL order): Java PlayerCharacter.getLevelBefore with
+  /// BEFORELEVEL = MAXNONEPICLEVEL + 1, for classlevel("APPLIEDAS=NONEPIC").
+  /// A Sorcerer 19 / Rogue 4 who took the Rogue levels early has 16
+  /// non-epic Sorcerer levels, so BAB 8 + 3 = 11, not 9 + 3. Java adds 1
+  /// ("the game mode is inclusive, BEFORELEVEL is not"): 35e's 19 counts
+  /// the first 20 levels. A game mode without MAXNONEPICLEVEL has no limit
+  /// (Java refuses the formula there); then the map is empty and the whole
+  /// class level is used, as before.
+  Map<String, int> nonEpicClassLevels() {
+    final gmMax = SystemCollections.getGameModeNamed(getGameMode())?.getMaxNonEpicLevel() ?? 0x7fffffff;
+    if (gmMax >= 0x7fffffff) return const {};
+    final max = gmMax + 1;
+    final out = <String, int>{};
+    var n = 0;
+    for (final l in (_data['classLevels'] as List?) ?? const []) {
+      if (l is! Map) continue;
+      final k = l['classKey'] as String? ?? '';
+      if (k.isEmpty) continue;
+      out.putIfAbsent(k, () => 0);
+      if (n < max) out[k] = out[k]! + 1;
+      n++;
+    }
+    return out;
+  }
+
+  /// FP-132 R1: Java's HD (LevelFacet.getMonsterLevelCount): the levels of
+  /// the character's monster classes (PCClass.isMonster), 0 for a PC race.
+  int monsterLevelCount() {
+    final ds = dataSet;
+    if (ds is! DataSet) return -1;
+    final gm = SystemCollections.getGameModeNamed(getGameMode());
+    var n = 0;
+    for (final l in (_data['classLevels'] as List?) ?? const []) {
+      if (l is! Map) continue;
+      final cls = ds.findClass(l['classKey'] as String? ?? '');
+      if (cls != null && cls.isMonster(gm)) n++;
+    }
+    return n;
+  }
+
   int getBABInt() => _bonusAcc.totalInt('COMBAT', 'BASEAB');
 
   /// Universal to-hit bonus (BONUS:COMBAT|TOHIT — applies to all attacks).
@@ -1876,6 +1918,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       statMods: statMods,
       statScores: statScores,
       totalLevel: classLevelList.length,
+      monsterLevels: monsterLevelCount(),
       classLevels: counts,
       variables: Map<String, double>.from(_data['charVariables'] as Map? ?? {}),
       charbonusto: (category, target) =>
@@ -5993,13 +6036,16 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // (formulas read variables with isMax). Before, only plain numbers were
     // read (a formula gave 0) and the first DEFINE of a name won.
     final charVars = <String, double>{};
-    final defines = <String, ({String name, List<({String formula, int classLevel})> formulas})>{};
+    final defines = <String, ({String name, List<({String formula, int classLevel, int nonEpic})> formulas})>{};
     final defineSeen = Set<Object>.identity();
+    final nonEpic = nonEpicClassLevels();
+    final hd = monsterLevelCount(); // FP-132 R1: Java's HD
     void addDefines(Object? o, [int classLevel = 0]) {
       if (o is! CDOMObject || !defineSeen.add(o)) return;
       for (final d in definesOf(o, classLevel: classLevel)) {
         final e = defines[d.name.toUpperCase()] ??= (name: d.name, formulas: []);
-        e.formulas.add((formula: d.formula, classLevel: classLevel));
+        e.formulas.add((formula: d.formula, classLevel: classLevel,
+            nonEpic: o is PCClass ? nonEpic[o.getKeyName()] ?? -1 : -1));
       }
     }
 
@@ -6087,7 +6133,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
                   FormulaContext(
                     statMods: statMods, statScores: statScores,
                     totalLevel: classLevels.length, variables: vars,
+                    monsterLevels: hd,
                     currentClassLevel: f.classLevel,
+                    nonEpicClassLevel: f.nonEpic,
                   ));
           if (best == null || v > best) best = v;
         }
@@ -6126,6 +6174,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // class's level (classlevel(), a bare CL). They go into each round's
     // bonuses below, ungated as before.
     final classVarBonuses = <({ParsedBonus bonus, int classLevel})>[];
+    final varNonEpic = Map<ParsedBonus, int>.identity(); // FP-132
     try {
       final classes = (dataset as dynamic).classes as List? ?? [];
       for (final cls in classes) {
@@ -6135,7 +6184,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         if (cls is! PCClass) continue;
         // FP-40: with the levels' up to the character's level.
         for (final b in cls.listUpTo(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'), clsLvl)) {
-          if (b.category == 'VAR') classVarBonuses.add((bonus: b, classLevel: clsLvl));
+          if (b.category == 'VAR') {
+            classVarBonuses.add((bonus: b, classLevel: clsLvl));
+            varNonEpic[b] = nonEpic[clsKey] ?? -1;
+          }
         }
       }
     } catch (_) {}
@@ -6227,7 +6279,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           : null;
       final operandCtx = FormulaContext(
         statMods: statMods, statScores: statScores,
-        totalLevel: classLevels.length, classLevels: counts,
+        totalLevel: classLevels.length, classLevels: counts, monsterLevels: hd,
         variables: {for (final e in lastRound.entries) e.key.toUpperCase(): e.value},
         countArgs: countWith,
         charbonusto: (category, target) => _bonusAcc.totalWithAll(category, target),
@@ -6246,7 +6298,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       processVarBonuses(items, charVars, (item) => FormulaContext(
             statMods: statMods, statScores: statScores,
             totalLevel: classLevels.length, variables: charVars,
+            monsterLevels: hd,
             currentClassLevel: item.classLevel,
+            nonEpicClassLevel: varNonEpic[item.bonus] ?? -1,
             countArgs: countWith,
           ), isDefined,
           bonusStacks: SystemCollections.getGameModeNamed(_str('gameMode'))?.getBonusStacks() ?? '');
@@ -6475,6 +6529,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       statMods: statMods,
       statScores: statScores,
       totalLevel: classLevels.length,
+      monsterLevels: hd,
       classLevelCounts: classLevelCounts,
       definedVars: charVars,
       alignmentKey: _str('alignmentKey'),
@@ -6585,6 +6640,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         classLevels:        classLevelCounts,
         variables:          charVars,
         currentClassLevel:  clsLvl,
+        // FP-132: classlevel("APPLIEDAS=NONEPIC") in every class bonus
+        // (BAB and the saves; the 35e check lines add the epic saves).
+        nonEpicClassLevel:  nonEpic[clsKey] ?? -1,
+        monsterLevels:      hd,
       );
 
       final prereqCtx = _SimplePrereqCtxFacade(
@@ -6755,6 +6814,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
             final ctx = FormulaContext(
               statMods: const {}, statScores: const {},
               totalLevel: counts.values.fold(0, (s, v) => s + v),
+              monsterLevels: monsterLevelCount(),
               variables: Map<String, double>.from(charVars),
             );
             _bonusAcc.add(b, b.evaluate(ctx));
@@ -7709,7 +7769,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       final fctx = FormulaContext(
         statMods: const {}, statScores: const {},
         totalLevel: counts.values.fold(0, (a, b) => a + b),
+        monsterLevels: monsterLevelCount(),
         currentClassLevel: lvl,
+        nonEpicClassLevel: nonEpicClassLevels()[cls.getKeyName()] ?? -1,
       );
       // FP-40: with the levels' up to the character's level.
       for (final b in cls.listUpTo(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'), lvl)) {
