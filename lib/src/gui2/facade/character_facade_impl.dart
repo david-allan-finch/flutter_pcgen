@@ -4224,6 +4224,20 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// every one, %LIST the granting ability's choices; names as the data's
   /// WEAPONPROF lines. Before, TYPE= and %LIST were dropped and the level
   /// lines' abilities not walked, so "all martial" gave nothing.
+  /// The weapon proficiencies held, lower case, by name and by key: an
+  /// item's PROFICIENCY:WEAPON names a key ("Shortsword"), and
+  /// [getWeaponProficiencies] gives names ("Sword (Short)", FP-85).
+  Set<String> weaponProficiencyKeysLower() {
+    final out = {for (final n in getWeaponProficiencies()) n.toLowerCase()};
+    final dataset = _dataset;
+    if (dataset is DataSet) {
+      for (final w in dataset.weaponProfs) {
+        if (out.contains(w.getDisplayName().toLowerCase())) out.add(w.getKeyName().toLowerCase());
+      }
+    }
+    return out;
+  }
+
   Set<String> getWeaponProficiencies() {
     final profs = <String>{};
     try {
@@ -4282,7 +4296,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           for (final p in a.getSafeListFor(ListKey.getConstant<String>('AUTO_WEAPONPROF'))) {
             final u = p.toUpperCase();
             if (u == 'ALL' || u == 'DEITYWEAPONS' || u.startsWith('%')) continue;
-            profs.add(p);
+            profs.add(u.startsWith('TYPE=') || u.startsWith('TYPE.') ? p : nameOf(p)); // FP-85: names
           }
         }
       }
@@ -4297,7 +4311,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
             final want = t.substring(5).split('.').map((x) => x.toUpperCase()).toList();
             for (final wp in dataset.weaponProfs) {
               final types = {for (final x in wp.getSafeListFor(ListKey.getConstant<String>('TYPE'))) x.toString().toUpperCase()};
-              if (want.every(types.contains)) profs.add(wp.getKeyName());
+              if (want.every(types.contains)) profs.add(wp.getDisplayName()); // FP-85: names
             }
           }
         }

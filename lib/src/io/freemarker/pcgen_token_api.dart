@@ -1691,7 +1691,7 @@ class PcgenTokenContext extends FtlContext {
     const types = ['Weapon', 'Melee', 'Simple', 'Unarmed', 'Subdual', 'Standard', 'Monk', 'Bludgeoning'];
     // FP-116: without the Unarmed Strike proficiency, the game mode's
     // non-proficiency penalty, as any weapon (Java getToHit).
-    final prof = (_profKeys ??= {for (final p in _pc.getWeaponProficiencies()) p.toLowerCase()})
+    final prof = (_profKeys ??= _pc.weaponProficiencyKeysLower())
         .contains('unarmed strike');
     final bonus = _weaponTypeTohit(types, ranged: false, finesse: true) +
         _pc.getWeaponTypeTohitBonus('Unarmed Strike') +
@@ -1797,7 +1797,7 @@ class PcgenTokenContext extends FtlContext {
     // FP-121 (from FP-85): Java getToHit, `ref == null || !hasWeaponProf`:
     // an item with no PROFICIENCY (a flask of oil) takes it too.
     final nonProf = !isNatural && (!hasProfRef ||
-            !(_profKeys ??= {for (final p in _pc.getWeaponProficiencies()) p.toLowerCase()})
+            !(_profKeys ??= _pc.weaponProficiencyKeysLower())
                 .contains(profKey.toLowerCase()))
         ? _pc.nonProficiencyPenalty()
         : 0;
