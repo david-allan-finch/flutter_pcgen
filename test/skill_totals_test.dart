@@ -1003,7 +1003,10 @@ void main() {
   test('FP-149: BONUS:SKILL|TYPE=x and |STAT=x reach the skills of that type and key stat', () {
     expect(ParsedBonus.parse('SKILL|TYPE=Knowledge,STAT=WIS,Listen|1')!.targets,
         ['TYPE.Knowledge', 'STAT.WIS', 'Listen']);
-    expect(ParsedBonus.parse('COMBAT|TYPE=x|1')!.targets, ['TYPE=x'], reason: 'SKILL only, as Java');
+    // FP-126: COMBAT is a MultiTagBonusObj, whose parseToken also makes
+    // TYPE= into TYPE. (Java), so not SKILL only.
+    expect(ParsedBonus.parse('COMBAT|TYPE=x|1')!.targets, ['TYPE.x']);
+    expect(ParsedBonus.parse('VAR|TYPE=x|1')!.targets, ['TYPE=x'], reason: 'VAR keeps it');
     final none = load();
     final c = load([feat('Knower')]);
     expect(c.getSkillBonus('Basketry', 'Basketry'), none.getSkillBonus('Basketry', 'Basketry') + 2,
