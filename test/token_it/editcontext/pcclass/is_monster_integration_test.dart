@@ -13,19 +13,13 @@ import '../../token_it_support.dart';
 List<String> _list(dynamic o, String key) =>
     [for (final s in (o as dynamic).getSafeListFor(ListKey.getConstant<String>(key)) as List) '$s'];
 
-/// The port does not store a class ISMONSTER (it lands in EXTRA_TOKENS_MAP, unread).
-bool? _read(dynamic o) => null;
+/// Java ObjectKey.IS_MONSTER: the port's PCClass.isMonsterFlag (FP-132).
+bool? _read(dynamic o) => (o as dynamic).isMonsterFlag as bool?;
 
 void main() {
   tearDownIt();
   // Java: ObjectKey.IS_MONSTER (YES/NO), the last wins.
   const skips = <String, String>{
-    'testRoundRobinSimple': 'class ISMONSTER not stored, fixed by FP-132 (isMonsterFlag)',
-    'testRoundRobinRemove': 'class ISMONSTER not stored, fixed by FP-132 (isMonsterFlag)',
-    'testRoundRobinNoSet': 'class ISMONSTER not stored, fixed by FP-132 (isMonsterFlag)',
-    'testRoundRobinNoReset': 'class ISMONSTER not stored, fixed by FP-132 (isMonsterFlag)',
-    'testRoundRobinYesSet': 'class ISMONSTER not stored, fixed by FP-132 (isMonsterFlag)',
-    'testRoundRobinYesReset': 'class ISMONSTER not stored, fixed by FP-132 (isMonsterFlag)',
   };
   ownCases(ItKind.pcClass, 'ISMONSTER', _read, skips: skips, [
     ('testRoundRobinSimple', ["NO"], ["YES"], true),
