@@ -35,8 +35,10 @@ class _QuietDelegate implements UIDelegate {
 
 const _files = <String, String>{
   'FILE_STAT': 'Intelligence\tSORTKEY:1\tABB:INT\tKEY:INT\tSTATMOD:floor(SCORE/2)-5\tBONUS:LANG|BONUS|INT\n',
-  'FILE_LANGUAGE': 'Common\tTYPE:Spoken\nElven\tTYPE:Spoken\nOrc\tTYPE:Spoken\nGnome\tTYPE:Spoken\nDwarven\tTYPE:Spoken\n',
-  'FILE_RACE': 'Elf\tSIZE:M\tMOVE:Walk,30\tLANGAUTO:Common,Elven\tLANGBONUS:Orc,Gnome,Dwarven\n',
+  'FILE_LANGUAGE': 'Common\tTYPE:Spoken\nElven\tTYPE:Spoken\nOrc\tTYPE:Spoken\nGnome\tTYPE:Spoken\nDwarven\tTYPE:Spoken\nDruidic\tTYPE:Secret\nRunes\tTYPE:Written.Spoken\n',
+  'FILE_RACE': 'Elf\tSIZE:M\tMOVE:Walk,30\tLANGAUTO:Common,Elven\tLANGBONUS:Orc,Gnome,Dwarven\n'
+      'Human\tSIZE:M\tMOVE:Walk,30\tLANGAUTO:Common\tLANGBONUS:TYPE=Spoken\n'
+      'Shifter\tSIZE:M\tMOVE:Walk,30\tLANGAUTO:Common\tLANGBONUS:ALL\n',
   'FILE_SIZE': 'Medium\tABB:M\tDISPLAYNAME:Medium\tISDEFAULTSIZE:Y\n',
   'FILE_CLASS': 'CLASS:Fighter\tHD:10\tTYPE:Base.PC\n',
   'FILE_SKILL': 'Speak Language\tKEYSTAT:INT\tCHOOSE:LANG|ALL\n',
@@ -87,7 +89,7 @@ void main() {
     expect(known(c), ['Common', 'Elven']);
     expect(c.bonusLanguageCount(), 2);
     expect(c.bonusLanguagesRemaining(), 2);
-    expect(c.bonusLanguageChoices(), ['Orc', 'Gnome', 'Dwarven']);
+    expect(c.bonusLanguageChoices(), ['Dwarven', 'Gnome', 'Orc'], reason: 'sorted, as Java (LanguageChooserFacadeImpl)');
     expect(c.addBonusLanguage('Orc'), isNull);
     expect(c.addBonusLanguage('Common'), 'Common is not a bonus language choice');
     expect(c.addBonusLanguage('Gnome'), isNull);
@@ -95,6 +97,20 @@ void main() {
     expect(c.addBonusLanguage('Dwarven'), 'No bonus languages remain');
     expect(c.bonusLanguagesTaken(), ['Orc', 'Gnome']);
     expect(load(intScore: 8).bonusLanguageCount(), 0, reason: 'a negative modifier: at least 0');
+  });
+
+  test("app check A1: LANGBONUS:TYPE=Spoken offers the spoken languages, not the text 'TYPE=Spoken'", () {
+    final h = load()..setRace(ds.findRace('Human')!);
+    expect(known(h), ['Common']);
+    expect(h.bonusLanguageChoices(), ['Dwarven', 'Elven', 'Gnome', 'Orc', 'Runes'],
+        reason: 'every language with TYPE Spoken (Runes is Written.Spoken), less Common, which is known; no Druidic');
+    expect(h.addBonusLanguage('TYPE=Spoken'), 'TYPE=Spoken is not a bonus language choice');
+    expect(h.addBonusLanguage('Runes'), isNull);
+    expect(known(h), ['Common', 'Runes']);
+    final s = load()..setRace(ds.findRace('Shifter')!);
+    expect(s.bonusLanguageChoices(), ['Druidic', 'Dwarven', 'Elven', 'Gnome', 'Orc', 'Runes'], reason: 'ALL');
+    expect(h.languagesOf(['TYPE.Written.Spoken', 'elven', 'Nonesuch']), ['Elven', 'Runes'],
+        reason: 'TYPE. with every type; a name in any case; an unknown name is no choice');
   });
 
   test('automatic languages cannot be removed; a bonus language can, and its slot comes back', () {

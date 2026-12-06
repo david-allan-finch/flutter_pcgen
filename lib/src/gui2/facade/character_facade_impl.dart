@@ -5318,7 +5318,45 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// yet known.
   List<String> bonusLanguageChoices() {
     final known = _knownLanguages().toSet();
-    return [for (final l in getRaceBonusLanguages()) if (!known.contains(l)) l];
+    return [for (final l in languagesOf(getRaceBonusLanguages())) if (!known.contains(l)) l];
+  }
+
+  /// FP-153 app check A1: Java LangbonusToken's references
+  /// (TokenUtilities.getReference): `ALL` is every language, `TYPE=a.b` (or
+  /// `TYPE.a.b`) every language with all those types, any other entry the
+  /// language of that key or name. The keys, sorted by name, each once.
+  /// Before, the entries were offered as written, so 3.5e's Human offered
+  /// one choice, "TYPE=Spoken", and took it as a language.
+  List<String> languagesOf(Iterable<String> refs) {
+    final ds = _dataset;
+    if (ds is! DataSet) return [...refs];
+    Set<String> typesOf(Language l) => {
+          for (final t in l.getSafeListFor(ListKey.getConstant<String>('TYPE')))
+            for (final p in t.toString().split('.'))
+              if (p.trim().isNotEmpty) p.trim().toUpperCase(),
+        };
+    final out = <Language>{};
+    for (final raw in refs) {
+      final r = raw.trim();
+      final up = r.toUpperCase();
+      if (up == 'ALL') {
+        out.addAll(ds.languages);
+      } else if (up.startsWith('TYPE=') || up.startsWith('TYPE.')) {
+        final want = up.substring(5).split('.').where((t) => t.isNotEmpty).toList();
+        if (want.isEmpty) continue;
+        out.addAll(ds.languages.where((l) => want.every(typesOf(l).contains)));
+      } else {
+        for (final l in ds.languages) {
+          if (l.getKeyName().toUpperCase() == up || l.getDisplayName().toUpperCase() == up) {
+            out.add(l);
+            break;
+          }
+        }
+      }
+    }
+    final list = out.toList()
+      ..sort((a, b) => a.getDisplayName().toLowerCase().compareTo(b.getDisplayName().toLowerCase()));
+    return [for (final l in list) l.getKeyName()];
   }
 
   /// Java DataSet.getSpeakLanguageSkill: the skill whose CHOOSE is LANG.
