@@ -29,6 +29,7 @@ import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/pc_template.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/formula_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/skill.dart';
 import 'package:flutter_pcgen/src/base/logging/pcgen_logging.dart';
@@ -375,7 +376,26 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           } catch (_) {}
           return;
         case 'SELECT':
-          // SELECT:N — number of choices to make (default 1)
+          // SELECT:N — number of choices to make (default 1).
+          // FP-143: Java SelectLst, FormulaKey.SELECT, the last wins.
+          // Before, dropped.
+          if (value.isNotEmpty) obj.putFormula(FormulaKey.select, value);
+          return;
+        case 'CRFORMULA':
+          // FP-143: Java pcclass CrformulaToken, FormulaKey.CR, the last
+          // wins. Before, kept unread in EXTRA_TOKENS_MAP.
+          if (value.isNotEmpty) obj.putFormula(FormulaKey.cr, value);
+          return;
+        case 'COSTPRE':
+          // FP-143: Java equipment modifier CostpreToken, FormulaKey.BASECOST,
+          // the last wins. Before, kept unread in EXTRA_TOKENS_MAP.
+          if (value.isNotEmpty) obj.putFormula(FormulaKey.basecost, value);
+          return;
+        case 'COSTDOUBLE':
+          // FP-143: Java CostdoubleToken (AbstractYesNoToken),
+          // ObjectKey.COST_DOUBLE. Before, kept unread in EXTRA_TOKENS_MAP.
+          final cd = yesNoToken(value);
+          if (cd != null) obj.putObject(CDOMObjectKey.getConstant<bool>('COST_DOUBLE'), cd);
           return;
         case 'SPELLLEVEL':
           // SPELLLEVEL:DOMAIN|Fire=1|Burning Hands|Fire=2|Produce Flame|...
@@ -758,8 +778,13 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           }
           return;
         case 'MODS':
-          // MODS:YES/NO — whether equipment mods can be applied
-          return; // metadata only
+          // MODS:YES/NO/REQUIRED — whether equipment mods can be applied.
+          // FP-143: Java ModsToken, ObjectKey.MOD_CONTROL (EqModControl, the
+          // exact name), the last wins. Before, dropped.
+          if (const {'YES', 'NO', 'REQUIRED'}.contains(value)) {
+            obj.putObject(CDOMObjectKey.getConstant<dynamic>('MOD_CONTROL'), value);
+          }
+          return;
         case 'VARIANTS':
           // VARIANTS:name1|name2 — alternate equipment names (cosmetic)
           return;
