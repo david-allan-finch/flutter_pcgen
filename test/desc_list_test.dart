@@ -3,6 +3,7 @@
 // variables filled, joined with a space. Before, one string: a .MOD's DESC
 // replaced the text, .CLEAR was kept as text, the PREs were dropped and the
 // variables printed as "text|var".
+// Also PRE:.CLEAR (Java PreLst), which empties the object's PREs.
 // Loaded from LST text through the real loader; nothing is saved.
 import 'dart:io';
 
@@ -15,6 +16,7 @@ import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
+import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -48,6 +50,8 @@ void main() {
         'CATEGORY=FEAT|Two.MOD\tDESC:Second.',
         'CATEGORY=FEAT|Cleared.MOD\tDESC:.CLEAR\tDESC:New.',
         'CATEGORY=FEAT|Picked.MOD\tDESC:.CLEAR.Old',
+        'Swapped\tCATEGORY:FEAT\tPRECLASS:1,Fighter=1\tPREVARGT:x,1',
+        'CATEGORY=FEAT|Swapped.MOD\tPRE:.CLEAR\tPRECLASS:1,Wizard=1',
         'Bad\tCATEGORY:FEAT\tDESC:Kept.\tDESC:PREVARGT:x,1\tDESC:Open (bracket.',
       ]),
     };
@@ -106,6 +110,11 @@ void main() {
 
   test('a PRE alone and unbalanced brackets are refused; the rest is kept', () {
     expect(pcc(feat('Bad')), ['Kept.']);
+  });
+
+  test('PRE:.CLEAR on a .MOD empties the old PREs; the new one is kept', () {
+    final pres = feat('Swapped').getSafeListFor(ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ'));
+    expect([for (final x in pres) '${x.type}:${x.raw}'], ['PRECLASS:1,Wizard=1']);
   });
 
   test("a class's DESC uses the same list", () {
