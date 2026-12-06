@@ -830,26 +830,22 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final copyHp = _copyMasterFormula(StringKey.masterHpFormula);
     if (copyHp != null) return _copyMasterValue(copyHp, masterCharacter!.getMaxHP());
     final levels = _data['classLevels'] as List? ?? [];
-    // FP-151 G1: with class levels, Java's hitPoints always adds CURRENTMAX,
-    // also when no level has rolled HP (Fantasy Craft: HITPOINTS:0, all HP is
-    // BONUS:HP|CURRENTMAX on the class). Before, such a character had 0.
-    if (levels.isNotEmpty) {
-      int total;
-      // FP-65 D1: Java's hitPoints: each level's HP plus the stat lines'
-      // BONUS:HP|BONUS (Constitution's CON), at least 1 a level, then
-      // BONUS:HP|CURRENTMAX. The port added its own CON per level, every
-      // HP|BONUS and WOUNDPOINTS (a separate pool in Java).
-      final perLevel = _statLineAcc.totalInt('HP', 'BONUS');
-      total = 0;
-      for (final l in levels) {
-        if (l is! Map) continue;
-        final hp = (l['hp'] as num?)?.toInt() ?? 0;
-        if (hp > 0) total += hp + perLevel < 1 ? 1 : hp + perLevel;
-      }
-      return total + _bonusAcc.totalInt('HP', 'CURRENTMAX');
+    // FP-65 D1: Java's hitPoints: each level's HP plus the stat lines'
+    // BONUS:HP|BONUS (Constitution's CON), at least 1 a level, then
+    // BONUS:HP|CURRENTMAX. The port added its own CON per level, every
+    // HP|BONUS and WOUNDPOINTS (a separate pool in Java).
+    // FP-151 G1: CURRENTMAX is always added, also when no level has rolled
+    // HP (Fantasy Craft: HITPOINTS:0, all HP is BONUS:HP|CURRENTMAX on the
+    // class; was 0) and with no class levels (review N4). One path, so the
+    // old "only with rolled HP" rule has no branch left to come back in.
+    final perLevel = _statLineAcc.totalInt('HP', 'BONUS');
+    var total = 0;
+    for (final l in levels) {
+      if (l is! Map) continue;
+      final hp = (l['hp'] as num?)?.toInt() ?? 0;
+      if (hp > 0) total += hp + perLevel < 1 ? 1 : hp + perLevel;
     }
-    // FP-151 review N4: no class levels: Java's hitPoints is CURRENTMAX alone.
-    return _bonusAcc.totalInt('HP', 'CURRENTMAX');
+    return total + _bonusAcc.totalInt('HP', 'CURRENTMAX');
   }
 
   @override
