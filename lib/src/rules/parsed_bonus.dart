@@ -444,9 +444,24 @@ class ParsedPrereq {
   }
 
   bool _evalPcLevel(PrereqContext ctx) {
-    // PREPCLEVEL:N — total level >= N
-    final needed = int.tryParse(raw.trim()) ?? 0;
-    return ctx.totalLevel >= needed;
+    // FP-151 G4: Java's PrePCLevelParser. PREPCLEVEL:MIN=x, MAX=y or
+    // MIN=x,MAX=y (MIN is >=, MAX is <=, both must pass); a bare N is >= N.
+    // Before, int.tryParse('MIN=6') gave 0 and every MIN= passed.
+    // Review N1: Java's totalNonMonsterLevels.
+    final lvl = ctx.totalLevel - (ctx.monsterLevels < 0 ? 0 : ctx.monsterLevels);
+    final r = raw.trim().toUpperCase();
+    if (!r.contains('MIN') && !r.contains('MAX')) {
+      return lvl >= (int.tryParse(r) ?? 0);
+    }
+    for (final part in r.split(',')) {
+      final kv = part.split('=');
+      if (kv.length != 2) continue;
+      final n = int.tryParse(kv[1].trim());
+      if (n == null) continue;
+      if (kv[0].trim() == 'MIN' && lvl < n) return false;
+      if (kv[0].trim() == 'MAX' && lvl > n) return false;
+    }
+    return true;
   }
 
   bool _evalPreLevel(PrereqContext ctx, bool isMax) {
@@ -771,7 +786,7 @@ class ParsedPrereq {
     int matched = 0;
     for (int i = 1; i < parts.length; i++) {
       final ruleKey = parts[i].trim();
-      if (ruleKey.isNotEmpty && SettingsHandler.getRuleCheck(ruleKey)) matched++;
+      if (ruleKey.isNotEmpty && ctx.ruleCheck(ruleKey)) matched++; // FP-151 G3
     }
     return matched >= needed;
   }
@@ -935,6 +950,14 @@ abstract class PrereqContext {
   /// the speeds, and PREMOVE passes as before.
   int? moveOf(String kind) => null;
 
+  /// FP-151 G3: whether rule [key] is on for PRERULE, in the character's own
+  /// game mode (Java Globals.checkRule). The default is the shared setting.
+  bool ruleCheck(String key) => SettingsHandler.getRuleCheck(key);
+
+  /// FP-151 review N1: the monster class levels (Java's HD), for PREPCLEVEL's
+  /// non-monster levels. 0 where not known.
+  int get monsterLevels => 0;
+
   /// Character type for PRECHARACTERTYPE evaluation (e.g. 'PC', 'NPC', 'Monster').
   String get characterType => 'PC';
 
@@ -1011,7 +1034,17 @@ class ParsedBonus {
     if (parts.length < baseOffset + 3) return null;
 
     final category = parts[baseOffset].trim().toUpperCase();
-    final targets  = parts[baseOffset + 1].split(',').map((s) => s.trim()).toList();
+    var targets  = parts[baseOffset + 1].split(',').map((s) => s.trim()).toList();
+    // FP-149: Java's BONUS:SKILL token (plugin.bonustokens.Skill) stores a
+    // TYPE= or STAT= target with '.' for '=' (TYPE.Knowledge), the form
+    // every skill bonus lookup asks for. Kept as written, Pathfinder's
+    // Bardic Knowledge (SKILL|TYPE=Knowledge) reached no skill.
+    if (category == 'SKILL') {
+      targets = [
+        for (final t in targets)
+          t.toUpperCase().startsWith('TYPE=') || t.toUpperCase().startsWith('STAT=') ? t.replaceAll('=', '.') : t,
+      ];
+    }
     final formula  = parts[baseOffset + 2].trim();
 
     String bonusType = '';

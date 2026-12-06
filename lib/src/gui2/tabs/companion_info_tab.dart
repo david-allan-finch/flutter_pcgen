@@ -2,6 +2,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 
 /// Tab panel for managing character companions (animal companion, familiar, etc.).
 class CompanionInfoTab extends StatefulWidget {
@@ -24,23 +25,37 @@ class CompanionInfoTabState extends State<CompanionInfoTab> {
         final companions = _getCompanions(character);
         return Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.all(8),
+            const Padding(
+              padding: EdgeInsets.all(8),
               child: Row(
                 children: [
-                  const Text('Companions',
+                  Text('Companions',
                       style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                  const Spacer(),
-                  ElevatedButton.icon(
-                    icon: const Icon(Icons.add, size: 16),
-                    label: const Text('Add'),
-                    onPressed: character == null
-                        ? null
-                        : () => _showAddCompanionDialog(context, character),
-                  ),
                 ],
               ),
             ),
+            // FP-134: each list the character can have companions in, in
+            // Java's order, as Java's "Type (count/max)" row; a "Create New"
+            // on each row with room (app check F2: none on a full row). The
+            // rules are the facade's.
+            if (character is CharacterFacadeImpl)
+              for (final type in character.getCompanionTypes())
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  child: Row(
+                    children: [
+                      Text(character.companionTypeLabel(type)),
+                      const Spacer(),
+                      if (character.canAddCompanion(type))
+                        TextButton.icon(
+                          key: ValueKey('companion-create-$type'),
+                          icon: const Icon(Icons.add, size: 16),
+                          label: const Text('Create New'),
+                          onPressed: () => _showAddCompanionDialog(context, character, type),
+                        ),
+                    ],
+                  ),
+                ),
             const Divider(height: 1),
             Expanded(
               child: companions.isEmpty
@@ -114,16 +129,16 @@ class CompanionInfoTabState extends State<CompanionInfoTab> {
     } catch (_) {}
   }
 
-  void _showAddCompanionDialog(BuildContext context, dynamic character) {
+  /// FP-134: a new companion of the row's [type] (before: a fixed list of
+  /// types to pick from).
+  void _showAddCompanionDialog(BuildContext context, dynamic character, String type) {
     final nameController = TextEditingController();
-    String type = 'Animal Companion';
-    final types = ['Animal Companion', 'Familiar', 'Mount', 'Special Mount', 'Other'];
 
     showDialog(
       context: context,
       builder: (_) => StatefulBuilder(
         builder: (ctx, setS) => AlertDialog(
-          title: const Text('Add Companion'),
+          title: Text('New $type'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -134,15 +149,6 @@ class CompanionInfoTabState extends State<CompanionInfoTab> {
                   labelText: 'Companion name (e.g. Rex)',
                   border: OutlineInputBorder(),
                 ),
-              ),
-              const SizedBox(height: 12),
-              DropdownButton<String>(
-                isExpanded: true,
-                value: type,
-                items: types
-                    .map((t) => DropdownMenuItem(value: t, child: Text(t)))
-                    .toList(),
-                onChanged: (v) => setS(() => type = v ?? type),
               ),
             ],
           ),

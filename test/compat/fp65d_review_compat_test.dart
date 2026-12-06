@@ -75,16 +75,14 @@ void main() {
   });
 
   test("review F1: the composite longbow (+4 Str) at STR 24 does 1d8+4, as Java's sheet", () {
-    // The port's export lists the equipped weapons only (Java lists the
-    // carried ones too), so the bow goes in both hands, in memory.
+    // FP-116: the export lists the carried weapons too, as Java; the bow is
+    // carried (no '*'). (It was put in both hands in memory before.)
     const name = 'composite longbow (+4 Str)';
-    final gear = (l10.toJson()['gear'] as List).cast<Map>().firstWhere((g) => g['name'] == name);
-    l10.equipItem('Both Hands', (gear['key'] ?? name) as String);
     final t = PcgenTokenContext(l10, l10.dataSet);
     expect(l10.getStatModByAbb('STR'), 7);
     var bow = -1;
     for (var i = 0; i < 40; i++) {
-      if (t.pcstring('WEAPON.$i.NAME') == '*$name') {
+      if (t.pcstring('WEAPON.$i.NAME') == name) {
         bow = i;
         break;
       }

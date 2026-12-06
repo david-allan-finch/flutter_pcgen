@@ -17,6 +17,7 @@
 //
 // Translation of pcgen.persistence.lst.PCClassLoader
 
+import 'package:flutter_pcgen/src/core/qualified_domain.dart';
 import 'package:flutter_pcgen/src/core/special_ability.dart';
 import 'package:flutter_pcgen/src/base/logging/pcgen_logging.dart';
 import 'package:flutter_pcgen/src/cdom/base/constants.dart';
@@ -442,8 +443,9 @@ class PCClassLoader extends GenericLoader<PCClass> {
           try { pcClass.putString(StringKey.knownSpellFormula, 'SPECIALTY:$value'); } catch (_) {}
           break;
         case 'DOMAIN':
-          // DOMAIN:DomainName|PREABILITY:... — class grants this domain (paladin, etc.)
-          try { pcClass.addToListFor(ListKey.getConstant<String>('DOMAIN_GRANTS'), value); } catch (_) {}
+          // FP-146: Java DomainToken on the class level: granted at that
+          // level (DomainApplication.addDomainsUpToLevel), with its PREs.
+          applyClassDomainToken(pcClass, value, level);
           break;
         case 'PREPCLEVEL':
           // PREPCLEVEL:MIN=N — class features at this level require minimum total level N.
@@ -473,8 +475,8 @@ class PCClassLoader extends GenericLoader<PCClass> {
           try { pcClass.addToListFor(ListKey.getConstant<String>('EXTRA_LEVEL_TOKENS'), '$tag:$value'); } catch (_) {}
           break;
         case 'ADDDOMAINS':
-          // ADDDOMAINS=DomainName[PRETEMPLATE:1,TemplateName] — conditionally grant a domain at this level
-          try { pcClass.addToListFor(ListKey.getConstant<String>('DOMAIN_GRANTS_CONDITIONAL'), '$level:$value'); } catch (_) {}
+          // FP-146: Java AdddomainsToken: widens the Domain tab's choice list.
+          applyAddDomainsToken(pcClass, value, level);
           break;
         case 'SPELLS':
         case 'DR':
@@ -676,10 +678,14 @@ class PCClassLoader extends GenericLoader<PCClass> {
       // DOMAIN and ADDDOMAINS on a class line: Java reads a level 0 line
       // (`0<tab>DOMAIN:...`) as a class line; stored as the level-line cases.
       case 'DOMAIN':
-        try { pcClass.addToListFor(ListKey.getConstant<String>('DOMAIN_GRANTS'), value); } catch (_) {}
+        applyClassDomainToken(pcClass, value, 0); // FP-146
         return true;
       case 'ADDDOMAINS':
-        try { pcClass.addToListFor(ListKey.getConstant<String>('DOMAIN_GRANTS_CONDITIONAL'), '0:$value'); } catch (_) {}
+        applyAddDomainsToken(pcClass, value, 0); // FP-146
+        return true;
+      case 'ISMONSTER':
+        // Java IsmonsterToken: ObjectKey.IS_MONSTER (FP-132 R2).
+        if (value.isNotEmpty) pcClass.isMonsterFlag = value.toUpperCase().startsWith('Y');
         return true;
       case 'MAXLEVEL':
         // Java MaxlevelToken: LEVEL_LIMIT, NOLIMIT as NO_LEVEL_LIMIT.
