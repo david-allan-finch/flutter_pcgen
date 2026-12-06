@@ -38,7 +38,7 @@ class FollowerLimitFacet extends AbstractStorageFacet<CharID>
   }
 
   void _add(CharID id, dynamic fo, CDOMObject cdo) {
-    final cl = fo.companionList.get();
+    final cl = fo.getCompanionList().get();
     final foMap = _getConstructingCachedMap(id, cl);
     foMap.putIfAbsent(fo, () => <CDOMObject>{}).add(cdo);
   }
@@ -64,7 +64,7 @@ class FollowerLimitFacet extends AbstractStorageFacet<CharID>
     int max = 0;
     for (final fo in foMap.keys) {
       final val = formulaResolvingFacet
-          .resolve(id, fo.followerLimit, '')
+          .resolve(id, fo.getValue(), '')
           .toInt();
       if (val > max) max = val;
     }

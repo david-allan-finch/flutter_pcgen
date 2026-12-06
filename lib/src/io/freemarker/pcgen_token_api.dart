@@ -2302,8 +2302,11 @@ class PcgenTokenContext extends FtlContext {
           ..natures.add(nature);
       }
     }
-    if (natures.contains('AUTOMATIC')) {
+    if (natures.contains('AUTOMATIC') || natures.contains('VIRTUAL')) {
       for (final a in _pc.getShownGrantedAbilities()) {
+        // FP-130: a VIRTUAL grant's nature (Java's VFEAT lists).
+        final nature = _pc.isVirtualGranted(a) ? 'VIRTUAL' : 'AUTOMATIC';
+        if (!natures.contains(nature)) continue;
         final cat = a.getCategory();
         // Review N2 checked against Java: AbilityToken.getAbilityList takes
         // every category for ANY, Internal too, and only each ability's own
@@ -2316,8 +2319,8 @@ class PcgenTokenContext extends FtlContext {
         // Java's MapToList<Ability, CNAbility> (per-worker2, 4d8b4946).
         (rows[id] ??= _AbRow(cat, a.getKeyName(), a))
           ..stores.add(a.getKeyName())
-          ..storeNatures.add('AUTOMATIC')
-          ..natures.add('AUTOMATIC');
+          ..storeNatures.add(nature)
+          ..natures.add(nature);
       }
     }
     // Globals.sortPObjectListByName: SORTKEY, else the name, by Collator

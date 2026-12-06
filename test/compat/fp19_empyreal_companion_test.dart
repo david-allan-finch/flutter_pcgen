@@ -10,6 +10,7 @@ import 'dart:io';
 
 import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/cdom/helper/follower_limit.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/ability_category.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
@@ -46,9 +47,11 @@ void main() {
 
     final mount = ctx.getReferenceContext().getAllConstructed<Ability>(Ability)
         .firstWhere((a) => a.getKeyName() == 'Empyreal Knight ~ Special Mount');
-    // The generic loader keeps FOLLOWERS split at the pipe (port behaviour
-    // from before FP-19).
-    expect(mount.getSafeListFor<String>(ListKey.getConstant<String>('FOLLOWERS_LIST')), ['Empyreal Companion', '1']);
+    // FP-63 N5: FOLLOWERS is one Java FollowerLimit (before, two loose
+    // strings in FOLLOWERS_LIST).
+    final fl = mount.getSafeListFor<FollowerLimit>(ListKey.getConstant<FollowerLimit>('FOLLOWERS')).single;
+    expect(fl.getCompanionList().get().getKeyName(), 'Empyreal Companion');
+    expect(fl.getValue().toString(), '1');
     expect(mount.getSafeListFor<String>(ListKey.getConstant<String>('COMPANION_LIST')).single,
         startsWith('Empyreal Companion|Companion (Boar)'));
   }, timeout: const Timeout(Duration(minutes: 2)));
