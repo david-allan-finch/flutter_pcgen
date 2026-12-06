@@ -202,7 +202,7 @@ class FormulaEvaluator {
     final asDouble = double.tryParse(s.trim());
     if (asDouble != null) return asDouble;
     try {
-      final parser = _Parser(s.trim(), context);
+      final parser = _Parser(s.trim(), context, legacy: true);
       final v = parser.parseExpr();
       if (parser._pos >= s.trim().length) return v;
     } catch (_) {}
@@ -326,7 +326,12 @@ class _Parser {
   /// (FormulaEvaluator.tryEvaluate).
   bool _unknown = false;
 
-  _Parser(this._src, this._ctx);
+  /// FP-151 review F1: a part of a legacy formula (upper-cased by Java's
+  /// processBrokenParser): its names are found as [FormulaEvaluator._legacyTerm]
+  /// finds them, a variable in any case first.
+  final bool legacy;
+
+  _Parser(this._src, this._ctx, {this.legacy = false});
 
   // ---- Entry ---------------------------------------------------------------
 
@@ -723,6 +728,7 @@ class _Parser {
       }
     }
 
+    if (legacy) return FormulaEvaluator._legacyTerm(base.toUpperCase(), _ctx);
     return _ctx.resolve(base) ?? 0.0;
   }
 

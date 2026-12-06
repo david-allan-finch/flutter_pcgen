@@ -95,6 +95,11 @@ void n2() {
     // Review F1: names in the legacy parser as Java lookupVariable: a
     // variable in any case, then the internal and export terms.
     expect(FormulaEvaluator.evaluate('Foo_LVL+max(1),0', const FormulaContext(variables: {'Foo_LVL': 5})), 5);
+    expect(FormulaEvaluator.evaluate('(Foo_LVL)+max(1),0', const FormulaContext(variables: {'Foo_LVL': 5})), 5,
+        reason: 'in a bracket too (the part goes through the parser)');
+    expect(FormulaEvaluator.evaluate('(Foo_LVL*2)+(0,0)', const FormulaContext(variables: {'Foo_LVL': 5})), 10);
+    expect(FormulaEvaluator.evaluate('foo_lvl', const FormulaContext(variables: {'Foo_LVL': 5})), 0,
+        reason: 'not the legacy path: lookups elsewhere unchanged');
     expect(FormulaEvaluator.evaluate('STR+TL+(0,0)', const FormulaContext(statMods: {'STR': 2}, totalLevel: 3)), 5);
     expect(
         FormulaEvaluator.evaluate('SKILLX+(0,0)', FormulaContext(termFn: (t) => t == 'SKILLX' ? 4.0 : null)), 4,
