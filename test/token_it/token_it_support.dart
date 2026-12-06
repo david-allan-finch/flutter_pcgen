@@ -21,6 +21,7 @@ import 'dart:io';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
@@ -61,7 +62,7 @@ class ItKind {
       (ds) => ds.findClass('TestObj'));
   /// An equipment modifier (Java EquipmentModifier), found by key.
   static final eqMod = ItKind('FILE_EQUIP_MOD', 'TestObj\tKEY:TestObj', 'TestObj.MOD',
-      (ds) => ds.equipment.where((e) => e.runtimeType.toString() == 'EqModEquipment' && e.getKeyName() == 'TestObj').firstOrNull);
+      (ds) => ds.equipment.where((e) => e is EqModEquipment && e.getKeyName() == 'TestObj').firstOrNull);
   /// Java's BuildUtilities.getFeatCat(): an Ability in category FEAT.
   static final feat = ItKind('FILE_ABILITY', 'TestObj\tCATEGORY:FEAT', 'CATEGORY=FEAT|TestObj.MOD',
       (ds) => ds.findAbility('FEAT', 'TestObj'));
