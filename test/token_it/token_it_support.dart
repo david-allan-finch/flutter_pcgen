@@ -21,6 +21,7 @@ import 'dart:io';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
@@ -52,6 +53,16 @@ class ItKind {
       (ds) => ds.templates.where((t) => t.getKeyName() == 'TestObj').firstOrNull);
   static final skill = ItKind('FILE_SKILL', 'TestObj', 'TestObj.MOD', (ds) => ds.findSkill('TestObj'));
   static final pcClass = ItKind('FILE_CLASS', 'CLASS:TestObj', 'CLASS:TestObj.MOD', (ds) => ds.findClass('TestObj'));
+  static final subClass = ItKind('FILE_CLASS', 'CLASS:Parent\nSUBCLASS:TestObj', 'CLASS:Parent.MOD\nSUBCLASS:TestObj',
+      (ds) => ds.findClass('Parent')?.getSubClassKeyed('TestObj'));
+  /// A class level [n] (Java PCClassLevel): the class line, then a line
+  /// starting with the level; the mod is a level line under CLASS:x.MOD.
+  /// Finds the class: the readers pick the level's data.
+  static ItKind classLevel(int n) => ItKind('FILE_CLASS', 'CLASS:TestObj\n$n', 'CLASS:TestObj.MOD\n$n',
+      (ds) => ds.findClass('TestObj'));
+  /// An equipment modifier (Java EquipmentModifier), found by key.
+  static final eqMod = ItKind('FILE_EQUIP_MOD', 'TestObj\tKEY:TestObj', 'TestObj.MOD',
+      (ds) => ds.equipment.where((e) => e is EqModEquipment && e.getKeyName() == 'TestObj').firstOrNull);
   /// Java's BuildUtilities.getFeatCat(): an Ability in category FEAT.
   static final feat = ItKind('FILE_ABILITY', 'TestObj\tCATEGORY:FEAT', 'CATEGORY=FEAT|TestObj.MOD',
       (ds) => ds.findAbility('FEAT', 'TestObj'));
@@ -136,29 +147,32 @@ void stringFamily(ItKind kind, String token, String? Function(dynamic o) read,
 /// (doesOverwrite), .CLEAR removes it where allowed.
 void integerFamily(ItKind kind, String token, int? Function(dynamic o) read,
     {required bool zero, required bool negative, required bool positive, required bool overwrite,
-    required bool clear, Map<String, String> skips = const {}}) {
-  Future<void> check(List<String>? base, List<String>? mod, int? want) async {
-    expect(read(await loadIt(kind, token, base, mod)), want);
-  }
+    required bool clear, Map<String, String> skips = const {}, Map<String, int?> javaOverride = const {}}) {
+  void k(String name, List<String>? base, List<String>? mod, int? want) => itCase(name, skips, () async {
+        expect(read(await loadIt(kind, token, base, mod)), javaOverride.containsKey(name) ? javaOverride[name] : want);
+      });
 
   itCase('testArchitectire', skips, () async => expect(positive || negative, isTrue));
-  if (positive) itCase('testRoundRobinSimple', skips, () => check(['1'], ['2'], 2));
-  if (positive && overwrite) itCase('testRoundRobinSimpleOverwrite', skips, () => check(['1', '2'], null, 2));
-  if (negative && overwrite) itCase('testRoundRobinNegativeOverwrite', skips, () => check(['-1', '-2'], null, -2));
-  if (positive) itCase('testRoundRobinIdentical', skips, () => check(['1'], ['1'], 1));
-  if (zero && negative) itCase('testRoundRobinZero', skips, () => check(['-4', '1'], ['0'], 0));
-  if (negative) itCase('testRoundRobinNegative', skips, () => check(['-1'], ['-2'], -2));
-  itCase('testRoundRobinNoSet', skips,
-      () => positive ? check(null, ['2'], 2) : check(null, ['-3'], -3));
-  itCase('testRoundRobinNoReset', skips,
-      () => positive ? check(['3'], [], 3) : check(['-2'], [], -2));
+  if (positive) k('testRoundRobinSimple', ['1'], ['2'], 2);
+  if (positive && overwrite) k('testRoundRobinSimpleOverwrite', ['1', '2'], null, 2);
+  if (negative && overwrite) k('testRoundRobinNegativeOverwrite', ['-1', '-2'], null, -2);
+  // Java's doesOverwrite() false (MONSKILL, MONNONSKILLHD): two values on one line are both kept.
+  if (positive && !overwrite) k('testRoundRobinSimpleAppend', ['1', '2'], null, 2);
+  if (negative && !overwrite) k('testRoundRobinNegativeAppend', ['-1', '-2'], null, -2);
+  if (positive) k('testRoundRobinIdentical', ['1'], ['1'], 1);
+  if (zero) k('testRoundRobinZero', negative ? ['-4'] : ['1'], ['0'], 0);
+  if (negative) k('testRoundRobinNegative', ['-1'], ['-2'], -2);
+  positive ? k('testRoundRobinNoSet', null, ['2'], 2) : k('testRoundRobinNoSet', null, ['-3'], -3);
+  positive ? k('testRoundRobinNoReset', ['3'], [], 3) : k('testRoundRobinNoReset', ['-2'], [], -2);
   if (clear) {
-    itCase('testRoundRobinSimpleClear', skips,
-        () => positive ? check(['.CLEAR'], ['3'], 3) : check(['.CLEAR'], ['-2'], -2));
-    itCase('testRoundRobinClearSet', skips,
-        () => positive ? check(['.CLEAR', '3'], null, 3) : check(['.CLEAR', '-2'], null, -2));
-    itCase('testRoundRobinClearNoSet', skips, () => check(null, ['.CLEAR'], null));
-    itCase('testRoundRobinClearNoReset', skips, () => check(['.CLEAR'], [], null));
+    positive
+        ? k('testRoundRobinSimpleClear', ['.CLEAR'], ['3'], 3)
+        : k('testRoundRobinSimpleClear', ['.CLEAR'], ['-2'], -2);
+    positive
+        ? k('testRoundRobinClearSet', ['.CLEAR', '3'], null, 3)
+        : k('testRoundRobinClearSet', ['.CLEAR', '-2'], null, -2);
+    k('testRoundRobinClearNoSet', null, ['.CLEAR'], null);
+    k('testRoundRobinClearNoReset', ['.CLEAR'], [], null);
   }
 }
 
@@ -226,14 +240,22 @@ void typeSafeListFamily(ItKind kind, String token, List<String> Function(dynamic
 void listFamily(ItKind kind, String token, List<String> Function(dynamic o) read,
     {String prefix = '', String allString = 'ALL', required bool typeLegal, required bool allLegal,
     required bool clearLegal, required bool clearDotLegal, required bool prereqLegal,
-    bool merge = true, Map<String, String> skips = const {}}) {
-  final p = prefix;
+    bool merge = true, String join = '|', String clear = '.CLEAR', bool overwrite = false,
+    Map<String, String> skips = const {}}) {
+  final p = prefix, j = join;
   Future<void> check(List<String>? base, List<String>? mod, List<String> want) async {
     expect(read(await loadIt(kind, token, base, mod)), want);
   }
 
+  // [overwrite]: Java puts one object per token (the last token wins), so
+  // the result is the last token's text.
+  List<String> lastOf(List<String>? base, List<String>? mod) {
+    final last = (mod != null && mod.isNotEmpty) ? mod.last : base?.last;
+    return last == null || last == '$p$clear' ? [] : [last];
+  }
+
   void c(String name, List<String>? base, List<String>? mod, List<String> want) =>
-      itCase(name, skips, () => check(base, mod, want));
+      itCase(name, skips, () => check(base, mod, overwrite ? lastOf(base, mod) : want));
   // An entry as the port should hold it: [item] with the prefix when the
   // token keeps its text whole.
   String e(String item) => '$p$item';
@@ -256,20 +278,20 @@ void listFamily(ItKind kind, String token, List<String> Function(dynamic o) read
         [e('TYPE=TestAltType.TestThirdType.TestType'), e('TestWP2')]);
   }
   if (allLegal) c('testRoundRobinStartAll', ['$p$allString'], ['${p}TestWP2'], [e(allString), e('TestWP2')]);
-  if (clearLegal) c('testRoundRobinDotClear', ['${p}TestWP2'], ['$p.CLEAR'], []);
+  if (clearLegal) c('testRoundRobinDotClear', ['${p}TestWP2'], ['$p$clear'], []);
   if (clearDotLegal) {
-    c('testRoundRobinDotClearDot', ['${p}TestWP1|TestWP2'], ['$p.CLEAR.TestWP1'], [e('TestWP2')]);
+    c('testRoundRobinDotClearDot', ['${p}TestWP1${j}TestWP2'], ['$p.CLEAR.TestWP1'], [e('TestWP2')]);
     if (typeLegal) {
-      c('testRoundRobinDotClearDotType', ['${p}TestWP1|TYPE=TestType'], ['$p.CLEAR.TYPE=TestType'], [e('TestWP1')]);
+      c('testRoundRobinDotClearDotType', ['${p}TestWP1${j}TYPE=TestType'], ['$p.CLEAR.TYPE=TestType'], [e('TestWP1')]);
     }
     if (allLegal) c('testRoundRobinDotClearDotAll', ['$p$allString'], ['$p.CLEAR.$allString'], []);
-    c('testRoundRobinDotClearDotComplete', ['${p}TestWP1|TestWP2'], ['$p.CLEAR.TestWP1|.CLEAR.TestWP2'], []);
+    c('testRoundRobinDotClearDotComplete', ['${p}TestWP1${j}TestWP2'], ['$p.CLEAR.TestWP1$j.CLEAR.TestWP2'], []);
   }
   c('testRoundRobinNoOriginal', null, ['${p}TestWP2'], [e('TestWP2')]);
   c('testRoundRobinNoMod', ['${p}TestWP2'], [], [e('TestWP2')]);
   if (clearLegal) {
-    c('testRoundRobinNoOriginalClear', null, ['$p.CLEAR'], []);
-    c('testRoundRobinNoModClear', ['$p.CLEAR'], [], []);
+    c('testRoundRobinNoOriginalClear', null, ['$p$clear'], []);
+    c('testRoundRobinNoModClear', ['$p$clear'], [], []);
   }
 }
 
@@ -281,5 +303,67 @@ void ownCases(ItKind kind, String token, Object? Function(dynamic o) read,
     {Map<String, String> skips = const {}}) {
   for (final (name, base, mod, want) in cases) {
     itCase(name, skips, () async => expect(read(await loadIt(kind, token, base, mod)), want));
+  }
+}
+
+/// AbstractBigDecimalIntegrationTestCase. Java's BigDecimal tokens (COST,
+/// WT) put the value: the last wins. [read] gives the port's number.
+void bigDecimalFamily(ItKind kind, String token, double? Function(dynamic o) read,
+    {required bool zero, required bool negative, required bool positive, Map<String, String> skips = const {}}) {
+  void k(String name, List<String>? base, List<String>? mod, double want) => itCase(name, skips, () async {
+        expect(read(await loadIt(kind, token, base, mod)), want);
+      });
+
+  itCase('testArchitectire', skips, () async => expect(positive || negative, isTrue));
+  if (positive) k('testRoundRobinSimple', ['1.11'], ['2.4'], 2.4);
+  if (positive) k('testRoundRobinSimpleOverwrite', ['1.11', '2.4'], null, 2.4);
+  if (negative) k('testRoundRobinNegativeOverwrite', ['-1.11', '-2.4'], null, -2.4);
+  if (positive) k('testRoundRobinIdentical', ['2.4'], ['2.4'], 2.4);
+  if (zero) k('testRoundRobinZero', negative ? ['-4.5'] : ['1.2'], ['0'], 0);
+  if (negative) k('testRoundRobinNegative', ['-1'], ['-2'], -2);
+  positive ? k('testRoundRobinNoSet', null, ['2.718'], 2.718) : k('testRoundRobinNoSet', null, ['-3.09'], -3.09);
+  positive ? k('testRoundRobinNoReset', ['3.7'], [], 3.7) : k('testRoundRobinNoReset', ['-2.3'], [], -2.3);
+}
+
+/// AbstractItemIntegrationTestCase (5 cases). Java's item tokens (BASEITEM)
+/// put one reference: the last wins.
+void itemFamily(ItKind kind, String token, String? Function(dynamic o) read, {Map<String, String> skips = const {}}) {
+  void k(String name, List<String>? base, List<String>? mod, String want) => itCase(name, skips, () async {
+        expect(read(await loadIt(kind, token, base, mod)), want);
+      });
+
+  k('testRoundRobinAdd', ['TestWP1'], ['TestWP2'], 'TestWP2');
+  k('testRoundRobinOverwrite', ['TestWP1', 'TestWP2'], null, 'TestWP2');
+  k('testRoundRobinAddSame', ['TestWP1'], ['TestWP1'], 'TestWP1');
+  k('testRoundRobinNoOriginal', null, ['TestWP2'], 'TestWP2');
+  k('testRoundRobinNoMod', ['TestWP2'], [], 'TestWP2');
+}
+
+/// AbstractTextPropertyIntegrationTestCase (up to 11 cases). Java's text
+/// property tokens (SPROP) add one property (text|vars|PREs) per token;
+/// .CLEAR removes them all. [read] gives the port's entries as token texts.
+void textPropertyFamily(ItKind kind, String token, List<String> Function(dynamic o) read,
+    {required bool clearLegal, Map<String, String> skips = const {}}) {
+  const ni = 'Nieder\u00f6sterreich';
+  const r = 'Rheinhessen|VarOne|VarTwo';
+  const rp = 'Rheinhessen|VarOne|VarTwo|PRECLASS:1,Fighter=1|PRELEVEL:MIN=5';
+  void k(String name, List<String>? base, List<String>? mod, List<String> want) => itCase(name, skips, () async {
+        expect(read(await loadIt(kind, token, base, mod)), want);
+      });
+
+  k('testRoundRobinSimple', ['Languedoc-Roussillon'], [ni], ['Languedoc-Roussillon', ni]);
+  k('testRoundRobinIdentical', [ni], [ni], [ni, ni]);
+  k('testRoundRobinAdd', [r], [rp], [r, rp]);
+  k('testRoundRobinRemove', [rp], ['Rheinhessen'], [rp, 'Rheinhessen']);
+  k('testRoundRobinTrickRemove', ['Rheinhessen(% of % or %)|VarOne|VarTwo|VarThree'], ['Rheinhessen'],
+      ['Rheinhessen(% of % or %)|VarOne|VarTwo|VarThree', 'Rheinhessen']);
+  k('testRoundRobinNoSet', null, ['Rheinhessen (% of %)|VarOne|VarTwo|PRELEVEL:MIN=5'],
+      ['Rheinhessen (% of %)|VarOne|VarTwo|PRELEVEL:MIN=5']);
+  k('testRoundRobinNoReset', ['Rheinhessen|VarOne|VarTwo|!PRELEVEL:MIN=5'], [], ['Rheinhessen|VarOne|VarTwo|!PRELEVEL:MIN=5']);
+  if (clearLegal) {
+    k('testRoundRobinDotClear', ['Rheinhessen'], ['.CLEAR'], []);
+    k('testRoundRobinDotClearSet', ['.CLEAR', 'Rheinhessen'], null, ['Rheinhessen']);
+    k('testRoundRobinNoOriginalClear', null, ['.CLEAR'], []);
+    k('testRoundRobinNoModClear', ['.CLEAR'], [], []);
   }
 }
