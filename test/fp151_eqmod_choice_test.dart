@@ -1,5 +1,5 @@
 // FP-151 G2: an item's EQMOD is read as Java's EqmodToken: '.' between
-// modifiers, '|' before a modifier's choices. Fantasy Craft's armour has
+// modifiers, '|' before a modifier's choices (since FP-147, EQMOD_INFO). Fantasy Craft's armour has
 // EQMOD:DP|-1 (fc_free_demo_equip_armor.lst); the DP modifier
 // (fc_free_demo_equipmods_base.lst) puts the choice in ArmorDPValue
 // (BONUS:VAR|ArmorDPValue|%CHOICE), and that lowers AC and Reflex. Before,
@@ -17,7 +17,6 @@ import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
-import 'package:flutter_pcgen/src/persistence/lst/generic_loader.dart';
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -77,19 +76,16 @@ void main() {
         ],
       })..restoreFromDataset(ds);
 
-  List<String> mods(String item) => [
+  List<String> mods(String item, [String list = 'EQMOD_INFO']) => [
         for (final m in ds.equipment.firstWhere((e) => e.getKeyName() == item)
-            .getSafeListFor(ListKey.getConstant<String>('EQMOD_KEYS')))
+            .getSafeListFor(ListKey.getConstant<String>(list)))
           m.toString()
       ];
 
   test("the loader splits at the dot, keeping each modifier's choices (Java EqmodToken)", () {
     expect(mods('Partial Leather Armor'), ['DP|-1', 'RES_FIRE|3']);
     expect(mods('Fine Shield'), ['MWORK', 'PLUS1']);
-    expect(eqModKeyOf('DP|-1'), 'DP');
-    expect(eqModArgsOf('DP|-1'), '-1');
-    expect(eqModArgsOf('BNS|CHA=+2'), 'CHA=+2');
-    expect(eqModArgsOf('MWORK'), '');
+    expect(mods('Partial Leather Armor', 'EQMOD_KEYS'), ['DP', 'RES_FIRE'], reason: 'FP-147: the keys alone');
   });
 
   test("EQMOD:DP|-1: the choice goes to ArmorDPValue, and AC and Reflex lose 1", () {

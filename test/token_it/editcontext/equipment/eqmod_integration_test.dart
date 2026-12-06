@@ -5,6 +5,7 @@
 // runtime result of the same base and .MOD lines. See token_it_support.dart.
 // ignore_for_file: unused_import, unused_element
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/map_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 
@@ -14,13 +15,12 @@ List<String> _list(dynamic o, String key) =>
     [for (final s in (o as dynamic).getSafeListFor(ListKey.getConstant<String>(key)) as List) '$s'];
 T? _obj<T>(dynamic o, String key) => (o as dynamic).getSafeObject(CDOMObjectKey.getConstant<T>(key)) as T?;
 String? _str(dynamic o, StringKey k) => (o as dynamic).getString(k) as String?;
-List<String> _read(dynamic o) => _list(o, 'EQMOD_KEYS');
+List<String> _read(dynamic o) => _list(o, 'EQMOD_INFO');
 
 void main() {
   tearDownIt();
   // Java: head 1's ListKey.EQMOD_INFO: each token adds its modifiers ('.' between
   // modifiers, '|' before a modifier's arguments). An entry here is 'key|arguments'.
-  // FP-151 G2: split at the dot, as Java; no skips left.
   const skips = <String, String>{};
   listFamily(ItKind.equipment, 'EQMOD', _read, typeLegal: false, allLegal: false, clearLegal: false,
       clearDotLegal: false, prereqLegal: false, join: '.', skips: skips);

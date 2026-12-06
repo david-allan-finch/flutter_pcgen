@@ -4,6 +4,7 @@
 // half of each case is N/A here (the port does not write LST); each case
 // checks the runtime result of the same lines. See token_it_support.dart.
 // ignore_for_file: unused_import, unused_element
+import 'package:flutter_pcgen/src/core/qualified_domain.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
@@ -29,8 +30,9 @@ void main() {
   // Java: each domain (with its PREs) added to the level's domain choice list.
   const skips = <String, String>{};
   List<String> read(dynamic o) => [
-        for (final t in _list(o, 'DOMAIN_GRANTS_CONDITIONAL'))
-          if (t.startsWith('1:')) ..._split(t.substring(2)),
+        // FP-146: the level-1 entries.
+        for (final d in (o as dynamic).getSafeListFor(allowedDomainsKey) as List)
+          if ((d as QualifiedDomain).level == 1) d.text,
       ];
   listFamily(ItKind.classLevel(1), 'ADDDOMAINS', read,
       typeLegal: false, allLegal: false, clearLegal: false, clearDotLegal: false, prereqLegal: false, skips: skips);
