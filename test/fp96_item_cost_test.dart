@@ -77,6 +77,7 @@ Backpack\tTYPE:Goods.Container\tCOST:2\tWT:2\tSIZE:M
 Longbow (Composite)\tOUTPUTNAME:[NAME] Longbow STR\tPROFICIENCY:WEAPON|Longbow\tTYPE:Weapon.Martial.Ranged.Standard.Piercing.Container.Projectile.Bow.Longbow.Composite\tCOST:100\tWT:3\tCRITMULT:x3\tCRITRANGE:1\tDAMAGE:1d8\tEQMOD:WOOD\tWIELD:TwoHandsOnly\tMODS:REQUIRED\tRANGE:110\tBONUS:WEAPON|DAMAGE|min(STR,0)
 Shortbow (Composite)\tOUTPUTNAME:[NAME] Shortbow STR\tPROFICIENCY:WEAPON|Shortbow\tTYPE:Weapon.Martial.Ranged.Standard.Piercing.Container.Projectile.Bow.Shortbow.Composite\tCOST:75\tWT:2\tCRITMULT:x3\tCRITRANGE:1\tDAMAGE:1d6\tEQMOD:WOOD\tWIELD:TwoHandsOnly\tMODS:REQUIRED\tRANGE:70\tBONUS:WEAPON|DAMAGE|min(STR,0)
 Hat\tTYPE:Clothing.Headgear\tCOST:0\tWT:0\tMODS:REQUIRED
+Great Composite Bow\tTYPE:Weapon.Ranged.Bow.Longbow.Composite\tCOST:400\tWT:3\tEQMOD:WOOD\tWIELD:TwoHandsOnly
 Odd Sword\tTYPE:Weapon.Melee\tCOST:10\tEQMOD:NONE.STEEL._WEIGHTADD|2,5._DAMAGE|2d6\tQUALITY:Aura|Faint|Strong\tQUALITY:|Empty\tQUALITY:Bulk|
 ''',
   // rsrd__size.lst's item lines.
@@ -254,8 +255,10 @@ void main() {
       // Other MODS:REQUIRED items stay refused until FP-159.
       expect(c.strengthRatingChoices(item('Hat')), isEmpty);
       expect(c.strengthRatingChoices(item('Longsword')), isEmpty);
+      expect(c.strengthRatingChoices(item('Great Composite Bow')), isEmpty, reason: 'no MODS:REQUIRED: bought as it is');
       expect(c.buyWithStrengthRating(item('Hat'), '+1', 1), CharacterFacadeImpl.mustCustomizeMessage);
       expect(c.buyWithStrengthRating(longbow, '+101', 1), isNotNull);
+      expect(c.buyWithStrengthRating(longbow, '-6', 1), isNotNull, reason: 'below MIN=-5 (it would cost 100)');
       expect(c.toJson()['gear'], isEmpty);
 
       expect(c.buyWithStrengthRating(longbow, '+4', 1), isNull);
@@ -264,6 +267,7 @@ void main() {
       expect(g['name'], 'Longbow (Composite/+4)');
       expect(g['cost'], 500);
       expect(g['eqmods'], ['WOOD', 'BOWSTR']);
+      expect([g['baseItem'], g['dsKey']], ['Longbow (Composite)', 'Longbow (Composite)']);
       expect(g['eqmodArgs'], {'BOWSTR': '+4'});
       expect(g['customization'], r'BASEITEM:Longbow (Composite)|DATA:NAME=Longbow (Composite/+4)$EQMOD=WOOD.BOWSTR&pipe;+4');
 
