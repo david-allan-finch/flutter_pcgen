@@ -9,6 +9,7 @@
 // Tiny data in a temp folder and game modes made here; nothing is saved.
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
@@ -17,6 +18,8 @@ import 'package:flutter_pcgen/src/core/pc_stat.dart';
 import 'package:flutter_pcgen/src/core/rolling_methods.dart';
 import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
+import 'package:flutter_pcgen/src/gui2/app_state.dart';
+import 'package:flutter_pcgen/src/gui2/tabs/summary_info_tab.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
@@ -178,5 +181,39 @@ void main() {
       expect(RollingMethods.roll('roll(3,2,reroll(1))'), 6, reason: 'reroll(1): each d2 is 2');
     }
     expect(RollingMethods.roll('roll(5,1,top(3))'), 3);
+  });
+
+  testWidgets("the Summary tab shows the game mode's method, Java's totals line, and the facade's refusal", (tester) async {
+    final c = load();
+    c.chooseStatMethod(GameMode.statMethodPurchase, name: 'Standard');
+    c.rollStats();
+    tester.view.physicalSize = const Size(1600, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    loadedDataSet.value = ds;
+    currentCharacter.value = c;
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: SummaryInfoTabWidget())));
+    await tester.pump();
+    expect(find.text('Purchase: Standard (25)'), findsWidgets);
+    expect(find.text("'Standard' Points Spent:  0 of 25"), findsOneWidget);
+    final roll = tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Roll'));
+    expect(roll.onPressed, isNull, reason: 'purchase mode: no Roll, as Java');
+
+    Finder strField() => find.descendant(
+        of: find.byWidgetPredicate((w) => w.key is ValueKey && '${(w.key as ValueKey).value}'.contains('_STR_')),
+        matching: find.byType(TextField));
+    await tester.enterText(strField(), '19');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(find.text('Cannot raise stat above 18 in Purchase Mode'), findsOneWidget);
+    expect(score(c, 'STR'), 8);
+
+    await tester.enterText(strField(), '14');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(score(c, 'STR'), 14);
+    expect(find.text("'Standard' Points Spent:  6 of 25"), findsOneWidget);
+    currentCharacter.value = null;
+    loadedDataSet.value = null;
   });
 }

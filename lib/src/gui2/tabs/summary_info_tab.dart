@@ -1,12 +1,12 @@
 // Copyright 2010 (C) Connor Petty <cpmeister@users.sourceforge.net>
 // LGPL 2.1 — Translation of pcgen.gui2.tabs.SummaryInfoTab
 
-import 'dart:math' show Random;
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/game_mode.dart' show GameMode;
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/core/language.dart';
 import 'package:flutter_pcgen/src/core/pc_stat.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
@@ -15,21 +15,6 @@ import 'package:flutter_pcgen/src/gui2/tabs/tab_title.dart';
 import 'package:flutter_pcgen/src/gui2/tabs/todo_handler.dart';
 
 const _kDefaultStatKeys = ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'];
-
-// ---- Stat allocation modes --------------------------------------------------
-enum _StatMode { manual, standardArray, pointBuy, roll }
-
-// 3.5e point-buy cost table: index = score - 8
-const _kPointBuyCost = [0, 1, 2, 3, 4, 5, 6, 8, 10, 13, 16];
-
-int _pointBuyCostFor(int score) {
-  final idx = score - 8;
-  if (idx < 0) return 0;
-  if (idx >= _kPointBuyCost.length) return _kPointBuyCost.last;
-  return _kPointBuyCost[idx];
-}
-
-const _kStandardArray = [15, 14, 13, 12, 10, 8];
 
 class SummaryInfoTabWidget extends StatefulWidget implements TodoHandler {
   const SummaryInfoTabWidget({super.key});
@@ -63,74 +48,9 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
   late TextEditingController _hairColorController;
   late TextEditingController _skinColorController;
 
-  // ---- Stat allocation state ------------------------------------------------
-  _StatMode _statMode = _StatMode.manual;
-  int _pointBuyPool = 25;
-
-  // Standard Array / Roll: unassigned pool values and current assignments.
-  // _poolValues: remaining unassigned values; _assignments: statKey→assigned value (null = unassigned)
-  List<int> _poolValues = [];
-  final Map<String, int?> _assignments = {};
-
-  // Roll mode generated scores (before assignment)
-  List<int> _rolledScores = [];
-
-  void _initAssignmentMode(List<String> statKeys, _StatMode mode) {
-    _assignments.clear();
-    for (final k in statKeys) {
-      _assignments[k] = null;
-    }
-    if (mode == _StatMode.standardArray) {
-      _poolValues = List.of(_kStandardArray);
-    } else if (mode == _StatMode.roll) {
-      _rolledScores = _rollStats(statKeys.length);
-      _poolValues = List.of(_rolledScores);
-    }
-  }
-
-  List<int> _rollStats(int count) {
-    final rng = Random();
-    return List.generate(count, (_) {
-      final rolls = List.generate(4, (_) => rng.nextInt(6) + 1)..sort();
-      return rolls.skip(1).fold(0, (a, b) => a + b); // drop lowest
-    });
-  }
-
-  void _assignValue(dynamic character, List<PCStat> statObjects,
-      List<String> statKeys, String statKey, int value) {
-    // If stat already had a value, return it to pool
-    final old = _assignments[statKey];
-    if (old != null) _poolValues.add(old);
-    _poolValues.remove(value);
-    _assignments[statKey] = value;
-
-    // Write to character
-    final idx = statKeys.indexOf(statKey);
-    if (idx >= 0 && idx < statObjects.length) {
-      try {
-        (character as dynamic).setScoreBase(statObjects[idx], value);
-        currentCharacter.notifyListeners();
-      } catch (_) {}
-    }
-    setState(() {});
-  }
-
-  void _clearAssignment(dynamic character, List<PCStat> statObjects,
-      List<String> statKeys, String statKey) {
-    final old = _assignments[statKey];
-    if (old == null) return;
-    _poolValues.add(old);
-    _poolValues.sort((a, b) => b.compareTo(a));
-    _assignments[statKey] = null;
-    final idx = statKeys.indexOf(statKey);
-    if (idx >= 0 && idx < statObjects.length) {
-      try {
-        (character as dynamic).setScoreBase(statObjects[idx], 10);
-        currentCharacter.notifyListeners();
-      } catch (_) {}
-    }
-    setState(() {});
-  }
+  /// FP-153: bumped when the facade refuses a score, so the boxes are
+  /// filled again from the character.
+  int _statFieldGen = 0;
 
   @override
   void initState() {
@@ -171,10 +91,6 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
     _shownCharacter = character;
     _nameEditPending = false;
     _hpEditPending = false;
-    _statMode = _StatMode.manual;
-    _poolValues = [];
-    _assignments.clear();
-    _rolledScores = [];
   }
 
   @override
@@ -722,6 +638,10 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
   // ---- Stats section --------------------------------------------------------
 
   Widget _buildStatsSection(dynamic character, List<String> statKeys, List<PCStat> statObjects) {
+    // FP-153 point 2: as Java's Summary tab: one table whatever the method;
+    // the method, the Roll / Set action, the checks on a new score and the
+    // totals line all come from the facade (the game mode's methods).
+    final c = character is CharacterFacadeImpl ? character : null;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -730,55 +650,93 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
           children: [
             Text('Ability Scores', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
-            // Mode selector
-            _buildModeSelector(character, statKeys, statObjects),
+            if (c != null) _buildStatMethod(c),
             const SizedBox(height: 8),
-            // Mode-specific controls
-            if (_statMode == _StatMode.pointBuy)
-              _buildPointBuyControls(character, statKeys, statObjects)
-            else if (_statMode == _StatMode.standardArray || _statMode == _StatMode.roll)
-              _buildPoolControls(character, statKeys, statObjects)
-            else
-              _buildManualTable(character, statKeys, statObjects),
+            _buildManualTable(character, statKeys, statObjects),
+            if (c != null) _buildStatTotals(c),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildModeSelector(dynamic character, List<String> statKeys, List<PCStat> statObjects) {
-    final modes = [
-      (_StatMode.manual,        'Manual'),
-      (_StatMode.standardArray, 'Standard Array'),
-      (_StatMode.pointBuy,      'Point Buy'),
-      (_StatMode.roll,          'Dice Roll'),
+  /// The game mode's ways to make the scores (Java Preferences > Character >
+  /// Stats): user-entered, all the same, each roll method, each purchase
+  /// method; and Java's Roll / Set button (getStatGenerationAction).
+  Widget _buildStatMethod(CharacterFacadeImpl c) {
+    final items = <(String, String)>[
+      ('user', 'Entered by the user'),
+      ('same', 'All the same'),
+      for (final r in c.rollMethodNames()) ('roll:$r', 'Rolled: $r'),
+      for (final m in c.purchaseMethods()) ('buy:${m.name}', 'Purchase: ${m.name} (${m.points})'),
     ];
+    final current = switch (c.statMethod()) {
+      GameMode.statMethodAllTheSame => 'same',
+      GameMode.statMethodRolled => 'roll:${c.currentRollMethodName()}',
+      GameMode.statMethodPurchase => 'buy:${c.currentPurchaseMethodName()}',
+      _ => 'user',
+    };
+    final action = c.statGenerationAction();
     return Wrap(
-      spacing: 6, runSpacing: 4,
-      children: modes.map((m) {
-        final (mode, label) = m;
-        final selected = _statMode == mode;
-        return ChoiceChip(
-          label: Text(label, style: const TextStyle(fontSize: 12)),
-          selected: selected,
-          onSelected: (_) {
-            setState(() {
-              _statMode = mode;
-              if (mode == _StatMode.standardArray || mode == _StatMode.roll) {
-                _initAssignmentMode(statKeys, mode);
-              } else if (mode == _StatMode.pointBuy) {
-                // Set all stats to 10 as starting point for point buy
-                for (int i = 0; i < statKeys.length && i < statObjects.length; i++) {
-                  try {
-                    (character as dynamic).setScoreBase(statObjects[i], 10);
-                  } catch (_) {}
-                }
-                currentCharacter.notifyListeners();
-              }
-            });
+      spacing: 8,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        DropdownButton<String>(
+          value: items.any((i) => i.$1 == current) ? current : 'user',
+          isDense: true,
+          items: [for (final i in items) DropdownMenuItem(value: i.$1, child: Text(i.$2, style: const TextStyle(fontSize: 12)))],
+          onChanged: (v) {
+            if (v == null) return;
+            if (v == 'user') {
+              c.chooseStatMethod(GameMode.statMethodUser);
+            } else if (v == 'same') {
+              c.chooseStatMethod(GameMode.statMethodAllTheSame);
+            } else if (v.startsWith('roll:')) {
+              c.chooseStatMethod(GameMode.statMethodRolled, name: v.substring(5));
+            } else if (v.startsWith('buy:')) {
+              c.chooseStatMethod(GameMode.statMethodPurchase, name: v.substring(4));
+              // A new character starts at the table's base scores, as Java's
+              // rollStats when a character is made in purchase mode.
+              if (c.getTotalCharacterLevel() == 0) c.rollStats();
+            }
+            currentCharacter.notifyListeners();
+            setState(() {});
           },
-        );
-      }).toList(),
+        ),
+        if (c.statMethod() == GameMode.statMethodAllTheSame)
+          DropdownButton<int>(
+            value: c.allStatsValue(),
+            isDense: true,
+            items: [for (var v = 3; v <= 18; v++) DropdownMenuItem(value: v, child: Text('$v', style: const TextStyle(fontSize: 12)))],
+            onChanged: (v) {
+              if (v == null) return;
+              c.chooseStatMethod(GameMode.statMethodAllTheSame, value: v);
+              setState(() {});
+            },
+          ),
+        FilledButton.tonal(
+          onPressed: action == 'DISABLED'
+              ? null
+              : () {
+                  c.rollStats();
+                  currentCharacter.notifyListeners();
+                  setState(() => _statFieldGen++);
+                },
+          child: Text(action == 'SET' ? 'Set' : 'Roll', style: const TextStyle(fontSize: 12)),
+        ),
+      ],
+    );
+  }
+
+  /// Java updateScorePurchasePool's line: points spent of the pool in
+  /// purchase mode (red when over), else the base total and the modifiers.
+  Widget _buildStatTotals(CharacterFacadeImpl c) {
+    final t = c.statTotals();
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Text('${t.label}${t.text}${t.modLabel}${t.modText}',
+          style: TextStyle(fontSize: 12, color: t.over ? Colors.red : null)),
     );
   }
 
@@ -867,15 +825,25 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
           child: _StatScoreField(
             // FP-44: one field per character, so text typed (not yet
             // committed) for one character never shows for another.
-            key: ValueKey('stat_${identityHashCode(character)}_$statKey'),
+            key: ValueKey('stat_${identityHashCode(character)}_${statKey}_$_statFieldGen'),
             initialValue: base,
             onChanged: (newBase) {
-              if (statObj != null) {
+              if (statObj == null) return;
+              if (character is CharacterFacadeImpl) {
+                // FP-153: Java's validateNewStatBaseScore, with its message.
+                final refused = character.trySetScoreBase(statObj, newBase);
+                if (refused != null) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(refused)));
+                  setState(() => _statFieldGen++);
+                  return;
+                }
+              } else {
                 try {
                   (character as dynamic).setScoreBase(statObj, newBase);
-                  currentCharacter.notifyListeners();
                 } catch (_) {}
               }
+              currentCharacter.notifyListeners();
+              setState(() {});
             },
           ),
         ),
@@ -926,271 +894,6 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
       ],
     );
   }
-
-  // ---- Point Buy controls --------------------------------------------------
-
-  Widget _buildPointBuyControls(dynamic character, List<String> statKeys, List<PCStat> statObjects) {
-    // Current scores
-    final scores = <String, int>{};
-    for (int i = 0; i < statKeys.length && i < statObjects.length; i++) {
-      int base = 10;
-      try { base = (character as dynamic).getScoreBase(statObjects[i]) as int? ?? 10; } catch (_) {}
-      scores[statKeys[i]] = base.clamp(8, 18);
-    }
-
-    // Total points spent
-    int spent = 0;
-    for (final s in scores.values) spent += _pointBuyCostFor(s);
-    final remaining = _pointBuyPool - spent;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // Pool selector + remaining display
-        Row(children: [
-          const Text('Pool:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-          const SizedBox(width: 8),
-          ...[15, 20, 25, 28, 32].map((pool) => Padding(
-            padding: const EdgeInsets.only(right: 4),
-            child: ChoiceChip(
-              label: Text('$pool', style: const TextStyle(fontSize: 11)),
-              selected: _pointBuyPool == pool,
-              onSelected: (_) => setState(() => _pointBuyPool = pool),
-            ),
-          )),
-          const SizedBox(width: 12),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: remaining < 0 ? Colors.red.shade50 : Colors.green.shade50,
-              border: Border.all(
-                  color: remaining < 0 ? Colors.red : Colors.green),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Text('$remaining pts remaining',
-                style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12,
-                    color: remaining < 0 ? Colors.red.shade700 : Colors.green.shade700)),
-          ),
-        ]),
-        const SizedBox(height: 8),
-        // Stat rows with +/- buttons
-        for (int i = 0; i < statKeys.length && i < statObjects.length; i++) ...[
-          _buildPointBuyRow(character, statKeys[i], statObjects[i],
-              scores[statKeys[i]]!, remaining),
-          if (i < statKeys.length - 1) const Divider(height: 4),
-        ],
-      ],
-    );
-  }
-
-  Widget _buildPointBuyRow(dynamic character, String statKey, PCStat statObj,
-      int score, int remaining) {
-    int racial = 0;
-    try { racial     = (character as dynamic).getRacialBonus(statObj)    as int? ?? 0; } catch (_) {}
-
-    final cost      = _pointBuyCostFor(score);
-    final costUp    = score < 18 ? _pointBuyCostFor(score + 1) - cost : 999;
-    final canInc    = score < 18 && costUp <= remaining;
-    final canDec    = score > 8;
-    final effective = score + racial;
-    final mod       = ((effective - 10) / 2).floor();
-
-    void setScore(int newScore) {
-      try {
-        (character as dynamic).setScoreBase(statObj, newScore);
-        currentCharacter.notifyListeners();
-        setState(() {});
-      } catch (_) {}
-    }
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(children: [
-        SizedBox(width: 40, child: Text(statKey,
-            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-        IconButton(
-          icon: const Icon(Icons.remove_circle_outline, size: 18),
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-          onPressed: canDec ? () => setScore(score - 1) : null,
-        ),
-        SizedBox(
-          width: 36,
-          child: Text('$score',
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-        ),
-        IconButton(
-          icon: const Icon(Icons.add_circle_outline, size: 18),
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-          onPressed: canInc ? () => setScore(score + 1) : null,
-        ),
-        const SizedBox(width: 4),
-        SizedBox(
-          width: 38,
-          child: Text('(${cost}pt)',
-              style: TextStyle(fontSize: 10, color: Colors.grey.shade600)),
-        ),
-        if (racial != 0) ...[
-          const SizedBox(width: 4),
-          Text('→ $effective',
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-        ],
-        const SizedBox(width: 8),
-        Text(mod >= 0 ? '+$mod' : '$mod',
-            style: TextStyle(
-                fontSize: 12, fontWeight: FontWeight.bold,
-                color: mod >= 0 ? Colors.green.shade700 : Colors.red.shade700)),
-      ]),
-    );
-  }
-
-  // ---- Standard Array / Roll controls --------------------------------------
-
-  Widget _buildPoolControls(dynamic character, List<String> statKeys, List<PCStat> statObjects) {
-    final sortedPool = List.of(_poolValues)..sort((a, b) => b.compareTo(a));
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // Pool chips + roll/reset button
-        Row(children: [
-          const Text('Available: ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-          Expanded(
-            child: Wrap(
-              spacing: 4, runSpacing: 4,
-              children: sortedPool.map((v) => Chip(
-                label: Text('$v', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-              )).toList(),
-            ),
-          ),
-          if (_statMode == _StatMode.roll) ...[
-            const SizedBox(width: 8),
-            ElevatedButton.icon(
-              icon: const Icon(Icons.casino, size: 14),
-              label: const Text('Reroll', style: TextStyle(fontSize: 12)),
-              onPressed: () {
-                setState(() {
-                  _initAssignmentMode(statKeys, _StatMode.roll);
-                  // Clear current assignments from character
-                  for (int i = 0; i < statKeys.length && i < statObjects.length; i++) {
-                    try { (character as dynamic).setScoreBase(statObjects[i], 10); } catch (_) {}
-                  }
-                  currentCharacter.notifyListeners();
-                });
-              },
-            ),
-          ],
-          const SizedBox(width: 4),
-          TextButton(
-            onPressed: () {
-              setState(() {
-                _assignments.clear();
-                if (_statMode == _StatMode.standardArray) {
-                  _poolValues = List.of(_kStandardArray);
-                } else {
-                  _poolValues = List.of(_rolledScores);
-                }
-                for (final k in statKeys) _assignments[k] = null;
-                for (int i = 0; i < statKeys.length && i < statObjects.length; i++) {
-                  try { (character as dynamic).setScoreBase(statObjects[i], 10); } catch (_) {}
-                }
-                currentCharacter.notifyListeners();
-              });
-            },
-            child: const Text('Clear', style: TextStyle(fontSize: 12)),
-          ),
-        ]),
-        const SizedBox(height: 8),
-        // Stat assignment rows
-        for (int i = 0; i < statKeys.length; i++) ...[
-          _buildAssignmentRow(character, statKeys, statObjects, statKeys[i],
-              i < statObjects.length ? statObjects[i] : null, sortedPool),
-          if (i < statKeys.length - 1) const Divider(height: 4),
-        ],
-        if (_poolValues.isEmpty && _assignments.values.every((v) => v != null))
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text('✓ All stats assigned',
-                style: TextStyle(color: Colors.green.shade700, fontWeight: FontWeight.bold)),
-          ),
-      ],
-    );
-  }
-
-  Widget _buildAssignmentRow(dynamic character, List<String> statKeys,
-      List<PCStat> statObjects, String statKey, PCStat? statObj, List<int> sortedPool) {
-    final assigned = _assignments[statKey];
-    int racial = 0;
-    if (statObj != null) {
-      try { racial     = (character as dynamic).getRacialBonus(statObj)    as int? ?? 0; } catch (_) {}
-    }
-    final effective = (assigned ?? 10) + racial;
-    final mod = ((effective - 10) / 2).floor();
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(children: [
-        SizedBox(width: 40,
-            child: Text(statKey,
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-        const SizedBox(width: 8),
-        // Dropdown to pick from available pool
-        DropdownButton<int>(
-          value: assigned,
-          hint: const Text('—', style: TextStyle(fontSize: 12)),
-          isDense: true,
-          items: [
-            if (assigned != null)
-              DropdownMenuItem(
-                value: assigned,
-                child: Text('$assigned (clear)',
-                    style: const TextStyle(fontSize: 12)),
-              ),
-            ...sortedPool.where((v) => v != assigned).map((v) =>
-              DropdownMenuItem(
-                value: v,
-                child: Text('$v', style: const TextStyle(fontSize: 12)),
-              )),
-          ],
-          onChanged: (v) {
-            if (v == assigned) {
-              _clearAssignment(character, statObjects, statKeys, statKey);
-            } else if (v != null) {
-              _assignValue(character, statObjects, statKeys, statKey, v);
-            }
-          },
-        ),
-        const SizedBox(width: 12),
-        if (assigned != null) ...[
-          if (racial != 0) ...[
-            Text('→ $effective',
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-            const SizedBox(width: 8),
-          ],
-          Text(mod >= 0 ? '+$mod' : '$mod',
-              style: TextStyle(
-                  fontSize: 12, fontWeight: FontWeight.bold,
-                  color: mod >= 0 ? Colors.green.shade700 : Colors.red.shade700)),
-          const SizedBox(width: 8),
-          IconButton(
-            icon: const Icon(Icons.clear, size: 14),
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
-            onPressed: () => _clearAssignment(character, statObjects, statKeys, statKey),
-          ),
-        ] else
-          Text('—', style: TextStyle(color: Colors.grey.shade400, fontSize: 12)),
-      ]),
-    );
-  }
-
-  // ---- Combat section -------------------------------------------------------
 
   Widget _buildCombatSection(dynamic character, List<String> statKeys, List<PCStat> statObjects) {
     // FP-92: every number here is the facade's, as the export prints it
@@ -1511,7 +1214,7 @@ class _StatScoreFieldState extends State<_StatScoreField> {
 
   void _commit() {
     final parsed = int.tryParse(_controller.text);
-    if (parsed != null) widget.onChanged(parsed.clamp(1, 30));
+    if (parsed != null) widget.onChanged(parsed); // FP-153: the facade checks the range
   }
 
   @override
