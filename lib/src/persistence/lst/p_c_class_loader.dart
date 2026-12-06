@@ -654,12 +654,7 @@ class PCClassLoader extends GenericLoader<PCClass> {
         try { pcClass.putObject(CDOMObjectKey.getConstant<bool>('SPELLBOOK'), value.toUpperCase() == 'YES'); } catch (_) {}
         return true;
       case 'LANGBONUS':
-        for (final lang in value.split(',')) {
-          final l = lang.trim();
-          if (l.isNotEmpty) {
-            try { pcClass.addToListFor(ListKey.getConstant<String>('LANG_BONUS'), l); } catch (_) {}
-          }
-        }
+        applyLangBonus(pcClass, value);
         return true;
       case 'CAST':
       case 'KNOWN':

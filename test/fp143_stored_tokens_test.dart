@@ -67,6 +67,19 @@ void main() {
     expect([str(b, 'NAME_OPT'), str(b, 'EQMOD_NAME_TEXT')], ['TEXT', 'Fine Bow']);
   });
 
+  // Java's race and pcclass LangbonusToken (the race goes through the
+  // generic loader, a class line through the class loader's helper).
+  test('LANGBONUS: .CLEAR first only, .CLEAR.x (TYPE. or TYPE=), ALL alone; a refused token changes nothing', () {
+    List<String> langs(List<String> t) =>
+        [...load(PCClass()..setName('C'), t).getSafeListFor(ListKey.getConstant<String>('LANG_BONUS'))];
+    expect(langs(['LANGBONUS:Elven,Orc,TYPE=Spoken', 'LANGBONUS:.CLEAR.Orc,.CLEAR.TYPE.Spoken,Giant']), ['Elven', 'Giant']);
+    expect(langs(['LANGBONUS:Elven', 'LANGBONUS:.CLEAR,Draconic']), ['Draconic']);
+    expect(langs(['LANGBONUS:Elven', 'LANGBONUS:Orc,.CLEAR']), ['Elven'], reason: '.CLEAR not first');
+    expect(langs(['LANGBONUS:Elven', 'LANGBONUS:.CLEAR.Elven,ALL,Orc']), ['Elven'], reason: 'ALL with Orc');
+    expect(langs(['LANGBONUS:Elven', 'LANGBONUS:Orc,,Giant', 'LANGBONUS:,Orc', 'LANGBONUS:.CLEAR.']), ['Elven']);
+    expect(langs(['LANGBONUS:Elven', 'LANGBONUS:ALL']), ['Elven', 'ALL'], reason: 'ALL in its own token');
+  });
+
   test('FORMATCAT: FRONT, MIDDLE or PARENS as written', () {
     final m = load(Equipment()..setName('M'), ['FORMATCAT:FRONT', 'FORMATCAT:parens', 'FORMATCAT:SIDE']);
     expect(str(m, 'FORMAT'), 'FRONT');

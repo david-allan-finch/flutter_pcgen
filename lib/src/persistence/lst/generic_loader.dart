@@ -535,14 +535,7 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           return;
         case 'LANGBONUS':
           // LANGBONUS:Goblin,Orc,Giant — bonus language choices offered to character
-          for (final lang in value.split(',')) {
-            final l = lang.trim();
-            if (l.isNotEmpty) {
-              try {
-                obj.addToListFor(ListKey.getConstant<String>('LANG_BONUS'), l);
-              } catch (_) {}
-            }
-          }
+          applyLangBonus(obj, value);
           return;
         case 'STARTFEATS':
           try {
@@ -2172,4 +2165,42 @@ String visionIdentity(String text) {
   if (d.endsWith(')')) d = d.substring(0, d.length - 1);
   if (d.endsWith("'")) d = d.substring(0, d.length - 1);
   return '${t.substring(0, open).trim()}|${d.trim()}';
+}
+
+/// FP-143 part 3: Java's race and pcclass LangbonusToken on [obj]'s
+/// LANG_BONUS: each language added; `.CLEAR` (first only) empties the
+/// list, `.CLEAR.x` removes x (`TYPE.x` and `TYPE=x` the same); ALL with a
+/// named language, an empty part or a misplaced `.CLEAR` refuse the whole
+/// token, which then changes nothing (Java's load rolls it back). Before,
+/// `.CLEAR` and `.CLEAR.x` were kept as languages.
+void applyLangBonus(CDOMObject obj, String value) {
+  if (value.isEmpty || value.startsWith(',') || value.endsWith(',') || value.contains(',,')) return;
+  String norm(String s) => s.startsWith('TYPE.') ? 'TYPE=${s.substring(5)}' : s;
+  final key = ListKey.getConstant<String>('LANG_BONUS');
+  final list = [...obj.getSafeListFor(key)];
+  var any = false, other = false;
+  final parts = [for (final p in value.split(',')) p.trim()];
+  for (var i = 0; i < parts.length; i++) {
+    final t = parts[i];
+    if (t == '.CLEAR') {
+      if (i > 0) return;
+      list.clear();
+    } else if (t.startsWith('.CLEAR.')) {
+      final gone = norm(t.substring(7));
+      if (gone.isEmpty) return;
+      list.removeWhere((e) => norm(e) == gone);
+    } else {
+      if (t == 'ALL') {
+        any = true;
+      } else {
+        other = true;
+      }
+      list.add(t);
+    }
+  }
+  if (any && other) return;
+  obj.removeListFor(key);
+  for (final l in list) {
+    obj.addToListFor(key, l);
+  }
 }
