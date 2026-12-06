@@ -442,6 +442,12 @@ class PCGCharacterIO {
         buf.writeln('WEAPONPROF:[${chunk.map((w) => 'WEAPON:$w').join('|')}]');
       }
     }
+    // FP-150: a race's, template's or class's chosen bonus weapons
+    // (WEAPONPROF:[...]|SOURCE:[TYPE:PCTEMPLATE|NAME:x]), after the full
+    // list, as Java's appendWeaponProficiencyLines; written back as read.
+    for (final l in (data['weaponProfSourceLines'] as List?) ?? const []) {
+      buf.writeln('WEAPONPROF:$l');
+    }
     buf.writeln();
 
     // Equipment
@@ -829,8 +835,18 @@ class PCGCharacterIO {
           // WEAPONPROF:[WEAPON:Longsword|WEAPON:Dagger|...]
           {
             final profs = data['weaponProfs'] as List;
-            final matches = RegExp(r'WEAPON:([^|\]]+)').allMatches(value);
-            for (final m in matches) { profs.add(m.group(1)!.trim()); }
+            // FP-150: a line with |SOURCE: holds a source's bonus weapons,
+            // which the full list has already (Java writes both). It was
+            // added to the list, so a save wrote those weapons twice and
+            // lost the SOURCE line (35e_Bob's Template Weapon Test).
+            final close = value.indexOf(']');
+            final sourced = close >= 0 && value.substring(close + 1).toUpperCase().startsWith('|SOURCE:');
+            if (sourced) ((data['weaponProfSourceLines'] ??= <String>[]) as List).add(value);
+            final matches = RegExp(r'WEAPON:([^|\]]+)').allMatches(close >= 0 ? value.substring(0, close) : value);
+            for (final m in matches) {
+              final w = m.group(1)!.trim();
+              if (!sourced || !profs.contains(w)) profs.add(w);
+            }
           }
           break;
         case 'USERPOOL':

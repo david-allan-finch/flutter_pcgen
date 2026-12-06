@@ -34,6 +34,26 @@ void main() {
     expect(_written(out).where((l) => l.contains('TBTARGET:Flail +1 (Heavy)')), hasLength(1));
   });
 
+  // Java writes the full list (10 per line), then a template's chosen bonus
+  // weapons again with |SOURCE: (35e_Bob). The reader put those in the full
+  // list too, so the save wrote Template Weapon Test twice and lost the
+  // SOURCE line.
+  test('a WEAPONPROF line with SOURCE is kept apart and written back after the list', () {
+    const src = 'WEAPONPROF:[WEAPON:Template Weapon Test]|SOURCE:[TYPE:PCTEMPLATE|NAME:Template Test]';
+    final out = _written(const [
+      'PCGVERSION:2.0',
+      'CHARACTERNAME:Prof Test',
+      'WEAPONPROF:[WEAPON:Dagger|WEAPON:Template Weapon Test]',
+      src,
+      'WEAPONPROF:[WEAPON:Bob Blade]|SOURCE:[TYPE:PCCLASS|NAME:Fighter]',
+    ]);
+    expect(out.where((l) => l.startsWith('WEAPONPROF:')).toList(), [
+      'WEAPONPROF:[WEAPON:Dagger|WEAPON:Template Weapon Test|WEAPON:Bob Blade]',
+      src,
+      'WEAPONPROF:[WEAPON:Bob Blade]|SOURCE:[TYPE:PCCLASS|NAME:Fighter]',
+    ]);
+  });
+
   // Java's appendSkillLines writes one |ASSOCIATEDDATA:x per choice; the port
   // read them but did not write them (Linguistics(Varisian) became Linguistics).
   test("a skill's ASSOCIATEDDATA choices are written back, as Java", () {
