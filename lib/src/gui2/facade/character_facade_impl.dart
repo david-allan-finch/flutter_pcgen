@@ -26,6 +26,7 @@ import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
+import 'package:flutter_pcgen/src/core/gear_buy_sell_scheme.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/skill.dart';
@@ -2735,6 +2736,143 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   void setFunds(double funds) {
     _data['funds'] = funds;
     notifyListeners();
+  }
+
+  // ---- Buying and selling (FP-96, Java CharacterFacadeImpl) ---------------
+
+  /// Java DataSet.createGearBuySellSchemes: buy, sell and cash-sell rates in
+  /// percent.
+  static const gearBuySellSchemes = [
+    GearBuySellScheme('Market price', 100, 50, 100),
+    GearBuySellScheme('Character build', 100, 100, 100),
+    GearBuySellScheme('Cashless', 0, 0, 0),
+    GearBuySellScheme('Crafting', 50, 50, 100),
+    GearBuySellScheme('Starfinder', 100, 10, 100),
+  ];
+
+  GearBuySellScheme? _gearBuySell;
+
+  /// Java findGearBuySellRate: the scheme whose rates are the preferences'
+  /// (GearTab buy and sell rate), else a "Custom" one with those rates.
+  @override
+  GearBuySellScheme getGearBuySellScheme() {
+    final buy = SettingsHandler.getGearTab_BuyRate(), sell = SettingsHandler.getGearTab_SellRate();
+    return _gearBuySell ??= gearBuySellSchemes
+            .where((g) => g.buyRate.toInt() == buy && g.sellRate.toInt() == sell)
+            .firstOrNull ??
+        GearBuySellScheme('Custom', buy.toDouble(), sell.toDouble(), 100);
+  }
+
+  /// Java setGearBuySellRef: the scheme, and its rates become the
+  /// preferences' buy and sell rate.
+  @override
+  void setGearBuySellScheme(GearBuySellScheme scheme) {
+    _gearBuySell = scheme;
+    SettingsHandler.setGearTab_BuyRate(scheme.buyRate.toInt());
+    SettingsHandler.setGearTab_SellRate(scheme.sellRate.toInt());
+    notifyListeners();
+  }
+
+  /// Whether a purchase may take the funds below 0. Kept in the PCG's
+  /// ALLOWDEBT setting (Java PlayerCharacter.isAllowDebt, written back as
+  /// ALLOWDEBT:Y/N). Java's facade keeps the Allow Debt box in a field of
+  /// its own that starts unticked; here the box and the saved setting are
+  /// one, so a saved ALLOWDEBT:Y is honoured.
+  @override
+  bool isAllowDebt() => ((_data['pcgSettings'] as Map?)?['ALLOWDEBT'] as String?)?.toUpperCase() == 'Y';
+
+  @override
+  void setAllowDebt(bool allowed) {
+    ((_data['pcgSettings'] ??= <String, String>{}) as Map)['ALLOWDEBT'] = allowed ? 'Y' : 'N';
+    notifyListeners();
+  }
+
+  /// Java adjustFunds: the funds plus [modVal] (the Add/Subtract buttons).
+  @override
+  void adjustFunds(double modVal) => setFunds(getFunds() + modVal);
+
+  /// Java totalValue: each carried item's cost times its quantity.
+  @override
+  double getWealth() {
+    var total = 0.0;
+    for (final g in _data['gear'] as List? ?? const []) {
+      if (g is! Map) continue;
+      total += ((g['cost'] as num?)?.toDouble() ?? 0) * ((g['qty'] as num?)?.toDouble() ?? 0);
+    }
+    return total;
+  }
+
+  /// The price of one [item]: its COST.
+  double itemCost(Equipment item) => double.tryParse(item.getString(StringKey.cost) ?? '') ?? 0;
+
+  /// Java calcItemCost: [qty] (negative for a sale) times the buy or sell
+  /// rate (the cash-sell rate for a coin, gem or trade good) times the
+  /// price of one.
+  double calcItemCost(double unitCost, double qty, {bool sellAsCash = false}) {
+    final g = getGearBuySellScheme();
+    final rate = qty > 0 ? g.buyRate : (sellAsCash ? g.cashSellRate : g.sellRate);
+    return qty * rate * 0.01 * unitCost;
+  }
+
+  static bool _sellAsCash(Equipment item) => item.isType('Coin') || item.isType('Gem') || item.isType('Trade');
+
+  /// Java addPurchasedEquipment (not customised): buy [quantity] of [item].
+  /// Unless [free] or debt is allowed, a purchase the funds do not cover is
+  /// refused, and the message to show is returned ("Insufficient funds for
+  /// purchase of 2 Longsword"); null when bought. An item already carried
+  /// (by name, case ignored, as getEquipmentNamed) gains the quantity.
+  String? buyEquipment(Equipment item, int quantity, {bool free = false}) {
+    if (quantity <= 0) return null;
+    final unit = itemCost(item);
+    final cost = calcItemCost(unit, quantity.toDouble());
+    if (!free && !isAllowDebt() && cost > getFunds()) {
+      return 'Insufficient funds for purchase of $quantity ${item.getName()}';
+    }
+    final gear = (_data['gear'] ??= <Map<String, dynamic>>[]) as List;
+    final name = item.getDisplayName();
+    final existing = gear.whereType<Map>().where((g) => '${g['name']}'.toLowerCase() == name.toLowerCase()).firstOrNull;
+    if (existing != null) {
+      existing['qty'] = ((existing['qty'] as num?)?.toInt() ?? 0) + quantity;
+      existing.remove('qtyText');
+    } else {
+      gear.add(<String, dynamic>{
+        'name': name,
+        'key': item.getKeyName(),
+        'qty': quantity,
+        'cost': unit,
+        'weight': item.getSafeObject(CDOMObjectKey.getConstant<double>('WEIGHT')) ?? 0.0,
+      });
+    }
+    if (!free) _data['funds'] = getFunds() - cost;
+    equipmentChanged();
+    return null;
+  }
+
+  /// Java removePurchasedEquipment: [quantity] (at most what is carried) of
+  /// the gear entry at [index] leave; unless [free] (Remove), the funds
+  /// gain them at the sell rate (Sell). The entry goes when none is left.
+  void sellGearAt(int index, int quantity, {bool free = false}) {
+    final gear = _data['gear'] as List?;
+    if (gear == null || index < 0 || index >= gear.length || quantity <= 0) return;
+    final g = gear[index];
+    if (g is! Map) return;
+    final prev = (g['qty'] as num?)?.toDouble() ?? 0;
+    final removed = min(quantity.toDouble(), prev < 0 ? 0.0 : prev);
+    if (!free) {
+      final ds = _dataset;
+      final k = '${g['dsKey'] ?? g['key']}'.toLowerCase();
+      final item = ds is DataSet ? ds.equipment.where((e) => e.getKeyName().toLowerCase() == k).firstOrNull : null;
+      final cash = item != null && _sellAsCash(item);
+      final unit = (g['cost'] as num?)?.toDouble() ?? 0;
+      _data['funds'] = getFunds() - calcItemCost(unit, -removed, sellAsCash: cash);
+    }
+    if (prev - removed <= 0) {
+      removeGearAt(index);
+      return;
+    }
+    g['qty'] = (prev - removed).toInt();
+    g.remove('qtyText');
+    equipmentChanged();
   }
 
   // ---- Notes --------------------------------------------------------------
