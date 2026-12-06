@@ -27,6 +27,7 @@ import 'package:flutter_pcgen/src/core/spell_prohibitor.dart';
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/core/pc_template.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/formula_key.dart';
@@ -107,6 +108,12 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
 
     // All PRE*/!PRE* tokens → ParsedPrereq regardless of specific subtype.
     if (LstUtils.isPrereqToken(tag)) {
+      // FP-143 part 3: on a class, PRERACETYPE is Java's pcclass
+      // PreracetypeToken: ObjectKey.PRERACETYPE, the last wins. Its text is
+      // kept as well; the prerequisite below stays as before.
+      if (tagUp == 'PRERACETYPE' && obj is PCClass && value.isNotEmpty) {
+        obj.putObject(CDOMObjectKey.getConstant<String>('PRERACETYPE'), value);
+      }
       final prereq = ParsedPrereq.parse('$tag:$value');
       if (prereq != null) {
         try { obj.addToListFor(ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ'), prereq); } catch (_) {}
@@ -1063,8 +1070,56 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
         case 'SOURCELONG2':
         case 'SOURCESHORT2':
         case 'COMMENT':
+          return;
         case 'NAMEOPT':
+          // FP-143 part 3: Java NameoptToken: ObjectKey.NAME_OPT (one of
+          // EqModNameOpt, case ignored), and for TEXT=x StringKey.NAME_TEXT
+          // (here EQMOD_NAME_TEXT: StringKey.nameText holds WIELD). The last
+          // wins; a bad option is refused. Before, dropped.
+          var opt = value;
+          if (opt.startsWith('TEXT')) {
+            if (opt.length < 6 || opt[4] != '=') return;
+            opt = 'TEXT';
+            obj.putObject(CDOMObjectKey.getConstant<String>('EQMOD_NAME_TEXT'), value.substring(5));
+          }
+          const nameOpts = {'NORMAL', 'NOLIST', 'NONAME', 'NOTHING', 'SPELL', 'TEXT'};
+          if (nameOpts.contains(opt.toUpperCase())) {
+            obj.putObject(CDOMObjectKey.getConstant<String>('NAME_OPT'), opt.toUpperCase());
+          }
+          return;
         case 'FORMATCAT':
+          // FP-143 part 3: Java FormatcatToken: ObjectKey.FORMAT, one of
+          // FRONT, MIDDLE, PARENS (EqModFormatCat.valueOf, case as written);
+          // the last wins, anything else is refused. Before, dropped.
+          if (const {'FRONT', 'MIDDLE', 'PARENS'}.contains(value)) {
+            obj.putObject(CDOMObjectKey.getConstant<String>('FORMAT'), value);
+          }
+          return;
+        case 'XTRAFEATS':
+          // FP-143 part 3: Java pcclass XtrafeatsToken: IntegerKey.START_FEATS,
+          // a whole number not below 0 (0 only warned), the last wins.
+          // Before, kept unread in EXTRA_TOKENS_MAP.
+          final feats = int.tryParse(value);
+          if (feats != null && feats >= 0) obj.putInt(IntegerKey.startFeats, feats);
+          return;
+        case 'EDR':
+          // FP-143 part 3: Java equipment EdrToken (AbstractIntToken, min 1):
+          // IntegerKey.EDR, the last wins. Before, kept unread in
+          // EXTRA_TOKENS_MAP.
+          final edr = int.tryParse(value);
+          if (edr != null && edr >= 1) obj.putInt(IntegerKey.edr, edr);
+          return;
+        case 'DEITY':
+          // FP-143 part 3: Java pcclass DeityToken: each token empties
+          // ListKey.DEITY, then adds its deities (separated by '|'), so the
+          // last token wins. A value with an empty part is refused. Before,
+          // kept unread in EXTRA_TOKENS_MAP.
+          if (value.isEmpty || value.startsWith('|') || value.endsWith('|') || value.contains('||')) return;
+          final deityKey = ListKey.getConstant<String>('DEITY');
+          obj.removeListFor(deityKey);
+          for (final d in value.split('|')) {
+            obj.addToListFor(deityKey, d);
+          }
           return;
         case 'NAMEISPI':
         case 'DESCISPI':
