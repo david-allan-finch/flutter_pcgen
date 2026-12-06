@@ -36,7 +36,7 @@ void main() {
         'Picky\tPRECLASS:1,Wizard=1',
       ]),
       'FILE_DEITY': lst('deities.lst', [
-        'Pelor\tDOMAINS:Good,Sun|PRECLASS:1,Cleric=1\tDOMAINS:Picky',
+        'Pelor\tDOMAINS:Good,Sun|PRECLASS:1,Cleric=1\tDOMAINS:Picky\tDOMAINS:Luck',
         'Everyone\tDOMAINS:ALL',
       ]),
       'FILE_CLASS': lst('classes.lst', [
@@ -90,6 +90,14 @@ void main() {
     expect(c.getSelectedDomainKeys(), ['War', 'Sun']);
   });
 
+  test("a granted domain's source is the granting class, not the default domain source", () {
+    final c = pc();
+    levels(c, 'Cleric', 1); // opens 2 domain slots: Cleric 1 is the default source
+    levels(c, 'Paladin', 1);
+    expect(c.getSelectedDomainKeys(), ['War']);
+    expect((c.toJson()['domainLineRest'] as Map)['War'], 'SOURCE:[TYPE:PCClass|NAME:Paladin|LEVEL:1]');
+  });
+
   test('removing the level a DOMAIN is on removes its domain', () {
     final c = pc();
     levels(c, 'Paladin', 3);
@@ -99,10 +107,10 @@ void main() {
 
   test("the Domain tab lists the deity's domains and the classes' DOMAIN and ADDDOMAINS, not every domain", () {
     final c = pc(deity: 'Pelor');
-    expect(avail(c), ['Good', 'Sun', 'Picky']);
+    expect(avail(c), ['Good', 'Sun', 'Picky', 'Luck']);
     levels(c, 'Paladin', 1);
     // Java: the class line (ADDDOMAINS Fire) before level 1 (DOMAIN War).
-    expect(avail(c), ['Good', 'Sun', 'Picky', 'Fire', 'War']);
+    expect(avail(c), ['Good', 'Sun', 'Picky', 'Luck', 'Fire', 'War']);
     expect(avail(pc(deity: 'Everyone')), ['Good', 'Evil', 'Luck', 'War', 'Sun', 'Fire', 'Picky']);
     expect(avail(pc()), isEmpty);
   });
@@ -125,6 +133,7 @@ void main() {
     expect(c.chooseDomain('Good'), isNull);
     expect(c.chooseDomain('Sun'), isNull);
     expect(c.remainingDomains(), 0);
+    expect(c.chooseDomain('Luck'), isNotNull); // listed and qualified, but no slot left
     expect(c.getSelectedDomainKeys(), ['Good', 'Sun']);
     c.removeDomainKey('Sun');
     expect(c.remainingDomains(), 1);
