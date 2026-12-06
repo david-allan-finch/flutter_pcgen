@@ -1,0 +1,45 @@
+// FP-150: lines a save lost, so the export after a reload differed (the
+// pf_Paladin sample: 3 lines, 2 of them since FP-116 made a weapon copy for
+// an item a temporary bonus is on). Read and written as text only, no data
+// set, nothing saved to disk.
+import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+const _pcg = [
+  'PCGVERSION:2.0',
+  'CHARACTERNAME:Reload Test',
+  'SKILL:Linguistics|OUTPUTORDER:18|CLASSBOUGHT:[CLASS:Paladin|RANKS:1.0|COST:1|CLASSSKILL:N]|ASSOCIATEDDATA:Varisian',
+  'SKILL:Speak Language|OUTPUTORDER:19|ASSOCIATEDDATA:Elven|ASSOCIATEDDATA:Dwarven',
+  'TEMPBONUS:FEAT=Power Attack (Two-Handed)|TBTARGET:Flail +1 (Heavy)'
+      '|TBBONUS:WEAPON&pipe;TOHIT&pipe;-POWERATTACKMODIFIER&pipe;TYPE=TEMPORARY'
+      '|TBBONUS:WEAPON&pipe;DAMAGE&pipe;3*POWERATTACKMODIFIER&pipe;TYPE=TEMPORARY',
+  'TEMPBONUS:SPELL=Shield of Faith|TBTARGET:PC|TBBONUS:COMBAT&pipe;AC&pipe;2&pipe;TYPE=Deflection',
+];
+
+List<String> _written(List<String> lines) =>
+    PCGCharacterIO.write(PCGCharacterIO.read(lines.join('\n'))).split(RegExp(r'\r?\n'));
+
+void main() {
+  // Java's PCGVer2Creator writes the item's name (TBTARGET:<item>); the port
+  // wrote PC, so after a reload the bonus was the character's and the item's
+  // temporary copy (*Flail +1 (Heavy)) and its weapon block were gone.
+  test('a temporary bonus on an item keeps its TBTARGET when written', () {
+    final out = _written(_pcg);
+    final tb = out.where((l) => l.startsWith('TEMPBONUS:')).toList();
+    expect(tb.where((l) => l.startsWith('TEMPBONUS:FEAT=Power Attack')).single,
+        startsWith('TEMPBONUS:FEAT=Power Attack (Two-Handed)|TBTARGET:Flail +1 (Heavy)|TBBONUS:'));
+    expect(tb.where((l) => l.startsWith('TEMPBONUS:SPELL=Shield of Faith')).single,
+        startsWith('TEMPBONUS:SPELL=Shield of Faith|TBTARGET:PC|'));
+    // And again after a second read and write.
+    expect(_written(out).where((l) => l.contains('TBTARGET:Flail +1 (Heavy)')), hasLength(1));
+  });
+
+  // Java's appendSkillLines writes one |ASSOCIATEDDATA:x per choice; the port
+  // read them but did not write them (Linguistics(Varisian) became Linguistics).
+  test("a skill's ASSOCIATEDDATA choices are written back, as Java", () {
+    final out = _written(_pcg);
+    expect(out.where((l) => l.startsWith('SKILL:Linguistics|')).single, endsWith('|ASSOCIATEDDATA:Varisian'));
+    expect(out.where((l) => l.startsWith('SKILL:Speak Language|')).single,
+        endsWith('|ASSOCIATEDDATA:Elven|ASSOCIATEDDATA:Dwarven'));
+  });
+}
