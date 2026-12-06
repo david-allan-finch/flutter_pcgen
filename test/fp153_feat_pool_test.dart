@@ -48,6 +48,8 @@ const _files = <String, String>{
       'Dear Feat\tCATEGORY:FEAT\tTYPE:General\tCOST:2\n',
 };
 
+late GameMode gm;
+
 void main() {
   late Directory tmp;
   late DataSet ds;
@@ -56,7 +58,7 @@ void main() {
     // The game mode's FEAT category (35e's miscinfo ABILITYCATEGORY:FEAT line
     // registers it in the app) and its BONUSFEATLEVELSTARTINTERVAL:3|3.
     expect(AbilityCategory.feat.getKeyName(), 'FEAT');
-    SystemCollections.addToGameModeList(GameMode(_mode)..setBonusFeatLevels('3|3'));
+    SystemCollections.addToGameModeList(gm = GameMode(_mode)..setBonusFeatLevels('3|3'));
     tmp = Directory.systemTemp.createTempSync('fp153f_');
     final c = Campaign()
       ..setName('FP153F Test')
@@ -138,6 +140,30 @@ void main() {
     c.addSelectedAbility('FEAT', 'Dear Feat');
     expect(c.featPoolSpent(), 3);
     expect(c.remainingFeatSelections(), 2);
+  });
+
+  test("other start|range rules: Pathfinder's 3|2 (1, 1, 2, 2, 3) and 4|2 (the start adjustment is start/range)", () {
+    try {
+      gm.bonusFeatLevels[0] = '3|2';
+      final c = load('Dwarf');
+      final pf = <int>[];
+      for (var l = 1; l <= 5; l++) {
+        levels(c, 'Fighter', 1);
+        pf.add(c.totalFeatSelections());
+      }
+      expect(pf, [1, 1, 2, 2, 3]);
+      gm.bonusFeatLevels[0] = '4|2';
+      final d = load('Dwarf');
+      final other = <int>[];
+      for (var l = 1; l <= 6; l++) {
+        levels(d, 'Fighter', 1);
+        other.add(d.totalFeatSelections());
+      }
+      // max(CL-2,0)/2, and from level 4 1 + that - 2: 1, 1, 1, 1, 1, 2.
+      expect(other, [1, 1, 1, 1, 1, 2]);
+    } finally {
+      gm.bonusFeatLevels[0] = '3|3';
+    }
   });
 
   testWidgets("the abilities tab shows the facade's pool: a Human Fighter 3 with one feat", (tester) async {
