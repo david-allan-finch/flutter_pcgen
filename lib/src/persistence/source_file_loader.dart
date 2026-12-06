@@ -41,6 +41,7 @@ import 'package:flutter_pcgen/src/core/pc_alignment.dart';
 import 'package:flutter_pcgen/src/core/pc_check.dart';
 import 'package:flutter_pcgen/src/core/pc_stat.dart';
 import 'package:flutter_pcgen/src/core/weapon_prof.dart';
+import 'package:flutter_pcgen/src/core/character/companion_mod.dart';
 import 'package:flutter_pcgen/src/core/armor_prof.dart';
 import 'package:flutter_pcgen/src/core/spell/spell.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
@@ -240,6 +241,13 @@ class SourceFileLoader extends PCGenTask {
     _dataset!.sizeAdjustments.addAll(ref.getAllConstructed<SizeAdjustment>(SizeAdjustment)); // FP-84
     _dataset!.alignments.addAll(ref.getAllConstructed<PCAlignment>(PCAlignment));
     _dataset!.deities .addAll(ref.getAllConstructed<Deity>(Deity));
+    // FP-63: the companion mods were read but not kept.
+    _dataset!.companionMods.addAll(ref.getAllConstructed<CompanionMod>(CompanionMod));
+    // FP-85: the WEAPONPROF / ARMORPROF / SHIELDPROF files were read but
+    // not kept, so a TYPE= proficiency grant had nothing to give.
+    _dataset!.weaponProfs.addAll(ref.getAllConstructed<WeaponProf>(WeaponProf));
+    _dataset!.armorProfs.addAll(ref.getAllConstructed<ArmorProf>(ArmorProf));
+    _dataset!.shieldProfs.addAll(ref.getAllConstructed<ShieldProf>(ShieldProf));
     _dataset!.domains .addAll(ref.getAllConstructed<Domain>(Domain));
     _dataset!.languages.addAll(ref.getAllConstructed<Language>(Language));
     _dataset!.templates.addAll(ref.getAllConstructed<PCTemplate>(PCTemplate));
@@ -247,6 +255,9 @@ class SourceFileLoader extends PCGenTask {
     // EQMODs after the items, so a lookup by key finds the item first (FP-22).
     _dataset!.equipment.addAll(ref.getAllConstructed<EqModEquipment>(EqModEquipment));
     _dataset!.spells   .addAll(ref.getAllConstructed<Spell>(Spell));
+    // FP-116: the weapon proficiencies (their TYPEs: AUTO:WEAPONPROF|TYPE=x,
+    // WEAPONPROF=TYPE.x bonuses). The list was left empty.
+    _dataset!.weaponProfs.addAll(ref.getAllConstructed<WeaponProf>(WeaponProf));
     for (final ability in ref.getAllConstructed<Ability>(Ability)) {
       _dataset!.addAbilityFlat(ability);
     }
