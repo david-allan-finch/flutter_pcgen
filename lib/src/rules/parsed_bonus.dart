@@ -963,6 +963,13 @@ enum BonusStack {
   replace, // highest replaces (TYPE=xxx.REPLACE)
 }
 
+/// FP-157: the bonus categories whose Java token stores a TYPE= target
+/// as TYPE. (see [ParsedBonus.parse]).
+const _typeDotCategories = {
+  'CASTERLEVEL', 'CONCENTRATION', 'ITEMCAPACITY', 'ITEMCOST', 'ITEMWEIGHT', 'MOVEADD', 'MOVEMULT', 'PCLEVEL',
+  'POSTMOVEADD', 'SKILLRANK',
+};
+
 class ParsedBonus {
   /// BONUS category: COMBAT, SAVE, SKILL, STAT, VAR, HP, ABILITYPOOL, etc.
   final String category;
@@ -1016,11 +1023,23 @@ class ParsedBonus {
     // TYPE= or STAT= target with '.' for '=' (TYPE.Knowledge), the form
     // every skill bonus lookup asks for. Kept as written, Pathfinder's
     // Bardic Knowledge (SKILL|TYPE=Knowledge) reached no skill.
+    // FP-157: the other plugin.bonustokens that do the same, all with
+    // token.replace('=', '.'): a TYPE= target for CasterLevel,
+    // Concentration, ItemCapacity, ItemCost, ItemWeight, MoveAdd, MoveMult,
+    // PCLevel, PostMoveAdd and SkillRank; for SkillPool a target starting
+    // CLASS or LEVEL (CLASS=Animal;LEVEL=1 is CLASS.Animal;LEVEL.1, the form
+    // PCLevelInfo asks for). Before, a monster race's SKILLPOOL bonus
+    // reached no level, and MOVEADD|TYPE=Walk no getMovementBonuses.
+    bool Function(String upper)? dots;
     if (category == 'SKILL') {
-      targets = [
-        for (final t in targets)
-          t.toUpperCase().startsWith('TYPE=') || t.toUpperCase().startsWith('STAT=') ? t.replaceAll('=', '.') : t,
-      ];
+      dots = (u) => u.startsWith('TYPE=') || u.startsWith('STAT=');
+    } else if (_typeDotCategories.contains(category)) {
+      dots = (u) => u.startsWith('TYPE=');
+    } else if (category == 'SKILLPOOL') {
+      dots = (u) => u.startsWith('CLASS') || u.startsWith('LEVEL');
+    }
+    if (dots != null) {
+      targets = [for (final t in targets) dots(t.toUpperCase()) ? t.replaceAll('=', '.') : t];
     }
     final formula  = parts[baseOffset + 2].trim();
 
