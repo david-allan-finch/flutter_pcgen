@@ -4975,6 +4975,95 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           ? remainingFeatSelections()
           : totalAbilitySelections(cat) - abilityPoolSpent(cat.getKeyName());
 
+  // ---- FP-158: the Feats tab's categories and pools, as Java --------------
+  // CharacterAbilities.rebuildAbilityLists (the active categories),
+  // AbilityCategory.isVisibleTo(pc, view), DataSet's ability lists and
+  // AbilityChooserTab's selection in a pool.
+
+  /// The pool an ability chosen as [storeKey] in its own category [cat] was
+  /// taken in (abilityPools; the category itself when not given).
+  String _poolOfSelected(String cat, String storeKey) =>
+      ((_data['abilityPools'] as Map?)?['$cat|$storeKey'] as String?) ?? cat;
+
+  /// Java PlayerCharacter.hasAbilityInPool: an ability chosen in [cat]'s
+  /// pool, or granted into it.
+  bool hasAbilityInPool(AbilityCategory cat) {
+    final key = cat.getKeyName().toLowerCase();
+    final selected = _data['selectedAbilities'] as Map? ?? const {};
+    for (final e in selected.entries) {
+      if (e.value is! List) continue;
+      for (final s in (e.value as List)) {
+        if (_poolOfSelected('${e.key}', '$s').toLowerCase() == key) return true;
+      }
+    }
+    final prefix = '$key|';
+    return _grantedPoolRefs.any((r) => r.startsWith(prefix));
+  }
+
+  /// Java CharacterAbilities.getActiveAbilityCategories: the data set's
+  /// categories ([DataSet.displayAbilityCategories]) this character sees: a
+  /// VISIBLE:QUALIFY one only with a pool (getTotalAbilityPool != 0) or an
+  /// ability in its pool. Before, the Feats tab listed the categories that
+  /// had abilities made in them, so 3.5e's Fighter Feat (CATEGORY:FEAT,
+  /// TYPE:Fighter) was never shown, nor its pool.
+  List<AbilityCategory> activeAbilityCategories() {
+    final ds = _dataset;
+    if (ds is! DataSet) return const [];
+    return [
+      for (final c in ds.displayAbilityCategories())
+        if (!c.isQualifyVisible() || totalAbilitySelections(c) != 0 || hasAbilityInPool(c)) c,
+    ];
+  }
+
+  /// Java DataSet's list for [cat]: its abilities (a child category's from
+  /// its parent, by TYPE or ABILITYLIST), without those hidden from display
+  /// (VISIBLE:NO or EXPORT), sorted by name (Globals.sortPObjectListByName).
+  List<Ability> abilitiesForCategory(AbilityCategory cat) {
+    final ds = _dataset;
+    if (ds is! DataSet) return const [];
+    final out = [
+      for (final a in ds.abilitiesInCategory(cat))
+        if (!{'NO', 'EXPORT'}.contains(
+            (a.getSafeObject(CDOMObjectKey.getConstant<String>('VISIBLE')) ?? '').toString().toUpperCase()))
+          a,
+    ]..sort(CDOMObject.pObjectNameComp);
+    return out;
+  }
+
+  /// The chosen abilities taken in [cat]'s pool, as (own category, stored
+  /// key) (Java CharacterAbilities' list for the category).
+  List<(String, String)> selectedInPool(AbilityCategory cat) {
+    final key = cat.getKeyName().toLowerCase();
+    final selected = _data['selectedAbilities'] as Map? ?? const {};
+    return [
+      for (final e in selected.entries)
+        if (e.value is List)
+          for (final s in (e.value as List))
+            if (_poolOfSelected('${e.key}', '$s').toLowerCase() == key) ('${e.key}', '$s'),
+    ];
+  }
+
+  /// Java AbilityChooserTab's add in a category: the ability is kept in its
+  /// own category (the parent's, for Fighter Feat it is FEAT) with [pool]
+  /// as the pool it was taken in, as a .pcg's ABILITY line has it.
+  void addAbilityInPool(AbilityCategory pool, String abilityKey) {
+    final own = pool.getParentCategory().getKeyName();
+    final map = (_data['selectedAbilities'] ??= <String, dynamic>{}) as Map;
+    final list = (map[own] ??= <String>[]) as List;
+    if (list.contains(abilityKey) && _poolOfSelected(own, abilityKey).toLowerCase() == pool.getKeyName().toLowerCase()) {
+      return;
+    }
+    if (!list.contains(abilityKey)) list.add(abilityKey);
+    final pools = (_data['abilityPools'] ??= <String, String>{}) as Map;
+    if (own.toLowerCase() == pool.getKeyName().toLowerCase()) {
+      pools.remove('$own|$abilityKey');
+    } else {
+      pools['$own|$abilityKey'] = pool.getKeyName();
+    }
+    _rebuild();
+    notifyListeners();
+  }
+
   // ---- FP-153 point 7: pending choices, as Java's to-do list --------------
   // CharacterFacadeImpl's todoManager items (initTodoList, updateLevelTodo,
   // updateDomainTodo, refreshLanguageList, updateScorePurchasePool),
@@ -9409,8 +9498,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // walk reached it (Java TemplateFacet), for the size.
     _walkedTemplates = List.unmodifiable(seenTemplates);
     _virtualGranted = virtual;
+    _grantedPoolRefs = {for (final r in seen) r.toLowerCase()};
     return out;
   }
+
+  /// FP-158: the last walk's grants as "<pool category>|<key>", lower case
+  /// (the category the ABILITY token names, Java's CNAbility pool).
+  Set<String> _grantedPoolRefs = const {};
 
   /// The templates the last grant walk reached (FP-90 review F1): the
   /// applied ones and those granted by TEMPLATE: on the race, an ability,

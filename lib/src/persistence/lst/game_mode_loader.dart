@@ -183,6 +183,11 @@ final class GameModeLoader {
         // level ability categories (e.g. FEAT, Internal) so that ability LST files
         // can reference them by name during source loading.
         _parseAbilityCategory(value, fullLine);
+        // FP-158: this game mode's own list.
+        final catKey = value.trim(); // value is the name, before the first tab
+        if (catKey.isNotEmpty && !gm.abilityCategoryKeys.contains(catKey)) {
+          gm.abilityCategoryKeys.add(catKey);
+        }
 
       // -----------------------------------------------------------------------
       // Newly implemented tokens

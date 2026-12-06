@@ -90,6 +90,17 @@ class AbilityCategory implements Category<Ability> {
   bool isVisible() => _visible;
   void setVisible(bool visible) { _visible = visible; }
 
+  // FP-158: VISIBLE:QUALIFY (Java Visibility.QUALIFY): shown only to a
+  // character with a pool in it or an ability in its pool
+  // (AbilityCategory.isVisibleTo(pc, view)). YES and NO as before.
+  bool _qualify = false;
+  bool isQualifyVisible() => _qualify;
+  void setVisibility(String value) {
+    final v = value.trim().toUpperCase();
+    _qualify = v == 'QUALIFY';
+    _visible = v != 'NO';
+  }
+
   void addAbilityType(String type) { _types.add(type.toUpperCase()); }
   Set<String> getTypes() => Set.unmodifiable(_types);
 

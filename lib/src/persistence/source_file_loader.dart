@@ -230,6 +230,17 @@ class SourceFileLoader extends PCGenTask {
       ..gameModeStr = _selectedGame.getName()
       ..gameModeKey = _selectedGame.getGameModeKey()
       ..campaigns.addAll(_selectedCampaigns);
+    // FP-158: the game mode's categories, then the data's (Java
+    // gameMode.getAllAbilityCategories).
+    for (final k in _selectedGame.abilityCategoryKeys) {
+      final c = AbilityCategory.get(k);
+      if (c != null && !_dataset!.abilityCategories.contains(c)) _dataset!.abilityCategories.add(c);
+    }
+    for (final k in ['FILE_ABILITYCATEGORY', 'FILE_ABILITY_CATEGORY']) {
+      for (final c in (_loaders[k] as AbilityCategoryLoader).loaded) {
+        if (!_dataset!.abilityCategories.contains(c)) _dataset!.abilityCategories.add(c);
+      }
+    }
 
     // Extract registered objects from the reference context into the DataSet.
     final ref = context.getReferenceContext();
