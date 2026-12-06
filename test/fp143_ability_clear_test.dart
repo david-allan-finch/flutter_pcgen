@@ -82,7 +82,7 @@ void main() {
   test('a class level .CLEAR.x and .CLEAR act on that level, a .MOD included', () async {
     final f1 = File('${tmp.path}/c1.lst')..writeAsStringSync([
       'CLASS:Ranger\tHD:8',
-      '1\tABILITY:FEAT|AUTOMATIC|Track|Endurance\tABILITY:Special Ability|VIRTUAL|Stunning Attack',
+      '1\tABILITY:FEAT|AUTOMATIC|Track|Endurance\tABILITY:Special Ability|VIRTUAL|Stunning Attack\tABILITY:FEAT|VIRTUAL|Track',
       '2\tABILITY:FEAT|AUTOMATIC|Dodge|Alertness',
       '3\tABILITY:Special Ability|AUTOMATIC|Spy ~ 1st',
     ].join('\n'));
@@ -102,6 +102,7 @@ void main() {
     final ranger = ctx.getReferenceContext().getAllConstructed<PCClass>(PCClass).single;
     expect(list(ranger, 'LEVEL_ABILITY_TOKEN_ENTRIES'), [
       '1|FEAT|AUTOMATIC|Endurance',
+      '1|FEAT|VIRTUAL|Track',
       '3|Special Ability|AUTOMATIC|Spy ~ 1st',
       '2|FEAT|AUTOMATIC|Run',
       '5|Special Ability|AUTOMATIC|Spy ~ 2nd',
