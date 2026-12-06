@@ -17,6 +17,7 @@
 //
 // Translation of pcgen.gui2.tabs.summary.StatTableModel
 
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter/foundation.dart';
 
 /// Table model for the ability score (stat) table on the Summary tab.
@@ -44,7 +45,7 @@ class StatTableModel extends ChangeNotifier {
       case 2: return r.racial;
       case 3: return r.other;
       case 4: return r.total;
-      case 5: return r.modifier;
+      case 5: return statModFor(_character, r.name, r.total); // FP-151 review N3
       default: return null;
     }
   }
@@ -66,7 +67,7 @@ class StatTableModel extends ChangeNotifier {
   /// Returns the ability score modifier at [row].
   int modifier(int row) {
     if (row < 0 || row >= _rows.length) return 0;
-    return _rows[row].modifier;
+    return statModFor(_character, _rows[row].name, _rows[row].total); // FP-151 review N3
   }
 
   void setBase(int row, int value) {
@@ -108,6 +109,4 @@ class _StatRow {
   });
 
   int get total => base + racial + other;
-  // As the data's STATMOD floor(SCORE/2)-5: 7 gives -2 (~/ gave -1).
-  int get modifier => ((total - 10) / 2).floor();
 }
