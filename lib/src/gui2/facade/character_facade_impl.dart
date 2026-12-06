@@ -27,6 +27,7 @@ import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
+import 'package:flutter_pcgen/src/core/ability_category.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/skill.dart';
 import 'package:flutter_pcgen/src/core/domain.dart';
@@ -2630,8 +2631,27 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   // ---- Languages ----------------------------------------------------------
 
+  /// FP-153 point 4: Java getLanguages: the character's languages, sorted
+  /// (refreshLanguageList). Before, always empty.
   @override
-  List<Language> getLanguages() => const [];
+  List<Language> getLanguages() {
+    final ds = _dataset;
+    if (ds is! DataSet) return const [];
+    final out = <Language>[
+      for (final k in _knownLanguages())
+        if (ds.languages.where((l) => l.getKeyName() == k).firstOrNull case final Language l) l,
+    ]..sort((a, b) => a.getKeyName().compareTo(b.getKeyName()));
+    return out;
+  }
+
+  @override
+  bool isAutomatic(Language language) => automaticLanguages().contains(language.getKeyName());
+
+  @override
+  bool isRemovable(Language language) => isLanguageRemovable(language.getKeyName());
+
+  @override
+  void removeLanguage(Language lang) => removeLanguageKey(lang.getKeyName());
 
   // ---- Funds / wealth -----------------------------------------------------
 
@@ -4422,23 +4442,132 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// the whole number of feats the character may have.
   int totalFeatSelections() => (_bonusFeatPool().floorToDouble() + _userFeatPool()).truncate();
 
-  /// Java getAbilityPoolSpent(FEAT): the cost of each feat chosen in the FEAT
-  /// pool (Ability COST, 1 by default), each ability's choices rounded up.
-  int featPoolSpent() {
+  /// Java getAbilityPoolSpent(FEAT).
+  int featPoolSpent() => abilityPoolSpent('FEAT');
+
+  /// Java getAbilityPoolSpent(category): the cost of each NORMAL ability
+  /// chosen in [poolKey]'s pool (the category it was taken in; Ability COST,
+  /// 1 by default), each ability's choices rounded up.
+  int abilityPoolSpent(String poolKey) {
     final ds = _dataset;
     final pools = _data['abilityPools'] as Map? ?? const {};
-    final perAbility = <String, int>{};
-    for (final s in getSelectedAbilityKeys('FEAT')) {
-      if ((pools['FEAT|$s'] as String? ?? 'FEAT') != 'FEAT') continue;
-      final base = s.split('|').first;
-      perAbility[base] = (perAbility[base] ?? 0) + 1;
+    final natures = _data['abilityNatures'] as Map? ?? const {};
+    final selected = _data['selectedAbilities'] as Map? ?? const {};
+    final perAbility = <(String, String), int>{};
+    for (final e in selected.entries) {
+      final cat = '${e.key}';
+      if (e.value is! List) continue;
+      for (final s in (e.value as List).map((x) => '$x')) {
+        final pool = pools['$cat|$s'] as String? ?? cat;
+        if (pool.toUpperCase() != poolKey.toUpperCase()) continue;
+        if ((natures['$cat|$s'] as String? ?? 'NORMAL') != 'NORMAL') continue;
+        final k = (cat, s.split('|').first);
+        perAbility[k] = (perAbility[k] ?? 0) + 1;
+      }
     }
     var spent = 0.0;
     for (final e in perAbility.entries) {
-      final a = ds is DataSet ? ds.findAbility('FEAT', e.key) : null;
+      final a = ds is DataSet ? ds.findAbility(e.key.$1, e.key.$2) : null;
       spent += (e.value * (a?.getCost() ?? 1.0)).ceilToDouble();
     }
     return spent.ceil();
+  }
+
+  /// Java getTotalAbilityPool(category) for any category: FEAT as
+  /// [totalFeatSelections]; else the category's POOL formula (a whole number
+  /// unless FRACTIONALPOOL) plus BONUS:ABILITYPOOL|key, rounded down.
+  int totalAbilitySelections(AbilityCategory cat) {
+    if (cat.getKeyName().toUpperCase() == 'FEAT') return totalFeatSelections();
+    final f = cat.getPoolVarName().trim();
+    var base = 0.0;
+    if (f.isNotEmpty) {
+      try {
+        base = FormulaEvaluator.evaluate(f, _buildFormulaCtx()).toDouble();
+      } catch (_) {}
+    }
+    if (!cat.isFractionalPool()) base = base.truncateToDouble();
+    final bonus = _bonusAcc.total('ABILITYPOOL', cat.getKeyName()).floorToDouble();
+    return (base + bonus).truncate();
+  }
+
+  /// Java getAvailableAbilityPool(category): the total less the spent.
+  int remainingAbilitySelections(AbilityCategory cat) =>
+      cat.getKeyName().toUpperCase() == 'FEAT'
+          ? remainingFeatSelections()
+          : totalAbilitySelections(cat) - abilityPoolSpent(cat.getKeyName());
+
+  // ---- FP-153 point 7: pending choices, as Java's to-do list --------------
+  // CharacterFacadeImpl's todoManager items (initTodoList, updateLevelTodo,
+  // updateDomainTodo, refreshLanguageList, updateScorePurchasePool),
+  // CharacterLevelsFacadeImpl.updateSkillsTodo and
+  // CharacterAbilities.updateAbilityCategoryTodo (a class level's choices,
+  // such as 35e's Favored Enemy, are ability categories with a POOL), in
+  // Java's order (TodoFacadeImpl.compareTo: tab, then priority, then field)
+  // with LanguageBundle's texts. Not ported: the spells-known item
+  // (SpellSupportFacadeImpl) and the equipment-slot items.
+
+  static const _todoTabs = ['Summary', 'Race', 'Templates', 'Class', 'Skills', 'Feats', 'Domains'];
+
+  /// What remains to be chosen: (tab, field, message), in Java's order.
+  List<({String tab, String field, String message})> pendingChoices() {
+    final out = <({String tab, String field, int order, String message})>[];
+    void add(String tab, String field, int order, String message) =>
+        out.add((tab: tab, field: field, order: order, message: message));
+    final name = getName();
+    if (name.isEmpty || name.startsWith('Unnamed')) add('Summary', 'Name', 1, 'Enter a name.');
+    final race = getRaceKey();
+    if (race.isEmpty || race.toLowerCase() == 'none' || race == '<none selected>') {
+      add('Summary', 'Race', 100, 'Select a race.');
+    }
+    if (getXP() >= getXPForNextLevel()) add('Summary', 'Class', 120, 'Select a class and add a level.');
+    // Ability scores (updateScorePurchasePool).
+    final totals = statTotals();
+    if (totals.over) {
+      add('Summary', 'Ability Scores', 50,
+          'Lower the ability scores: they cost more points than the purchase method allows.');
+    } else if (getTotalCharacterLevel() == 0 &&
+        (_statList().every((s) => getScoreBase(s) == 0) ||
+            (isPurchaseStatMode() && pointBuyPoints() != usedStatPool()))) {
+      add('Summary', 'Ability Scores', 50, 'Select ability scores.');
+    }
+    // Languages (refreshLanguageList).
+    if (bonusLanguagesRemaining() > 0) {
+      add('Summary', 'Languages', 110,
+          checkRule('INTBONUSLANG')
+              ? 'Select bonus languages.'
+              : 'Select bonus languages. These must be selected before you add your second level.');
+    }
+    final skillLangs = skillLanguagesRemaining();
+    if (skillLangs > 0) add('Summary', 'Languages', 112, 'Select skill languages.');
+    if (skillLangs < 0) add('Summary', 'Languages', 112, 'You have selected too many skill languages.');
+    // Skills (updateSkillsTodo).
+    final sp = getSkillPointsRemaining();
+    if (sp < 0) add('Skills', 'Skills', 1, 'Too many Skill ranks chosen - some need to be removed.');
+    if (sp > 0) add('Skills', 'Skills', 1, 'Skill points remain to be spent.');
+    // Ability categories (updateAbilityCategoryTodo; a hidden one has none).
+    for (final cat in AbilityCategory.all()) {
+      if (!cat.isVisible()) continue;
+      if (cat.getKeyName().toUpperCase() != 'FEAT' && cat.getPoolVarName().trim().isEmpty &&
+          _bonusAcc.total('ABILITYPOOL', cat.getKeyName()) == 0) {
+        continue;
+      }
+      final n = remainingAbilitySelections(cat);
+      final shown = cat.getDisplayName();
+      if (n < 0) add('Feats', shown, 1, 'Too many $shown have been selected - some need to be removed.');
+      if (n > 0) add('Feats', shown, 1, '$shown remain to be selected.');
+    }
+    // Domains (updateDomainTodo).
+    final domainsLeft =
+        _bonusAcc.totalInt('DOMAIN', 'NUMBER') - ((_data['selectedDomains'] as List?)?.length ?? 0);
+    if (domainsLeft > 0) add('Domains', 'Domains', 120, 'Domains remain to be selected.');
+    if (domainsLeft < 0) add('Domains', 'Domains', 120, 'Too many domains have been selected.');
+    out.sort((a, b) {
+      final t = _todoTabs.indexOf(a.tab).compareTo(_todoTabs.indexOf(b.tab));
+      if (t != 0) return t;
+      final o = a.order.compareTo(b.order);
+      return o != 0 ? o : a.field.compareTo(b.field);
+    });
+    return [for (final t in out) (tab: t.tab, field: t.field, message: t.message)];
   }
 
   // ---- FP-153 point 5: alignment and deity, as Java -----------------------

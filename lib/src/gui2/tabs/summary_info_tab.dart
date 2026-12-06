@@ -152,71 +152,36 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
 
   // ---- Character Progress card ---------------------------------------------
 
+  /// FP-153 point 7: Java's "Things to be Done" (SummaryInfoTab
+  /// refreshTodoList): the facade's pending choices, numbered, in Java's
+  /// order. Before, the card had its own checks (stats not 10, a feat
+  /// chosen, a skill rank spent).
   Widget _buildProgressCard(dynamic character) {
-    Map<String, dynamic> data = {};
-    try { data = (character as dynamic).toJson() as Map<String, dynamic>; } catch (_) {}
-
-    final charName   = data['name'] as String? ?? '';
-    final raceKey    = data['raceKey'] as String? ?? '';
-    final classLevels = data['classLevels'] as List? ?? [];
-    final statScores = data['statScores'] as Map? ?? {};
-    final skillRanks  = data['skillRanks']  as Map? ?? {};
-    final abilities   = data['selectedAbilities'] as Map? ?? {};
-    final feats       = (abilities['FEAT'] as List?)?.isNotEmpty ?? false;
-
-    final statsSet = statScores.values.any((v) => (v as num?)?.toInt() != 10);
-    final hasSkills = skillRanks.values.any((v) => (v as num? ?? 0) > 0);
-    final hasClass  = classLevels.isNotEmpty;
-
-    final items = [
-      _ProgressItem('Name',   charName.isNotEmpty,  charName.isNotEmpty ? charName : 'Not set'),
-      _ProgressItem('Race',   raceKey.isNotEmpty,   raceKey.isNotEmpty  ? raceKey  : 'Not selected'),
-      _ProgressItem('Class',  hasClass,              hasClass ? '${classLevels.length} level(s)' : 'No class chosen'),
-      _ProgressItem('Stats',  statsSet,              statsSet ? 'Assigned' : 'All default (10) — use allocation below'),
-      _ProgressItem('Skills', hasSkills || !hasClass,'${hasSkills ? "Some ranks spent" : hasClass ? "No ranks spent yet" : "N/A"}'),
-      _ProgressItem('Feats',  feats || !hasClass,    feats ? 'Feats selected' : hasClass ? 'No feats selected' : 'N/A'),
-    ];
-
-    final done = items.where((i) => i.done).length;
-
+    final todo = character is CharacterFacadeImpl ? character.pendingChoices() : const <({String tab, String field, String message})>[];
     return Card(
       child: ExpansionTile(
-        initiallyExpanded: done < items.length,
+        initiallyExpanded: todo.isNotEmpty,
         title: Row(children: [
-          Text('Character Progress', style: Theme.of(context).textTheme.titleMedium),
+          Text('Things to be Done', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(width: 8),
-          Text('$done / ${items.length}',
+          Text('${todo.length}',
               style: TextStyle(
                   fontSize: 12,
-                  color: done == items.length ? Colors.green.shade700 : Colors.orange.shade700,
+                  color: todo.isEmpty ? Colors.green.shade700 : Colors.orange.shade700,
                   fontWeight: FontWeight.bold)),
         ]),
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
             child: Column(
-              children: items.map((item) => Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Row(children: [
-                  Icon(
-                    item.done ? Icons.check_circle : Icons.radio_button_unchecked,
-                    size: 16,
-                    color: item.done ? Colors.green.shade600 : Colors.orange.shade600,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var n = 0; n < todo.length; n++)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Text('${n + 1}. ${todo[n].message}', style: const TextStyle(fontSize: 12)),
                   ),
-                  const SizedBox(width: 8),
-                  SizedBox(
-                    width: 60,
-                    child: Text(item.label,
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                  ),
-                  Expanded(
-                    child: Text(item.detail,
-                        style: TextStyle(
-                            fontSize: 12,
-                            color: item.done ? Colors.grey.shade700 : Colors.orange.shade700)),
-                  ),
-                ]),
-              )).toList(),
+              ],
             ),
           ),
         ],
@@ -1120,15 +1085,6 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
       ]),
     );
   }
-}
-
-// ---- Progress item data class ----------------------------------------------
-
-class _ProgressItem {
-  final String label;
-  final bool done;
-  final String detail;
-  const _ProgressItem(this.label, this.done, this.detail);
 }
 
 // ---- Editable integer field for ability score input ----------------------
