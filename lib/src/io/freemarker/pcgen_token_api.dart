@@ -19,6 +19,7 @@ import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
+import 'package:flutter_pcgen/src/core/spell_prohibitor.dart';
 import 'package:flutter_pcgen/src/core/pcobject.dart';
 import 'package:flutter_pcgen/src/core/equipment.dart';
 import 'package:flutter_pcgen/src/io/equip_sets.dart';
@@ -515,7 +516,8 @@ class PcgenTokenContext extends FtlContext {
       // ── Special abilities ────────────────────────────────────────────────
       case 'SPECIALABILITY': return _specialAbility(parts);
       case 'SPECIALLIST':    return _specialList(token);
-      case 'PROHIBITEDLIST': return _prohibitedList();
+      case final p when p == 'PROHIBITEDLIST' || p.startsWith('PROHIBITEDLIST,'):
+        return _prohibitedList(token);
 
       // ── Ability lists (comma-separated) ──────────────────────────────────
       case 'ABILITYLIST': return _abilityList(parts);
@@ -4044,8 +4046,14 @@ class PcgenTokenContext extends FtlContext {
     return _pc.getSpecialAbilityTimesList().join(delim);
   }
 
-  String _prohibitedList() {
-    // PROHIBITEDLIST — comma-separated list of prohibited spell schools from classes
+  /// Java ProhibitedListToken: for each class the character has a level
+  /// in, the values of its PROHIBITED SpellProhibitors (FP-143) and of the
+  /// schools chosen for it (the PCG's CLASS PROHIBITED), sorted as Java's
+  /// TreeSet and joined with the text after the token's last ',' (else
+  /// ","). Before, it read strings nothing stored, and joined with ", ".
+  String _prohibitedList(String token) {
+    final comma = token.lastIndexOf(',');
+    final join = comma >= 0 ? token.substring(comma + 1) : ',';
     final classLevels = _data('classLevels') as List? ?? [];
     final prohibited = <String>{};
     final dataset = _dataset;
@@ -4061,15 +4069,15 @@ class PcgenTokenContext extends FtlContext {
         for (final cls in (dataset as dynamic).classes as List) {
           final key = (cls as dynamic).getKeyName() as String? ?? '';
           if (!counts.contains(key)) continue;
-          final proList = (cls as dynamic).getSafeListFor(
-              ListKey.getConstant<String>('PROHIBITED_SPELLS')) as List?;
-          if (proList != null) {
-            for (final p in proList) { if (p is String) prohibited.add(p); }
+          if (cls is! PCClass) continue;
+          for (final sp in cls.getSafeListFor(ListKey.getConstant<SpellProhibitor>('PROHIBITED_SPELLS'))) {
+            prohibited.addAll(sp.valueList);
           }
+          prohibited.addAll(_pc.prohibitedSchoolsOf(cls));
         }
       } catch (_) {}
     }
-    return prohibited.join(', ');
+    return (prohibited.toList()..sort()).join(join);
   }
 
   String _abilityList(List<String> parts) {
