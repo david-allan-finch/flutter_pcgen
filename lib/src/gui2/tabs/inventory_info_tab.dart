@@ -116,7 +116,7 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
     final filtered = query.isEmpty
         ? equipment
         : equipment
-            .where((e) => e.getDisplayName().toLowerCase().contains(query))
+            .where((e) => e.getListName().toLowerCase().contains(query))
             .toList();
 
     // Group by primary type, sorted alphabetically within each group
@@ -129,7 +129,7 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
     final categories = grouped.keys.toList()..sort();
     for (final cat in categories) {
       grouped[cat]!.sort((a, b) =>
-          a.getDisplayName().toLowerCase().compareTo(b.getDisplayName().toLowerCase()));
+          a.getListName().toLowerCase().compareTo(b.getListName().toLowerCase()));
     }
 
     return Row(
@@ -200,7 +200,7 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
                                     .colorScheme
                                     .primaryContainer
                                     .withAlpha(80),
-                                title: Text(item.getDisplayName(),
+                                title: Text(item.getListName(),
                                     style: const TextStyle(fontSize: 12)),
                                 trailing: cost.isNotEmpty
                                     ? Text('$cost gp',
@@ -265,7 +265,7 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(item.getDisplayName(),
+          Text(item.getListName(),
               style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
           _row('Key', item.getKeyName()),
@@ -296,7 +296,7 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
                 }
                 final refused = _addToGear(character, item, rating: rating);
                 final added = rating == null
-                    ? item.getDisplayName()
+                    ? item.getListName()
                     : CharacterFacadeImpl.strengthRatedName(item.getName(), rating);
                 messenger.showSnackBar(
                   SnackBar(

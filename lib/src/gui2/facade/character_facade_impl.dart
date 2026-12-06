@@ -2892,7 +2892,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       return 'Insufficient funds for purchase of $quantity ${item.getName()}';
     }
     final gear = (_data['gear'] ??= <Map<String, dynamic>>[]) as List;
-    final name = item.getDisplayName();
+    // FP-96 app check P1: the item's own name, as Java's gear (getName),
+    // not its OUTPUTNAME as written.
+    final name = item.getPlainName();
     final existing = gear.whereType<Map>().where((g) => '${g['name']}'.toLowerCase() == name.toLowerCase()).firstOrNull;
     if (existing != null) {
       existing['qty'] = ((existing['qty'] as num?)?.toInt() ?? 0) + quantity;
@@ -2901,6 +2903,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       gear.add(<String, dynamic>{
         'name': name,
         'key': item.getKeyName(),
+        'dsKey': item.getKeyName(),
         'qty': quantity,
         'cost': unit,
         'weight': item.getSafeObject(CDOMObjectKey.getConstant<double>('WEIGHT')) ?? 0.0,

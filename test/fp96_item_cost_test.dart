@@ -7,6 +7,7 @@
 // saved.
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/map_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
@@ -15,8 +16,11 @@ import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
 import 'package:flutter_pcgen/src/core/equipment.dart';
+import 'package:flutter_pcgen/src/core/settings_handler.dart';
 import 'package:flutter_pcgen/src/core/size_adjustment.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
+import 'package:flutter_pcgen/src/gui2/app_state.dart';
+import 'package:flutter_pcgen/src/gui2/tabs/inventory_info_tab.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
@@ -77,6 +81,9 @@ Backpack\tTYPE:Goods.Container\tCOST:2\tWT:2\tSIZE:M
 Longbow (Composite)\tOUTPUTNAME:[NAME] Longbow STR\tPROFICIENCY:WEAPON|Longbow\tTYPE:Weapon.Martial.Ranged.Standard.Piercing.Container.Projectile.Bow.Longbow.Composite\tCOST:100\tWT:3\tCRITMULT:x3\tCRITRANGE:1\tDAMAGE:1d8\tEQMOD:WOOD\tWIELD:TwoHandsOnly\tMODS:REQUIRED\tRANGE:110\tBONUS:WEAPON|DAMAGE|min(STR,0)
 Shortbow (Composite)\tOUTPUTNAME:[NAME] Shortbow STR\tPROFICIENCY:WEAPON|Shortbow\tTYPE:Weapon.Martial.Ranged.Standard.Piercing.Container.Projectile.Bow.Shortbow.Composite\tCOST:75\tWT:2\tCRITMULT:x3\tCRITRANGE:1\tDAMAGE:1d6\tEQMOD:WOOD\tWIELD:TwoHandsOnly\tMODS:REQUIRED\tRANGE:70\tBONUS:WEAPON|DAMAGE|min(STR,0)
 Hat\tTYPE:Clothing.Headgear\tCOST:0\tWT:0\tMODS:REQUIRED
+Torch (Pine)\tTYPE:Goods\tCOST:1\tWT:1\tOUTPUTNAME:[NAME] Torch
+Sword (Bastard/Masterwork)\tTYPE:Weapon.Melee\tCOST:335\tWT:6\tOUTPUTNAME:[NAME] Sword
+Cap (Felt)\tTYPE:Clothing\tCOST:1\tWT:0\tOUTPUTNAME:[BASE]
 Great Composite Bow\tTYPE:Weapon.Ranged.Bow.Longbow.Composite\tCOST:400\tWT:3\tEQMOD:WOOD\tWIELD:TwoHandsOnly
 Odd Sword\tTYPE:Weapon.Melee\tCOST:10\tEQMOD:NONE.STEEL._WEIGHTADD|2,5._DAMAGE|2d6\tQUALITY:Aura|Faint|Strong\tQUALITY:|Empty\tQUALITY:Bulk|
 ''',
@@ -293,6 +300,47 @@ void main() {
       expect([g2['name'], g2['cost'], g2['eqmods'], g2['eqmodArgs'], g2['dsKey']],
           ['Longbow (Composite/+4)', 500, ['WOOD', 'BOWSTR'], {'BOWSTR': '+4'}, 'Longbow (Composite)']);
     });
+  });
+
+  // FP-96 app check P1: Java's lists show Equipment.toString: the item's
+  // name, or with the preference "use output names for equipment" its
+  // OUTPUTNAME with [NAME] and [BASE] filled in (OutputNameFormatting). The
+  // port listed OUTPUTNAME as written: "[NAME] Longbow STR".
+  test("the list name is Java's: the name, or the output name with [NAME] and [BASE] filled in", () {
+    final was = SettingsHandler.guiUsesOutputNameEquipment();
+    addTearDown(() => SettingsHandler.setGUIUsesOutputNameEquipment(was));
+    SettingsHandler.setGUIUsesOutputNameEquipment(false);
+    expect(item('Longbow (Composite)').getListName(), 'Longbow (Composite)');
+    expect(item('Torch (Pine)').getListName(), 'Torch (Pine)');
+    SettingsHandler.setGUIUsesOutputNameEquipment(true);
+    expect(item('Longbow (Composite)').getListName(), 'Composite Longbow STR');
+    expect(item('Sword (Bastard/Masterwork)').getListName(), 'Masterwork Bastard Sword');
+    expect(item('Cap (Felt)').getListName(), 'Cap');
+    expect(item('Longsword').getListName(), 'Longsword', reason: 'no OUTPUTNAME');
+  });
+
+  testWidgets("the Purchase list shows Java's names", (tester) async {
+    final was = SettingsHandler.guiUsesOutputNameEquipment();
+    SettingsHandler.setGUIUsesOutputNameEquipment(false);
+    addTearDown(() {
+      SettingsHandler.setGUIUsesOutputNameEquipment(was);
+      loadedDataSet.value = null;
+    });
+    loadedDataSet.value = ds;
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: InventoryInfoTab())));
+    await tester.enterText(find.byType(TextField), 'Longbow');
+    await tester.pumpAndSettle();
+    expect(find.text('Longbow (Composite)'), findsOneWidget);
+    expect(find.textContaining('[NAME]'), findsNothing);
+  });
+
+  test('a bought item keeps its own name, not its OUTPUTNAME', () {
+    final c = PCGCharacterIO.read(['PCGVERSION:2.0', 'CHARACTERNAME:P1', 'GAMEMODE:$_mode', 'MONEY:10.00'].join('\n'),
+        dataset: ds)
+      ..restoreFromDataset(ds);
+    expect(c.buyEquipment(item('Torch (Pine)'), 1), isNull);
+    final g = (c.toJson()['gear'] as List).single as Map;
+    expect([g['name'], g['dsKey']], ['Torch (Pine)', 'Torch (Pine)']);
   });
 
   // FP-147's ac-check: Java's EqmodToken skips NONE, puts _WEIGHTADD|w (a
