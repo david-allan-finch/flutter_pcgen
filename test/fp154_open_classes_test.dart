@@ -32,6 +32,13 @@ void main() {
         'Evoker5');
   });
 
+  test('every open list uses one class line: classList, else the highest class and total', () {
+    expect(characterClassLine(PCGCharacterIO.peekHeader(_multi)), 'Sorcerer9 Rogue3');
+    expect(characterClassLine({'primaryClass': 'Warrior', 'totalLevel': '2'}), 'Warrior 2',
+        reason: 'a JSON file has no classList');
+    expect(characterClassLine(null), '');
+  });
+
   testWidgets('the start list shows "Sorcerer9 Rogue3", not "Sorcerer 12"', (tester) async {
     final tmp = Directory.systemTemp.createTempSync('fp154_');
     CharacterFileIO.charDirForTest = tmp.path;

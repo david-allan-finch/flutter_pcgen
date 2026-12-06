@@ -1509,8 +1509,6 @@ class _LoadCharacterDialogState extends State<_LoadCharacterDialog> {
     final primary      = files.first;
     final header       = _headerCache[primary.path];
     final race         = header?['race'] ?? '';
-    final primaryClass = header?['primaryClass'] ?? '';
-    final totalLevel   = header?['totalLevel'] ?? '';
     final gameMode     = header?['gameMode'] ?? '';
     // Check the registry — any loaded game mode shows green, not just the active one.
     final modeMatch  = gameMode.isNotEmpty &&
@@ -1519,9 +1517,7 @@ class _LoadCharacterDialogState extends State<_LoadCharacterDialog> {
     final mismatched = gameMode.isNotEmpty && !modeMatch && !noSources;
     final summaryParts = <String>[
       if (race.isNotEmpty) race,
-      if ((header?['classList'] ?? '').isNotEmpty) header!['classList']! // FP-154 N4: Java's CLASSLIST
-      else if (primaryClass.isNotEmpty && totalLevel.isNotEmpty) '$primaryClass $totalLevel'
-      else if (primaryClass.isNotEmpty) primaryClass,
+      if (characterClassLine(header).isNotEmpty) characterClassLine(header),
     ];
     final summary = summaryParts.join(' · ');
     final isOpen  = _expanded.contains(charName);
@@ -1644,8 +1640,6 @@ class _LoadCharacterDialogState extends State<_LoadCharacterDialog> {
     final fileName     = p.basename(file.path);
     final gameMode     = header?['gameMode'] ?? '';
     final race         = header?['race'] ?? '';
-    final primaryClass = header?['primaryClass'] ?? '';
-    final totalLevel   = header?['totalLevel'] ?? '';
     final ext          = p.extension(file.path);
     final modified     = file.lastModifiedSync();
 
@@ -1657,9 +1651,7 @@ class _LoadCharacterDialogState extends State<_LoadCharacterDialog> {
 
     final summaryParts = <String>[
       if (!indented && race.isNotEmpty) race,
-      if ((header?['classList'] ?? '').isNotEmpty) header!['classList']! // FP-154 N4: Java's CLASSLIST
-      else if (primaryClass.isNotEmpty && totalLevel.isNotEmpty) '$primaryClass $totalLevel'
-      else if (primaryClass.isNotEmpty) primaryClass,
+      if (characterClassLine(header).isNotEmpty) characterClassLine(header),
     ];
     final summary     = summaryParts.join(' · ');
     final saveVersion = header?['saveVersion'] ?? '';
@@ -1966,8 +1958,6 @@ class _CharacterLauncherDialogState extends State<_CharacterLauncherDialog> {
     final primary      = files.first;
     final header       = _headers[primary.path];
     final race         = header?['race'] ?? '';
-    final primaryClass = header?['primaryClass'] ?? '';
-    final totalLevel   = header?['totalLevel'] ?? '';
     final gameMode     = header?['gameMode'] ?? '';
     final modeMatch    = gameMode.isNotEmpty &&
         datasetRegistry.containsKey(gameMode.toLowerCase());
@@ -1975,9 +1965,7 @@ class _CharacterLauncherDialogState extends State<_CharacterLauncherDialog> {
     final mismatched   = gameMode.isNotEmpty && !modeMatch && !noSources;
     final summaryParts = <String>[
       if (race.isNotEmpty) race,
-      if ((header?['classList'] ?? '').isNotEmpty) header!['classList']! // FP-154 N4: Java's CLASSLIST
-      else if (primaryClass.isNotEmpty && totalLevel.isNotEmpty) '$primaryClass $totalLevel'
-      else if (primaryClass.isNotEmpty) primaryClass,
+      if (characterClassLine(header).isNotEmpty) characterClassLine(header),
     ];
     final summary  = summaryParts.join(' · ');
     final isOpen   = _expanded.contains(charName);
@@ -2080,8 +2068,6 @@ class _CharacterLauncherDialogState extends State<_CharacterLauncherDialog> {
     final fileName     = p.basename(file.path);
     final gameMode     = header?['gameMode'] ?? '';
     final race         = header?['race'] ?? '';
-    final primaryClass = header?['primaryClass'] ?? '';
-    final totalLevel   = header?['totalLevel'] ?? '';
     final ext          = p.extension(file.path);
     final modified     = file.lastModifiedSync();
     final modeMatch    = gameMode.isNotEmpty &&
@@ -2091,9 +2077,7 @@ class _CharacterLauncherDialogState extends State<_CharacterLauncherDialog> {
 
     final summaryParts = <String>[
       if (!indented && race.isNotEmpty) race,
-      if ((header?['classList'] ?? '').isNotEmpty) header!['classList']! // FP-154 N4: Java's CLASSLIST
-      else if (primaryClass.isNotEmpty && totalLevel.isNotEmpty) '$primaryClass $totalLevel'
-      else if (primaryClass.isNotEmpty) primaryClass,
+      if (characterClassLine(header).isNotEmpty) characterClassLine(header),
     ];
     final summary      = summaryParts.join(' · ');
     final saveVersion  = header?['saveVersion'] ?? '';
@@ -2188,4 +2172,16 @@ class _CharacterLauncherDialogState extends State<_CharacterLauncherDialog> {
     if (diff.inDays < 7)  return '${diff.inDays} days ago';
     return '${dt.year}-${dt.month.toString().padLeft(2,'0')}-${dt.day.toString().padLeft(2,'0')}';
   }
+}
+
+/// FP-154 (app check N4): a character file's classes in the start list and
+/// File > Open: Java's CLASSLIST ("Sorcerer9 Rogue3", PCG files); for a
+/// file without it (JSON), the highest class with the total level.
+String characterClassLine(Map<String, String>? header) {
+  final list = header?['classList'] ?? '';
+  if (list.isNotEmpty) return list;
+  final primary = header?['primaryClass'] ?? '';
+  final total = header?['totalLevel'] ?? '';
+  if (primary.isNotEmpty && total.isNotEmpty) return '$primary $total';
+  return primary;
 }
