@@ -226,10 +226,84 @@ class _Parser {
   // ---- Entry ---------------------------------------------------------------
 
   double parseExpr() {
-    final v = _parseAdditive();
+    final v = _parseOr();
     _skipWs();
     return v;
   }
+
+  // ---- FP-151 G6: JEP's levels below additive (org.nfunk.jep Parser.jjt:
+  // OrExpression, AndExpression, EqualExpression, RelationalExpression).
+  // A comparison is 1 or 0. Before, a comparison was read only right after
+  // a bare variable (`CL>=4`), so `classlevel("...")==15` or `(a+b)>=c`
+  // stopped the formula there (Spycraft's base saves came out wrong).
+
+  double _parseOr() {
+    var left = _parseAnd();
+    while (true) {
+      _skipWs();
+      if (_at('||')) {
+        _pos += 2;
+        final right = _parseAnd();
+        left = (left != 0 || right != 0) ? 1.0 : 0.0;
+      } else {
+        return left;
+      }
+    }
+  }
+
+  double _parseAnd() {
+    var left = _parseEquality();
+    while (true) {
+      _skipWs();
+      if (_at('&&')) {
+        _pos += 2;
+        final right = _parseEquality();
+        left = (left != 0 && right != 0) ? 1.0 : 0.0;
+      } else {
+        return left;
+      }
+    }
+  }
+
+  double _parseEquality() {
+    var left = _parseRelational();
+    while (true) {
+      _skipWs();
+      if (_at('==')) {
+        _pos += 2;
+        left = left == _parseRelational() ? 1.0 : 0.0;
+      } else if (_at('!=')) {
+        _pos += 2;
+        left = left != _parseRelational() ? 1.0 : 0.0;
+      } else {
+        return left;
+      }
+    }
+  }
+
+  double _parseRelational() {
+    var left = _parseAdditive();
+    while (true) {
+      _skipWs();
+      if (_at('>=')) {
+        _pos += 2;
+        left = left >= _parseAdditive() ? 1.0 : 0.0;
+      } else if (_at('<=')) {
+        _pos += 2;
+        left = left <= _parseAdditive() ? 1.0 : 0.0;
+      } else if (_cur() == '>') {
+        _pos++;
+        left = left > _parseAdditive() ? 1.0 : 0.0;
+      } else if (_cur() == '<') {
+        _pos++;
+        left = left < _parseAdditive() ? 1.0 : 0.0;
+      } else {
+        return left;
+      }
+    }
+  }
+
+  bool _at(String op) => _src.startsWith(op, _pos);
 
   // ---- Additive: expr + expr  |  expr - expr --------------------------------
 
@@ -475,23 +549,9 @@ class _Parser {
       return _callFunction(nameLower, args);
     }
 
-    // Variable resolved from context, possibly followed by comparison
-    final value = _resolveVariable(name);
-
-    _skipWs();
-
-    // Comparison operators return 1.0 or 0.0 (used as boolean in formulas)
-    if (_pos + 1 < _src.length) {
-      final two = _src.substring(_pos, _pos + 2);
-      if (two == '>=') { _pos += 2; return (value >= _parseUnary()) ? 1.0 : 0.0; }
-      if (two == '<=') { _pos += 2; return (value <= _parseUnary()) ? 1.0 : 0.0; }
-      if (two == '!=') { _pos += 2; return (value != _parseUnary()) ? 1.0 : 0.0; }
-      if (two == '==') { _pos += 2; return (value == _parseUnary()) ? 1.0 : 0.0; }
-    }
-    if (_cur() == '>') { _pos++; return (value > _parseUnary()) ? 1.0 : 0.0; }
-    if (_cur() == '<') { _pos++; return (value < _parseUnary()) ? 1.0 : 0.0; }
-
-    return value;
+    // Variable resolved from context. Comparisons are read by parseExpr's
+    // levels (FP-151 G6).
+    return _resolveVariable(name);
   }
 
   // ---- Built-in functions --------------------------------------------------
