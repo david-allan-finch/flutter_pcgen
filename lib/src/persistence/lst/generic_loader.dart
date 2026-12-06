@@ -735,6 +735,12 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
         }
         case 'SPELLS':
           // SPELLS:Innate|TIMES=1|SpellName,DC — store raw for innate spell use
+          // FP-143: as Java SpellsLst, SPELLS:.CLEARALL removes every spell
+          // the earlier SPELLS tokens gave the object.
+          if (value == '.CLEARALL') {
+            obj.removeListFor(ListKey.getConstant<String>('INNATE_SPELLS'));
+            return;
+          }
           try { obj.addToListFor(ListKey.getConstant<String>('INNATE_SPELLS'), value); } catch (_) {}
           return;
         case 'UDAM':

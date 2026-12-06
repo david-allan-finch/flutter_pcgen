@@ -19,12 +19,6 @@ void main() {
   tearDownIt();
   // Java: each SPELLS token adds its spells (book, times, level, DC); .CLEARALL removes them all.
   const skips = <String, String>{
-    'testRoundRobinClearSet': 'SPELLS .CLEARALL kept as a spell entry, not a removal (SpellsLst)',
-    'testRoundRobinClearBase': 'SPELLS .CLEARALL kept as a spell entry, not a removal (SpellsLst)',
-    'testRoundRobinClearMod': 'SPELLS .CLEARALL kept as a spell entry, not a removal (SpellsLst)',
-    'testRoundRobinClearBoth': 'SPELLS .CLEARALL kept as a spell entry, not a removal (SpellsLst)',
-    'testRoundRobinNoSetClear': 'SPELLS .CLEARALL kept as a spell entry, not a removal (SpellsLst)',
-    'testRoundRobinNoResetClear': 'SPELLS .CLEARALL kept as a spell entry, not a removal (SpellsLst)',
   };
   ownCases(ItKind.feat, 'SPELLS', _read, skips: skips, [
     ('testRoundRobinSimple', ["SpellBook|TIMES=3|Fireball"], ["SpellBook|TIMES=1|Fireball|PRERACE:1,Human"], ["SpellBook|TIMES=3|Fireball", "SpellBook|TIMES=1|Fireball|PRERACE:1,Human"]),
