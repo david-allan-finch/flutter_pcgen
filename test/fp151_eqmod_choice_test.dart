@@ -80,7 +80,7 @@ void main() {
   List<String> mods(String item) => [
         for (final m in ds.equipment.firstWhere((e) => e.getKeyName() == item)
             .getSafeListFor(ListKey.getConstant<String>('EQMOD_KEYS')))
-          '$m'
+          m.toString()
       ];
 
   test("the loader splits at the dot, keeping each modifier's choices (Java EqmodToken)", () {
