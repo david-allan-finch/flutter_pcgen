@@ -2891,6 +2891,76 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     notifyListeners();
   }
 
+  // ---- FP-153 point 1: races and classes to choose from, as Java ----------
+
+  /// Java Visibility.isVisibleTo(View.VISIBLE_DISPLAY): no VISIBLE, YES or
+  /// DISPLAY; NO and EXPORT are hidden from the tabs.
+  static bool _visibleToDisplay(CDOMObject o) {
+    final v = (o.getSafeObject(CDOMObjectKey.getConstant<String>('VISIBLE')) ?? '').toString().toUpperCase();
+    return v.isEmpty || v == 'YES' || v == 'DISPLAY';
+  }
+
+  /// Java DataSet.initLists: the races the Race tab lists (visible to display).
+  List<Race> availableRaces() {
+    final ds = _dataset;
+    if (ds is! DataSet) return const [];
+    return [for (final r in ds.races) if (_visibleToDisplay(r)) r];
+  }
+
+  /// Java DataSet.initLists: the classes the Class tab lists (visible to display).
+  List<PCClass> availableClasses() {
+    final ds = _dataset;
+    if (ds is! DataSet) return const [];
+    return [for (final c in ds.classes) if (_visibleToDisplay(c)) c];
+  }
+
+  /// Whether every PRE of [o] passes for this character (Java
+  /// ConcretePrereqObject.qualifies: PrereqHandler.passesAll; a PRE that
+  /// throws fails, as Java's PrereqHandler.passes).
+  bool _objectQualifies(CDOMObject o) {
+    final pres = o.getSafeListFor(ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ'));
+    if (pres.isEmpty) return true;
+    final ds = _dataset;
+    if (ds is! DataSet) return true;
+    final ctx = _grantPrereqCtx(ds);
+    for (final p in pres) {
+      try {
+        if (!judgePre(p, ctx, _operand())) return false;
+      } catch (_) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// Java InfoFactory.getNumMonsterClassLevels(race): the level count of the
+  /// race's MONSTERCLASS:class:n, 0 without one (the Race tab's "No Racial
+  /// HD" filter).
+  int raceMonsterLevels(Race race) {
+    final v = race.getSafeString(StringKey.monsterClass);
+    final i = v.lastIndexOf(':');
+    return i < 0 ? 0 : int.tryParse(v.substring(i + 1).trim()) ?? 0;
+  }
+
+  /// Java CharacterFacadeImpl.isQualifiedFor(Race): race.qualifies.
+  bool isQualifiedForRace(Race race) => _objectQualifies(race);
+
+  /// Java CharacterFacadeImpl.isQualifiedFor(PCClass) -> PCClass.qualifies:
+  /// always when the game mode's CLASSPRE rule is on, else the class's PREs.
+  bool isQualifiedForClass(PCClass cls) => checkRule('CLASSPRE') || _objectQualifies(cls);
+
+  /// Java CharacterFacadeImpl.addCharacterLevels' validateAddLevel, then
+  /// the level: null when added, else Java's message (not qualified; the
+  /// class's MAXLEVEL reached unless the LEVELCAP rule is on).
+  String? addClassLevel(PCClass cls) {
+    if (!isQualifiedForClass(cls)) return 'You are not qualified to take the class';
+    if (!checkRule('LEVELCAP') && cls.hasMaxLevel() && getClassLevel(cls) + 1 > cls.getLevelLimit()) {
+      return 'Maximum level is ${cls.getLevelLimit()}';
+    }
+    addCharacterLevels([cls]);
+    return null;
+  }
+
   @override
   int getClassLevel(PCClass c) {
     final list = _data['classLevels'];
