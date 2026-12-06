@@ -15,6 +15,7 @@ import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
 import 'package:flutter_pcgen/src/core/equipment.dart';
+import 'package:flutter_pcgen/src/core/size_adjustment.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
@@ -171,6 +172,10 @@ void main() {
     final s = ic.sizeNamed('S'), m = ic.sizeNamed('Medium'), l = ic.sizeNamed('L');
     expect([s, m, l].map((z) => z?.getDisplayName()), ['Small', 'Medium', 'Large']);
     expect(ic.sizeNamed('Huge'), isNull);
+    // A game mode's sizes (SIZENAME:Huge) have the name as the key: an
+    // item's SIZE:H finds it by its letter.
+    final gmSizes = DataSet()..sizeAdjustments.add(SizeAdjustment()..setName('Huge'));
+    expect(ItemCost(const {}, dataSet: gmSizes).sizeNamed('H')?.getKeyName(), 'Huge');
     final sword = item('Longsword'), pack = item('Backpack');
     expect(ItemCost.sizeBonusTo(l, 'ITEMCOST', ic.typeList(sword), 1), 2);
     expect(ItemCost.sizeBonusTo(l, 'ITEMCOST', ic.typeList(pack), 1), 1, reason: 'no Goods line: the default');
