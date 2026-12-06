@@ -102,6 +102,21 @@ void main() {
     expect([...c.getSafeListFor(ListKey.getConstant<String>('DOMAIN_GRANTS'))], ['Water', 'Earth']);
   });
 
+  test("through the class loader: a level's DOMAIN .CLEAR keeps the class line's", () async {
+    final f = File('${tmp.path}/cls.lst')
+      ..writeAsStringSync([
+        'CLASS:Cleric\tHD:8\tDOMAIN:Sun',
+        '1\tDOMAIN:Fire',
+        '1\tDOMAIN:.CLEAR|Earth',
+      ].join('\n'));
+    final ctx = RuntimeLoadContext();
+    final loader = PCClassLoader();
+    await loader.loadLstFiles(ctx, [CampaignSourceEntry(Campaign(), Uri.file(f.path).toString())]);
+    loader.loadSubLines(ctx);
+    final c = ctx.getReferenceContext().getAllConstructed<PCClass>(PCClass).single;
+    expect([...c.getSafeListFor(ListKey.getConstant<String>('DOMAIN_GRANTS'))], ['Sun', 'Earth']);
+  });
+
   test('FORMATCAT: FRONT, MIDDLE or PARENS as written', () {
     final m = load(Equipment()..setName('M'), ['FORMATCAT:FRONT', 'FORMATCAT:parens', 'FORMATCAT:SIDE']);
     expect(str(m, 'FORMAT'), 'FRONT');
