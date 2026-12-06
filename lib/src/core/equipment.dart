@@ -138,11 +138,13 @@ class Equipment extends PObject {
     return dn.isNotEmpty ? dn : getKeyName();
   }
 
-  /// Java OutputNameFormatting.getOutputName: OUTPUTNAME with `[BASE]`
-  /// (the name before its parentheses) and `[NAME]` (what is inside them,
-  /// the parts between '/' in reverse order: "Longbow (Composite)" gives
-  /// "Composite") filled in; the name when there is no OUTPUTNAME.
-  String getOutputName() {
+  /// For [getListName], Java OutputNameFormatting.getOutputName on the
+  /// item's own name (the inherited getOutputName starts from OUTPUTNAME):
+  /// OUTPUTNAME with `[BASE]` (the name before its parentheses) and
+  /// `[NAME]` (what is inside them, the parts between '/' in reverse
+  /// order: "Longbow (Composite)" gives "Composite") filled in; the name
+  /// when there is no OUTPUTNAME.
+  String _listOutputName() {
     final name = getPlainName();
     var out = getString(StringKey.outputName);
     if (out == null || out.isEmpty) return name;
@@ -165,7 +167,7 @@ class Equipment extends PObject {
   /// GUIUsesOutputNameEquipment is on, else the item's own name. The port's
   /// lists showed OUTPUTNAME as written ("[NAME] Longbow STR").
   String getListName() =>
-      SettingsHandler.guiUsesOutputNameEquipment() ? getOutputName() : getPlainName();
+      SettingsHandler.guiUsesOutputNameEquipment() ? _listOutputName() : getPlainName();
 
   /// Java Equipment.setName: super.setName (PObject: display and KEY name,
   /// but not for a `.MOD` line's `X.MOD`, which would rename the item).
