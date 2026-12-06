@@ -1511,7 +1511,8 @@ class _LoadCharacterDialogState extends State<_LoadCharacterDialog> {
     final mismatched = gameMode.isNotEmpty && !modeMatch && !noSources;
     final summaryParts = <String>[
       if (race.isNotEmpty) race,
-      if (primaryClass.isNotEmpty && totalLevel.isNotEmpty) '$primaryClass $totalLevel'
+      if ((header?['classList'] ?? '').isNotEmpty) header!['classList']! // FP-154 N4: Java's CLASSLIST
+      else if (primaryClass.isNotEmpty && totalLevel.isNotEmpty) '$primaryClass $totalLevel'
       else if (primaryClass.isNotEmpty) primaryClass,
     ];
     final summary = summaryParts.join(' · ');
@@ -1648,7 +1649,8 @@ class _LoadCharacterDialogState extends State<_LoadCharacterDialog> {
 
     final summaryParts = <String>[
       if (!indented && race.isNotEmpty) race,
-      if (primaryClass.isNotEmpty && totalLevel.isNotEmpty) '$primaryClass $totalLevel'
+      if ((header?['classList'] ?? '').isNotEmpty) header!['classList']! // FP-154 N4: Java's CLASSLIST
+      else if (primaryClass.isNotEmpty && totalLevel.isNotEmpty) '$primaryClass $totalLevel'
       else if (primaryClass.isNotEmpty) primaryClass,
     ];
     final summary     = summaryParts.join(' · ');
@@ -1965,7 +1967,8 @@ class _CharacterLauncherDialogState extends State<_CharacterLauncherDialog> {
     final mismatched   = gameMode.isNotEmpty && !modeMatch && !noSources;
     final summaryParts = <String>[
       if (race.isNotEmpty) race,
-      if (primaryClass.isNotEmpty && totalLevel.isNotEmpty) '$primaryClass $totalLevel'
+      if ((header?['classList'] ?? '').isNotEmpty) header!['classList']! // FP-154 N4: Java's CLASSLIST
+      else if (primaryClass.isNotEmpty && totalLevel.isNotEmpty) '$primaryClass $totalLevel'
       else if (primaryClass.isNotEmpty) primaryClass,
     ];
     final summary  = summaryParts.join(' · ');
@@ -2080,7 +2083,8 @@ class _CharacterLauncherDialogState extends State<_CharacterLauncherDialog> {
 
     final summaryParts = <String>[
       if (!indented && race.isNotEmpty) race,
-      if (primaryClass.isNotEmpty && totalLevel.isNotEmpty) '$primaryClass $totalLevel'
+      if ((header?['classList'] ?? '').isNotEmpty) header!['classList']! // FP-154 N4: Java's CLASSLIST
+      else if (primaryClass.isNotEmpty && totalLevel.isNotEmpty) '$primaryClass $totalLevel'
       else if (primaryClass.isNotEmpty) primaryClass,
     ];
     final summary      = summaryParts.join(' · ');

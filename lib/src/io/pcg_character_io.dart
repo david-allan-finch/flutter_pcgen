@@ -2220,7 +2220,8 @@ class PCGCharacterIO {
   }
 
   /// Quickly peek key fields from the first ~80 lines of a PCG or JSON file.
-  /// Returns a map with keys: name, gameMode, race, primaryClass, totalLevel, campaigns.
+  /// Returns a map with keys: name, gameMode, race, primaryClass, totalLevel,
+  /// classList (PCG only), campaigns.
   static Map<String, String> peekHeader(String content) {
     final result = <String, String>{};
     if (content.trimLeft().startsWith('{')) {
@@ -2254,6 +2255,7 @@ class PCGCharacterIO {
     // CLASS lines: CLASS:Name|SUBCLASS:None|LEVEL:5|...
     final classes    = <String, int>{}; // className → level (insertion order preserved)
     String? firstClass;                 // first CLASS entry — used for identity grouping
+    final subClasses = <String, String>{}; // FP-154: className → SUBCLASS (not None)
     final campaigns  = <String>[];      // CAMPAIGN: entries
     int lineCount = 0;
     for (final raw in content.split('\n')) {
@@ -2289,9 +2291,12 @@ class PCGCharacterIO {
           final className = parts[0].trim();
           int level = 0;
           for (final p in parts.skip(1)) {
-            if (p.toUpperCase().startsWith('LEVEL:')) {
-              level = int.tryParse(p.substring(6).trim()) ?? 0;
-              break;
+            final up = p.toUpperCase();
+            if (up.startsWith('LEVEL:')) level = int.tryParse(p.substring(6).trim()) ?? 0;
+            // FP-154: Java's CLASSLIST shows a subclass by its name.
+            if (up.startsWith('SUBCLASS:')) {
+              final sub = p.substring(9).trim();
+              if (sub.isNotEmpty && sub.toUpperCase() != 'NONE') subClasses[className] = sub;
             }
           }
           if (className.isNotEmpty) {
@@ -2310,6 +2315,12 @@ class PCGCharacterIO {
       result['primaryClass'] = primary;
       result['totalLevel'] = '$total';
       if (firstClass != null) result['firstClass'] = firstClass!;
+      // FP-154 (app check N4): every class with its level, as Java's
+      // CLASSLIST token (ClassListToken.getClassListToken: name, or the
+      // subclass, then the level, joined by a space): "Sorcerer9 Rogue3".
+      // Before, the dialog showed the highest class with the total level
+      // ("Sorcerer 12"). The file holds keys; Java shows output names.
+      result['classList'] = [for (final e in classes.entries) '${subClasses[e.key] ?? e.key}${e.value}'].join(' ');
     }
     return result;
   }
