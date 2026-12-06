@@ -612,12 +612,7 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           // what earlier ABILITY tokens of this category and nature put on
           // the object, and `.CLEAR.<item>` removes that item; neither may
           // have PRExxx. Before, both were kept as ability keys.
-          final clears = abTok.items.where((i) => i.startsWith('.CLEAR')).toList();
-          if (clears.isNotEmpty) {
-            if (abTok.prereqs.isNotEmpty) return;
-            if (abTok.items.indexOf('.CLEAR') > 0) return;
-            if (abTok.items.any((i) => i == '.CLEAR.')) return;
-          }
+          if (!abilityClearsValid(abTok)) return;
           for (final i in abTok.items) {
             if (i == '.CLEAR') {
               _clearAbilityEntries(obj, abTok.category, abTok.nature, null);
@@ -1493,8 +1488,9 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
 
   /// FP-143: Java AbilityLst `.CLEAR` / `.CLEAR.<item>`: drops the ABILITY
   /// entries of [category] and [nature] ([item] null: all of them) from
-  /// [obj], and for AUTOMATIC the grants they made (AUTO_ABILITY_REFS,
-  /// AUTO_ABILITY_REF_PRES, AUTO_ABILITIES).
+  /// [obj], and the grants they made: for AUTOMATIC AUTO_ABILITY_REFS,
+  /// AUTO_ABILITY_REF_PRES and AUTO_ABILITIES; for VIRTUAL (FP-143 part 2
+  /// review N1) VIRTUAL_ABILITY_REFS and VIRTUAL_ABILITY_REF_PRES.
   static void _clearAbilityEntries(CDOMObject obj, String category, String nature, String? item) {
     List<String> keep(String key, bool Function(String) drop) {
       final lk = ListKey.getConstant<String>(key);
@@ -1513,8 +1509,13 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
       final f = e.split('|');
       return f.length >= 3 && f[0] == category && f[1] == nature && (item == null || f[2] == item);
     });
-    if (nature != 'AUTOMATIC') return;
     bool isRef(String r) => item == null ? r.startsWith('$category|') : r == '$category|$item';
+    if (nature == 'VIRTUAL') {
+      keep('VIRTUAL_ABILITY_REFS', isRef);
+      keep('VIRTUAL_ABILITY_REF_PRES', (e) => isRef(e.split('\t').first));
+      return;
+    }
+    if (nature != 'AUTOMATIC') return;
     final gone = keep('AUTO_ABILITY_REFS', isRef);
     keep('AUTO_ABILITY_REF_PRES', (e) => isRef(e.split('\t').first));
     final keys = [for (final r in gone) r.substring(category.length + 1)];

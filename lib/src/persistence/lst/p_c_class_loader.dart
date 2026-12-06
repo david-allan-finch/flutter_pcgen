@@ -367,8 +367,31 @@ class PCClassLoader extends GenericLoader<PCClass> {
           // PRExxx yet, so with PRExxx only the first key is granted, as before.
           final abTok = parseAbilityToken(value);
           if (abTok == null) break;
-          for (final e in abilityTokenEntries(abTok)) {
-            pcClass.addToListFor(ListKey.getConstant<String>('LEVEL_ABILITY_TOKEN_ENTRIES'), '$level|$e');
+          // FP-143 part 2 review N2: `.CLEAR` / `.CLEAR.<item>` as Java
+          // AbilityLst on this level's object (Java's PCClassLevel): the
+          // entries of the category and nature this level has so far (a .MOD
+          // of the class included), not another level's. Before, they were
+          // kept as ability keys and cleared nothing.
+          if (!abilityClearsValid(abTok)) break;
+          final levelKey = ListKey.getConstant<String>('LEVEL_ABILITY_TOKEN_ENTRIES');
+          for (final i in abTok.items) {
+            if (i == '.CLEAR' || i.startsWith('.CLEAR.')) {
+              final item = i == '.CLEAR' ? null : i.substring(7);
+              bool drop(String e) {
+                final f = e.split('|');
+                return f.length >= 4 && f[0] == '$level' && f[1] == abTok.category && f[2] == abTok.nature &&
+                    (item == null || f[3] == item);
+              }
+              final all = [...pcClass.getSafeListFor(levelKey)];
+              if (all.any(drop)) {
+                pcClass.removeListFor(levelKey);
+                for (final e in all) {
+                  if (!drop(e)) pcClass.addToListFor(levelKey, e);
+                }
+              }
+              continue;
+            }
+            pcClass.addToListFor(levelKey, '$level|${[abTok.category, abTok.nature, i, ...abTok.prereqs].join('|')}');
           }
           // FP-39: the first-key store (addLevelAbility, FP-50 N2) is gone;
           // nothing read it since FP-79's walk reads every entry above.
