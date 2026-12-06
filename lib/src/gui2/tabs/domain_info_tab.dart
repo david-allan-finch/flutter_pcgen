@@ -5,6 +5,7 @@ import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/deity.dart';
 import 'package:flutter_pcgen/src/core/domain.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 
 class DomainInfoTab extends StatefulWidget {
   const DomainInfoTab({super.key});
@@ -78,15 +79,29 @@ class DomainInfoTabState extends State<DomainInfoTab> {
                         : const Text('— Select Deity —'),
                     items: [
                       const DropdownMenuItem(value: '', child: Text('(None)')),
+                      // FP-153 point 5: red when Java's LegalDeityFacet
+                      // would not allow it.
                       ...deities.map((d) => DropdownMenuItem(
                             value: d.getKeyName(),
-                            child: Text(d.getDisplayName()),
+                            child: Text(d.getDisplayName(),
+                                style: character is CharacterFacadeImpl && !character.canSelectDeity(d)
+                                    ? const TextStyle(color: Colors.red)
+                                    : null),
                           )),
                     ],
                     onChanged: character == null
                         ? null
                         : (v) {
-                            try { (character as dynamic).setDeityKey(v ?? ''); } catch (_) {}
+                            final d = deities.where((x) => x.getKeyName() == v).firstOrNull;
+                            if (character is CharacterFacadeImpl && d != null) {
+                              // Java setDeity: only a deity canSelectDeity allows.
+                              if (!character.selectDeity(d)) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text('${d.getDisplayName()} cannot be selected')));
+                              }
+                            } else {
+                              try { (character as dynamic).setDeityKey(v ?? ''); } catch (_) {}
+                            }
                             currentCharacter.notifyListeners();
                             setState(() {});
                           },

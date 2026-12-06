@@ -360,12 +360,34 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
                           final name = (a as dynamic).getDisplayName() as String;
                           return DropdownMenuItem(value: key, child: Text(name));
                         }).toList(),
-                        onChanged: (v) {
-                          if (v != null) {
+                        onChanged: (v) async {
+                          if (v == null) return;
+                          if (character is CharacterFacadeImpl) {
+                            // FP-153 point 5: Java validateAlignmentChange:
+                            // classes that would become ex-classes are named
+                            // first, and nothing changes on No.
+                            final ex = character.alignmentExClasses(v);
+                            var yes = ex.isEmpty;
+                            if (!yes) {
+                              yes = await showDialog<bool>(
+                                    context: context,
+                                    builder: (d) => AlertDialog(
+                                      title: const Text('PCGen'),
+                                      content: Text('This will change the following class(es) to ex-class(es):\n${ex.join(', ')}'),
+                                      actions: [
+                                        TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('No')),
+                                        TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Yes')),
+                                      ],
+                                    ),
+                                  ) ??
+                                  false;
+                            }
+                            if (yes) character.chooseAlignment(v, confirm: (_) => true);
+                          } else {
                             try { (character as dynamic).setAlignmentKey(v); } catch (_) {}
-                            currentCharacter.notifyListeners();
-                            setState(() {});
                           }
+                          currentCharacter.notifyListeners();
+                          if (mounted) setState(() {});
                         },
                       ),
                     ),

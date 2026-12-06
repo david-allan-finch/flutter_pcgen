@@ -24,6 +24,7 @@ import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/core/pc_stat.dart'; // FP-153
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/core/pc_template.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
@@ -1056,6 +1057,15 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
               value.trim().toUpperCase() == 'YES'); } catch (_) {}
           return;
 
+        case 'DEITY':
+          // FP-153: Java's class DeityToken: DEITY:x|y, the deities a member
+          // may follow (LegalDeityFacet). Before, dropped.
+          if (obj is PCClass) {
+            for (final d in value.split('|')) {
+              if (d.trim().isNotEmpty) obj.addToListFor(ListKey.getConstant<String>('DEITY'), d.trim());
+            }
+          }
+          return;
         case 'EXCLASS':
           // EXCLASS:Wizard — class an ex-member cannot re-take
           for (final c in value.split('|')) {

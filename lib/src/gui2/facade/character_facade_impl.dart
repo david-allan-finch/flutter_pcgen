@@ -33,6 +33,7 @@ import 'package:flutter_pcgen/src/core/domain.dart';
 import 'package:flutter_pcgen/src/core/language.dart';
 import 'package:flutter_pcgen/src/core/pc_stat.dart';
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
+import 'package:flutter_pcgen/src/core/deity.dart';
 import 'package:flutter_pcgen/src/io/entity_encoder.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/core/weapon_prof.dart';
@@ -4438,6 +4439,112 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       spent += (e.value * (a?.getCost() ?? 1.0)).ceilToDouble();
     }
     return spent.ceil();
+  }
+
+  // ---- FP-153 point 5: alignment and deity, as Java -----------------------
+  // CharacterFacadeImpl.setAlignment / validateAlignmentChange /
+  // setDeity / isQualifiedFor(Deity), LegalDeityFacet.allows and
+  // PlayerCharacter.makeIntoExClass. Before, the Summary tab set any
+  // alignment and the Domains tab any deity.
+
+  List<String> _characterClassKeys() {
+    final out = <String>[];
+    for (final l in (_data['classLevels'] as List?) ?? const []) {
+      final k = l is Map ? l['classKey'] as String? ?? '' : '';
+      if (k.isNotEmpty && !out.contains(k)) out.add(k);
+    }
+    return out;
+  }
+
+  /// Java isQualifiedFor(Deity): the deity's PREs pass.
+  bool isQualifiedForDeity(Deity deity) => _objectQualifies(deity);
+
+  /// Java LegalDeityFacet.allows: with no class any deity; else some class
+  /// has no DEITY list or lists [deity]; and the deity's PREs pass.
+  bool canSelectDeity(Deity deity) {
+    final ds = _dataset;
+    final keys = _characterClassKeys();
+    var allowed = keys.isEmpty;
+    for (final k in keys) {
+      final cls = ds is DataSet ? ds.findClass(k) : null;
+      if (cls == null) continue;
+      final list = cls.getSafeListFor(ListKey.getConstant<String>('DEITY'));
+      if (list.isEmpty ||
+          list.any((d) => d.toUpperCase() == deity.getKeyName().toUpperCase())) {
+        allowed = true;
+        break;
+      }
+    }
+    return allowed && isQualifiedForDeity(deity);
+  }
+
+  /// Java setDeity: the deity only when [canSelectDeity]; true when set.
+  bool selectDeity(Deity deity) {
+    if (!canSelectDeity(deity)) return false;
+    setDeityKey(deity.getKeyName());
+    _rebuild();
+    notifyListeners();
+    return true;
+  }
+
+  /// Java validateAlignmentChange's list: the character's classes with an
+  /// EXCLASS that would not qualify under [newKey] (none when there is no
+  /// alignment yet or it is the same).
+  List<String> alignmentExClasses(String newKey) {
+    final old = getAlignmentKey();
+    if (old.isEmpty || old == newKey) return const [];
+    final ds = _dataset;
+    if (ds is! DataSet) return const [];
+    final out = <String>[];
+    _data['alignmentKey'] = newKey;
+    _rebuild();
+    try {
+      for (final k in _characterClassKeys()) {
+        final cls = ds.findClass(k);
+        if (cls == null) continue;
+        if (cls.getSafeListFor(ListKey.getConstant<String>('EX_CLASS_LIST')).isEmpty) continue;
+        if (!_objectQualifies(cls)) out.add(k);
+      }
+    } finally {
+      _data['alignmentKey'] = old;
+      _rebuild();
+    }
+    return out;
+  }
+
+  /// Java setAlignment: when classes would become ex-classes, [confirm] is
+  /// asked with their keys (Java's "This will change the following
+  /// class(es) to ex-class(es):"); no: nothing changes; yes: each becomes its
+  /// EXCLASS (makeIntoExClass). True when the alignment was set.
+  bool chooseAlignment(String key, {bool Function(List<String> exClasses)? confirm}) {
+    final ex = alignmentExClasses(key);
+    if (ex.isNotEmpty && !(confirm?.call(ex) ?? false)) return false;
+    for (final k in ex) {
+      _makeIntoExClass(k);
+    }
+    _data['alignmentKey'] = key;
+    _rebuild();
+    notifyListeners();
+    return true;
+  }
+
+  /// Java makeIntoExClass, for the port's level list: each level of
+  /// [fromKey] becomes a level of its EXCLASS, its hit points kept. (Java
+  /// also moves the class's skills and spells; the port keeps skill ranks
+  /// by skill, not by class, so they stay.)
+  void _makeIntoExClass(String fromKey) {
+    final ds = _dataset;
+    if (ds is! DataSet) return;
+    final from = ds.findClass(fromKey);
+    final exList = from?.getSafeListFor(ListKey.getConstant<String>('EX_CLASS_LIST')) ?? const [];
+    final to = exList.isEmpty ? null : ds.findClass(exList.first);
+    if (to == null) return;
+    for (final l in (_data['classLevels'] as List?) ?? const []) {
+      if (l is Map && l['classKey'] == fromKey) {
+        l['classKey'] = to.getKeyName();
+        l['className'] = to.getDisplayName();
+      }
+    }
   }
 
   /// Java CharacterAbilities.getRemainingSelections(FEAT).
