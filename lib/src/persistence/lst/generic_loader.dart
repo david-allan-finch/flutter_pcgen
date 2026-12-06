@@ -983,10 +983,18 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
         case 'SOURCELONG2':
         case 'SOURCESHORT2':
         case 'COMMENT':
-        case 'NAMEISPI':
         case 'NAMEOPT':
-        case 'DESCISIP':
         case 'FORMATCAT':
+          return;
+        case 'NAMEISPI':
+        case 'DESCISPI':
+          // FP-143: Java NameispiLst / DescispiLst (AbstractYesNoToken):
+          // ObjectKey.NAME_PI / DESC_PI, the last wins. Before, dropped (the
+          // case was spelled DESCISIP).
+          final pi = yesNoToken(value);
+          if (pi != null) {
+            obj.putObject(CDOMObjectKey.getConstant<bool>(tagUp == 'NAMEISPI' ? 'NAME_PI' : 'DESC_PI'), pi);
+          }
           return;
 
         // ---- Race/deity domain grants ----
@@ -1464,6 +1472,16 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
     keep('AUTO_ABILITY_REF_PRES', (e) => isRef(e.split('\t').first));
     final keys = [for (final r in gone) r.substring(category.length + 1)];
     keep('AUTO_ABILITIES', (k) => keys.remove(k));
+  }
+
+  /// Java AbstractYesNoToken: Y/YES is true, N/NO false (any case); else
+  /// null (a parse failure).
+  @visibleForTesting
+  static bool? yesNoToken(String value) {
+    final u = value.toUpperCase();
+    if (u == 'Y' || u == 'YES') return true;
+    if (u == 'N' || u == 'NO') return false;
+    return null;
   }
   void _addObjectSpellEntries(T obj, String listKey, List<String> parts) {
     for (var i = 0; i + 1 < parts.length; i += 2) {
