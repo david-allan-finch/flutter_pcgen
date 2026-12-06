@@ -98,6 +98,32 @@ void main() {
     expect((c.toJson()['domainLineRest'] as Map)['War'], 'SOURCE:[TYPE:PCClass|NAME:Paladin|LEVEL:1]');
   });
 
+  test("FP-146 review F1: a grant after a chosen domain keeps its own class, and leaves the default alone", () {
+    final c = pc(deity: 'Pelor');
+    levels(c, 'Cleric', 1);
+    expect(c.chooseDomain('Good'), isNull); // the default domain source is now Cleric 1
+    levels(c, 'Paladin', 1);
+    expect(c.getSelectedDomainKeys(), ['Good', 'War']);
+    expect(c.domainSourceClass('War')?.getKeyName(), 'Paladin');
+    expect(c.domainSourceClass('Good')?.getKeyName(), 'Cleric');
+    expect((c.toJson()['defaultDomainSource'] as Map)['class'], 'Cleric');
+    // A grant with no chosen domain before it sets no default.
+    final g = pc();
+    levels(g, 'Paladin', 1);
+    expect(g.toJson()['defaultDomainSource'], isNull);
+  });
+
+  test('FP-146 review N1: losing a level removes every domain whose source level is now above it (validateCharacterDomains)', () {
+    final c = pc(deity: 'Pelor');
+    levels(c, 'Cleric', 1);
+    expect(c.chooseDomain('Good'), isNull); // source Cleric 1
+    levels(c, 'Paladin', 1);
+    c.removeCharacterLevels(1); // Paladin 1 goes: its War goes, Good stays
+    expect(c.getSelectedDomainKeys(), ['Good']);
+    c.removeCharacterLevels(1); // Cleric 1 goes: Good's source is gone
+    expect(c.getSelectedDomainKeys(), isEmpty);
+  });
+
   test('removing the level a DOMAIN is on removes its domain', () {
     final c = pc();
     levels(c, 'Paladin', 3);

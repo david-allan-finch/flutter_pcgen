@@ -2900,9 +2900,28 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         _rebuild();
         _removeClassDomainsForLevel(cls, getClassLevel(cls) + 1);
       }
+      _validateCharacterDomains();
     }
     _rebuild();
     notifyListeners();
+  }
+
+  /// FP-146 review N1: Java PlayerCharacter.validateCharacterDomains (run by
+  /// PCClass.subLevel): a domain whose source class level is now above the
+  /// character's level in that class (or whose class is gone) is removed.
+  /// A domain with no SOURCE is kept (Java would have one).
+  void _validateCharacterDomains() {
+    final rest = (_data['domainLineRest'] as Map?) ?? const {};
+    final levels = (_data['classLevels'] as List?) ?? const [];
+    final re = RegExp(r'NAME:([^|\]]+)\|LEVEL:(\d+)');
+    for (final key in [...getSelectedDomainKeys()]) {
+      final m = re.firstMatch((rest[key] ?? '').toString());
+      if (m == null) continue;
+      final name = m.group(1)!.toUpperCase();
+      final need = int.parse(m.group(2)!);
+      final have = levels.where((l) => l is Map && (l['classKey'] ?? '').toString().toUpperCase() == name).length;
+      if (have < need) removeDomainKey(key);
+    }
   }
 
   @override
@@ -3254,24 +3273,25 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         ((_data['domainSources'] ??= <String, dynamic>{}) as Map)[key] = sourceClass;
         ((_data['domainLineRest'] ??= <String, dynamic>{}) as Map)[key] =
             'SOURCE:[TYPE:PCClass|NAME:$sourceClass|LEVEL:${sourceLevel ?? 1}]';
-      }
-      // FP-89 review R1: the domain's source is the default domain source
-      // (Java CharacterFacadeImpl.addDomain: when there is none, the last
-      // class level added), saved as Java's PCGVer2Creator writes it.
-      final levels = (_data['classLevels'] as List?) ?? const [];
-      if (_data['defaultDomainSource'] == null && levels.isNotEmpty && levels.last is Map) {
-        final k = ((levels.last as Map)['classKey'] ?? '').toString();
-        _data['defaultDomainSource'] = {
-          'class': k,
-          'level': levels.where((l) => l is Map && l['classKey'] == k).length,
-        };
-      }
-      final src = _data['defaultDomainSource'];
-      if (src is Map) {
-        ((_data['domainSources'] ??= <String, dynamic>{}) as Map)[key] = src['class'];
-        final rest = (_data['domainLineRest'] ??= <String, dynamic>{}) as Map;
-        rest[key] ??= 'SOURCE:[TYPE:PCClass|NAME:${src['class']}|LEVEL:${src['level']}]';
-      }
+      } else {
+        // FP-89 review R1: the domain's source is the default domain source
+        // (Java CharacterFacadeImpl.addDomain: when there is none, the last
+        // class level added), saved as Java's PCGVer2Creator writes it.
+        final levels = (_data['classLevels'] as List?) ?? const [];
+        if (_data['defaultDomainSource'] == null && levels.isNotEmpty && levels.last is Map) {
+          final k = ((levels.last as Map)['classKey'] ?? '').toString();
+          _data['defaultDomainSource'] = {
+            'class': k,
+            'level': levels.where((l) => l is Map && l['classKey'] == k).length,
+          };
+        }
+        final src = _data['defaultDomainSource'];
+        if (src is Map) {
+          ((_data['domainSources'] ??= <String, dynamic>{}) as Map)[key] = src['class'];
+          final rest = (_data['domainLineRest'] ??= <String, dynamic>{}) as Map;
+          rest[key] ??= 'SOURCE:[TYPE:PCClass|NAME:${src['class']}|LEVEL:${src['level']}]';
+        }
+      } // FP-146 review F1: only a chosen domain takes the default source.
       _grantDomainBenefits(key);
       _rebuild();
       notifyListeners();
