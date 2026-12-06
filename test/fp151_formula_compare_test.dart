@@ -30,6 +30,9 @@ void main() {
     expect(_eval('(1+2)>3'), 0);
     expect(_eval('min(1,5)<2'), 1);
     expect(_eval('(4)<=3'), 0);
+    expect(_eval('(2)<2'), 0, reason: '< is strict');
+    expect(_eval('(2)>2'), 0, reason: '> is strict');
+    expect(_eval('(2)<=2'), 1);
     expect(_eval('(4)!=3'), 1);
   });
 
