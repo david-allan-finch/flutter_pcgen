@@ -51,6 +51,7 @@ class ItKind {
   static final template = ItKind('FILE_TEMPLATE', 'TestObj', 'TestObj.MOD',
       (ds) => ds.templates.where((t) => t.getKeyName() == 'TestObj').firstOrNull);
   static final skill = ItKind('FILE_SKILL', 'TestObj', 'TestObj.MOD', (ds) => ds.findSkill('TestObj'));
+  static final pcClass = ItKind('FILE_CLASS', 'CLASS:TestObj', 'CLASS:TestObj.MOD', (ds) => ds.findClass('TestObj'));
   /// Java's BuildUtilities.getFeatCat(): an Ability in category FEAT.
   static final feat = ItKind('FILE_ABILITY', 'TestObj\tCATEGORY:FEAT', 'CATEGORY=FEAT|TestObj.MOD',
       (ds) => ds.findAbility('FEAT', 'TestObj'));
@@ -269,5 +270,16 @@ void listFamily(ItKind kind, String token, List<String> Function(dynamic o) read
   if (clearLegal) {
     c('testRoundRobinNoOriginalClear', null, ['$p.CLEAR'], []);
     c('testRoundRobinNoModClear', ['$p.CLEAR'], [], []);
+  }
+}
+
+/// A3: a Java test's own cases (AbstractIntegrationTestCase): each
+/// (method, base, mod, want) loads [base] and [mod] for [token] on [kind]
+/// and compares [read] of the object with Java's runtime result [want].
+void ownCases(ItKind kind, String token, Object? Function(dynamic o) read,
+    List<(String, List<String>?, List<String>?, Object?)> cases,
+    {Map<String, String> skips = const {}}) {
+  for (final (name, base, mod, want) in cases) {
+    itCase(name, skips, () async => expect(read(await loadIt(kind, token, base, mod)), want));
   }
 }
