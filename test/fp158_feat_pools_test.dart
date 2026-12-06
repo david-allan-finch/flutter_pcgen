@@ -11,6 +11,8 @@
 // no Fighter Feat. Tiny data in a temp folder; nothing is saved.
 import 'dart:io';
 
+import 'package:flutter/material.dart';
+
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/ability_category.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
@@ -18,7 +20,9 @@ import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/game_mode.dart';
 import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
+import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/gui2/tabs/abilities_info_tab.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/lst/game_mode_loader.dart';
@@ -144,5 +148,36 @@ void main() {
     f.addAbilityInPool(cat('FEAT'), 'Alertness');
     expect(f.selectedInPool(cat('FEAT')), [('FEAT', 'Alertness')]);
     expect(f.remainingFeatSelections(), feats - 1);
+  });
+
+  testWidgets("the Feats tab: a tab per display location, the pool table, a category's own list", (tester) async {
+    final f = fighter();
+    tester.view.physicalSize = const Size(1600, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    loadedDataSet.value = ds;
+    currentCharacter.value = f;
+    addTearDown(() {
+      currentCharacter.value = null;
+      loadedDataSet.value = null;
+    });
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: AbilitiesInfoTab())));
+    await tester.pump();
+    expect([for (final t in tester.widgetList<Tab>(find.byType(Tab))) t.text], ['Feats', 'Class Features', 'Misc'],
+        reason: "Java's AbilityTabsModel: the active categories' locations, in order");
+    Finder inTable(String t) => find.descendant(of: find.byType(Table), matching: find.text(t));
+    expect(inTable('Feat'), findsOneWidget);
+    expect(inTable('Fighter Feat'), findsOneWidget);
+    expect(inTable('Monk Feat'), findsNothing);
+    expect(find.text('Power Attack'), findsOneWidget);
+    expect(find.text('Alertness'), findsOneWidget, reason: 'the FEAT list first');
+    await tester.tap(inTable('Fighter Feat'));
+    await tester.pump();
+    expect(find.text('Alertness'), findsNothing, reason: 'Fighter Feat: TYPE Fighter only');
+    expect(find.text('Power Attack'), findsOneWidget);
+    await tester.tap(find.descendant(
+        of: find.widgetWithText(ListTile, 'Power Attack'), matching: find.byIcon(Icons.add)));
+    await tester.pump();
+    expect(f.selectedInPool(cat('Fighter Feat')), [('FEAT', 'Power Attack')]);
   });
 }
