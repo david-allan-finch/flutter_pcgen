@@ -3231,6 +3231,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
       _validateCharacterDomains();
     }
+    _keptAvailableDomains = null; // FP-156 review F1: Java postLevellingUpdates rebuilds the domain list
     _rebuild();
     notifyListeners();
   }
@@ -3564,6 +3565,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// PCGVer2Parser.parseDeityLine leaves the channel unset) the channel's
   /// default, DEFAULTVARIABLEVALUE:DEITY ("None", whose DOMAINS:ANY lists
   /// every domain). Null when neither is in the data.
+  @override
   Deity? effectiveDeity() {
     final ds = _dataset;
     if (ds is! DataSet) return null;

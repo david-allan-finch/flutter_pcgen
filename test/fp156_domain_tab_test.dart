@@ -42,7 +42,9 @@ void main() {
       // As rsrd_deities.lst and rsrd__datacontrols.lst.
       'FILE_DEITY': lst('deities.lst', ['Pelor\tDOMAINS:Good,Sun', 'None\tDOMAINS:ANY']),
       'FILE_DATACTRL': lst('datacontrols.lst', ['FACTDEF:DEITY|Symbol\tDATAFORMAT:String', 'DEFAULTVARIABLEVALUE:DEITY|None']),
-      'FILE_CLASS': lst('classes.lst', ['CLASS:Cleric\tHD:8\tTYPE:Base.PC\tMAXLEVEL:20', '1\tBONUS:DOMAIN|NUMBER|2']),
+      'FILE_CLASS': lst('classes.lst', ['CLASS:Cleric\tHD:8\tTYPE:Base.PC\tMAXLEVEL:20', '1\tBONUS:DOMAIN|NUMBER|2',
+          // review F1: a class granting a domain at level 3.
+          'CLASS:Templar\tHD:8\tTYPE:Base.PC\tMAXLEVEL:20', '1\tBONUS:DOMAIN|NUMBER|1', '3\tDOMAIN:War']),
       'FILE_RACE': lst('races.lst', ['Human\tSIZE:M', 'Dwarf\tSIZE:M']),
     };
     final c = Campaign()..setName('FP156 Test');
@@ -112,6 +114,18 @@ void main() {
     expect(avail(e), ['Good', 'Sun']);
   });
 
+  test('review F1: removing a level builds the list again (Java postLevellingUpdates)', () {
+    final c = pc(deity: 'Pelor', domains: ['Strength']);
+    final templar = ds.findClass('Templar')!;
+    c.addCharacterLevels([templar, templar, templar]);
+    expect(c.getSelectedDomainKeys(), containsAll(['Strength', 'War']), reason: 'War from Templar 3');
+    c.removeChosenDomain('Strength');
+    expect(avail(c), containsAll(['Strength', 'War']), reason: 'Strength kept, unticked');
+    c.removeCharacterLevels(1);
+    expect(c.getSelectedDomainKeys(), isNot(contains('War')));
+    expect(avail(c), ['Good', 'Sun'], reason: 'both rows gone');
+  });
+
   Future<void> pump(WidgetTester tester, CharacterFacadeImpl c) async {
     tester.view.physicalSize = const Size(1400, 1000);
     tester.view.devicePixelRatio = 1;
@@ -155,5 +169,8 @@ void main() {
     final dd = tester.widget<DropdownButton<String>>(find.byType(DropdownButton<String>));
     expect(dd.value, 'None');
     expect(find.text('Nobody'), findsNothing, reason: "the file's name is not shown");
+    // review N1: one None entry, the data's (the port's "(None)" only without a data default).
+    expect(dd.items!.where((i) => i.value == ''), isEmpty);
+    expect(dd.items!.where((i) => i.value == 'None'), hasLength(1));
   });
 }
