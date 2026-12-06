@@ -48,6 +48,9 @@ class ItKind {
       (ds) => ds.domains.where((d) => d.getKeyName() == 'TestObj').firstOrNull);
   static final equipment = ItKind('FILE_EQUIP', 'TestObj', 'TestObj.MOD',
       (ds) => ds.equipment.where((e) => e.getKeyName() == 'TestObj').firstOrNull);
+  static final template = ItKind('FILE_TEMPLATE', 'TestObj', 'TestObj.MOD',
+      (ds) => ds.templates.where((t) => t.getKeyName() == 'TestObj').firstOrNull);
+  static final skill = ItKind('FILE_SKILL', 'TestObj', 'TestObj.MOD', (ds) => ds.findSkill('TestObj'));
   /// Java's BuildUtilities.getFeatCat(): an Ability in category FEAT.
   static final feat = ItKind('FILE_ABILITY', 'TestObj\tCATEGORY:FEAT', 'CATEGORY=FEAT|TestObj.MOD',
       (ds) => ds.findAbility('FEAT', 'TestObj'));
@@ -208,5 +211,63 @@ void typeSafeListFamily(ItKind kind, String token, List<String> Function(dynamic
     c('testRoundRobinDotClearDot', ['TestWP1${join}TestWP2'], ['.CLEAR.TestWP1'], ['TestWP2']);
     c('testRoundRobinUselessDotClearDot', ['TestWP1${join}TestWP2'], ['.CLEAR.TestWP3'], ['TestWP1', 'TestWP2']);
     c('testRoundRobinDotClearDotAll', ['TestWP1${join}TestWP2'], ['.CLEAR.TestWP1$join.CLEAR.TestWP2'], []);
+  }
+}
+
+/// AbstractListIntegrationTestCase (up to 18 cases, by the token's flags).
+/// Java's list tokens (CskillLst, CcskillLst, TemplateLst, KitLst,
+/// CompanionListLst, ServesAsToken) add each reference in order (a repeat
+/// too); .CLEAR empties the list, .CLEAR.x removes x (x a name, TYPE=...,
+/// the all-reference or LIST). [read] gives the port's entries. Without a
+/// [prefix] an entry is one reference ("a|b" two entries); with a prefix
+/// ("Familiar|", "1|", "SKILL|") the port keeps each token's text whole,
+/// so an entry is the token text (Java's entries of one token, grouped).
+void listFamily(ItKind kind, String token, List<String> Function(dynamic o) read,
+    {String prefix = '', String allString = 'ALL', required bool typeLegal, required bool allLegal,
+    required bool clearLegal, required bool clearDotLegal, required bool prereqLegal,
+    bool merge = true, Map<String, String> skips = const {}}) {
+  final p = prefix;
+  Future<void> check(List<String>? base, List<String>? mod, List<String> want) async {
+    expect(read(await loadIt(kind, token, base, mod)), want);
+  }
+
+  void c(String name, List<String>? base, List<String>? mod, List<String> want) =>
+      itCase(name, skips, () => check(base, mod, want));
+  // An entry as the port should hold it: [item] with the prefix when the
+  // token keeps its text whole.
+  String e(String item) => '$p$item';
+
+  c('testRoundRobinAdd', ['${p}TestWP1'], ['${p}TestWP2'], [e('TestWP1'), e('TestWP2')]);
+  if (merge) c('testRoundRobinMerge', ['${p}TestWP1', '${p}TestWP2'], null, [e('TestWP1'), e('TestWP2')]);
+  c('testRoundRobinAddSame', ['${p}TestWP1'], ['${p}TestWP1'], [e('TestWP1'), e('TestWP1')]);
+  if (typeLegal) {
+    c('testRoundRobinAddType', ['${p}TestWP1'], ['${p}TYPE=TestType'], [e('TestWP1'), e('TYPE=TestType')]);
+  }
+  if (allLegal) c('testRoundRobinAddAll', ['${p}TestWP1'], ['$p$allString'], [e('TestWP1'), e(allString)]);
+  if (prereqLegal) {
+    c('testRoundRobinAddPrereq', ['${p}TestWP1'], ['${p}TestWP1|PRERACE:1,Human'],
+        [e('TestWP1'), e('TestWP1|PRERACE:1,Human')]);
+    c('testRoundRobinRemovePrereq', ['${p}TestWP1|PRERACE:1,Human'], ['${p}TestWP1'],
+        [e('TestWP1|PRERACE:1,Human'), e('TestWP1')]);
+  }
+  if (typeLegal) {
+    c('testRoundRobinStartType', ['${p}TYPE=TestAltType.TestThirdType.TestType'], ['${p}TestWP2'],
+        [e('TYPE=TestAltType.TestThirdType.TestType'), e('TestWP2')]);
+  }
+  if (allLegal) c('testRoundRobinStartAll', ['$p$allString'], ['${p}TestWP2'], [e(allString), e('TestWP2')]);
+  if (clearLegal) c('testRoundRobinDotClear', ['${p}TestWP2'], ['$p.CLEAR'], []);
+  if (clearDotLegal) {
+    c('testRoundRobinDotClearDot', ['${p}TestWP1|TestWP2'], ['$p.CLEAR.TestWP1'], [e('TestWP2')]);
+    if (typeLegal) {
+      c('testRoundRobinDotClearDotType', ['${p}TestWP1|TYPE=TestType'], ['$p.CLEAR.TYPE=TestType'], [e('TestWP1')]);
+    }
+    if (allLegal) c('testRoundRobinDotClearDotAll', ['$p$allString'], ['$p.CLEAR.$allString'], []);
+    c('testRoundRobinDotClearDotComplete', ['${p}TestWP1|TestWP2'], ['$p.CLEAR.TestWP1|.CLEAR.TestWP2'], []);
+  }
+  c('testRoundRobinNoOriginal', null, ['${p}TestWP2'], [e('TestWP2')]);
+  c('testRoundRobinNoMod', ['${p}TestWP2'], [], [e('TestWP2')]);
+  if (clearLegal) {
+    c('testRoundRobinNoOriginalClear', null, ['$p.CLEAR'], []);
+    c('testRoundRobinNoModClear', ['$p.CLEAR'], [], []);
   }
 }
