@@ -59,6 +59,9 @@ class ItKind {
   /// Finds the class: the readers pick the level's data.
   static ItKind classLevel(int n) => ItKind('FILE_CLASS', 'CLASS:TestObj\n$n', 'CLASS:TestObj.MOD\n$n',
       (ds) => ds.findClass('TestObj'));
+  /// An equipment modifier (Java EquipmentModifier), found by key.
+  static final eqMod = ItKind('FILE_EQUIP_MOD', 'TestObj\tKEY:TestObj', 'TestObj.MOD',
+      (ds) => ds.equipment.where((e) => e.runtimeType.toString() == 'EqModEquipment' && e.getKeyName() == 'TestObj').firstOrNull);
   /// Java's BuildUtilities.getFeatCat(): an Ability in category FEAT.
   static final feat = ItKind('FILE_ABILITY', 'TestObj\tCATEGORY:FEAT', 'CATEGORY=FEAT|TestObj.MOD',
       (ds) => ds.findAbility('FEAT', 'TestObj'));
@@ -156,7 +159,7 @@ void integerFamily(ItKind kind, String token, int? Function(dynamic o) read,
   if (positive && !overwrite) k('testRoundRobinSimpleAppend', ['1', '2'], null, 2);
   if (negative && !overwrite) k('testRoundRobinNegativeAppend', ['-1', '-2'], null, -2);
   if (positive) k('testRoundRobinIdentical', ['1'], ['1'], 1);
-  if (zero && negative) k('testRoundRobinZero', ['-4', '1'], ['0'], 0);
+  if (zero) k('testRoundRobinZero', negative ? ['-4'] : ['1'], ['0'], 0);
   if (negative) k('testRoundRobinNegative', ['-1'], ['-2'], -2);
   positive ? k('testRoundRobinNoSet', null, ['2'], 2) : k('testRoundRobinNoSet', null, ['-3'], -3);
   positive ? k('testRoundRobinNoReset', ['3'], [], 3) : k('testRoundRobinNoReset', ['-2'], [], -2);
@@ -299,5 +302,67 @@ void ownCases(ItKind kind, String token, Object? Function(dynamic o) read,
     {Map<String, String> skips = const {}}) {
   for (final (name, base, mod, want) in cases) {
     itCase(name, skips, () async => expect(read(await loadIt(kind, token, base, mod)), want));
+  }
+}
+
+/// AbstractBigDecimalIntegrationTestCase. Java's BigDecimal tokens (COST,
+/// WT) put the value: the last wins. [read] gives the port's number.
+void bigDecimalFamily(ItKind kind, String token, double? Function(dynamic o) read,
+    {required bool zero, required bool negative, required bool positive, Map<String, String> skips = const {}}) {
+  void k(String name, List<String>? base, List<String>? mod, double want) => itCase(name, skips, () async {
+        expect(read(await loadIt(kind, token, base, mod)), want);
+      });
+
+  itCase('testArchitectire', skips, () async => expect(positive || negative, isTrue));
+  if (positive) k('testRoundRobinSimple', ['1.11'], ['2.4'], 2.4);
+  if (positive) k('testRoundRobinSimpleOverwrite', ['1.11', '2.4'], null, 2.4);
+  if (negative) k('testRoundRobinNegativeOverwrite', ['-1.11', '-2.4'], null, -2.4);
+  if (positive) k('testRoundRobinIdentical', ['2.4'], ['2.4'], 2.4);
+  if (zero) k('testRoundRobinZero', negative ? ['-4.5'] : ['1.2'], ['0'], 0);
+  if (negative) k('testRoundRobinNegative', ['-1'], ['-2'], -2);
+  positive ? k('testRoundRobinNoSet', null, ['2.718'], 2.718) : k('testRoundRobinNoSet', null, ['-3.09'], -3.09);
+  positive ? k('testRoundRobinNoReset', ['3.7'], [], 3.7) : k('testRoundRobinNoReset', ['-2.3'], [], -2.3);
+}
+
+/// AbstractItemIntegrationTestCase (5 cases). Java's item tokens (BASEITEM)
+/// put one reference: the last wins.
+void itemFamily(ItKind kind, String token, String? Function(dynamic o) read, {Map<String, String> skips = const {}}) {
+  void k(String name, List<String>? base, List<String>? mod, String want) => itCase(name, skips, () async {
+        expect(read(await loadIt(kind, token, base, mod)), want);
+      });
+
+  k('testRoundRobinAdd', ['TestWP1'], ['TestWP2'], 'TestWP2');
+  k('testRoundRobinOverwrite', ['TestWP1', 'TestWP2'], null, 'TestWP2');
+  k('testRoundRobinAddSame', ['TestWP1'], ['TestWP1'], 'TestWP1');
+  k('testRoundRobinNoOriginal', null, ['TestWP2'], 'TestWP2');
+  k('testRoundRobinNoMod', ['TestWP2'], [], 'TestWP2');
+}
+
+/// AbstractTextPropertyIntegrationTestCase (up to 11 cases). Java's text
+/// property tokens (SPROP) add one property (text|vars|PREs) per token;
+/// .CLEAR removes them all. [read] gives the port's entries as token texts.
+void textPropertyFamily(ItKind kind, String token, List<String> Function(dynamic o) read,
+    {required bool clearLegal, Map<String, String> skips = const {}}) {
+  const ni = 'Nieder\u00f6sterreich';
+  const r = 'Rheinhessen|VarOne|VarTwo';
+  const rp = 'Rheinhessen|VarOne|VarTwo|PRECLASS:1,Fighter=1|PRELEVEL:MIN=5';
+  void k(String name, List<String>? base, List<String>? mod, List<String> want) => itCase(name, skips, () async {
+        expect(read(await loadIt(kind, token, base, mod)), want);
+      });
+
+  k('testRoundRobinSimple', ['Languedoc-Roussillon'], [ni], ['Languedoc-Roussillon', ni]);
+  k('testRoundRobinIdentical', [ni], [ni], [ni, ni]);
+  k('testRoundRobinAdd', [r], [rp], [r, rp]);
+  k('testRoundRobinRemove', [rp], ['Rheinhessen'], [rp, 'Rheinhessen']);
+  k('testRoundRobinTrickRemove', ['Rheinhessen(% of % or %)|VarOne|VarTwo|VarThree'], ['Rheinhessen'],
+      ['Rheinhessen(% of % or %)|VarOne|VarTwo|VarThree', 'Rheinhessen']);
+  k('testRoundRobinNoSet', null, ['Rheinhessen (% of %)|VarOne|VarTwo|PRELEVEL:MIN=5'],
+      ['Rheinhessen (% of %)|VarOne|VarTwo|PRELEVEL:MIN=5']);
+  k('testRoundRobinNoReset', ['Rheinhessen|VarOne|VarTwo|!PRELEVEL:MIN=5'], [], ['Rheinhessen|VarOne|VarTwo|!PRELEVEL:MIN=5']);
+  if (clearLegal) {
+    k('testRoundRobinDotClear', ['Rheinhessen'], ['.CLEAR'], []);
+    k('testRoundRobinDotClearSet', ['.CLEAR', 'Rheinhessen'], null, ['Rheinhessen']);
+    k('testRoundRobinNoOriginalClear', null, ['.CLEAR'], []);
+    k('testRoundRobinNoModClear', ['.CLEAR'], [], []);
   }
 }
