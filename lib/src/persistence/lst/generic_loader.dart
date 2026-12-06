@@ -1151,11 +1151,52 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           return;
 
         case 'ALTTYPE':
-          // ALTTYPE:Sword.Short — alternate type for equipment display
-          for (final t in value.split('.')) {
-            final tp = t.trim();
-            if (tp.isNotEmpty) {
-              try { obj.addToListFor(ListKey.getConstant<String>('ALT_TYPE_LIST'), tp); } catch (_) {}
+          // ALTTYPE:Sword.Short — alternate type for equipment display.
+          // FP-143: as Java AlttypeToken (the alternate head's TYPE list):
+          // a leading .CLEAR empties the list, REMOVE.x removes x, ADD.x
+          // adds x; an empty part, a lone REMOVE/ADD, ADD.REMOVE, REMOVE.ADD
+          // or a later CLEAR refuses the whole line. Before, .CLEAR and
+          // REMOVE were kept as types.
+          final altKey = ListKey.getConstant<String>('ALT_TYPE_LIST');
+          var altRest = value;
+          var altClear = false;
+          if (altRest.startsWith('.CLEAR')) {
+            altClear = true;
+            if (altRest.length == 6) {
+              altRest = '';
+            } else if (altRest[6] == '.' && altRest.length > 7) {
+              altRest = altRest.substring(7);
+            } else {
+              return;
+            }
+          }
+          final altOps = <(bool, String)>[]; // (remove?, type)
+          if (altRest.isNotEmpty) {
+            final parts = altRest.split('.');
+            if (parts.any((t) => t.isEmpty)) return;
+            var bAdd = false, bRemove = false;
+            for (final t in parts) {
+              if (t == 'ADD') {
+                if (bRemove) return;
+                bAdd = true;
+              } else if (t == 'REMOVE') {
+                if (bAdd) return;
+                bRemove = true;
+              } else if (t == 'CLEAR') {
+                return;
+              } else {
+                altOps.add((bRemove, t));
+                bAdd = bRemove = false;
+              }
+            }
+            if (bAdd || bRemove) return;
+          }
+          if (altClear) obj.removeListFor(altKey);
+          for (final (remove, t) in altOps) {
+            if (remove) {
+              obj.removeFromListFor(altKey, t);
+            } else {
+              obj.addToListFor(altKey, t);
             }
           }
           return;
