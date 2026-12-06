@@ -147,6 +147,9 @@ void integerFamily(ItKind kind, String token, int? Function(dynamic o) read,
   if (positive) k('testRoundRobinSimple', ['1'], ['2'], 2);
   if (positive && overwrite) k('testRoundRobinSimpleOverwrite', ['1', '2'], null, 2);
   if (negative && overwrite) k('testRoundRobinNegativeOverwrite', ['-1', '-2'], null, -2);
+  // Java's doesOverwrite() false (MONSKILL, MONNONSKILLHD): two values on one line are both kept.
+  if (positive && !overwrite) k('testRoundRobinSimpleAppend', ['1', '2'], null, 2);
+  if (negative && !overwrite) k('testRoundRobinNegativeAppend', ['-1', '-2'], null, -2);
   if (positive) k('testRoundRobinIdentical', ['1'], ['1'], 1);
   if (zero && negative) k('testRoundRobinZero', ['-4', '1'], ['0'], 0);
   if (negative) k('testRoundRobinNegative', ['-1'], ['-2'], -2);

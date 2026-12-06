@@ -25,8 +25,9 @@ void main() {
     'testRoundRobinNoReset': 'MONSKILL not stored (Java adds a stacking BONUS)',
     'testRoundRobinNoSet': 'MONSKILL not stored (Java adds a stacking BONUS)',
     'testRoundRobinSimple': 'MONSKILL not stored (Java adds a stacking BONUS)',
-    'testRoundRobinSimpleOverwrite': 'MONSKILL not stored (Java adds a stacking BONUS)',
+    'testRoundRobinSimpleAppend': 'MONSKILL not stored (Java adds a stacking BONUS)',
   };
-  integerFamily(ItKind.pcClass, 'MONSKILL', (o) => null, zero: false, negative: false, positive: true, overwrite: true, clear: false, skips: skips,
-      javaOverride: const {'testRoundRobinSimple': 3, 'testRoundRobinSimpleOverwrite': 3, 'testRoundRobinIdentical': 2});
+  integerFamily(ItKind.pcClass, 'MONSKILL', (o) => null,
+      zero: false, negative: false, positive: true, overwrite: false, clear: false, skips: skips,
+      javaOverride: const {'testRoundRobinSimple': 3, 'testRoundRobinSimpleAppend': 3, 'testRoundRobinIdentical': 2});
 }

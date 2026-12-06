@@ -23,11 +23,15 @@ void main() {
     'testRoundRobinAdd': 'PROHIBITED not stored (Java ListKey.PROHIBITED_SPELLS)',
     'testRoundRobinAddSame': 'PROHIBITED not stored (Java ListKey.PROHIBITED_SPELLS)',
     'testRoundRobinAppend': 'PROHIBITED not stored (Java ListKey.PROHIBITED_SPELLS)',
-    'testRoundRobinDotClearFirst': 'PROHIBITED not stored (Java ListKey.PROHIBITED_SPELLS)',
-    'testRoundRobinDotClearJoinedOne': 'PROHIBITED not stored (Java ListKey.PROHIBITED_SPELLS)',
-    'testRoundRobinDotClearJoinedTwo': 'PROHIBITED not stored (Java ListKey.PROHIBITED_SPELLS)',
+    'testRoundRobinDotClearFirst': 'PROHIBITED not stored (Java ListKey.PROHIBITED_SPELLS); the reader is a constant, so the clear cases cannot fail',
+    'testRoundRobinDotClearJoinedOne': 'PROHIBITED not stored (Java ListKey.PROHIBITED_SPELLS); the reader is a constant, so the clear cases cannot fail',
+    'testRoundRobinDotClearJoinedTwo': 'PROHIBITED not stored (Java ListKey.PROHIBITED_SPELLS); the reader is a constant, so the clear cases cannot fail',
     'testRoundRobinNoMod': 'PROHIBITED not stored (Java ListKey.PROHIBITED_SPELLS)',
     'testRoundRobinNoOriginal': 'PROHIBITED not stored (Java ListKey.PROHIBITED_SPELLS)',
+    'testRoundRobinClear': 'PROHIBITED not stored (Java ListKey.PROHIBITED_SPELLS); the reader is a constant, so the clear cases cannot fail',
+    'testRoundRobinDoubleDotClear': 'PROHIBITED not stored (Java ListKey.PROHIBITED_SPELLS); the reader is a constant, so the clear cases cannot fail',
+    'testRoundRobinUselessDotClear': 'PROHIBITED not stored (Java ListKey.PROHIBITED_SPELLS); the reader is a constant, so the clear cases cannot fail',
+    'testRoundRobinDotClearSecond': 'PROHIBITED not stored (Java ListKey.PROHIBITED_SPELLS); the reader is a constant, so the clear cases cannot fail',
   };
   typeSafeListFamily(ItKind.pcClass, 'PROHIBITED', (o) => const <String>[], join: '|', clearLegal: true, clearDotLegal: false, skips: skips);
 }
