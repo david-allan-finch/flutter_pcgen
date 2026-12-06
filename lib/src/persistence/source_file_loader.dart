@@ -41,6 +41,7 @@ import 'package:flutter_pcgen/src/core/pc_alignment.dart';
 import 'package:flutter_pcgen/src/core/pc_check.dart';
 import 'package:flutter_pcgen/src/core/pc_stat.dart';
 import 'package:flutter_pcgen/src/core/weapon_prof.dart';
+import 'package:flutter_pcgen/src/core/character/companion_mod.dart';
 import 'package:flutter_pcgen/src/core/armor_prof.dart';
 import 'package:flutter_pcgen/src/core/spell/spell.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
@@ -240,6 +241,8 @@ class SourceFileLoader extends PCGenTask {
     _dataset!.sizeAdjustments.addAll(ref.getAllConstructed<SizeAdjustment>(SizeAdjustment)); // FP-84
     _dataset!.alignments.addAll(ref.getAllConstructed<PCAlignment>(PCAlignment));
     _dataset!.deities .addAll(ref.getAllConstructed<Deity>(Deity));
+    // FP-63: the companion mods were read but not kept.
+    _dataset!.companionMods.addAll(ref.getAllConstructed<CompanionMod>(CompanionMod));
     // FP-85: the WEAPONPROF / ARMORPROF / SHIELDPROF files were read but
     // not kept, so a TYPE= proficiency grant had nothing to give.
     _dataset!.weaponProfs.addAll(ref.getAllConstructed<WeaponProf>(WeaponProf));

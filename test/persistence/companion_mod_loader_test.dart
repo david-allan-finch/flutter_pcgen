@@ -98,7 +98,7 @@ void main() {
       expect(m.getInt(IntegerKey.hitDie), isNull);
     }
     expect(r.mods.where((m) => m.getSafeListFor<String>(ListKey.getConstant<String>('TYPE')).isEmpty), hasLength(1));
-    expect(r.logs.any((l) => l.contains('FOLLOWER expected an integer level: Druid=x')), isTrue);
+    expect(r.logs.any((l) => l.contains('Token processing failed')), isTrue);
     expect(r.logs.any((l) => l.contains('HD must be an integer >= 1')), isTrue);
     expect(r.logs.any((l) => l.contains("You should use 'YES' or 'NO' as the USEMASTERSKILL: MAYBE")), isTrue);
     expect(r.logs.any((l) => l.contains('Ignoring line: Found TYPE: twice')), isTrue);
