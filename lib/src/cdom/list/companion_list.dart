@@ -18,33 +18,51 @@
 // Translation of pcgen.cdom.list.CompanionList
 import 'package:flutter_pcgen/src/cdom/base/category.dart';
 import 'package:flutter_pcgen/src/cdom/base/cdom_list_object.dart';
+import 'package:flutter_pcgen/src/core/character/companion_mod.dart';
 import 'package:flutter_pcgen/src/core/race.dart';
 
-// A typed list of companion races (Familiar, Mount, Follower, etc.).
-class CompanionList extends CDOMListObject<Race> implements Category<dynamic> {
+/// A companion list (Familiar, Animal Companion, Special Mount, ...): Java's
+/// CDOMListObject<Race> that is also the Category of its CompanionMods.
+/// FP-63: finished (it did not compile; nothing used it). Equal by key, case
+/// ignored, as Java's reference lookup.
+class CompanionList extends CDOMListObject<Race> implements Category<CompanionMod> {
   @override
-  Type get listClass => Race;
+  Type getListClass() => Race;
 
   @override
   bool isType(String type) => false;
 
   @override
-  Category<dynamic>? getParentCategory() => null;
+  Category<CompanionMod>? getParentCategory() => null;
 
   @override
-  bool isMember(dynamic item) {
-    // item would be CompanionMod — check category field
-    return false; // simplified
+  String getName() => getKeyName();
+
+  @override
+  Type getReferenceClass() => CompanionMod;
+
+  @override
+  CompanionMod newInstance() => CompanionMod()..setCDOMCategory(this);
+
+  @override
+  bool isMember(CompanionMod item) {
+    // Java: this.equals(item.getCDOMCategory()). The port's loader keeps
+    // the list name on the mod (CompanionMod.modCategoryKey), so that too.
+    final cat = item.getCDOMCategory();
+    if (cat != null) return this == cat;
+    return (item.getCompanionList() ?? '').toLowerCase() == getKeyName().toLowerCase();
   }
 
+  @override
   String getPersistentFormat() => 'COMPANIONLIST=${getKeyName()}';
 
+  @override
   String getReferenceDescription() => 'CompanionMod of TYPE ${getKeyName()}';
 
   @override
-  int get hashCode => getKeyName().hashCode;
+  int get hashCode => getKeyName().toLowerCase().hashCode;
 
   @override
   bool operator ==(Object o) =>
-      o is CompanionList && getKeyName() == o.getKeyName();
+      o is CompanionList && getKeyName().toLowerCase() == o.getKeyName().toLowerCase();
 }
