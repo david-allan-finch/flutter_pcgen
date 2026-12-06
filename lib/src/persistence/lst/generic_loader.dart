@@ -289,15 +289,14 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           } catch (_) {}
           return;
         case 'EQMOD':
-          // EQMOD:STEEL|LEATHER — modifier keys; store raw for future processing
-          try {
-            for (final mod in value.split('|')) {
-              final m = mod.trim();
-              if (m.isNotEmpty) {
-                obj.addToListFor(ListKey.getConstant<String>('EQMOD_KEYS'), m);
-              }
-            }
-          } catch (_) {}
+          // FP-151 G2: Java EqmodToken: '.' between modifiers, '|' before a
+          // modifier's choices (EQMOD:DP|-1.RES_FIRE|3). An entry is the
+          // modifier as written, 'KEY' or 'KEY|choice|...' (see eqModKeyOf /
+          // eqModArgsOf). Before, it was split at the pipe, so
+          // MWORKW.PLUS1W was one key and DP's -1 a key of its own.
+          for (final m in _eqModEntries(value)) {
+            try { obj.addToListFor(ListKey.getConstant<String>('EQMOD_KEYS'), m); } catch (_) {}
+          }
           return;
         case 'PROFICIENCY':
           // PROFICIENCY:WEAPON|SwordLong — store weapon proficiency name
@@ -1137,12 +1136,10 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           return;
 
         case 'ALTEQMOD':
-          // ALTEQMOD:STEEL|LEATHER — equipment mods for secondary head
-          for (final mod in value.split('|')) {
-            final m = mod.trim();
-            if (m.isNotEmpty) {
-              try { obj.addToListFor(ListKey.getConstant<String>('ALT_EQMOD_KEYS'), m); } catch (_) {}
-            }
+          // Equipment mods for the secondary head, as EQMOD (Java
+          // AlteqmodToken; FP-151 G2).
+          for (final m in _eqModEntries(value)) {
+            try { obj.addToListFor(ListKey.getConstant<String>('ALT_EQMOD_KEYS'), m); } catch (_) {}
           }
           return;
 
@@ -1723,4 +1720,28 @@ String? followersToken(dynamic obj, String value) {
     ..addResolution(list);
   obj.addToListFor(ListKey.getConstant<FollowerLimit>('FOLLOWERS'), FollowerLimit(ref, num));
   return null;
+}
+
+/// FP-151 G2: Java EqmodToken / AlteqmodToken: the modifiers of an EQMOD
+/// value, split at '.'; each is 'KEY' or 'KEY|choice|...' as written.
+/// 'NONE' is ignored, and _WEIGHTADD / _DAMAGE are not modifiers (Java puts
+/// them on the item; the port does not read them yet).
+List<String> _eqModEntries(String value) => [
+      for (final seg in value.split('.'))
+        if (seg.trim() case final m when m.isNotEmpty && m.toUpperCase() != 'NONE')
+          if (eqModKeyOf(m) != '_WEIGHTADD' && eqModKeyOf(m) != '_DAMAGE') m,
+    ];
+
+/// The modifier key of an EQMOD entry ('DP|-1' gives 'DP').
+String eqModKeyOf(String entry) {
+  final i = entry.indexOf('|');
+  return (i < 0 ? entry : entry.substring(0, i)).trim();
+}
+
+/// The choices of an EQMOD entry as one string, '|' between them and '='
+/// kept ('DP|-1' gives '-1'; 'BNS|CHA=+2' gives 'CHA=+2'), the form the
+/// .pcg reader keeps.
+String eqModArgsOf(String entry) {
+  final i = entry.indexOf('|');
+  return i < 0 ? '' : entry.substring(i + 1).trim();
 }

@@ -49,6 +49,7 @@ import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 import 'package:flutter_pcgen/src/rules/bonus_accumulator.dart';
 import 'package:flutter_pcgen/src/core/equipment.dart';
 import 'package:flutter_pcgen/src/rules/formula_evaluator.dart';
+import 'package:flutter_pcgen/src/persistence/lst/generic_loader.dart' show eqModArgsOf, eqModKeyOf;
 import 'package:flutter_pcgen/src/facade/core/character_facade.dart';
 import 'package:flutter_pcgen/src/facade/core/character_levels_facade.dart';
 import 'package:flutter_pcgen/src/facade/core/description_facade.dart';
@@ -5217,7 +5218,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       };
       final modKeys = g != null && g.containsKey('baseItem')
           ? [for (final m in g['eqmods'] as List? ?? const []) m.toString()]
-          : [for (final m in (d as dynamic).getSafeListFor(ListKey.getConstant<String>('EQMOD_KEYS')) as List) m.toString()];
+          : [for (final m in (d as dynamic).getSafeListFor(ListKey.getConstant<String>('EQMOD_KEYS')) as List) eqModKeyOf(m.toString())];
       for (final mk in modKeys) {
         final mod = modByKey[mk.toUpperCase()];
         if (mod == null) continue;
@@ -6049,6 +6050,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // EquipmentModifier.getBonusList): "BNS_ENHC_AB|CHA=+2" gives
     // BONUS:STAT|CHA|+2|TYPE=Enhancement.
     final equippedKeys = _equippedDatasetKeys(); // FP-22
+    // FP-151 G2: the equipped items' EQMODs, active objects as Java's
+    // ActiveEqModFacet: their DEFINEs count (Fantasy Craft's DP modifier
+    // DEFINEs ArmorDPValue, which its BONUS:VAR|ArmorDPValue|%CHOICE sets).
+    final activeEqMods = <Object>[];
     final equipStart = allBonuses.length;
     final itemAcChecks = <({dynamic item, int acCheck, List<ParsedBonus> bonuses, List<String> types, int? maxDex, List<ParsedBonus> maxDexBonuses})>[];
     try {
@@ -6070,6 +6075,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       final usedMods = <dynamic>[]; // FP-84: this item's EQMODs
       void collectMod(dynamic mod, String args) {
         usedMods.add(mod);
+        activeEqMods.add(mod as Object);
         try {
           final list = (mod as dynamic)
               .getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS')) as List?;
@@ -6109,10 +6115,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           } else {
             final eqmodKeys = (item as dynamic)
                 .getSafeListFor(ListKey.getConstant<String>('EQMOD_KEYS')) as List?;
-            for (final mk in eqmodKeys ?? const []) {
-              if (mk is String) {
+            for (final m in eqmodKeys ?? const []) {
+              if (m is String) {
+                // FP-151 G2: 'KEY|choice' as Java's EqModRef (EQMOD:DP|-1).
+                final mk = eqModKeyOf(m);
                 final mod = modByKey[mk] ?? itemByKey[mk];
-                if (mod != null) collectMod(mod, '');
+                if (mod != null) collectMod(mod, eqModArgsOf(m));
               }
             }
           }
@@ -6396,6 +6404,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       for (final e in dataset.equipment) {
         if (equippedKeys.contains(e.getKeyName())) addDefined(e);
       }
+      activeEqMods.forEach(addDefined); // FP-151 G2
       // Review D1: the skills Java's SkillFacet holds, e.g. Pathfinder's
       // Swim, which DEFINEs RacialBonus_Swim. FP-84: with the skills usable
       // untrained too (UsableSkillsFacet), as the bonuses above.

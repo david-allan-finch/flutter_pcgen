@@ -20,10 +20,8 @@ void main() {
   tearDownIt();
   // Java: head 1's ListKey.EQMOD_INFO: each token adds its modifiers ('.' between
   // modifiers, '|' before a modifier's arguments). An entry here is 'key|arguments'.
-  const skips = <String, String>{
-    'testRoundRobinMods': 'EQMOD splits at the pipe (the arguments of a modifier), Java at the dot (EqmodToken)',
-    'testRoundRobinModsTwo': 'EQMOD splits at the pipe (the arguments of a modifier), Java at the dot (EqmodToken)',
-  };
+  // FP-151 G2: split at the dot, as Java; no skips left.
+  const skips = <String, String>{};
   listFamily(ItKind.equipment, 'EQMOD', _read, typeLegal: false, allLegal: false, clearLegal: false,
       clearDotLegal: false, prereqLegal: false, join: '.', skips: skips);
   // AbstractEqModIntegrationTestCase's own cases.

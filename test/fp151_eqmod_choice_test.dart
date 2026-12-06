@@ -1,0 +1,112 @@
+// FP-151 G2: an item's EQMOD is read as Java's EqmodToken: '.' between
+// modifiers, '|' before a modifier's choices. Fantasy Craft's armour has
+// EQMOD:DP|-1 (fc_free_demo_equip_armor.lst); the DP modifier
+// (fc_free_demo_equipmods_base.lst) puts the choice in ArmorDPValue
+// (BONUS:VAR|ArmorDPValue|%CHOICE), and that lowers AC and Reflex. Before,
+// the loader split at the pipe, so DP had no choice, and MWORKW.PLUS1W was
+// one key that matched no modifier.
+// A tiny data set from LST text in a temp folder; nothing is saved.
+import 'dart:io';
+
+import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/core/campaign.dart';
+import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/settings_handler.dart';
+import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
+import 'package:flutter_pcgen/src/gui2/app_state.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
+import 'package:flutter_pcgen/src/persistence/lst/generic_loader.dart';
+import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+
+class _QuietDelegate implements UIDelegate {
+  @override
+  dynamic noSuchMethod(Invocation i) => null;
+}
+
+void main() {
+  late Directory tmp;
+  late DataSet ds;
+
+  setUpAll(() async {
+    SettingsHandler.setRuleCheck('SYS_WTPSK', true);
+    tmp = Directory.systemTemp.createTempSync('fp151e_');
+    final c = Campaign()..setName('FP151E Test');
+    void file(String key, List<String> lines) {
+      final f = File(p.join(tmp.path, '$key.lst'))..writeAsStringSync(lines.join('\n'));
+      c.addToListFor(ListKey.getConstant<CampaignSourceEntry>(key), CampaignSourceEntry(c, f.uri.toString()));
+    }
+
+    file('FILE_STAT', [
+      'Dexterity\tSORTKEY:2\tABB:DEX\tKEY:DEX\tSTATMOD:floor(SCORE/2)-5\tBONUS:COMBAT|AC|10|TYPE=Base',
+    ]);
+    file('FILE_EQUIP_MOD', [
+      // As fc_free_demo_equipmods_base.lst (DP), and a plain one.
+      'Def\tKEY:DP\tVISIBLE:NO\tBONUS:COMBAT|AC|ArmorDPValue|TYPE=Armor\tBONUS:SAVE|Reflex|ArmorDPValue|TYPE=Armor'
+          '\tBONUS:VAR|ArmorDPValue|%CHOICE\tCHOOSE:STRING|-1|-2|-3|-4|-5|TITLE=DP\tDEFINE:ArmorDPValue|0',
+      'Fire Resistance\tKEY:RES_FIRE\tVISIBLE:NO\tCHOOSE:NUMBER|MIN=1|MAX=20|TITLE=Fire',
+      'Masterwork\tKEY:MWORK\tBONUS:COMBAT|AC|1|TYPE=Enhancement',
+      'Plus One\tKEY:PLUS1\tBONUS:COMBAT|AC|2|TYPE=Deflection',
+    ]);
+    file('FILE_EQUIP', [
+      'Partial Leather Armor\tTYPE:Armor.Light.Suit\tACCHECK:0\tEQMOD:DP|-1.RES_FIRE|3\tBONUS:COMBAT|AC|0|TYPE=Armor',
+      'Heavy Plate\tTYPE:Armor.Heavy.Suit\tACCHECK:0\tEQMOD:DP|-3\tBONUS:COMBAT|AC|0|TYPE=Armor',
+      'Fine Shield\tTYPE:Shield\tACCHECK:0\tEQMOD:MWORK.PLUS1\tBONUS:COMBAT|AC|1|TYPE=Shield',
+    ]);
+    final l = SourceFileLoader(_QuietDelegate(), [c], 'FP151EMode');
+    await l.run();
+    ds = l.getDataSetFacade()!;
+  });
+  tearDownAll(() {
+    currentCharacter.value = null;
+    try {
+      tmp.deleteSync(recursive: true);
+    } on FileSystemException {/* a load may still hold a file */}
+  });
+
+  CharacterFacadeImpl character() => CharacterFacadeImpl({
+        'name': 'T',
+        'gameMode': 'FP151EMode',
+        'statScores': {'DEX': 10},
+        'gear': [
+          for (final n in ['Partial Leather Armor', 'Heavy Plate', 'Fine Shield'])
+            {'name': n, 'key': n, 'qty': 1, 'weight': 1.0, 'cost': 1.0},
+        ],
+      })..restoreFromDataset(ds);
+
+  List<String> mods(String item) => [
+        for (final m in ds.equipment.firstWhere((e) => e.getKeyName() == item)
+            .getSafeListFor(ListKey.getConstant<String>('EQMOD_KEYS')))
+          '$m'
+      ];
+
+  test("the loader splits at the dot, keeping each modifier's choices (Java EqmodToken)", () {
+    expect(mods('Partial Leather Armor'), ['DP|-1', 'RES_FIRE|3']);
+    expect(mods('Fine Shield'), ['MWORK', 'PLUS1']);
+    expect(eqModKeyOf('DP|-1'), 'DP');
+    expect(eqModArgsOf('DP|-1'), '-1');
+    expect(eqModArgsOf('BNS|CHA=+2'), 'CHA=+2');
+    expect(eqModArgsOf('MWORK'), '');
+  });
+
+  test("EQMOD:DP|-1: the choice goes to ArmorDPValue, and AC and Reflex lose 1", () {
+    final c = character();
+    final ac = c.getAC(), ref = c.getRefSave();
+    c.equipItem('Armor', 'Partial Leather Armor');
+    expect(c.getAC(), ac - 1);
+    expect(c.getRefSave(), ref - 1);
+    c.unequipItem('Partial Leather Armor', carry: true);
+    c.equipItem('Armor', 'Heavy Plate');
+    expect(c.getAC(), ac - 3, reason: 'DP|-3');
+    expect(c.getRefSave(), ref - 3);
+  });
+
+  test('two modifiers joined by a dot both count (MWORK.PLUS1: was one key, no match)', () {
+    final c = character();
+    final ac = c.getAC();
+    c.equipItem('Off Hand', 'Fine Shield');
+    expect(c.getAC(), ac + 1 + 1 + 2, reason: 'shield 1, MWORK 1, PLUS1 2');
+  });
+}
