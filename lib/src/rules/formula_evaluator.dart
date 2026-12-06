@@ -270,13 +270,19 @@ class _Parser {
     return left;
   }
 
-  // ---- Unary: -expr --------------------------------------------------------
+  // ---- Unary: -expr, +expr -------------------------------------------------
 
   double _parseUnary() {
     _skipWs();
     if (_cur() == '-') {
       _pos++;
       return -_parseUnary();
+    }
+    // FP-96 part 2 review N1: a unary plus, as JEP's. A signed choice
+    // ("+4") in 100*%CHOICE gave 100*0 + 4.
+    if (_cur() == '+') {
+      _pos++;
+      return _parseUnary();
     }
     return _parsePrimary();
   }

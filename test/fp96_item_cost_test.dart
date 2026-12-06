@@ -21,6 +21,7 @@ import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
+import 'package:flutter_pcgen/src/rules/formula_evaluator.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -45,6 +46,8 @@ Alchemical Silver (FIM)\tKEY:FIM_ALCHM\tTYPE:BaseMaterial.Ammunition.Weapon\tCOS
 Ability Bonus (Enhancement)\tKEY:BNS_ENHC_AB\tTYPE:Armor.Shield.Weapon.Amulet.Belt.Bracer.Cape.Glove.Headgear.Ring.Wondrous\tCOST:(1000*%CHOICE*%CHOICE)\tITYPE:Enhancement.Magic\tBONUS:STAT|%CHOICE|TYPE=Enhancement
 Spell Effect (50 Charges/Spell Trigger)\tKEY:SPL_CHRG\tTYPE:Wand\tCOST:((15*(max(%SPELLLEVEL,(1/2)))*%CASTERLEVEL)+%SPELLCOST+(5*%SPELLXPCOST))*%CHARGES\tITYPE:Enhancement.Magic
 Plain Plus\tKEY:PLAINPLUS\tTYPE:Weapon\tPLUS:2
+Wood\tKEY:WOOD\tNAMEOPT:NORMAL\tTYPE:BaseMaterial.Mundane.Ammunition.Armor.Shield.Weapon.Instruments.Tools.Goods\tCOST:0\tVISIBLE:QUALIFY\tITYPE:Wooden\tPREMULT:1,[PRETYPE:1,EQMOD=WOOD],[!PRETYPE:1,EQMODTYPE=Mundane]\t!PRETYPE:1,Metal\tASSIGNTOALL:YES
+Bow_STR\tKEY:BOWSTR\tNAMEOPT:NONAME\tTYPE:Bow.Composite\tCOST:0\tVISIBLE:QUALIFY\tPRETYPE:1,Composite\tBONUS:ITEMCOST|TYPE.Shortbow|75*%CHOICE|PREVARGT:%CHOICE,0\tBONUS:ITEMCOST|TYPE.Longbow|100*%CHOICE|PREVARGT:%CHOICE,0\tBONUS:WEAPON|TOHIT|-2|PREVARGT:%CHOICE,STR\tBONUS:WEAPON|DAMAGE|min(%CHOICE,STR)\tSPROP:STR bonus to damage\tCHOOSE:NUMBER|MIN=-5|MAX=100|TITLE=STR mod\tCHOOSE:NUMBER|MIN=-5|MAX=100|TITLE=STR mod\tASSIGNTOALL:YES
 ''',
   'FILE_EQUIP': '''
 Longsword\tTYPE:Weapon.Melee.Martial.Standard.Slashing.Sword\tCOST:15\tWT:4\tEQMOD:STEEL\tWIELD:OneHanded\tSIZE:M
@@ -71,6 +74,9 @@ Plain +2 Sword\tTYPE:Magic.Weapon.Melee\tCOST:10\tEQMOD:PLAINPLUS
 Ring of Spell Storing\tTYPE:Magic.Ring\tCOST:0\tMODS:REQUIRED\tEQMOD:STEEL
 Ring of Spell Storing (Filled)\tTYPE:Magic.Ring\tCOST:0\tMODS:REQUIRED\tEQMOD:BNS_ENHC_AB|CHA=+1
 Backpack\tTYPE:Goods.Container\tCOST:2\tWT:2\tSIZE:M
+Longbow (Composite)\tOUTPUTNAME:[NAME] Longbow STR\tPROFICIENCY:WEAPON|Longbow\tTYPE:Weapon.Martial.Ranged.Standard.Piercing.Container.Projectile.Bow.Longbow.Composite\tCOST:100\tWT:3\tCRITMULT:x3\tCRITRANGE:1\tDAMAGE:1d8\tEQMOD:WOOD\tWIELD:TwoHandsOnly\tMODS:REQUIRED\tRANGE:110\tBONUS:WEAPON|DAMAGE|min(STR,0)
+Shortbow (Composite)\tOUTPUTNAME:[NAME] Shortbow STR\tPROFICIENCY:WEAPON|Shortbow\tTYPE:Weapon.Martial.Ranged.Standard.Piercing.Container.Projectile.Bow.Shortbow.Composite\tCOST:75\tWT:2\tCRITMULT:x3\tCRITRANGE:1\tDAMAGE:1d6\tEQMOD:WOOD\tWIELD:TwoHandsOnly\tMODS:REQUIRED\tRANGE:70\tBONUS:WEAPON|DAMAGE|min(STR,0)
+Hat\tTYPE:Clothing.Headgear\tCOST:0\tWT:0\tMODS:REQUIRED
 Odd Sword\tTYPE:Weapon.Melee\tCOST:10\tEQMOD:NONE.STEEL._WEIGHTADD|2,5._DAMAGE|2d6\tQUALITY:Aura|Faint|Strong\tQUALITY:|Empty\tQUALITY:Bulk|
 ''',
   // rsrd__size.lst's item lines.
@@ -229,6 +235,59 @@ void main() {
       expect(c.toJson()['gear'], isEmpty);
       expect(c.buyEquipment(item('Ring of Spell Storing (Filled)'), 1), isNull);
       expect(c.getFunds(), 100000 - 1000);
+    });
+
+    // FP-96 part 2 review N1, David's choice: the one choice Java's
+    // customiser asks a composite bow (BOWSTR, CHOOSE:NUMBER MIN=-5
+    // MAX=100), brought forward from FP-159. Java's test character has
+    // "COST:500.0" for a +4 composite longbow (35e_L10(fighter-human).pcg).
+    test("review N1: a composite bow is bought with its strength rating, at Java's cost and name", () {
+      final c = character('1000.00');
+      final longbow = item('Longbow (Composite)'), shortbow = item('Shortbow (Composite)');
+      expect(c.buyEquipment(longbow, 1), CharacterFacadeImpl.mustCustomizeMessage, reason: 'as it is, still refused');
+      // JEP reads a unary plus: 100*%CHOICE with "+4" is 400.
+      expect(FormulaEvaluator.evaluate('100*+4', const FormulaContext()), 400);
+      final ratings = c.strengthRatingChoices(longbow);
+      expect(ratings.length, 106);
+      expect([ratings.first, ratings[5], ratings[9], ratings.last], ['-5', '0', '+4', '+100'],
+          reason: "Java's SignedInteger: +4, 0, -5");
+      // Other MODS:REQUIRED items stay refused until FP-159.
+      expect(c.strengthRatingChoices(item('Hat')), isEmpty);
+      expect(c.strengthRatingChoices(item('Longsword')), isEmpty);
+      expect(c.buyWithStrengthRating(item('Hat'), '+1', 1), CharacterFacadeImpl.mustCustomizeMessage);
+      expect(c.buyWithStrengthRating(longbow, '+101', 1), isNotNull);
+      expect(c.toJson()['gear'], isEmpty);
+
+      expect(c.buyWithStrengthRating(longbow, '+4', 1), isNull);
+      expect(c.getFunds(), 500, reason: '100 + 100 x 4');
+      final g = (c.toJson()['gear'] as List).single as Map;
+      expect(g['name'], 'Longbow (Composite/+4)');
+      expect(g['cost'], 500);
+      expect(g['eqmods'], ['WOOD', 'BOWSTR']);
+      expect(g['eqmodArgs'], {'BOWSTR': '+4'});
+      expect(g['customization'], r'BASEITEM:Longbow (Composite)|DATA:NAME=Longbow (Composite/+4)$EQMOD=WOOD.BOWSTR&pipe;+4');
+
+      expect(c.buyWithStrengthRating(shortbow, '+2', 1), isNull);
+      expect(c.getFunds(), 275, reason: '75 + 75 x 2');
+      expect(c.buyWithStrengthRating(longbow, '0', 1), isNull);
+      expect(c.getFunds(), 175, reason: 'a rating of 0 adds nothing (PREVARGT:%CHOICE,0)');
+      expect([for (final e in c.toJson()['gear'] as List) (e as Map)['name']],
+          ['Longbow (Composite/+4)', 'Shortbow (Composite/+2)', 'Longbow (Composite/0)']);
+      expect(c.buyWithStrengthRating(longbow, '+4', 1), 'Insufficient funds for purchase of 1 Longbow (Composite/+4)');
+      c.adjustFunds(325);
+      expect(c.buyWithStrengthRating(longbow, '+4', 1), isNull);
+      expect(((c.toJson()['gear'] as List).first as Map)['qty'], 2, reason: 'the same name adds to the quantity');
+
+      // Saved as Java's customised item, and read back the same.
+      final text = PCGCharacterIO.write(c);
+      expect(
+          text,
+          contains('EQUIPNAME:Longbow (Composite/+4)|OUTPUTORDER:1|COST:500.0|WT:3.0|QUANTITY:2.0|NOTE:'
+              r'|CUSTOMIZATION:[BASEITEM:Longbow (Composite)|DATA:NAME=Longbow (Composite/+4)$EQMOD=WOOD.BOWSTR&pipe;+4]'));
+      final back = PCGCharacterIO.read(text, dataset: ds)..restoreFromDataset(ds);
+      final g2 = (back.toJson()['gear'] as List).first as Map;
+      expect([g2['name'], g2['cost'], g2['eqmods'], g2['eqmodArgs'], g2['dsKey']],
+          ['Longbow (Composite/+4)', 500, ['WOOD', 'BOWSTR'], {'BOWSTR': '+4'}, 'Longbow (Composite)']);
     });
   });
 

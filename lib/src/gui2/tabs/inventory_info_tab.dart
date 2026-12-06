@@ -282,11 +282,25 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
             ElevatedButton.icon(
               icon: const Icon(Icons.add_shopping_cart),
               label: const Text('Add to Gear'),
-              onPressed: () {
-                final refused = _addToGear(character, item);
-                ScaffoldMessenger.of(context).showSnackBar(
+              onPressed: () async {
+                final messenger = ScaffoldMessenger.of(context);
+                // FP-96 part 2 review N1: a composite bow asks for its
+                // strength rating first, as Java's customiser.
+                final ratings = character is CharacterFacadeImpl
+                    ? character.strengthRatingChoices(item)
+                    : const <String>[];
+                String? rating;
+                if (ratings.isNotEmpty) {
+                  rating = await _askStrengthRating(item, ratings);
+                  if (rating == null) return;
+                }
+                final refused = _addToGear(character, item, rating: rating);
+                final added = rating == null
+                    ? item.getDisplayName()
+                    : CharacterFacadeImpl.strengthRatedName(item.getName(), rating);
+                messenger.showSnackBar(
                   SnackBar(
-                    content: Text(refused ?? 'Added ${item.getDisplayName()} to carried gear'),
+                    content: Text(refused ?? 'Added $added to carried gear'),
                     duration: const Duration(seconds: 2),
                   ),
                 );
@@ -473,12 +487,38 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
 
   /// FP-96: Java addPurchasedEquipment, in the facade: null when bought,
   /// else the message why not ("Insufficient funds for purchase of ...").
-  String? _addToGear(dynamic character, Equipment item) {
+  /// With [rating], a composite bow bought with that strength rating.
+  String? _addToGear(dynamic character, Equipment item, {String? rating}) {
     if (character is! CharacterFacadeImpl) return null;
-    final refused = character.buyEquipment(item, 1);
+    final refused = rating == null
+        ? character.buyEquipment(item, 1)
+        : character.buyWithStrengthRating(item, rating, 1);
     currentCharacter.notifyListeners();
     setState(() {});
     return refused;
+  }
+
+  /// FP-96 part 2 review N1: Java's customiser asks a composite bow's
+  /// strength rating (BOWSTR, "STR mod"); null when cancelled.
+  Future<String?> _askStrengthRating(Equipment item, List<String> ratings) {
+    var chosen = ratings.contains('0') ? '0' : ratings.first;
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text('${item.getName()}: STR mod'),
+          content: DropdownButton<String>(
+            value: chosen,
+            items: [for (final r in ratings) DropdownMenuItem(value: r, child: Text(r))],
+            onChanged: (v) => setLocal(() => chosen = v ?? chosen),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+            TextButton(onPressed: () => Navigator.of(ctx).pop(chosen), child: const Text('OK')),
+          ],
+        ),
+      ),
+    );
   }
 
   /// FP-22: the item also leaves its slots, and the bonuses are rebuilt.
