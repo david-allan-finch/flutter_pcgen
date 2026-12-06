@@ -19,6 +19,7 @@
 // Translation of pcgen.persistence.lst.GenericLoader
 import 'package:flutter_pcgen/src/io/entity_encoder.dart';
 import 'package:flutter_pcgen/src/core/description.dart';
+import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_pcgen/src/core/size_adjustment.dart';
 import 'package:flutter_pcgen/src/core/special_ability.dart';
@@ -392,6 +393,16 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           } catch (_) {}
           return;
         case 'FUMBLERANGE':
+          // FP-143: Java StringKey.FUMBLE_RANGE, the last wins (equipment
+          // and equipment modifier FumblerangeToken); on equipment .CLEAR
+          // removes it, on a modifier it is a value (AbstractStringToken).
+          // Before, dropped.
+          if (value == '.CLEAR' && obj is! EqModEquipment) {
+            obj.removeString(StringKey.fumbleRange);
+          } else {
+            obj.putString(StringKey.fumbleRange, value);
+          }
+          return;
         case 'BONUSSPELLLEVEL':
         case 'BASESTATSCORE':
         case 'STATRANGE':

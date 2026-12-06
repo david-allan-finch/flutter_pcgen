@@ -17,6 +17,7 @@ import 'package:flutter_pcgen/src/core/analysis/output_name_formatting.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/source_format.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/core/pcobject.dart';
 import 'package:flutter_pcgen/src/core/equipment.dart';
@@ -3618,6 +3619,7 @@ class PcgenTokenContext extends FtlContext {
       case 'NOTE':      return item['note'] as String? ?? '';
       case 'QUALITY':   return item['quality'] as String? ?? '';
       case 'SPROP':     return item['sprop'] as String? ?? '';
+      case 'FUMBLERANGE': return _fumbleRange(item);
       // Armor-specific fields — look up Equipment domain object for accurate values
       case 'TOTALAC': {
         final eq = _findEquipmentObj(item);
@@ -4143,6 +4145,33 @@ class PcgenTokenContext extends FtlContext {
 
   /// Looks up the Equipment domain object for a gear Map entry.
   /// Returns null if the dataset or item can't be found.
+  /// FP-143: Java EqToken.getFumbleRangeToken (no FUMBLERANGE code
+  /// control): the first of the item's modifiers with a FUMBLERANGE, the
+  /// primary head's then the alternate head's, else the item's own, else
+  /// "". A customised item's modifiers are its saved list.
+  String _fumbleRange(Map item) {
+    final dataset = _dataset;
+    if (dataset is! DataSet) return '';
+    final base = (item['baseItem'] ?? item['dsKey'] ?? item['key'] ?? item['name'])?.toString() ?? '';
+    final eq = dataset.equipment.where((e) => e.getKeyName() == base).firstOrNull;
+    String? fr(dynamic o) => (o as dynamic)?.getString(StringKey.fumbleRange) as String?;
+    final mods = {
+      for (final e in dataset.equipment)
+        if (e is EqModEquipment) e.getKeyName().toUpperCase(): e,
+    };
+    List<String> keys(String listKey) => [
+          for (final k in eq?.getSafeListFor(ListKey.getConstant<String>(listKey)) ?? const []) '$k',
+        ];
+    final primary = item.containsKey('baseItem')
+        ? [for (final k in item['eqmods'] as List? ?? const []) '$k']
+        : keys('EQMOD_KEYS');
+    for (final k in [...primary, ...keys('ALT_EQMOD_KEYS')]) {
+      final v = fr(mods[k.toUpperCase()]);
+      if (v != null) return v;
+    }
+    return fr(eq) ?? '';
+  }
+
   dynamic _findEquipmentObj(Map item) {
     try {
       final dataset = _dataset;

@@ -43,7 +43,7 @@ T withTokens<T extends CDOMObject>(T obj, List<String> toks) {
   return obj;
 }
 
-Future<CharacterFacadeImpl> character({List<String> feats = const [], int str = 16, bool buckler = false}) async {
+Future<CharacterFacadeImpl> character({List<String> feats = const [], int str = 16, bool buckler = false, bool clumsy = false}) async {
   final ds = DataSet()..gameModeStr = 'FP121';
   final ctx = RuntimeLoadContext();
   final loader = PCClassLoader();
@@ -78,7 +78,7 @@ Future<CharacterFacadeImpl> character({List<String> feats = const [], int str = 
         'WIELD:TwoHanded', 'QUALITY:Bulk|2']),
     ('Dagger', ['TYPE:Weapon.Melee.Simple.Standard.Piercing', 'PROFICIENCY:WEAPON|Dagger', 'DAMAGE:1d4', 'WIELD:Light']),
     ('Club', ['TYPE:Weapon.Melee.Simple.Standard.Bludgeoning', 'PROFICIENCY:WEAPON|Club', 'DAMAGE:1d6', 'WIELD:OneHanded',
-        'BONUS:WEAPON|ATTACKS|1']),
+        'BONUS:WEAPON|ATTACKS|1', 'FUMBLERANGE:1']),
     ('Flask', ['TYPE:Weapon.Ranged.Thrown.Splash', 'DAMAGE:1d6', 'RANGE:10']),
     // No PROFICIENCY, though the character has a proficiency of its name.
     ('Sling', ['TYPE:Weapon.Ranged.Simple.Standard.Bludgeoning', 'DAMAGE:1d4', 'RANGE:50']),
@@ -86,6 +86,7 @@ Future<CharacterFacadeImpl> character({List<String> feats = const [], int str = 
   ]) {
     ds.addEquipment(withTokens(Equipment()..setName(name), toks));
   }
+  ds.addEquipment(withTokens(EqModEquipment()..setName('Clumsy'), ['KEY:CLUMSY', 'TYPE:Weapon', 'FUMBLERANGE:1-2']));
   ds.addEquipment(withTokens(EqModEquipment()..setName('Silvered'),
       ['KEY:SILV', 'TYPE:Weapon', 'BONUS:WEAPON|DAMAGE|-1|PRETYPE:1,Piercing,Slashing']));
   String gear(String name, int n, [String custom = '']) =>
@@ -111,12 +112,14 @@ Future<CharacterFacadeImpl> character({List<String> feats = const [], int str = 
     gear('Javelin (Large)', 9, 'BASEITEM:Javelin|DATA:NAME=Javelin (Large)\$SIZE=L'),
     gear('Sling', 10),
     if (buckler) gear('Buckler', 11),
+    if (clumsy) gear('Club (Clumsy)', 12, 'BASEITEM:Club|DATA:NAME=Club (Clumsy)\$EQMOD=CLUMSY'),
     'EQUIPSET:Default Set|ID:0.1|USETEMPMODS:Y',
     'EQUIPSET:Primary Hand|ID:0.1.1|VALUE:Longsword|QUANTITY:1.0|USETEMPMODS:Y',
     'EQUIPSET:Secondary Hand|ID:0.1.2|VALUE:Dagger|QUANTITY:1.0|USETEMPMODS:Y',
     for (final (i, n) in ['Greatsword', 'Dagger (Small)', 'Longsword (Silver)', 'Club (Silver)', 'Flask', 'Javelin',
         'Javelin (Large)', 'Sling'].indexed)
       'EQUIPSET:Carried|ID:0.1.${i + 3}|VALUE:$n|QUANTITY:1.0|USETEMPMODS:Y',
+    if (clumsy) 'EQUIPSET:Carried|ID:0.1.21|VALUE:Club (Clumsy)|QUANTITY:1.0|USETEMPMODS:Y',
     if (buckler) 'EQUIPSET:Shield|ID:0.1.20|VALUE:Buckler|QUANTITY:1.0|USETEMPMODS:Y',
     'CALCEQUIPSET:0.1',
   ].join('\n'), dataset: ds)
@@ -230,5 +233,21 @@ void main() {
     final hit = first(w('TOTALHIT'));
     expect(first(w('RANGELIST.0.TOTALHIT')), hit + 1, reason: '30 ft.: WEAPONPROF=TYPE.Simple|TOHIT-SHORTRANGE');
     expect(first(w('RANGELIST.1.TOTALHIT')), hit - 2, reason: '60 ft.: no short-range bonus, one increment');
+  });
+
+  // FP-143: FUMBLERANGE stored (StringKey.fumbleRange) and read by EQ.x.FUMBLERANGE as Java's
+  // EqToken.getFumbleRangeToken: a modifier's first, else the item's own, else empty.
+  test("EQ.x.FUMBLERANGE: the item's modifier's, else its own, else empty", () async {
+    final c = await character(clumsy: true);
+    final t = PcgenTokenContext(c, c.dataSet);
+    String eq(String name) {
+      for (var i = 0; i < 40; i++) {
+        if (t.pcstring('EQ.$i.NAME') == name) return t.pcstring('EQ.$i.FUMBLERANGE');
+      }
+      fail('no EQ row $name');
+    }
+    expect(eq('Club (Silver)'), '1', reason: 'its modifier has none: the item\'s own');
+    expect(eq('Club (Clumsy)'), '1-2');
+    expect(eq('Dagger'), '');
   });
 }
