@@ -82,6 +82,7 @@ Longbow (Composite)\tOUTPUTNAME:[NAME] Longbow STR\tPROFICIENCY:WEAPON|Longbow\t
 Shortbow (Composite)\tOUTPUTNAME:[NAME] Shortbow STR\tPROFICIENCY:WEAPON|Shortbow\tTYPE:Weapon.Martial.Ranged.Standard.Piercing.Container.Projectile.Bow.Shortbow.Composite\tCOST:75\tWT:2\tCRITMULT:x3\tCRITRANGE:1\tDAMAGE:1d6\tEQMOD:WOOD\tWIELD:TwoHandsOnly\tMODS:REQUIRED\tRANGE:70\tBONUS:WEAPON|DAMAGE|min(STR,0)
 Hat\tTYPE:Clothing.Headgear\tCOST:0\tWT:0\tMODS:REQUIRED
 Torch (Pine)\tTYPE:Goods\tCOST:1\tWT:1\tOUTPUTNAME:[NAME] Torch
+Pebble\tTYPE:Goods\tCOST:0\tWT:0
 Sword (Bastard/Masterwork)\tTYPE:Weapon.Melee\tCOST:335\tWT:6\tOUTPUTNAME:[NAME] Sword
 Cap (Felt)\tTYPE:Clothing\tCOST:1\tWT:0\tOUTPUTNAME:[BASE]
 Great Composite Bow\tTYPE:Weapon.Ranged.Bow.Longbow.Composite\tCOST:400\tWT:3\tEQMOD:WOOD\tWIELD:TwoHandsOnly
@@ -229,6 +230,16 @@ void main() {
       expect(c.getFunds(), 0);
       expect(((c.toJson()['gear'] as List).single as Map)['cost'], 2315);
       expect(c.getWealth(), 2315);
+    });
+
+    // FP-96 part 1 ac-check: Java's canAfford compares the cost with the
+    // funds, so a 0 gp item is bought with no money and no debt allowed.
+    test('a free (0 gp) item is bought with no funds, not refused', () {
+      final c = character('0.00');
+      expect(c.itemCost(item('Pebble')), 0);
+      expect(c.buyEquipment(item('Pebble'), 3), isNull);
+      expect(c.getFunds(), 0);
+      expect(((c.toJson()['gear'] as List).single as Map)['qty'], 3);
     });
 
     test('review N2: buying the Demon Armor Claw Attack (COST:-2300) adds no gold', () {
