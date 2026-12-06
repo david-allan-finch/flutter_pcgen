@@ -4412,7 +4412,20 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // Java PreTotalABTester: baseAttackBonus() + COMBAT|EPICAB.
     baseAttackTotal: () =>
         _bonusAcc.totalInt('COMBAT', 'BASEAB') + _bonusAcc.totalInt('COMBAT', 'EPICAB'),
+    deityWeapons: deityWeaponsForPrereq,
   );
+
+  /// FP-140 review F1: the deity's DEITYWEAP proficiencies (Java
+  /// ListKey.DEITYWEAPON), null with no deity.
+  List<String>? deityWeaponsForPrereq() {
+    final ds = _dataset;
+    final key = getDeityKey();
+    if (key.isEmpty || ds is! DataSet) return null;
+    final d = ds.findDeity(key);
+    if (d == null) return null;
+    final w = d.getString(StringKey.nameText) ?? '';
+    return [for (final s in w.split('|')) if (s.trim().isNotEmpty) s.trim()];
+  }
 
   bool _inPrereqProfs = false;
   List<String> _lastPrereqProfs = const [];
@@ -7043,7 +7056,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           out.add(p);
           continue;
         }
-        final v = operand(p);
+        // FP-140: a dotted name the formula reads as 0 (or not at all) is
+        // Java's export token of that name (VariableProcessor ~553), as in
+        // ParsedPrereq's own PREVAR test.
+        final f = operand(p);
+        final ev = (f == null || f == 0) && p.contains('.') ? ctx.exportVariable(p.trim()) : null;
+        final v = ev ?? f;
         if (v == null) {
           varGateUnjudged.add(p);
           return true;
@@ -7624,6 +7642,50 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return true;
   }
 
+  /// FP-138: the PREs of [ability] this character fails, as `TYPE:value`
+  /// (empty: it qualifies). Judged as [skillQualifies] judges a skill's: the
+  /// full prerequisite context (race, alignment, levels, stats, variables,
+  /// size, age set, deity, domains, templates, proficiencies, abilities
+  /// chosen and granted), every kind ([judgePre]). An ability another one
+  /// QUALIFYs for passes (the Abilities tab's rule, moved here). The
+  /// Abilities tab asks this; it built a context of its own before.
+  List<String> abilityPrereqFailures(Ability ability) {
+    final pres = ability.getSafeListFor(ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ'));
+    if (pres.isEmpty) return const [];
+    final ds = _dataset;
+    if (ds is! DataSet) return const [];
+    if (_qualifiedByAnother(ds, ability)) return const [];
+    final ctx = _grantPrereqCtx(ds);
+    final operand = _operand();
+    return [
+      for (final p in pres)
+        if (!judgePre(p, ctx, operand)) '${p.type}:${p.raw}',
+    ];
+  }
+
+  /// FP-138: whether a chosen ability's QUALIFY names [ability]
+  /// (`QUALIFY:FEAT|Name`, `QUALIFY:ABILITY|Cat|Name`: the last part, name
+  /// or key, any case), as the Abilities tab judged it.
+  bool _qualifiedByAnother(DataSet ds, Ability ability) {
+    final name = ability.getDisplayName().toLowerCase();
+    final key = ability.getKeyName().toLowerCase();
+    final selected = _data['selectedAbilities'];
+    if (selected is! Map) return false;
+    for (final e in selected.entries) {
+      final list = e.value;
+      if (list is! List) continue;
+      for (final stored in list) {
+        final ab = ds.findSelectedAbility(e.key.toString(), stored.toString());
+        if (ab == null) continue;
+        for (final q in ab.getSafeListFor(ListKey.getConstant<String>('QUALIFY_LIST'))) {
+          final last = q.split('|').last.toLowerCase();
+          if (last == name || last == key) return true;
+        }
+      }
+    }
+    return false;
+  }
+
   String? _grantCtxSig;
   PrereqContext? _grantCtx;
 
@@ -7993,6 +8055,7 @@ class _SimplePrereqCtxFacade implements PrereqContext {
       hooks?.weaponProfIsType(prof, type) ?? false;
   @override double? exportVariable(String term) => hooks?.exportVariable(term);
   @override int? baseAttackTotal() => hooks?.baseAttackTotal?.call();
+  @override List<String>? deityWeapons() => hooks?.deityWeapons?.call();
   /// The current size (FP-90, as Java's SizeFacet; FP-79 took the base
   /// size, before that always 'M'), for PRESIZE.
   @override final String sizeKey;

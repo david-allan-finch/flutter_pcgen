@@ -332,6 +332,7 @@ class _PrereqCtx implements PrereqContext {
       _state.hooks?.weaponProfIsType(prof, type) ?? false;
   @override double? exportVariable(String term) => _state.hooks?.exportVariable(term);
   @override int? baseAttackTotal() => _state.hooks?.baseAttackTotal?.call();
+  @override List<String>? deityWeapons() => _state.hooks?.deityWeapons?.call();
   @override String get sizeKey => _state.sizeKey;
   @override String get baseSizeKey => _state.baseSizeKey;
   @override List<String> get raceTypes => const [];

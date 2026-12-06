@@ -584,120 +584,18 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
   }
 
   /// Returns (qualifies, failureMessage). Empty message means no prereqs or passes.
+  ///
+  /// FP-138: the facade judges them ([CharacterFacadeImpl.abilityPrereqFailures]:
+  /// its full prerequisite context, the one the grant walk and the export
+  /// use, and QUALIFY). Before, this tab built its own context: age set 0, no
+  /// deity, domains, templates, proficiencies or variables, size M.
   (bool, String) _checkPrereqs(dynamic character, Ability ability) {
     try {
-      final prereqList = ability
-          .getSafeListFor(ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ')) as List?;
-      if (prereqList == null || prereqList.isEmpty) return (true, '');
-
-      // QUALIFY: check if any selected ability grants bypass for this ability
-      final abilityName = ability.getDisplayName().toLowerCase();
-      final abilityKey  = ability.getKeyName().toLowerCase();
-      if (_characterQualifies(character, abilityName, abilityKey)) return (true, '');
-
-      final ctx = buildPrereqContext(character);
-      final failures = <String>[];
-      for (final p in prereqList) {
-        if (p is ParsedPrereq && !p.evaluate(ctx)) {
-          failures.add('${p.type}:${p.raw}');
-        }
-      }
+      final failures = (character as dynamic).abilityPrereqFailures(ability) as List<String>;
       if (failures.isEmpty) return (true, '');
       return (false, 'Requires: ${failures.join(", ")}');
     } catch (_) {
       return (true, '');
-    }
-  }
-
-  /// Returns true if any selected ability has a QUALIFY entry matching this ability.
-  bool _characterQualifies(dynamic character, String name, String key) {
-    try {
-      final dataset = loadedDataSet.value;
-      if (dataset == null) return false;
-      final data = (character as dynamic).toJson() as Map;
-      final selectedAbilities = data['selectedAbilities'] as Map? ?? {};
-      final allSelected = <(String, String)>[];
-      for (final e in selectedAbilities.entries) {
-        if (e.value is List) {
-          for (final k in (e.value as List).cast<String>()) {
-            allSelected.add((e.key as String, k));
-          }
-        }
-      }
-      for (final (category, storedKey) in allSelected) {
-        final ab = dataset.findSelectedAbility(category, storedKey);
-        if (ab == null) continue;
-        final qualifies = ab.getSafeListFor(ListKey.getConstant<String>('QUALIFY_LIST')) as List?;
-        if (qualifies == null) continue;
-        for (final q in qualifies) {
-          if (q is! String) continue;
-          // QUALIFY:FEAT|FeatName or QUALIFY:ABILITY|Cat|Name
-          final parts = q.split('|');
-          final qName = parts.last.toLowerCase();
-          if (qName == name || qName == key) return true;
-        }
-      }
-    } catch (_) {}
-    return false;
-  }
-
-  /// The Abilities tab's rule context (public for tests, FP-140).
-  static PrereqContext buildPrereqContext(dynamic character) {
-    Map<String, dynamic> data = {};
-    try { data = (character as dynamic).toJson() as Map<String, dynamic>; } catch (_) {}
-
-    final statScores = <String, int>{};
-    (data['statScores'] as Map? ?? {}).forEach((k, v) {
-      statScores[k.toString().toUpperCase()] = (v as num?)?.toInt() ?? 10;
-    });
-    final statMods = statScores.map((k, v) => MapEntry(k, ((v - 10) / 2).floor()));
-
-    final classLevels = data['classLevels'] as List? ?? [];
-    final totalLevel = classLevels.length;
-    // Build class level counts for PRECLASS evaluation
-    final counts = <String, int>{};
-    for (final l in classLevels) {
-      if (l is Map) {
-        final k = l['classKey'] as String? ?? '';
-        counts[k] = (counts[k] ?? 0) + 1;
-      }
-    }
-    // Also expose as CL.<key> in char variables
-    final charVars = Map<String, double>.from(
-        (data['charVariables'] as Map? ?? {}).map((k, v) =>
-            MapEntry(k.toString(), (v as num?)?.toDouble() ?? 0.0)));
-    for (final e in counts.entries) {
-      charVars['CL.${e.key}'] = e.value.toDouble();
-    }
-
-    final selectedAbilities = data['selectedAbilities'] as Map? ?? {};
-    final skillRanks = <String, double>{};
-    (data['skillRanks'] as Map? ?? {}).forEach((k, v) {
-      skillRanks[k.toString().toLowerCase()] = (v as num?)?.toDouble() ?? 0;
-    });
-
-    return _SimplePrereqCtx(
-      alignmentKey: data['alignmentKey'] as String? ?? '',
-      raceKey: data['raceKey'] as String? ?? '',
-      totalLevel: totalLevel,
-      statMods: statMods,
-      statScores: statScores,
-      charVars: charVars,
-      selectedAbilities: {
-        for (final e in selectedAbilities.entries)
-          e.key.toString(): (e.value as List?)?.cast<String>() ?? []
-      },
-      skillRanks: skillRanks,
-      hooks: _tryHooks(character),
-    );
-  }
-
-  /// FP-140: the facade's hooks (weapon proficiencies, PREVAR export).
-  static PrereqCharacterHooks? _tryHooks(dynamic character) {
-    try {
-      return (character as dynamic).prereqHooks as PrereqCharacterHooks?;
-    } catch (_) {
-      return null;
     }
   }
 
@@ -887,94 +785,4 @@ class _ChoiceDialogState extends State<_ChoiceDialog> {
       ],
     );
   }
-}
-
-// ---------------------------------------------------------------------------
-// Minimal PrereqContext for the abilities tab prerequisite checker
-// ---------------------------------------------------------------------------
-
-class _SimplePrereqCtx implements PrereqContext {
-  @override
-  List<EquippedWeapon>? weaponsAt(String location) => null; // FP-87: not known here
-  @override
-  int? moveOf(String kind) => null; // FP-84: speeds not known here
-
-  // FP-21: no data set here, so PREABILITY TYPE.x finds no types.
-  @override
-  List<String> abilityTypes(String key, [String? category]) => const [];
-  @override
-  int countAbilitiesWithFact(String field, String value) => 0;
-
-  @override final String alignmentKey;
-  @override final String raceKey;
-  @override final int totalLevel;
-  @override final List<String> objectTypes = const [];
-  @override final List<String> classSkillNames = const [];
-  final Map<String, int> statMods;
-  final Map<String, int> statScores;
-  final Map<String, List<String>> _selectedAbilities;
-  final Map<String, double> skillRanks;
-  final Map<String, double> _charVars;
-
-  _SimplePrereqCtx({
-    required this.alignmentKey,
-    required this.raceKey,
-    required this.totalLevel,
-    required this.statMods,
-    required this.statScores,
-    required Map<String, List<String>> selectedAbilities,
-    required this.skillRanks,
-    Map<String, double> charVars = const {},
-    this.hooks,
-  }) : _selectedAbilities = selectedAbilities,
-       _charVars = charVars;
-
-  @override
-  List<String> selectedAbilityKeys([String? category]) {
-    if (category == null) return _selectedAbilities.values.expand((l) => l).toList();
-    return _selectedAbilities[category] ?? [];
-  }
-
-  @override
-  double getVariable(String name) {
-    final upper = name.toUpperCase();
-    if (statMods.containsKey(upper)) return statMods[upper]!.toDouble();
-    if (upper.endsWith('SCORE')) {
-      final abb = upper.substring(0, upper.length - 5);
-      if (statScores.containsKey(abb)) return statScores[abb]!.toDouble();
-    }
-    if (upper == 'TL' || upper == 'CL') return totalLevel.toDouble();
-    return _charVars[name] ?? _charVars[upper] ?? 0.0;
-  }
-
-  @override
-  double getSkillRanks(String skillName) =>
-      skillRanks[skillName.toLowerCase()] ?? 0.0;
-
-  @override
-  int getStatScore(String statAbb) =>
-      statScores[statAbb.toUpperCase()] ?? 10;
-
-  @override String get deityKey => '';
-  @override List<String> get domainKeys => const [];
-  @override List<String> get languageNames => const [];
-  @override List<String> get visionTypes => const [];
-  @override List<String> get templateKeys => const [];
-  final PrereqCharacterHooks? hooks;
-  @override List<String> get weaponProficiencies => hooks?.weaponProfs() ?? const [];
-  @override bool weaponProfIsType(String prof, String type) =>
-      hooks?.weaponProfIsType(prof, type) ?? false;
-  @override double? exportVariable(String term) => hooks?.exportVariable(term);
-  @override int? baseAttackTotal() => hooks?.baseAttackTotal?.call();
-  @override String get sizeKey => 'M';
-  @override String get baseSizeKey => sizeKey;
-  @override List<String> get raceTypes => const [];
-  @override int get ageSetIndex => 0;
-  @override int ageSetNamed(String name) => -1;
-  @override Set<String> get knownSpellNamesLower => const {};
-  @override String spellSchoolFor(String spellName) => '';
-  @override String spellSubSchoolFor(String spellName) => '';
-  @override String spellDescriptorFor(String spellName) => '';
-  @override String get characterType => 'PC';
-  @override String? getFact(String objectType, String fieldName) => null;
 }

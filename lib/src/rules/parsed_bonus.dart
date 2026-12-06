@@ -627,6 +627,13 @@ class ParsedPrereq {
     int count(String key) {
       final k = key.trim();
       final u = k.toUpperCase();
+      // Review F1: DEITYWEAPON with a deity: 1 when the character has one
+      // of the deity's DEITYWEAPON proficiencies (Java ~85). Without a
+      // deity Java looks for a proficiency named DEITYWEAPON: none.
+      if (u == 'DEITYWEAPON') {
+        final dw = ctx.deityWeapons();
+        if (dw != null) return dw.any((w) => lower.contains(w.toLowerCase())) ? 1 : 0;
+      }
       if (u.startsWith('TYPE.') || u.startsWith('TYPE=')) {
         final type = k.substring(5);
         return profs.where((p) => ctx.weaponProfIsType(p, type)).length;
@@ -920,7 +927,9 @@ class PrereqCharacterHooks {
   final bool Function(String prof, String type) weaponProfIsType;
   final double? Function(String term) exportVariable;
   final int Function()? baseAttackTotal;
+  final List<String>? Function()? deityWeapons;
   const PrereqCharacterHooks({
+    this.deityWeapons,
     required this.weaponProfs,
     required this.weaponProfIsType,
     required this.exportVariable,
@@ -959,6 +968,9 @@ abstract class PrereqContext {
   /// FP-140: Java's baseAttackBonus() plus BONUS:COMBAT|EPICAB, for
   /// PRETOTALAB; null when not known (then the BAB variable).
   int? baseAttackTotal() => null;
+  /// FP-140 review F1: the deity's DEITYWEAPON proficiencies, for
+  /// PREWEAPONPROF:n,DEITYWEAPON; null when the character has no deity.
+  List<String>? deityWeapons() => null;
   String get sizeKey; // e.g. 'M', 'S', 'L'
   /// The base size (the race's, before size bonuses), for PREBASESIZE*.
   String get baseSizeKey;

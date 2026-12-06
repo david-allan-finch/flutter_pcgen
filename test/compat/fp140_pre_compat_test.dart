@@ -1,6 +1,6 @@
 // FP-140: the two PRE tests of per-auditor's FP-138 check, on pcgen-java's
-// own characters with the real 3.5e data, through the Abilities tab's rule
-// context (the facade's hooks, as the grant walk and the bonus pass):
+// own characters with the real 3.5e data, through the facade's
+// abilityPrereqFailures (the Abilities tab's judge since FP-138, with the hooks):
 // - D1, the giant (35e_CloudGiantHalfDragon): Improved Natural Armor's
 //   PREVARGTEQ:BONUS.COMBAT.AC.NaturalArmor,1 passes, as Java (the export
 //   token BONUS.COMBAT.AC.NaturalArmor is its natural armour bonus; the
@@ -21,7 +21,6 @@ import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/globals.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
-import 'package:flutter_pcgen/src/gui2/tabs/abilities_info_tab.dart';
 import 'package:flutter_pcgen/src/io/character_file_io.dart';
 import 'package:flutter_pcgen/src/io/migration/migration_utils.dart';
 import 'package:flutter_pcgen/src/persistence/campaign_file_loader.dart';
@@ -73,13 +72,14 @@ void main() {
     } on FileSystemException {/* a load may still hold a file */}
   });
 
-  /// The feat's [type] prerequisites, judged by the Abilities tab's context.
+  /// The feat's [type] prerequisites, judged as the Abilities tab judges them
+  /// (FP-138: the facade's abilityPrereqFailures).
   List<bool> judge(CharacterFacadeImpl c, String feat, String type) {
     final a = (c.dataSet as DataSet).findAbility('FEAT', feat)!;
-    final ctx = AbilitiesInfoTabState.buildPrereqContext(c);
+    final failures = c.abilityPrereqFailures(a);
     return [
       for (final p in a.getSafeListFor(ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ')))
-        if (p.type == type) p.evaluate(ctx),
+        if (p.type == type) !failures.contains('${p.type}:${p.raw}'),
     ];
   }
 

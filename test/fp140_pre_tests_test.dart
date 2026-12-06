@@ -9,8 +9,11 @@ import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _Ctx implements PrereqContext {
-  _Ctx({this.profs = const [], this.types = const {}, this.vars = const {}, this.export = const {}, this.bab = 0});
+  _Ctx({this.profs = const [], this.types = const {}, this.vars = const {}, this.export = const {}, this.bab = 0, this.deity});
   final int bab;
+  final List<String>? deity;
+  @override
+  List<String>? deityWeapons() => deity;
   @override
   int? baseAttackTotal() => bab;
   final List<String> profs;
@@ -51,6 +54,13 @@ void main() {
       expect(pass('PREWEAPONPROF:1,Dagger', _Ctx()), isFalse);
       expect(pass('PREWEAPONPROF:1,dagger', psion), isTrue);
       expect(pass('PREWEAPONPROF:1,Longsword', psion), isFalse);
+    });
+
+    test("DEITYWEAPON: one of the deity's DEITYWEAPON proficiencies held (review F1)", () {
+      expect(pass('PREWEAPONPROF:1,DEITYWEAPON', _Ctx(profs: ['Club', 'Dagger'], deity: ['Longsword', 'dagger'])), isTrue);
+      expect(pass('PREWEAPONPROF:1,DEITYWEAPON', _Ctx(profs: ['Club'], deity: ['Longsword'])), isFalse);
+      expect(pass('PREWEAPONPROF:1,DEITYWEAPON', _Ctx(profs: ['Club'])), isFalse, reason: 'no deity');
+      expect(pass('!PREWEAPONPROF:1,DEITYWEAPON', _Ctx(profs: ['Club'], deity: ['Longsword'])), isTrue);
     });
 
     test('more keys: the keys met against n', () {
