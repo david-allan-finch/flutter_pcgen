@@ -616,6 +616,16 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
       final abilityKey  = ability.getKeyName().toLowerCase();
       if (_characterQualifies(character, abilityName, abilityKey)) return (true, '');
 
+      // FP-158: as Java's AbilityChooserTab (character.isQualifiedFor:
+      // PlayerCharacter.isQualified, every PRE judged), the facade's full
+      // judgement. Before, this tab's own context passed PREMULT with
+      // PREPROFWITHARMOR, so Armor Proficiency (Heavy) was offered before
+      // any class. The list below only words the tooltip.
+      if (character is CharacterFacadeImpl) {
+        if (character.isQualifiedForAbility(ability)) return (true, '');
+        return (false, 'Requires: ${[for (final p in prereqList) if (p is ParsedPrereq) '${p.type}:${p.raw}'].join(", ")}');
+      }
+
       final ctx = _buildPrereqContext(character);
       final failures = <String>[];
       for (final p in prereqList) {

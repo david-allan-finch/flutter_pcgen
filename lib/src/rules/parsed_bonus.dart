@@ -150,8 +150,8 @@ class ParsedPrereq {
       case 'PREEQUIPTWOWEAPON': result = _evalPreEquipAt(ctx, 'TWO_HANDS'); break;
       case 'PREITEM':
       case 'PREARMORTYPE':
-      case 'PREPROFWITHARMOR':
-      case 'PREPROFWITHSHIELD':
+      case 'PREPROFWITHARMOR':  result = _evalPreProfWith(ctx, shield: false); break;
+      case 'PREPROFWITHSHIELD': result = _evalPreProfWith(ctx, shield: true); break;
       case 'PREWIELD':
       case 'PRESREQ':
       case 'PREEQUIP':
@@ -698,6 +698,42 @@ class ParsedPrereq {
 
   bool _evalPreCheck(PrereqContext ctx) => true; // optimistic
 
+  /// FP-158: Java PreArmorProfTester / PreShieldProfTester:
+  /// `PREPROFWITHARMOR:n,TYPE.Light` (or ARMORTYPE=x, or a proficiency
+  /// key): the character's proficiency grants that provide it (a TYPE grant
+  /// when all its types are the armour's, ProfProvider.providesEquipmentType;
+  /// a named grant by name), at least n. Several keys: n of them provided.
+  /// Before, it always passed, so 3.5e's Armor Proficiency (Medium) and
+  /// (Heavy) were offered to a character with no armour proficiency.
+  bool _evalPreProfWith(PrereqContext ctx, {required bool shield}) {
+    final grants = ctx is ProfGrantsContext ? (ctx as ProfGrantsContext).profGrants(shield: shield) : null;
+    if (grants == null) return true;
+    final parts = raw.split(',');
+    final counted = parts.length > 1 && int.tryParse(parts[0].trim()) != null;
+    final needed = counted ? int.parse(parts[0].trim()) : 1;
+    final keys = [for (final k in counted ? parts.sublist(1) : parts) if (k.trim().isNotEmpty) k.trim().toUpperCase()];
+    final base = shield ? 'SHIELD' : 'ARMOR';
+    final typeGrant = RegExp(r'^(?:ARMOR|SHIELD)?TYPE[=.](.*)$');
+    int providers(String key) {
+      final m = RegExp(r'^(?:ARMOR|SHIELD)?TYPE[=.](.+)$').firstMatch(key);
+      final want = m == null ? null : {base, ...m.group(1)!.split('.').where((t) => t.isNotEmpty)};
+      var n = 0;
+      for (final g in grants) {
+        final gm = typeGrant.firstMatch(g);
+        if (gm != null) {
+          if (want == null) continue;
+          final types = {if (g.startsWith('$base' 'TYPE')) base, ...gm.group(1)!.split('.').where((t) => t.isNotEmpty)};
+          if (want.containsAll(types)) n++;
+        } else if (want == null && g == key) {
+          n++;
+        }
+      }
+      return n;
+    }
+    if (keys.length == 1) return providers(keys.first) >= needed;
+    return keys.where((k) => providers(k) > 0).length >= needed;
+  }
+
   bool _evalPreHD(PrereqContext ctx) {
     // PREHD:N — character must have N or more total hit dice (approximated by total level)
     final needed = int.tryParse(raw.trim()) ?? 0;
@@ -912,6 +948,15 @@ extension on String {
 
 /// FP-87: a weapon the character has equipped, for the PREEQUIP kinds.
 typedef EquippedWeapon = ({String name, String baseItem, List<String> types});
+
+/// FP-158: a [PrereqContext] that knows the character's armour (or, with
+/// shield, shield) proficiency grants, upper case, as AUTO:ARMORPROF holds
+/// them (`ARMORTYPE=LIGHT`, `TYPE=x`, a proficiency key): Java's
+/// getArmorProfList / getShieldProfList. A context without it, or a null
+/// answer, lets PREPROFWITHARMOR/SHIELD pass, as before.
+abstract interface class ProfGrantsContext {
+  Set<String>? profGrants({required bool shield});
+}
 
 abstract class PrereqContext {
   /// FP-87: the weapons equipped at [location] (PRIMARY, SECONDARY, BOTH,

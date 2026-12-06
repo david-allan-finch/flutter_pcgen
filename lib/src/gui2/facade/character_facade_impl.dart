@@ -1796,6 +1796,21 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return false;
   }
 
+  /// FP-158: the armour or shield proficiency grants for a PRE; null while
+  /// they are being worked out (their grant walk judges PREs too), so a PRE
+  /// met then passes, as before.
+  Set<String>? _profGrantsForPre(bool shield) {
+    if (_profGrantsBusy) return null;
+    _profGrantsBusy = true;
+    try {
+      return _armorProfs(shield ? 'AUTO_SHIELDPROF' : 'AUTO_ARMORPROF');
+    } finally {
+      _profGrantsBusy = false;
+    }
+  }
+
+  bool _profGrantsBusy = false;
+
   Set<String> _armorProfs(String listKey) {
     final cache = _armorProfCache ??= {};
     return cache[listKey] ??= () {
@@ -3281,6 +3296,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final i = v.lastIndexOf(':');
     return i < 0 ? 0 : int.tryParse(v.substring(i + 1).trim()) ?? 0;
   }
+
+  /// FP-158: Java CharacterFacadeImpl.isQualifiedFor(InfoFacade) for an
+  /// ability: PlayerCharacter.isQualified, every PRE of it judged.
+  bool isQualifiedForAbility(Ability ability) => _objectQualifies(ability);
 
   /// Java CharacterFacadeImpl.isQualifiedFor(Race): race.qualifies.
   bool isQualifiedForRace(Race race) => _objectQualifies(race);
@@ -9551,7 +9570,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return out;
   }
 
-  /// FP-158: the last walk's grants as "<pool category>|<key>", lower case
+  /// FP-158: the last walk's grants as `<pool category>|<key>`, lower case
   /// (the category the ABILITY token names, Java's CNAbility pool).
   Set<String> _grantedPoolRefs = const {};
 
@@ -9975,6 +9994,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
     }
     return _SimplePrereqCtxFacade(
+      profs: _profGrantsForPre, // FP-158
       rules: checkRule, // FP-151 G3
       hd: monsterLevelCount(), // FP-151 review N1
       alignmentKey: _str('alignmentKey'),
@@ -10114,7 +10134,14 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 // Minimal PrereqContext used inside rebuildBonuses for class bonus evaluation
 // ---------------------------------------------------------------------------
 
-class _SimplePrereqCtxFacade implements PrereqContext {
+class _SimplePrereqCtxFacade implements PrereqContext, ProfGrantsContext {
+  /// FP-158: the character's armour or shield proficiency grants (null:
+  /// not known here, PREPROFWITHARMOR passes, as before).
+  final Set<String>? Function(bool shield)? profs;
+
+  @override
+  Set<String>? profGrants({required bool shield}) => profs?.call(shield);
+
   /// FP-115: the character's speeds, for PREMOVE (null: not known here,
   /// and PREMOVE passes, as before).
   final Map<String, int>? moves;
@@ -10223,6 +10250,7 @@ class _SimplePrereqCtxFacade implements PrereqContext {
     this.classSkillNames = const [],
     this.objectTypes = const [],
     List<EquippedWeapon> Function(String location)? weaponsAt,
+    this.profs,
   })  : _weaponsAt = weaponsAt, // ignore: prefer_initializing_formals
         _statMods = statMods,
         _statScores = statScores,

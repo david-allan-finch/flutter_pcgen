@@ -14,6 +14,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/ability_category.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
@@ -54,13 +55,20 @@ const _files = <String, String>{
   'FILE_RACE': 'Human\tSIZE:M\tMOVE:Walk,30\tSTARTFEATS:1\n',
   'FILE_SIZE': 'Medium\tABB:M\tDISPLAYNAME:Medium\tISDEFAULTSIZE:Y\n',
   'FILE_CLASS': 'CLASS:Fighter\tHD:10\tTYPE:Base.PC\n'
-      '1\tBONUS:ABILITYPOOL|Fighter Feat|1\tABILITY:Fighter Class Feature|AUTOMATIC|Armor Training\n',
+      '1\tBONUS:ABILITYPOOL|Fighter Feat|1\tABILITY:Fighter Class Feature|AUTOMATIC|Armor Training'
+      '\tAUTO:ARMORPROF|ARMORTYPE=Light|ARMORTYPE=Medium\n',
   'FILE_ABILITY': 'Power Attack\tCATEGORY:FEAT\tTYPE:General.Fighter\n'
       'Alertness\tCATEGORY:FEAT\tTYPE:General\n'
       'Aardvark Style\tCATEGORY:FEAT\tTYPE:General\n'
       'Secret Strike\tCATEGORY:FEAT\tTYPE:Fighter\tVISIBLE:NO\n'
       'Flurry\tCATEGORY:FEAT\tTYPE:Monk\n'
-      'Armor Training\tCATEGORY:Special Ability\tTYPE:FighterClassFeatures\n',
+      'Armor Training\tCATEGORY:Special Ability\tTYPE:FighterClassFeatures\n'
+      // As rsrd_abilities_feats.lst.
+      'Armor Proficiency (Light)\tCATEGORY:FEAT\tTYPE:General\n'
+      'Armor Proficiency (Medium)\tCATEGORY:FEAT\tTYPE:General'
+      '\tPREMULT:1,[PREPROFWITHARMOR:1,TYPE.Light],[PREABILITY:1,CATEGORY=FEAT,Armor Proficiency (Light)]\n'
+      'Armor Proficiency (Heavy)\tCATEGORY:FEAT\tTYPE:General'
+      '\tPREMULT:1,[PREPROFWITHARMOR:1,TYPE.Medium],[PREABILITY:1,CATEGORY=FEAT,Armor Proficiency (Medium)]\n',
 };
 
 void main() {
@@ -132,7 +140,8 @@ void main() {
     final f = fighter();
     expect(names(f.abilitiesForCategory(cat('Fighter Feat'))), ['Power Attack'],
         reason: 'TYPE:Fighter; Secret Strike is VISIBLE:NO');
-    expect(names(f.abilitiesForCategory(cat('FEAT'))), ['Aardvark Style', 'Alertness', 'Flurry', 'Power Attack'],
+    expect(names(f.abilitiesForCategory(cat('FEAT'))), ['Aardvark Style', 'Alertness', 'Armor Proficiency (Heavy)',
+        'Armor Proficiency (Light)', 'Armor Proficiency (Medium)', 'Flurry', 'Power Attack'],
         reason: 'sorted by name, not in load order');
   });
 
@@ -148,6 +157,19 @@ void main() {
     f.addAbilityInPool(cat('FEAT'), 'Alertness');
     expect(f.selectedInPool(cat('FEAT')), [('FEAT', 'Alertness')]);
     expect(f.remainingFeatSelections(), feats - 1);
+  });
+
+  test('qualification as Java (isQualified: every PRE): no armour proficiency, no Medium or Heavy', () {
+    Ability ab(String k) => ds.findAbility('FEAT', k)!;
+    final c = load()..setRace(ds.findRace('Human')!);
+    expect(c.isQualifiedForAbility(ab('Armor Proficiency (Light)')), isTrue);
+    expect(c.isQualifiedForAbility(ab('Armor Proficiency (Medium)')), isFalse, reason: 'was offered before');
+    expect(c.isQualifiedForAbility(ab('Armor Proficiency (Heavy)')), isFalse);
+    c.addAbilityInPool(cat('FEAT'), 'Armor Proficiency (Light)');
+    expect(c.isQualifiedForAbility(ab('Armor Proficiency (Medium)')), isTrue, reason: 'PREABILITY: Light taken');
+    expect(c.isQualifiedForAbility(ab('Armor Proficiency (Heavy)')), isFalse);
+    expect(fighter().isQualifiedForAbility(ab('Armor Proficiency (Heavy)')), isTrue,
+        reason: 'AUTO:ARMORPROF|ARMORTYPE=Medium provides TYPE.Medium');
   });
 
   testWidgets("the Feats tab: a tab per display location, the pool table, a category's own list", (tester) async {
