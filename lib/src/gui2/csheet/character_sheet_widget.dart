@@ -560,7 +560,7 @@ class CharacterSheetWidget extends StatelessWidget {
     return (pc.toJson()['statScores']?[abb] as num?)?.toInt() ?? 10;
   }
 
-  int _mod(String abb) => ((_score(abb) - 10) / 2).floor();
+  int _mod(String abb) => statModFor(pc, abb, _score(abb)); // FP-151 review N3
   String _signed(int n) => n >= 0 ? '+$n' : '$n';
 
   List<Map<String, dynamic>> _classBreakdown() {
