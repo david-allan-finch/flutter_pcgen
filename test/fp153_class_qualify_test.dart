@@ -38,7 +38,7 @@ void main() {
 
     file('FILE_RACE', [
       'Beholder\tSIZE:L\tTYPE:Aberration',
-      'Odd Thing\tSIZE:M\tTYPE:Outsider\tRACETYPE:aberration',
+      'Odd Thing\tSIZE:M\tTYPE:Outsider\tRACETYPE:ABERRATION',
       'Dwarf\tSIZE:M\tTYPE:Humanoid',
     ]);
     // As ur_classes.lst: the PRE on a line of its own.
