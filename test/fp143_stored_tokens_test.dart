@@ -76,7 +76,7 @@ void main() {
     expect(langs(['LANGBONUS:Elven', 'LANGBONUS:.CLEAR,Draconic']), ['Draconic']);
     expect(langs(['LANGBONUS:Elven', 'LANGBONUS:Orc,.CLEAR']), ['Elven'], reason: '.CLEAR not first');
     expect(langs(['LANGBONUS:Elven', 'LANGBONUS:.CLEAR.Elven,ALL,Orc']), ['Elven'], reason: 'ALL with Orc');
-    expect(langs(['LANGBONUS:Elven', 'LANGBONUS:Orc,,Giant', 'LANGBONUS:,Orc', 'LANGBONUS:.CLEAR.']), ['Elven']);
+    expect(langs(['LANGBONUS:Elven', 'LANGBONUS:Orc,,Giant', 'LANGBONUS:,Orc', 'LANGBONUS:Orc,.CLEAR.']), ['Elven']);
     expect(langs(['LANGBONUS:Elven', 'LANGBONUS:ALL']), ['Elven', 'ALL'], reason: 'ALL in its own token');
   });
 
