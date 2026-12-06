@@ -1080,13 +1080,21 @@ class ParsedBonus {
     // TYPE= or STAT= target with '.' for '=' (TYPE.Knowledge), the form
     // every skill bonus lookup asks for. Kept as written, Pathfinder's
     // Bardic Knowledge (SKILL|TYPE=Knowledge) reached no skill.
+    // FP-157 / FP-126: the other plugin.bonustokens that do the same (the
+    // MultiTag tokens, CasterLevel ... SkillRank, SkillPool's CLASS and
+    // LEVEL: CLASS=Animal;LEVEL=1 is CLASS.Animal;LEVEL.1, the form
+    // PCLevelInfo asks for). Before, a monster race's SKILLPOOL bonus
+    // reached no level, and MOVEADD|TYPE=Walk no getMovementBonuses.
     if (category == 'SKILL') {
+      // FP-157: exact case, as Java (Skill.requiresRealCaseTarget: the
+      // target is not upper-cased, and startsWith is case-sensitive).
       targets = [
         for (final t in targets)
-          t.toUpperCase().startsWith('TYPE=') || t.toUpperCase().startsWith('STAT=') ? t.replaceAll('=', '.') : t,
+          t.startsWith('TYPE=') || t.startsWith('STAT=') ? t.replaceAll('=', '.') : t,
       ];
     } else {
-      // FP-126: the other categories as Java (see [javaTarget]).
+      // FP-126: every other category as Java (see [javaTarget]): upper-cased
+      // first (Bonus.newBonus), so any case converts.
       targets = [for (final t in targets) javaTarget(category, t)];
     }
     final formula  = parts[baseOffset + 2].trim();

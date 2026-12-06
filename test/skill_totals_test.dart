@@ -96,6 +96,7 @@ CLASS:Bard\tHD:6\tTYPE:Base.PC\tSTARTSKILLPTS:6\tCSKILL:Listen|Tumble
 CLASS:Rogue\tHD:6\tTYPE:Base.PC\tSTARTSKILLPTS:8\tCSKILL:Listen|Spot|Tumble
 2\tCCSKILL:Riddles
 CLASS:Fighter\tHD:10\tTYPE:Base.PC\tSTARTSKILLPTS:2\tCSKILL:Climb|Jump|Swim|Lore|TYPE=Craft
+CLASS:Animal\tHD:8\tTYPE:Monster\tSTARTSKILLPTS:2
 ''',
   // FP-91: the 3.5e sizes' lines (rsrd__size.lst): Small's skill bonus is
   // on an S.MOD line, found because a size's ABB is its key.
@@ -118,6 +119,10 @@ Gifted\tCATEGORY:FEAT\tTYPE:General\tMULT:YES\tSTACK:YES\tCHOOSE:PCSTAT|ALL\tBON
 Weapon Focus\tCATEGORY:FEAT\tTYPE:General\tMULT:YES\tCHOOSE:WEAPONPROFICIENCY|ALL\tBONUS:WEAPONPROF=%LIST|TOHIT|1
 Steady\tCATEGORY:FEAT\tTYPE:General\tBONUS:SKILL|Spot|1
 Knower\tCATEGORY:FEAT\tTYPE:General\tBONUS:SKILL|TYPE=Craft|2\tBONUS:SKILL|STAT=WIS|1
+Pooled\tCATEGORY:FEAT\tTYPE:General\tBONUS:SKILLPOOL|CLASS=Animal;LEVEL=1|3\tBONUS:SKILLPOOL|CLASS=Bard|2\tBONUS:SKILLPOOL|LEVEL=2|1
+Fleet\tCATEGORY:FEAT\tTYPE:General\tBONUS:MOVEADD|TYPE=Walk|10\tBONUS:MOVEADD|TYPE=Fly|5
+FleetLower\tCATEGORY:FEAT\tTYPE:General\tBONUS:MOVEADD|type=Walk|10
+PooledLower\tCATEGORY:FEAT\tTYPE:General\tBONUS:SKILLPOOL|class=Animal;level=1|3
 Skill Focus\tCATEGORY:FEAT\tTYPE:General\tMULT:YES\tCHOOSE:SKILL|ALL
 Lore Seeker\tCATEGORY:FEAT\tTYPE:General\tMULT:YES\tCHOOSE:SKILL|ALL\tCSKILL:LIST
 Outsider\tCATEGORY:FEAT\tTYPE:General\tMULT:YES\tCHOOSE:SKILL|ALL\tCCSKILL:LIST
@@ -1013,5 +1018,45 @@ void main() {
         reason: 'TYPE:Intelligence.Craft');
     expect(c.getSkillBonus('Listen', 'Listen'), none.getSkillBonus('Listen', 'Listen') + 1, reason: 'KEYSTAT:WIS');
     expect(c.getSkillBonus('Climb', 'Climb'), none.getSkillBonus('Climb', 'Climb'));
+  });
+
+  // FP-157: the other Java bonus tokens that store '=' as '.': SkillPool
+  // (a target starting CLASS or LEVEL) and MoveAdd (TYPE=), among others.
+  // A monster race's BONUS:SKILLPOOL|CLASS=Animal;LEVEL=1|n gave no points,
+  // and MOVEADD|TYPE=Walk was missing from getMovementBonuses.
+  test('FP-157: BONUS:SKILLPOOL|CLASS=x;LEVEL=n, CLASS=x and LEVEL=n reach the level they name', () {
+    expect(ParsedBonus.parse('SKILLPOOL|CLASS=Animal;LEVEL=1|3')!.targets, ['CLASS.Animal;LEVEL.1']);
+    expect(ParsedBonus.parse('SKILLPOOL|LEVEL=2|1')!.targets, ['LEVEL.2']);
+    for (final cat in ['MOVEADD', 'MOVEMULT', 'POSTMOVEADD', 'PCLEVEL', 'CASTERLEVEL', 'SKILLRANK', 'CONCENTRATION',
+        'ITEMCOST', 'ITEMWEIGHT', 'ITEMCAPACITY']) {
+      expect(ParsedBonus.parse('$cat|TYPE=Walk|1')!.targets, ['TYPE.Walk'], reason: cat);
+    }
+    expect(ParsedBonus.parse('MOVEADD|Walk|1')!.targets, ['Walk']);
+    // SKILL keeps the target's case and its startsWith is case-sensitive
+    // (Skill.requiresRealCaseTarget): only the exact upper-case forms.
+    expect(ParsedBonus.parse('SKILL|type=Knowledge,Stat=WIS,TYPE=Craft|1')!.targets,
+        ['type=Knowledge', 'Stat=WIS', 'TYPE.Craft']);
+    // FP-126: every other token gets the target upper-cased first
+    // (Bonus.newBonus), so any case converts; the port keeps the written
+    // case and its lookups ignore case.
+    expect(ParsedBonus.parse('MOVEADD|type=Walk|1')!.targets, ['type.Walk']);
+    expect(ParsedBonus.parse('SKILLPOOL|class=Animal;LEVEL=1|1')!.targets, ['class.Animal;LEVEL.1']);
+    final none = load();
+    final c = load([feat('Pooled')]);
+    expect(c.skillPointsForNewLevel('Animal', 1, 1), none.skillPointsForNewLevel('Animal', 1, 1) + 3);
+    expect(c.skillPointsForNewLevel('Animal', 3, 2), none.skillPointsForNewLevel('Animal', 3, 2),
+        reason: 'Animal level 2: not LEVEL=1');
+    expect(c.skillPointsForNewLevel('Bard', 1, 1), none.skillPointsForNewLevel('Bard', 1, 1) + 2,
+        reason: 'CLASS=Bard: its first level');
+    expect(c.skillPointsForNewLevel('Rogue', 2, 1), none.skillPointsForNewLevel('Rogue', 2, 1) + 1,
+        reason: 'LEVEL=2: the second character level');
+    expect(load([feat('PooledLower')]).skillPointsForNewLevel('Animal', 1, 1),
+        none.skillPointsForNewLevel('Animal', 1, 1) + 3, reason: 'class=Animal;level=1: any case (FP-126)');
+  });
+
+  test('FP-157: BONUS:MOVEADD|TYPE=Walk shows in getMovementBonuses', () {
+    expect(load().getMovementBonuses(), isEmpty);
+    expect(load([feat('Fleet')]).getMovementBonuses(), {'Walk': 10, 'Fly': 5});
+    expect(load([feat('FleetLower')]).getMovementBonuses(), {'Walk': 10}, reason: 'type=Walk: any case (FP-126)');
   });
 }
