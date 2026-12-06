@@ -8,16 +8,17 @@ import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 
+import 'package:flutter_pcgen/src/cdom/helper/follower_limit.dart';
 import '../token_it_support.dart';
 
-List<String> _list(dynamic o, String key) =>
-    [for (final s in (o as dynamic).getSafeListFor(ListKey.getConstant<String>(key)) as List) '$s'];
 
 /// The port splits each token at '|' into FOLLOWERS_LIST: read back in pairs.
-List<String> _read(dynamic o) {
-  final l = _list(o, 'FOLLOWERS_LIST');
-  return [for (var i = 0; i + 1 < l.length; i += 2) '${l[i]}|${l[i + 1]}'];
-}
+// FP-136 merge: the companions block (FP-63 N5) stores FOLLOWERS as Java's
+// FollowerLimit (a CompanionList reference and a formula) on ListKey FOLLOWERS.
+List<String> _read(dynamic o) => [
+      for (final fl in (o as dynamic).getSafeListFor(ListKey.getConstant<FollowerLimit>('FOLLOWERS')) as List)
+        '${(fl as FollowerLimit).getCompanionList().getName()}|${fl.getValue()}'
+    ];
 
 void main() {
   tearDownIt();
