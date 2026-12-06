@@ -212,6 +212,8 @@ class BonusAccumulator {
 /// Lightweight character state needed by the bonus engine.
 /// Passed in from CharacterFacadeImpl to avoid circular imports.
 class CharacterBonusState {
+  /// FP-140: weapon proficiencies and the PREVAR export fallback.
+  final PrereqCharacterHooks? hooks;
   final Map<String, int> statMods;
   final Map<String, int> statScores;
   final int totalLevel;
@@ -262,6 +264,7 @@ class CharacterBonusState {
     this.skillInfo,
     this.totalRank,
     this.weaponsAt,
+    this.hooks,
     this.saveChecks = const [],
     this.sizeKey = 'M',
     this.baseSizeKey = 'M',
@@ -338,7 +341,12 @@ class _PrereqCtx implements PrereqContext {
   @override List<String> get languageNames => const [];
   @override List<String> get visionTypes => const [];
   @override List<String> get templateKeys => const [];
-  @override List<String> get weaponProficiencies => const [];
+  @override List<String> get weaponProficiencies => _state.hooks?.weaponProfs() ?? const [];
+  @override bool weaponProfIsType(String prof, String type) =>
+      _state.hooks?.weaponProfIsType(prof, type) ?? false;
+  @override double? exportVariable(String term) => _state.hooks?.exportVariable(term);
+  @override int? baseAttackTotal() => _state.hooks?.baseAttackTotal?.call();
+  @override List<String>? deityWeapons() => _state.hooks?.deityWeapons?.call();
   @override String get sizeKey => _state.sizeKey;
   @override String get baseSizeKey => _state.baseSizeKey;
   @override List<String> get raceTypes => const [];
