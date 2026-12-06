@@ -1135,6 +1135,20 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           if (g is Map && g['key'] is String) g['key'] as String: g,
       };
       final slots = _data['equippedSlots'] as Map? ?? const {};
+      // FP-151 G11: 'ANY' is every equipped item, weapon or not, for
+      // PREEQUIP (Java PreEquipTester: getEquippedEquipmentSet).
+      final anySeen = <String>{};
+      for (final key in [...slots.values, ...?(_data['equippedOther'] as List?)]) {
+        if (key is! String || !anySeen.add(key)) continue;
+        final g = gearOf[key];
+        final eq = byKey[g?['dsKey'] as String? ?? key];
+        if (eq == null) continue;
+        (at['ANY'] ??= []).add((
+          name: (g?['name'] as String?)?.isNotEmpty == true ? g!['name'] as String : eq.getDisplayName(),
+          baseItem: eq.getKeyName(),
+          types: eq.getSafeListFor<String>(ListKey.getConstant<String>('TYPE')),
+        ));
+      }
       for (final e in slots.entries) {
         final slot = e.key.toString();
         final key = e.value;
@@ -1744,6 +1758,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// FP-87: each equipped armour and shield's MAXDEX with its EQMARMOR
   /// bonuses, from the last bonus pass (Java EqToken.getMaxDexTokenInt).
   List<int> _itemMaxDexes = const [];
+
+  /// FP-151 G11: the MODEQUIPMAXDEX the last pass's BONUS:VAR rounds read
+  /// (from the items of the pass before); the passes repeat while it
+  /// differs from the new one.
+  int? _maxDexForPass;
 
   /// Total armor check penalty from all equipped armor and shields (FP-84:
   /// each item's own, its EQMODs' BONUS:EQMARMOR|ACCHECK counted, as Java
@@ -5652,6 +5671,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       final movesChanged = !mapEquals(getMovementValues(), _movesForPass);
       if (!movesChanged &&
           getLoadType() == _loadForPass &&
+          _modEquipMaxDex() == _maxDexForPass && // FP-151 G11
           !_skillTermsChanged() &&
           setEquals(_bonusAcc.targetsOf('SKILLRANK'), _skillRankTargetsUsed)) {
         break;
@@ -6529,6 +6549,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       'ENCUMBERANCE': _loadIndex(_loadForPass).toDouble(),
       // FP-105: Java's LEGS term (PRELEGS: the size lines' quadruped LOADMULT).
       'LEGS': getLegs().toDouble(),
+      // FP-151 G11: Java's MODEQUIPMAXDEX term for a BONUS:VAR too (5e:
+      // BONUS:VAR|AbilityScoreLimit|min(MODEQUIPMAXDEX,MXDXEN)). Before, it
+      // was set only after the VAR rounds, so a VAR formula read 0.
+      'MODEQUIPMAXDEX': (_maxDexForPass = _modEquipMaxDex()).toDouble(),
     };
     var lastRound = Map<String, double>.of(charVars);
     // FP-79: count("ABILITIES", ...) over the character's abilities, chosen
@@ -8638,8 +8662,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         if (!list.any((s) => s == k || s.startsWith('$k|'))) list.add(k);
       }
     }
+    List<EquippedWeapon> Function(String location)? equipped;
     return _SimplePrereqCtxFacade(
       rules: checkRule, // FP-151 G3
+      // FP-151 G11: the equipped items, for PREEQUIP and its kinds (built at
+      // the first PRE that asks). Before, none: they all passed here.
+      weaponsAt: (location) => (equipped ??= _weaponLocations())(location),
       hd: monsterLevelCount(), // FP-151 review N1
       alignmentKey: _str('alignmentKey'),
       raceKey: _str('raceKey'),
