@@ -158,6 +158,11 @@ void main() {
 
   test('G1: no level has rolled HP, so the HP is the CURRENTMAX bonus (was 0)', () {
     expect(load(cls: mage).getMaxHP(), 9);
+    // per-auditor's ac-check: rolled HP and CURRENTMAX both count (Java's
+    // hitPoints adds CURRENTMAX after the levels), and with no level
+    // CURRENTMAX alone (review N4).
+    expect(load(cls: fighter, race: 'Construct').getMaxHP(), 10 + 20);
+    expect(load(cls: const [], race: 'Construct').getMaxHP(), 20);
   });
 
   test("G3: PRERULE is judged in the character's own game mode, not in the shared table", () {
