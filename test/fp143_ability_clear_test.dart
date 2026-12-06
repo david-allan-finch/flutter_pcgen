@@ -25,7 +25,7 @@ Ability feat(List<String> toks) {
   return obj;
 }
 
-List<String> list(CDOMObject o, String key) => [for (final e in o.getSafeListFor(ListKey.getConstant<String>(key))) '$e'];
+List<String> list(CDOMObject o, String key) => [...o.getSafeListFor(ListKey.getConstant<String>(key))];
 
 void main() {
   setUpAll(() => tmp = Directory.systemTemp.createTempSync('fp143ab_'));
