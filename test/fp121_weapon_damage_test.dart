@@ -16,6 +16,7 @@ import 'package:flutter_pcgen/src/core/equipment.dart';
 import 'package:flutter_pcgen/src/core/game_mode.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/core/pc_stat.dart';
+import 'package:flutter_pcgen/src/core/pc_template.dart';
 import 'package:flutter_pcgen/src/core/race.dart';
 import 'package:flutter_pcgen/src/core/weapon_prof.dart';
 import 'package:flutter_pcgen/src/core/system_collections.dart';
@@ -43,7 +44,7 @@ T withTokens<T extends CDOMObject>(T obj, List<String> toks) {
   return obj;
 }
 
-Future<CharacterFacadeImpl> character({List<String> feats = const [], int str = 16, bool buckler = false}) async {
+Future<CharacterFacadeImpl> character({List<String> feats = const [], int str = 16, bool buckler = false, bool shieldBorn = false}) async {
   final ds = DataSet()..gameModeStr = 'FP121';
   final ctx = RuntimeLoadContext();
   final loader = PCClassLoader();
@@ -70,6 +71,9 @@ Future<CharacterFacadeImpl> character({List<String> feats = const [], int str = 
   ds.addAbility(AbilityCategory.feat, withTokens(Ability()
     ..setName('Shield Drill')
     ..setCDOMCategory(AbilityCategory.feat), ['AUTO:SHIELDPROF|SHIELDTYPE=Buckler']));
+  // FP-150 (N1): a template's grant, in the dot form Java's
+  // ShieldProfToken takes too.
+  ds.addTemplate(withTokens(PCTemplate()..setName('Shield Born'), ['AUTO:SHIELDPROF|SHIELDTYPE.Buckler']));
   ds.addEquipment(withTokens(Equipment()..setName('Buckler'),
       ['TYPE:Shield.Light.Buckler', 'PROFICIENCY:SHIELD|Buckler', 'ACCHECK:-1']));
   for (final (name, toks) in [
@@ -99,6 +103,7 @@ Future<CharacterFacadeImpl> character({List<String> feats = const [], int str = 
     'CLASS:Fighter|LEVEL:1',
     'CLASSABILITIESLEVEL:Fighter=1|HITPOINTS:10',
     'WEAPONPROF:[WEAPON:Longsword|WEAPON:Greatsword|WEAPON:Dagger|WEAPON:Club|WEAPON:Javelin|WEAPON:Sling]',
+    if (shieldBorn) 'TEMPLATESAPPLIED:[NAME:Shield Born]',
     for (final f in feats) 'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:$f|TYPE:x',
     gear('Longsword', 1),
     gear('Dagger', 2),
@@ -204,6 +209,10 @@ void main() {
     final drilled = await character(buckler: true, feats: ['Shield Drill']);
     expect(drilled.armorNonProficiencyToHit(), 0, reason: 'AUTO:SHIELDPROF|SHIELDTYPE=Buckler');
     expect(first(weapon(drilled, 'Longsword')('BASEHIT')), plain);
+    // FP-150 N1: the check is FP-85's isProficientWithArmorOrShield, which
+    // now reads the templates and SHIELDTYPE. as FP-121's own walk did.
+    final born = await character(buckler: true, shieldBorn: true);
+    expect(born.armorNonProficiencyToHit(), 0, reason: 'template AUTO:SHIELDPROF|SHIELDTYPE.Buckler');
   });
 
   test('the common fields: ATTACKS, HEFT, ISLIGHT, SIZEMOD, MISC and the damage bonus tokens', () async {
