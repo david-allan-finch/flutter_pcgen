@@ -56,7 +56,9 @@ const _files = <String, String>{
   'FILE_SIZE': 'Medium\tABB:M\tDISPLAYNAME:Medium\tISDEFAULTSIZE:Y\n',
   'FILE_CLASS': 'CLASS:Fighter\tHD:10\tTYPE:Base.PC\n'
       '1\tBONUS:ABILITYPOOL|Fighter Feat|1\tABILITY:Fighter Class Feature|AUTOMATIC|Armor Training'
-      '\tAUTO:ARMORPROF|ARMORTYPE=Light|ARMORTYPE=Medium\n',
+      '\tAUTO:ARMORPROF|ARMORTYPE=Light|ARMORTYPE=Medium\n'
+      'CLASS:Brute\tHD:12\tTYPE:Base.PC\n'
+      '1\tAUTO:ARMORPROF|ARMORTYPE=Heavy\n',
   'FILE_ABILITY': 'Power Attack\tCATEGORY:FEAT\tTYPE:General.Fighter\n'
       'Alertness\tCATEGORY:FEAT\tTYPE:General\n'
       'Aardvark Style\tCATEGORY:FEAT\tTYPE:General\n'
@@ -170,6 +172,31 @@ void main() {
     expect(c.isQualifiedForAbility(ab('Armor Proficiency (Heavy)')), isFalse);
     expect(fighter().isQualifiedForAbility(ab('Armor Proficiency (Heavy)')), isTrue,
         reason: 'AUTO:ARMORPROF|ARMORTYPE=Medium provides TYPE.Medium');
+    final brute = load()
+      ..setRace(ds.findRace('Human')!)
+      ..addCharacterLevels([ds.findClass('Brute')!]);
+    expect(brute.isQualifiedForAbility(ab('Armor Proficiency (Medium)')), isFalse,
+        reason: 'ARMORTYPE=Heavy does not provide TYPE.Light');
+    expect(brute.isQualifiedForAbility(ab('Armor Proficiency (Heavy)')), isFalse);
+  });
+
+  testWidgets('the Feats tab greys a feat the character does not qualify for (every PRE, as Java)', (tester) async {
+    final c = load()..setRace(ds.findRace('Human')!);
+    tester.view.physicalSize = const Size(1600, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    loadedDataSet.value = ds;
+    currentCharacter.value = c;
+    addTearDown(() {
+      currentCharacter.value = null;
+      loadedDataSet.value = null;
+    });
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: AbilitiesInfoTab())));
+    await tester.pump();
+    Color? colour(String t) => tester.widget<Text>(find.text(t)).style?.color;
+    expect(colour('Armor Proficiency (Light)'), isNull);
+    expect(colour('Armor Proficiency (Heavy)'), Colors.grey.shade500,
+        reason: 'PREPROFWITHARMOR: no armour proficiency yet; was offered before');
   });
 
   testWidgets("the Feats tab: a tab per display location, the pool table, a category's own list", (tester) async {
