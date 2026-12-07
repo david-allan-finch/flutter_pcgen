@@ -220,6 +220,9 @@ class GameModeFileLoader extends PCGenTask {
           gameMode.setStatInput(line.substring(c + 1).trim());
         case 'STATMODSAVE':
           gameMode.setStatModSave(line.substring(c + 1).trim());
+        case 'EDR': // FP-143 part 4: Java codecontrol EDRToken
+          final v = line.substring(c + 1).trim();
+          if (v.isNotEmpty) gameMode.setCodeControl(key, v);
       }
     }
   }

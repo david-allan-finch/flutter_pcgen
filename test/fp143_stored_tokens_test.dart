@@ -47,10 +47,10 @@ void main() {
     expect(e.getInt(IntegerKey.edr), 5);
   });
 
-  test('class PRERACETYPE: kept, the last wins; the class prerequisite stays as before', () {
+  test('class PRERACETYPE: kept, the last wins; no prerequisite until the process step (part 4 N5)', () {
     final c = load(PCClass()..setName('C'), ['PRERACETYPE:Humanoid', 'PRERACETYPE:Dragon']);
     expect(str(c, 'PRERACETYPE'), 'Dragon');
-    expect(c.getSafeListFor(ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ')).length, 2);
+    expect(c.getSafeListFor(ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ')), isEmpty);
     final e = load(Equipment()..setName('E'), ['PRERACETYPE:Humanoid']);
     expect(str(e, 'PRERACETYPE'), isNull, reason: 'only a class has the token');
   });

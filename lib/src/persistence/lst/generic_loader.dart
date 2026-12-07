@@ -30,6 +30,7 @@ import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/core/pc_stat.dart'; // FP-153
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
+import 'package:flutter_pcgen/src/core/game_mode.dart';
 import 'package:flutter_pcgen/src/core/sub_class.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/map_key.dart';
 import 'package:flutter_pcgen/src/core/pc_template.dart';
@@ -143,10 +144,13 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
     // All PRE*/!PRE* tokens → ParsedPrereq regardless of specific subtype.
     if (LstUtils.isPrereqToken(tag)) {
       // FP-143 part 3: on a class, PRERACETYPE is Java's pcclass
-      // PreracetypeToken: ObjectKey.PRERACETYPE, the last wins. Its text is
-      // kept as well; the prerequisite below stays as before.
-      if (tagUp == 'PRERACETYPE' && obj is PCClass && value.isNotEmpty) {
-        obj.putObject(CDOMObjectKey.getConstant<String>('PRERACETYPE'), value);
+      // PreracetypeToken: ObjectKey.PRERACETYPE, the last wins. Part 4
+      // (review N5): it becomes a prerequisite only in the token's process
+      // step after the load, and only for a monster class
+      // ([applyClassPreRaceType]); not here.
+      if (tagUp == 'PRERACETYPE' && obj is PCClass) {
+        if (value.isNotEmpty) obj.putObject(CDOMObjectKey.getConstant<String>('PRERACETYPE'), value);
+        return;
       }
       final prereq = ParsedPrereq.parse('$tag:$value');
       if (prereq != null) {
@@ -521,6 +525,10 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           final parts = [for (final v in value.split('|')) if (v.trim().isNotEmpty) v.trim()];
           final hasClear = parts.any((v) => v == '.CLEAR' || v.startsWith('.CLEAR.'));
           if (hasClear && parts.any((v) => v.startsWith('PRE') || v.startsWith('!PRE'))) return;
+          // FP-143 part 4 (review N2): Java VisionLst returns a failure when
+          // Vision.getVision throws on a .CLEAR.x text, so the whole token
+          // changes nothing.
+          if (parts.any((v) => v.startsWith('.CLEAR.') && !isValidVisionText(v.substring(7)))) return;
           if (hasClear) {
             final list = [...obj.getSafeListFor(visionKey)];
             for (final v in parts) {
@@ -1172,7 +1180,12 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
         case 'EDR':
           // FP-143 part 3: Java equipment EdrToken (AbstractIntToken, min 1):
           // IntegerKey.EDR, the last wins. Before, kept unread in
-          // EXTRA_TOKENS_MAP.
+          // EXTRA_TOKENS_MAP. Part 4 (review N3): the token fails when the
+          // game mode sets the EDR code control (codeControl.lst EDR:x).
+          if (edrControlled) {
+            PCGenLogging.lstError('EDR is disabled when EDR control is used: $value');
+            return;
+          }
           final edr = int.tryParse(value);
           if (edr != null && edr >= 1) obj.putInt(IntegerKey.edr, edr);
           return;
@@ -1185,8 +1198,10 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           if (value.isEmpty || value.startsWith('|') || value.endsWith('|') || value.contains('||')) return;
           final deityKey = ListKey.getConstant<String>('DEITY');
           obj.removeListFor(deityKey);
+          // FP-143 part 4 (review N6): the names as written, not trimmed
+          // (Java's DeityToken: "Pelor| Hextor" names " Hextor").
           for (final d in value.split('|')) {
-            if (d.trim().isNotEmpty) obj.addToListFor(deityKey, d.trim());
+            obj.addToListFor(deityKey, d);
           }
           return;
         case 'NAMEISPI':
@@ -1684,6 +1699,10 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
   /// Java AbstractYesNoToken: Y/YES is true, N/NO false (any case); else
   /// null (a parse failure).
   @visibleForTesting
+  /// FP-143 part 4 (review N3): the loading game mode sets the EDR code
+  /// control (Java ControlUtilities.hasControlToken(context, CControl.EDR)).
+  static bool edrControlled = false;
+
   static bool? yesNoToken(String value) {
     final u = value.toUpperCase();
     if (u == 'Y' || u == 'YES') return true;
@@ -2215,30 +2234,89 @@ String? followersToken(dynamic obj, String value) {
   return null;
 }
 
+/// FP-143 part 4 (review N5): Java pcclass PreracetypeToken.process, after
+/// the load: a class's ObjectKey.PRERACETYPE (the last token) becomes its
+/// prerequisite when the class is a monster class; else Java logs "is not a
+/// Monster, but used PRERACETYPE" and adds nothing.
+void applyClassPreRaceType(PCClass cls, GameMode gameMode) {
+  final value = cls.getObject(CDOMObjectKey.getConstant<String>('PRERACETYPE'));
+  if (value is! String || value.isEmpty) return;
+  if (!cls.isMonster(gameMode)) {
+    PCGenLogging.lstError('PCClass ${cls.getKeyName()} is not a Monster, but used PRERACETYPE');
+    return;
+  }
+  final prereq = ParsedPrereq.parse('PRERACETYPE:$value');
+  if (prereq != null) cls.addToListFor(ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ'), prereq);
+}
+
 /// Java SpelllistToken / SkilllistToken (AbstractTokenWithSeparator): no
-/// empty part, a count that is a whole number above 0, at least one list,
-/// no `TYPE=` (a list is named), and ALL not with a named list.
+/// empty part, a static count above 0, at least one list, no `TYPE=` (a
+/// list is named), and ALL not with a named list.
+///
+/// FP-143 part 4 (review N4): Java's count is FormulaFactory.getFormulaFor,
+/// which must be static with intValue() above 0. Only a number is static
+/// (Integer.valueOf, else Double.valueOf: "2", "+2", "2.5", "1e1"); any other
+/// text is a JEPFormula, whose isStatic() is false, so "1+1" is refused as
+/// in Java. Before, only a whole number was taken.
 bool classListChoiceValid(String value) {
   if (value.isEmpty || value.startsWith('|') || value.endsWith('|') || value.contains('||')) return false;
   final parts = value.split('|');
-  final count = int.tryParse(parts.first.trim());
-  if (count == null || count <= 0 || parts.length < 2) return false;
+  if (!_staticCountAboveZero(parts.first) || parts.length < 2) return false;
   final lists = parts.skip(1).toList();
   if (lists.any((l) => l.contains('='))) return false;
   return !(lists.contains('ALL') && lists.length > 1);
 }
 
+/// Java's `count.isStatic() && count.resolveStatic().intValue() > 0` for
+/// FormulaFactory.getFormulaFor([text]).
+bool _staticCountAboveZero(String text) {
+  final num? n = RegExp(r'^[+-]?[0-9]+$').hasMatch(text)
+      ? int.tryParse(text) // Integer.valueOf (an overflow falls to Double)
+      : null;
+  final value = n ?? double.tryParse(text.trim()); // Double.valueOf trims
+  // intValue() above 0 is a value of 1 or more (NaN gives 0; a huge or
+  // infinite value clamps to Integer.MAX_VALUE).
+  return value != null && value >= 1;
+}
+
 /// Java Vision.getVision's identity of a vision text: its type and its
 /// distance ("Darkvision (60')" and "Darkvision (60)" are the same;
 /// "Normal" has distance 0), as Vision.equals compares them.
+///
+/// FP-143 part 4 (review N1): the type ignores case, as Java's
+/// VisionType.getVisionType (a CaseInsensitiveString key).
 String visionIdentity(String text) {
   final t = text.trim();
   final open = t.indexOf('(');
-  if (open < 0) return '$t|0';
+  if (open < 0) return '${t.toUpperCase()}|0';
   var d = t.substring(open + 1);
   if (d.endsWith(')')) d = d.substring(0, d.length - 1);
   if (d.endsWith("'")) d = d.substring(0, d.length - 1);
-  return '${t.substring(0, open).trim()}|${d.trim()}';
+  return '${t.substring(0, open).trim().toUpperCase()}|${d.trim()}';
+}
+
+/// FP-143 part 4 (review N2): whether Java's Vision.getVision accepts
+/// [text] ("Darkvision (60')", "Darkvision (60)" or "Darkvision"). It
+/// throws on a comma; with no '(' on a ')' or a quote; else when the first
+/// ')' is not the last character, a quote is not just before it, the
+/// distance is empty, or a distance with a quote is not a whole number.
+bool isValidVisionText(String text) {
+  if (text.contains(',')) return false;
+  final quote = text.indexOf("'");
+  final open = text.indexOf('(');
+  if (open < 0) return !text.contains(')') && quote < 0;
+  final length = text.length;
+  if (text.indexOf(')') != length - 1) return false;
+  var endDistance = length - 1;
+  if (quote >= 0) {
+    if (quote != length - 2) return false;
+    endDistance--;
+  }
+  if (endDistance < open + 1) return false;
+  final dist = text.substring(open + 1, endDistance);
+  if (dist.isEmpty) return false;
+  if (quote >= 0 && !RegExp(r'^[+-]?[0-9]+$').hasMatch(dist)) return false; // Integer.parseInt: no spaces
+  return true;
 }
 
 /// FP-143 part 3: Java's race and pcclass LangbonusToken on [obj]'s
@@ -2249,7 +2327,12 @@ String visionIdentity(String text) {
 /// `.CLEAR` and `.CLEAR.x` were kept as languages.
 void applyLangBonus(CDOMObject obj, String value) {
   if (value.isEmpty || value.startsWith(',') || value.endsWith(',') || value.contains(',,')) return;
-  String norm(String s) => s.startsWith('TYPE.') ? 'TYPE=${s.substring(5)}' : s;
+  // FP-143 part 4 (review N1): names ignore case, as Java finds language
+  // references.
+  String norm(String s) {
+    final u = s.toUpperCase();
+    return u.startsWith('TYPE.') ? 'TYPE=${u.substring(5)}' : u;
+  }
   final key = ListKey.getConstant<String>('LANG_BONUS');
   final list = [...obj.getSafeListFor(key)];
   var any = false, other = false;

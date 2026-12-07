@@ -191,6 +191,10 @@ class SourceFileLoader extends PCGenTask {
       return;
     }
 
+    // FP-143 part 4: the game mode's code controls some tokens read (Java
+    // ControlUtilities.hasControlToken on the load context).
+    GenericLoader.edrControlled = _selectedGame.hasCodeControl('EDR');
+
     // Load in dependency order matching Java SourceFileLoader
     await _loadFileType('FILE_DATACTRL', context);
     await _loadFileType('FILE_VARIABLE', context);
@@ -235,6 +239,10 @@ class SourceFileLoader extends PCGenTask {
     final ref = context.getReferenceContext();
     _dataset!.races   .addAll(ref.getAllConstructed<Race>(Race));
     _dataset!.classes .addAll(ref.getAllConstructed<PCClass>(PCClass));
+    // FP-143 part 4: Java's token process step (PreracetypeToken.process).
+    for (final cls in _dataset!.classes) {
+      applyClassPreRaceType(cls, _selectedGame);
+    }
     _dataset!.skills  .addAll(ref.getAllConstructed<Skill>(Skill));
     _dataset!.stats   .addAll(ref.getAllConstructed<PCStat>(PCStat));
     _dataset!.checks  .addAll(ref.getAllConstructed<PCCheck>(PCCheck));

@@ -47,9 +47,9 @@ void main() {
     expect(visions(["VISION:Darkvision (60')", "VISION:.CLEAR.Darkvision (60')|!PRERACE:1,Elf"]), ["Darkvision (60')"]);
   });
 
-  test("a vision's identity is Java's type and distance", () {
-    expect(visionIdentity("Darkvision (60')"), 'Darkvision|60');
-    expect(visionIdentity('Darkvision (60)'), 'Darkvision|60');
-    expect(visionIdentity('Normal'), 'Normal|0');
+  test("a vision's identity is Java's type (case ignored, part 4 N1) and distance", () {
+    expect(visionIdentity("Darkvision (60')"), 'DARKVISION|60');
+    expect(visionIdentity('Darkvision (60)'), 'DARKVISION|60');
+    expect(visionIdentity('Normal'), 'NORMAL|0');
   });
 }
