@@ -2,8 +2,8 @@
 //
 // The literal test scans every screen file the app reaches from
 // lib/main.dart (gui2, gui3, app.dart) and fails on display text written
-// into a widget, unless the file waits for a later part (pending) or the
-// text is a listed exception. The key tests check that every key the code
+// into a widget, unless the text is a listed exception, which gives its
+// reason. The key tests check that every key the code
 // names exists, and that the port's own texts (fp_ keys) are sound.
 
 import 'dart:convert';
@@ -24,12 +24,10 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'support/ui_literal_scanner.dart';
 
-/// Reachable screen files whose text is converted in a later part of
-/// FP-175. A file leaves this list when it is converted (b2 converted the
-/// tabs, the last of them).
-const pending = <String>{};
-
-/// Display text allowed as a literal, keyed `file|text`, with the reason.
+/// The only display text allowed as a literal in a reachable screen file,
+/// keyed `file|text`, each with its reason. Everything else is read from the
+/// LanguageBundle (FP-175b3: the pending list of b1/b2 is gone, every file is
+/// converted).
 const exceptions = <String, String>{
   'lib/src/gui2/pc_gen_frame.dart|JSON': "a file format's name, the same in every language",
 };
@@ -129,9 +127,9 @@ Widget a() => Column(children: [
       }
     });
 
-    test('no screen writes its text into a widget (pending files and listed exceptions aside)', () {
+    test('no screen writes its text into a widget (the listed exceptions aside)', () {
       final bad = <String>[];
-      for (final f in screens.where((f) => !pending.contains(f))) {
+      for (final f in screens) {
         for (final l in scanFile(f)) {
           if (!exceptions.containsKey('${l.file}|${l.text}')) bad.add('$l');
         }
@@ -139,15 +137,9 @@ Widget a() => Column(children: [
       expect(bad, isEmpty, reason: 'read these from the LanguageBundle (Java key, or an fp_ key in assets/lang/port/en.json)');
     });
 
-    test('each pending file is reachable and still has text to convert', () {
-      for (final f in pending) {
-        expect(reachable, contains(f), reason: '$f is not reachable: take it off the list');
-        expect(scanFile(f), isNotEmpty, reason: '$f has no literal text left: take it off the list');
-      }
-    });
-
-    test('each exception still matches a literal', () {
+    test('each exception still matches a literal and gives a reason', () {
       for (final e in exceptions.keys) {
+        expect(exceptions[e]!.trim(), isNotEmpty, reason: '$e has no reason');
         final f = e.substring(0, e.indexOf('|'));
         expect(scanFile(f).map((l) => '${l.file}|${l.text}'), contains(e));
       }
