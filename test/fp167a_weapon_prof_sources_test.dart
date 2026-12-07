@@ -47,6 +47,7 @@ Jim Blade\tTYPE:Jim.Exotic
 Jim Knife\tTYPE:Jim.Exotic
 Whip\tTYPE:Exotic
 Gore\tTYPE:Natural.Melee
+Tusk [Ivory]\tTYPE:Natural.Melee
 '''),
   ('FILE_FEAT', '''
 Simple Prof\tCATEGORY:FEAT\tAUTO:WEAPONPROF|TYPE=Simple
@@ -68,6 +69,7 @@ LOUD LASHER\tNATURALATTACKS:LASH,Weapon.Natural.Melee,*1,1d4
 Hooked\tNATURALATTACKS:Hook [Iron],Weapon.Natural.Melee,*1,1d4
 Martial Blood\tAUTO:WEAPONPROF|TYPE=Martial
 Bonus Blood\tWEAPONBONUS:Whip
+Bonus Tusk\tWEAPONBONUS:Tusk [Ivory]|Whip
 '''),
   ('FILE_DEITY', '''
 Godly\tDEITYWEAP:Bow|Jim Knife
@@ -181,6 +183,15 @@ void main() {
           'WEAPONPROF:[WEAPON:Whip]|SOURCE:[TYPE:PCTEMPLATE|NAME:Bonus Blood]',
         ])),
         {'Whip'});
+    // A key with '[' ']' is written entity-encoded, and read back decoded
+    // (TYPE Natural only so the deity's ALL in other tests skips it).
+    final tusk = pc([
+      'RACE:Plain',
+      'TEMPLATESAPPLIED:[NAME:Bonus Tusk]',
+      'WEAPONPROF:[WEAPON:${EntityEncoder.encode('Tusk [Ivory]')}]|SOURCE:[TYPE:PCTEMPLATE|NAME:Bonus Tusk]',
+    ]);
+    expect(held(tusk), {'Tusk [Ivory]'});
+    expect(held(PCGCharacterIO.read(PCGCharacterIO.write(tusk))..restoreFromDataset(ds)), {'Tusk [Ivory]'});
     // A class's WEAPONBONUS on its level-1 line is the class's (Java
     // ClassWrappedToken); on level 2 it fails, so it is not there.
     final bard = ['RACE:Plain', 'CLASS:Bardish|LEVEL:2', 'CLASSABILITIESLEVEL:Bardish=1|HITPOINTS:6',
