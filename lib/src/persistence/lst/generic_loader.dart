@@ -1110,12 +1110,6 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           }
           return;
 
-        // ---- Proficiency changes ----
-        case 'CHANGEPROF':
-          // CHANGEPROF:TYPE.Exotic|PREWEAPONPROF:1,Bastard Sword
-          try { obj.addToListFor(ListKey.getConstant<String>('CHANGEPROF_LIST'), value); } catch (_) {}
-          return;
-
         // ---- Custom stat definitions ----
         case 'DEFINESTAT':
           // DEFINESTAT:STAT|ABB:x|... — defines a custom stat (game mode)
