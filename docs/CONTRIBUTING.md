@@ -7,7 +7,9 @@ come after that.
 
 This file describes how the work is organised, so that another team (people or AI
 sessions) can pick up tickets and work the same way. See also [DESIGN.md](DESIGN.md)
-for the code structure and [BUILD.md](BUILD.md) for building, testing and measuring.
+for the code structure, [BUILD.md](BUILD.md) for building, testing and measuring, and
+[PROTOCOLS.md](PROTOCOLS.md) for the step-by-step protocol of each role (tickets, review,
+acceptance check, app check, merging).
 
 ## The principles
 

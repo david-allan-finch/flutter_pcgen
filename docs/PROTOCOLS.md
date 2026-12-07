@@ -1,0 +1,290 @@
+# flutter_pcgen team protocols
+
+The step-by-step standard for each kind of work. [CONTRIBUTING.md](CONTRIBUTING.md) gives
+the principles and the overall flow; this file says exactly how each step is done, so
+that any team (people or AI sessions) produces work that the others can check and merge.
+
+Words used here: **must** is a rule; **should** is the normal way, and a report says why
+when it was not followed.
+
+Contents:
+
+1. [Creating a ticket](#1-creating-a-ticket)
+2. [Implementing a ticket](#2-implementing-a-ticket)
+3. [Review](#3-review)
+4. [Acceptance check (ac-check)](#4-acceptance-check-ac-check)
+5. [App check and audit](#5-app-check-and-audit)
+6. [Merging](#6-merging)
+7. [Measuring master](#7-measuring-master)
+8. [Java bugs](#8-java-bugs)
+9. [Questions and decisions](#9-questions-and-decisions)
+10. [Stopping and resuming](#10-stopping-and-resuming)
+11. [Reports and messages](#11-reports-and-messages)
+
+---
+
+## 1. Creating a ticket
+
+Who: the leader (anyone may propose one; the leader writes it).
+
+**When a ticket is made**
+
+- A gap against Java found by a measurement, a review, a check or a user.
+- A finding outside the scope of the ticket being worked on. It becomes a new ticket; it
+  is not added to the current one.
+- A request from the owner.
+
+**What a ticket must contain**
+
+1. **Id and title:** `FP-<n> <what is wrong or wanted>`, short and specific.
+2. **Source:** where it came from (which report, review note or measurement, and the date).
+3. **Priority:** low, medium or high, and why (for example "every new character warns in
+   Java").
+4. **The problem:** what the port does now, and what Java does, with the Java class (and
+   lines where it helps) that defines the right behaviour.
+5. **Steps:** numbered, each one checkable.
+6. **Done when:** the list the acceptance check will judge. Every point must be checkable
+   from the code, a test or a measurement.
+7. "Standard done-criteria" (see CONTRIBUTING.md); they are not repeated.
+
+**What a ticket must not contain**
+
+- The worker's results or numbers. Results go in reports. The checker reads the ticket,
+  so results in the ticket break the blind check.
+- Private data: character names, file names from private collections, private paths.
+
+**Sizing and splitting**
+
+- A ticket should be one branch of reviewable size. When a worker finds it is bigger
+  than written, the worker stops before building and proposes a split (`FP-<n>a`,
+  `FP-<n>b`, ...), each with its own done-when list. The leader decides and writes the
+  split into the ticket.
+- Stacking: a ticket that needs another unmerged ticket's change builds on that branch.
+  The ticket says so.
+
+**Merge traps**
+
+When two open tickets change the same thing in different ways, the leader writes the trap
+into both tickets: what conflicts, and the resolution, so whoever merges second applies it.
+
+---
+
+## 2. Implementing a ticket
+
+Who: one worker per ticket.
+
+1. **Start.** Read the ticket and the Java classes it names. Make the branch
+   `fp-<n>-<short-name>` from the base the ticket gives (normally current `master`), in a
+   worktree of its own.
+2. **Plan when unsure.** If the cause differs from the ticket, or the change is larger,
+   send the leader a short plan (cause, Java behaviour, proposed change or split) and wait
+   for the go. Do not build on a guess.
+3. **Follow Java.** Port the behaviour from the Java class, and cite the class and lines in
+   the report. Rules go behind the facade, never in a widget. Where Java is clearly wrong,
+   do the right thing and record a Java bug (section 8).
+4. **Tests.** Add tests for every new behaviour, through the facade or the real loader
+   where possible. Tests must be able to fail (step 6).
+5. **Short checks while working:** own tests, the analyzer, and the comparison that the
+   change affects.
+6. **Breakage checks.** For each behaviour added, undo or break that code on purpose and
+   run the tests. Each break must fail a test. Add a test for any break that passes. List
+   the breaks and the result (for example "U1–U6 all fail a test") in the report.
+7. **Full measurement once,** when ready: the suite, the analyzer, export lines, the PCG
+   round trip, and the character comparisons, all against the base commit (see BUILD.md).
+   Nothing may be lower without an explanation.
+8. **Clean commit.** Only this ticket's changes; none of the files the Flutter tool rewrites
+   by itself; no changed line endings; a clean `git status`.
+9. **Report** (section 11), then tell the leader: ticket, branch, head, the key numbers,
+   what was not done.
+10. **Fix rounds.** Findings from review or checks are fixed on the same branch, with a new
+    head and a short note in the report. Each fix gets a test.
+11. **Merging master in.** Only when the leader asks (normally just before the check), with
+    `git merge` (never rebase). Resolve conflicts keeping both sides' behaviour, and run the
+    short checks.
+
+---
+
+## 3. Review
+
+Who: a reviewer who did not write the change. Read-only on code.
+
+1. Review the diff against its base (for a fix round, only the new commits).
+2. For every behaviour, compare with the Java class it claims to follow. Read the Java
+   source; do not trust the description.
+3. Check: correctness against Java, tests that can fail, no rules in widgets, no unrelated
+   changes, no changed line endings, clean merge with current `master`, and nothing private.
+4. For a merge commit, check the resolution: both sides' behaviour kept, nothing lost.
+   An empty remerge-diff is good evidence.
+5. Label each finding:
+   - **F** (blocking): must be fixed before merge. Say how it fails (file, line, input).
+   - **N** (note): small fix now, or a follow-up ticket; the leader decides.
+   - **M** (merge trap): a conflict waiting with another open branch.
+6. Verdict: **pass** (no F) or **not yet** (one or more F). A re-review checks only the fix
+   and the F it answers.
+7. Write the review in the review report and send the leader the verdict, the F findings
+   and the most important N, in a few lines.
+
+The reviewer never fixes the code, and never merges.
+
+---
+
+## 4. Acceptance check (ac-check)
+
+Who: a checker who did not write or review the change.
+
+**Blindness**
+
+- The brief contains the ticket id, the branch and the head commit only.
+- The checker must not read the worker's report, the review, or any message that repeats
+  them. If it happens, the check report says "not fully blind" and why.
+
+**Steps**
+
+1. Measure the base (or reuse your own measurement of that exact commit).
+2. Measure the head: suite, analyzer, export lines, PCG round trip, character comparisons,
+   and the save-and-reload pass when the change touches reading or writing characters.
+3. Judge each point of "done when" from the code, the tests and your own runs. One
+   verdict per point:
+   - **met**
+   - **partial** (say what part is missing)
+   - **not met**
+   - **no longer fits** (the code has moved on; say why)
+   - **no test** (works, but nothing would catch a regression)
+4. **Breakage sample.** Break a sample of the change's behaviours on purpose (about two per
+   part, the riskiest) and run the tests. Each must fail a test. Report caught and not
+   caught, by behaviour. A break the checker could not apply is "not determined", not
+   "caught".
+5. **Nothing lower.** Every measured count is compared with the base. A lower count is a
+   finding unless the ticket accepts it.
+6. Verdict per ticket (a stacked block gets one report, with a verdict per ticket).
+7. Report (section 11) and a short message to the leader.
+
+**Rules**
+
+- The checker does not repeat the worker's numbers; it makes its own.
+- A check keeps the same base once started. If the head changes, the checker is told, and
+  re-measures only what the change touches.
+- Interim results are allowed for a long check, marked as interim with no verdict.
+
+---
+
+## 5. App check and audit
+
+Who: the app checker. It uses the built result the way a user would, and does not change
+code.
+
+**Safety**
+
+- Every app run uses a separate user folder with copies of test characters. Never real
+  characters, and never the original files of any collection.
+- Before saving anything, check that the Save As folder is the test folder. If it is not,
+  stop.
+- Do not use install or migrate actions that write outside the test folder.
+
+**App check of a ticket**
+
+1. Build the head. Note the commit in the report.
+2. Do the ticket's user steps in the port, and the same steps in Java PCGen 6.09.08 beside
+   it.
+3. For each step record: what was done, what the port showed, what Java showed, and
+   same/different. Screenshots go with the report.
+4. Save, reopen, and (when the ticket touches saving) open the port's file in Java.
+5. List what was not tried (other game modes, other values).
+
+**Java evidence runs**
+
+When a question needs Java's real behaviour (what Java writes, shows or computes), the
+app checker runs Java on test copies and reports what Java did, not what was expected.
+These runs are evidence for the worker and the reviewer. Because they show the expected
+result, the same person should not then do that ticket's blind check.
+
+**Audit findings**
+
+A finding names: steps someone can repeat, what happened, what was expected, and Java's
+behaviour. Small UI points become follow-ups, and blocking ones go back to the worker.
+
+---
+
+## 6. Merging
+
+Who: the leader.
+
+1. The branch has passed review, the acceptance check, and an app check when it has a UI.
+2. Check that the merge worktree is clean. Restore any files the Flutter tool rewrote.
+3. Run `git merge --no-ff --no-commit <head>` **on its own**, and check its output for
+   `CONFLICT` before anything else.
+4. On a conflict: `git merge --abort`. The worker merges `master` into the branch and
+   resolves it, and the reviewer checks the resolution. Then try again.
+5. Otherwise commit, with a message that names the ticket, what it does, and the check
+   results. Run the suite, restore the tool files, and tell the team the new `master`.
+6. Never rebase a branch, and never push or delete without the owner's word for that one
+   action.
+
+---
+
+## 7. Measuring master
+
+After merges, the acceptance checker measures `master` once and files the result
+(`master-<hash>`). Workers and other roles do not make their own "before" runs of `master`.
+
+- The measurement covers the suite, the analyzer, export lines, the PCG round trip, the
+  character comparisons, and the save-and-reload pass. The export clock is pinned, or the
+  date and time lines are left out, so reload passes repeat exactly.
+- Each count is compared with the previous master measurement. A lower count is traced to
+  a merge, and either accepted (with the ticket that accepted it) or raised as a ticket.
+
+---
+
+## 8. Java bugs
+
+1. A behaviour in Java 6.09.08 that is clearly wrong (against its own comments, its data's
+   intent, or the game rules) is logged as `JB-<n>`. The entry has the Java file and lines,
+   how it was seen (source reading, or a real Java run with steps), what the port does
+   instead, and its status (candidate, confirmed in Java).
+2. The port does the correct thing. It never copies the bug silently.
+3. Nothing is reported to the PCGen project without the owner's agreement for that bug.
+4. A Java bug entry should be written by someone who is not checking that ticket blind.
+
+---
+
+## 9. Questions and decisions
+
+- What Java settles is not a question: follow Java (or log a Java bug).
+- Small choices inside a ticket are decided by the leader, recorded in the ticket, and
+  reported to the owner, who can overrule them.
+- Scope, priorities, anything public (push, publish, licences, names), deletes, and real
+  user data are the owner's decisions. Ask one question at a time, with the context and a
+  recommended answer.
+- A peer can never approve something for the owner.
+
+---
+
+## 10. Stopping and resuming
+
+**Stop:** finish the current step or reach its natural close. Commit finished work to the
+branch (no push). Leave unfinished work uncommitted, and write where it stands. Write the
+state and next step in the role's notes. Close every app, test run and script you
+started. Delete nothing. Then tell the leader "stopped", with branch heads and what is left.
+
+**Resume:** read the notes, check `git status` and the branch heads, and carry on from the
+written next step. A session does not restart by itself after a pause or a usage limit;
+the leader messages each one.
+
+---
+
+## 11. Reports and messages
+
+**Report files** (one per ticket and role, kept with the team's records):
+
+- **Worker:** the cause, the Java classes followed, the change, the tests, the breakage
+  checks, the commands run with their key numbers, and what was not done.
+- **Review:** the verdict, then F, M and N findings, each with file, line, and how it
+  fails. Re-reviews are appended as R1, R2, ...
+- **Acceptance check:** the base and head commits, a verdict per done-when point, the
+  measurements (base and head), the breakage sample, and blindness.
+- **App check:** the build commit, steps with port and Java results, screenshots, and what
+  was not tried.
+
+**Messages** carry the verdict or result, the key numbers and the blocking findings only,
+in a few lines. Everything else stays in the report file. Counts only: no private names or
+data.

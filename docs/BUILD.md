@@ -33,6 +33,9 @@ builds and starts it in one step.
 `system`, `preview` and `outputsheets` in this order: the working folder, then a `pcgen`
 folder beside the working folder, then the folder of the executable. Start it from the root of
 the repository (or from a folder that holds copies of those folders), or it finds no sources.
+Each folder is looked up on its own, and the repository has no `outputsheets`: for export
+sheets, keep a PCGen checkout in a `pcgen` folder beside the working folder, or copy its
+`outputsheets` folder into the working folder. Without one, there are no export sheets.
 
 ### Keep it away from your real characters
 
@@ -56,7 +59,9 @@ Three checks that this worked, each time:
 1. **Before the first save, look at the folder the Save As dialog opens in.** It must be
    under `<your-test-home>`. If your Documents folder is moved to another drive or to a
    cloud folder, Windows may not follow `USERPROFILE`, and the dialog will show your real
-   folder. In that case stop and do not save.
+   folder. The app finds Documents through the Windows known folder, not through
+   `USERPROFILE` itself, so this look is the real guard. If it is not under
+   `<your-test-home>`, stop and do not save.
 2. After a run, check that your real characters folder has the same number of files and
    the same newest date as before.
 3. Do not use the program's migrate or import actions in a test run unless the test is
@@ -193,7 +198,8 @@ part of this repository. The method is simple to repeat:
    <pcgen start command> -s <your-settings-folder> -c <character.pcg> -E <your-pcgen-checkout>\code\testsuite\base-xml.ftl -o <your-java-exports>\<character>.xml
    ```
 
-   Work on copies in `<your-characters-folder>`, never the originals, and keep companion
+   `-s` must be an existing folder Java can read (it refuses the arguments otherwise), and
+   `-o` a new file or one it can write. Work on copies in `<your-characters-folder>`, never the originals, and keep companion
    and master files together in one folder. A file Java refuses to load has no reference
    and is counted apart.
 2. **Export the same files with the port.** A test that loads each file's sources, reads

@@ -24,6 +24,7 @@ on private character files (reported as counts only). Features beyond PCGen come
 - Build, run, test and measure: [docs/BUILD.md](docs/BUILD.md)
 - How the code is organised: [docs/DESIGN.md](docs/DESIGN.md)
 - How the work is done, and how to help: [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md)
+- The team protocols, step by step: [docs/PROTOCOLS.md](docs/PROTOCOLS.md)
 - PCGen's own README (Java installation, LST tutorial, links):
   [docs/PCGEN_ORIGINAL_README.md](docs/PCGEN_ORIGINAL_README.md)
 

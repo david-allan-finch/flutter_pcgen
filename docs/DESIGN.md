@@ -109,7 +109,7 @@ Where Java's behaviour is odd but defensible, follow Java and say so in a commen
 
 - `test/` holds the unit and widget tests, one file per piece of work in most cases.
 - `test/token_it/` holds the ports of Java's token tests (see section 3).
-- `test/compat/` holds the comparisons against Java's output. They need a Java PCGen build and data that are not in the repo; see BUILD.md.
+- `test/compat/` holds the comparisons against Java's output. They need a Java PCGen checkout (read in place, not built) and data that are not in the repo; see BUILD.md.
 - Tests build tiny data in memory or in a temporary folder. They never read or write a real user's character folder.
 
 ## 9. Where to start reading
