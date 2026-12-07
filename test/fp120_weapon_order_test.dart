@@ -38,6 +38,8 @@ void main() {
 
   setUpAll(() async {
     SystemCollections.addToGameModeList(GameMode('FP120Mode')
+      // FP-180 R1: the rule as the modes' rules.lst give it (Java checkRule: none is off).
+      ..ruleDefaults['SYS_35WP'] = true
       ..setWeaponReachFormula('(RACEREACH+(max(0,REACH-5)))*REACHMULT')
       ..addEqSizePenaltyBonus('WEAPON|TOHIT|(PC.SIZE.INT-EQUIP.SIZE.INT)*-2|PREVARGT:PC.SIZE.INT,EQUIP.SIZE.INT|'
           'TYPE=DifferentEQSizePenalty|!PRETYPE:2,Melee,Natural')
