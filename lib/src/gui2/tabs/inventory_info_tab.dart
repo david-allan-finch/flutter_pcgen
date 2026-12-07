@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart' as cdom;
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
+import 'package:flutter_pcgen/src/core/analysis/eq_mod_spell_choice.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
 import 'package:flutter_pcgen/src/core/equipment.dart';
@@ -524,10 +525,30 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
     var mod = mods.first;
     String? option;
     String? number;
+    // Phase 2b: a spell modifier's caster, level, spell, caster level and
+    // charges (Java's custom spell dialog; the first of each, the lowest
+    // caster level, the most charges).
+    SpellCaster? caster;
+    int? level;
+    String? spell;
+    int? casterLevel;
+    int? charges;
+    void resetSpells() {
+      final sc = character.spellChoiceFor(item, mod);
+      if (sc == null || caster == null || level == null) return;
+      spell = sc.spellsFor(caster!, level!).map((s) => s.getKeyName()).firstOrNull;
+      casterLevel = sc.casterLevels(caster!, level!).firstOrNull;
+    }
+
     void reset() {
       final c = character.customChoiceFor(mod);
       option = c == null || c.options.isEmpty ? null : c.options.first;
       number = c == null || c.numbers.isEmpty ? null : c.numbers.first;
+      final sc = character.spellChoiceFor(item, mod);
+      caster = sc?.casters().firstOrNull;
+      level = sc?.levels().firstOrNull;
+      charges = character.chargesRange(mod)?.$2;
+      resetSpells();
     }
 
     reset();
@@ -535,8 +556,37 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
       context: context,
       builder: (ctx) => StatefulBuilder(builder: (ctx, setLocal) {
         final choice = character.customChoiceFor(mod);
-        final assoc = choice == null || option == null ? '' : choice.association(option!, number);
-        final ok = choice == null || choice.accepts(assoc);
+        final sc = character.spellChoiceFor(item, mod);
+        final range = character.chargesRange(mod);
+        final assoc = sc != null
+            ? (caster == null || level == null || spell == null || casterLevel == null
+                ? ''
+                : EqModSpellChoice.association(
+                    spell: spell!,
+                    caster: caster!.key,
+                    spellType: caster!.spellType,
+                    level: level!,
+                    casterLevel: casterLevel!,
+                    charges: charges ?? -1))
+            : choice == null || option == null
+                ? ''
+                : choice.association(option!, number);
+        final ok = character.customChoiceAccepts(item, mod, assoc);
+        Widget pick<T>(String key, String label, T? value, List<T> values, String Function(T) text, void Function(T) set) =>
+            Row(children: [
+              SizedBox(width: 90, child: Text(label)),
+              Expanded(
+                child: DropdownButton<T>(
+                  key: ValueKey(key),
+                  isExpanded: true,
+                  value: values.contains(value) ? value : null,
+                  items: [for (final v in values) DropdownMenuItem(value: v, child: Text(text(v)))],
+                  onChanged: (v) => setLocal(() {
+                    if (v != null) set(v);
+                  }),
+                ),
+              ),
+            ]);
         return AlertDialog(
           title: Text('Customize ${item.getName()}'),
           content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -559,6 +609,25 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
                 items: [for (final o in choice.options) DropdownMenuItem(value: o, child: Text(o))],
                 onChanged: (v) => setLocal(() => option = v ?? option),
               ),
+            if (sc != null) ...[
+              pick<SpellCaster>('spellCaster', 'Class', caster, sc.casters(), (c) => c.name, (c) {
+                caster = c;
+                resetSpells();
+              }),
+              pick<int>('spellLevel', 'Level', level, sc.levels(), (l) => '$l', (l) {
+                level = l;
+                resetSpells();
+              }),
+              if (caster != null && level != null) ...[
+                pick<String>('spellName', 'Spell', spell,
+                    [for (final s in sc.spellsFor(caster!, level!)) s.getKeyName()], (s) => s, (s) => spell = s),
+                pick<int>('casterLevel', 'Caster level', casterLevel, sc.casterLevels(caster!, level!), (l) => '$l',
+                    (l) => casterLevel = l),
+              ],
+              if (range != null)
+                pick<int>('charges', 'Charges', charges, [for (var n = range.$1; n <= range.$2; n++) n], (n) => '$n',
+                    (n) => charges = n),
+            ],
             if (choice != null && choice.numbers.isNotEmpty)
               DropdownButton<String>(
                 key: const ValueKey('customNumber'),
@@ -571,7 +640,7 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
               Text('${character.customisedName(item, mod, assoc)}: '
                   '${character.customisedCost(item, mod, assoc).toStringAsFixed(2)} gp')
             else
-              Text('${choice.title}: nothing to choose'),
+              Text(sc != null ? 'No spell to choose' : '${choice?.title ?? ''}: nothing to choose'),
           ]),
           actions: [
             TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),

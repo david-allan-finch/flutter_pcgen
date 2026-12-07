@@ -3092,6 +3092,15 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return charges != null && charges >= range.$1 && charges <= range.$2;
   }
 
+  /// Whether [association] is a choice [mod] offers on [item]: a spell
+  /// ([spellChoiceFor]), one of its choice's entries, or nothing when it
+  /// has no choice.
+  bool customChoiceAccepts(Equipment item, EqModEquipment mod, String association) {
+    if (_isSpellMod(mod)) return _spellAssociationOk(item, mod, association);
+    final choice = customChoiceFor(mod);
+    return choice == null ? association.isEmpty : choice.accepts(association);
+  }
+
   /// [mod]'s choice as Java's EquipmentChoice builds it (the stats and
   /// skills of the data set); null when it has none, or a kind not handled.
   EqModChoice? customChoiceFor(EqModEquipment mod) {
@@ -3220,10 +3229,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     if (quantity <= 0) return null;
     final calc = _itemCostCalc();
     if (calc == null || !customChoiceMods(item).contains(mod)) return mustCustomizeMessage;
-    final choice = customChoiceFor(mod);
-    if (_isSpellMod(mod)
-        ? !_spellAssociationOk(item, mod, association)
-        : choice == null ? association.isNotEmpty : !choice.accepts(association)) {
+    if (!customChoiceAccepts(item, mod, association)) {
       return 'No choice $association for ${mod.getDisplayName()}';
     }
     final info = _customInfo(item, mod, association);

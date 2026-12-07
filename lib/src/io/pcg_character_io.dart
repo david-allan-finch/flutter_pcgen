@@ -1619,10 +1619,13 @@ class PCGCharacterIO {
           if (seg.trim().isEmpty) continue;
           final pipeIdx = seg.indexOf('|');
           final k = (pipeIdx > 0 ? seg.substring(0, pipeIdx) : seg).trim();
-          final a = pipeIdx > 0 ? seg.substring(pipeIdx + 1).trim() : '';
+          // FP-159 phase 2b: the arguments decoded as Java's EntityEncoder
+          // (a spell's SPELLNAME[x] is saved as SPELLNAME&lbracket;x...),
+          // kept as written (its trailing space too).
+          final a = pipeIdx > 0 ? EntityEncoder.decode(seg.substring(pipeIdx + 1)) : '';
           if (k.isNotEmpty) {
             eqmods.add(k);
-            if (a.isNotEmpty) eqmodArgs[k.toUpperCase()] = a;
+            if (a.trim().isNotEmpty) eqmodArgs[k.toUpperCase()] = a;
           }
         }
       }

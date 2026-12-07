@@ -148,8 +148,8 @@ void main() {
       expect(EqModChoice.parse('SKILL|TITLE=Skill Bonus', skills: skills)!.options, isEmpty);
     });
 
-    test('other kinds are left for phase 2b', () {
-      for (final cs in ['EQBUILDER.SPELL', 'NOCHOICE', 'ABILITY|FEAT', 'WEAPONPROFICIENCY', 'USERINPUT']) {
+    test('other kinds have their own step (EQBUILDER.SPELL) or none here', () {
+      for (final cs in ['EQBUILDER.SPELL', 'NOCHOICE', 'WEAPONPROFICIENCY', 'USERINPUT']) {
         expect(EqModChoice.parse(cs), isNull, reason: cs);
       }
     });
@@ -163,11 +163,11 @@ void main() {
           reason: "sorted by name (the RSRD's names start with '|'); Hidden Charm is VISIBLE:NO; Steel a material; Bane and Gem Value of other types");
     });
 
-    test('a gem: Gem Value; a potion: none yet (EQBUILDER.SPELL is phase 2b); an item without MODS:REQUIRED: none', () {
+    test('a gem: Gem Value; a potion: its spell modifier (phase 2b); an item without MODS:REQUIRED: none', () {
       final c = character();
       expect(keys(c.customChoiceMods(item('Gem (Azurite)'))), ['GEM']);
-      expect(c.customChoiceMods(item('Potion')), isEmpty);
-      expect(c.buyEquipment(item('Potion'), 1), CharacterFacadeImpl.mustCustomizeMessage);
+      expect(keys(c.customChoiceMods(item('Potion'))), ['SPL_1USE']);
+      expect(c.buyEquipment(item('Potion'), 1), CharacterFacadeImpl.mustCustomizeMessage, reason: 'as it is');
       expect(c.customChoiceMods(item('Torch')), isEmpty);
     });
 
