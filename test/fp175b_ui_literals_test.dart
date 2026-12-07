@@ -184,6 +184,10 @@ line"""),
       }
     });
 
+    test("the app bundles the port's folder (pubspec lists each folder on its own)", () {
+      expect(File('pubspec.yaml').readAsLinesSync().map((l) => l.trim()), contains('- assets/lang/port/'));
+    });
+
     test("the port's texts: fp_ keys only, none of Java's, each used", () {
       final javaKeys = <String>{
         for (final c in LanguageBundle.languageFiles) ...readJson('assets/lang/$c.json').keys,
