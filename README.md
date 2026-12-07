@@ -13,7 +13,7 @@ moves them to Flutter, so the same characters can later be used on more platform
 Work in progress. The first goal is **100% compatibility with PCGen 6.09.08**: every
 data set loads, and every character file reads, exports and saves the same as Java
 PCGen. Progress is measured against Java's own output on PCGen's sample characters and
-on real character collections. Features beyond PCGen come after compatibility.
+on private character files (reported as counts only). Features beyond PCGen come after compatibility.
 
 - Primary platform: Windows desktop (Linux and macOS build too; Android is planned).
 - Character files: the app reads PCGen `.pcg` files and, until compatibility is
