@@ -39,7 +39,9 @@ import 'package:flutter_pcgen/src/core/globals.dart';
 import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/io/character_file_io.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/freemarker/character_export_action.dart';
+import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
 import 'package:flutter_pcgen/src/io/migration/migration_utils.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_pcgen/src/persistence/campaign_file_loader.dart';
@@ -176,6 +178,9 @@ class PcgRow {
   int sheetLines = 0, sheetEqual = 0, sheetChanged = 0, sheetLost = 0, sheetAdded = 0;
   Map<String, int> lostByTag = {}, addedByTag = {}, changedByTag = {};
   List<String> samples = [];
+  // FP-167a: the sheet's WEAPONPROFS line against Java's: as exported, and
+  // from the computed list alone (without the PCG's WEAPONPROF list).
+  bool weaponProfsInSheet = false, weaponProfsEqual = false, weaponProfsComputedEqual = false;
   PcgRow(this.file);
 
   bool get is6x => version.startsWith('6.');
@@ -191,6 +196,8 @@ class PcgRow {
         'sheetChanged': sheetChanged, 'sheetLost': sheetLost, 'sheetAdded': sheetAdded,
         'fieldsLost': fieldsLostByTag, 'reloadSheetLines': reloadSheetLines,
         'reloadSheetOff': reloadSheetOff, 'reloadError': reloadError,
+        'weaponProfsInSheet': weaponProfsInSheet, 'weaponProfsEqual': weaponProfsEqual,
+        'weaponProfsComputedEqual': weaponProfsComputedEqual,
       };
 }
 
@@ -308,6 +315,21 @@ void main() {
               row.sheetChanged = sd.changed;
               row.sheetLost = sd.lost;
               row.sheetAdded = sd.added;
+              // FP-167a: the weapon proficiency line, as exported and computed alone.
+              final javaProfs = RegExp(r'<weapon_proficiencies>([^<]*)</weapon_proficiencies>')
+                  .firstMatch(sheet.readAsStringSync())
+                  ?.group(1);
+              if (javaProfs != null) {
+                row.weaponProfsInSheet = true;
+                String token() => PcgenTokenContext(character, loadedDataSet.value).pcstring('WEAPONPROFS');
+                row.weaponProfsEqual = token() == javaProfs.trim();
+                CharacterFacadeImpl.weaponProfsFromFile = false;
+                try {
+                  row.weaponProfsComputedEqual = token() == javaProfs.trim();
+                } finally {
+                  CharacterFacadeImpl.weaponProfsFromFile = true;
+                }
+              }
             } catch (e) {
               row.sheetError = '$e';
             }
@@ -449,6 +471,14 @@ void main() {
         const JsonEncoder.withIndent(' ').convert({
       'inputs': compatInputs(),
       'outputDir': tmp.path,
+      'weaponProfs': {
+        for (final g in ['35e_', '3e_', 'pf_'])
+          g.substring(0, g.length - 1): {
+            'sheets': rows.where((r) => r.file.startsWith(g) && r.weaponProfsInSheet).length,
+            'equal': rows.where((r) => r.file.startsWith(g) && r.weaponProfsEqual).length,
+            'computedEqual': rows.where((r) => r.file.startsWith(g) && r.weaponProfsComputedEqual).length,
+          },
+      },
       'files': [for (final r in rows) r.toJson()],
     }));
     final six = rows.where((r) => r.is6x).toList();

@@ -5943,6 +5943,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// every one, %LIST the granting ability's choices; names as the data's
   /// WEAPONPROF lines. Before, TYPE= and %LIST were dropped and the level
   /// lines' abilities not walked, so "all martial" gave nothing.
+  /// FP-167a: whether [getWeaponProficiencies] still adds the PCG's full
+  /// WEAPONPROF list (a fallback until FP-167b). A check sets it false to
+  /// measure the computed list alone.
+  static bool weaponProfsFromFile = true;
+
   Set<String> getWeaponProficiencies() {
     final profs = <String>{};
     try {
@@ -5988,9 +5993,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       // Deity weapon
       final deityProfs = _data['deityWeaponProfs'] as List? ?? [];
       profs.addAll(deityProfs.cast<String>());
-      // Explicit proficiency list stored in the PCG file (WEAPONPROF: line)
-      final pcgProfs = _data['weaponProfs'] as List? ?? [];
-      profs.addAll(pcgProfs.cast<String>());
+      // Explicit proficiency list stored in the PCG file (WEAPONPROF: line).
+      // FP-167a: Java adds nothing from it (only a line with a SOURCE acts);
+      // kept as a fallback until FP-167b, while the computed list catches up.
+      if (weaponProfsFromFile) {
+        final pcgProfs = _data['weaponProfs'] as List? ?? [];
+        profs.addAll(pcgProfs.cast<String>());
+      }
       // FP-116: what every granted ability gives (a class level's Special
       // Ability grants "Weapon Prof ~ Auto" in turn), as Java's
       // WeaponProfFacet.
