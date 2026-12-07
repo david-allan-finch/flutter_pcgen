@@ -79,6 +79,8 @@ import 'package:flutter_pcgen/src/gui2/facade/spell_support_facade_impl.dart';
 import 'package:flutter_pcgen/src/gui2/facade/temp_bonus_facade_impl.dart';
 import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
 import 'package:flutter_pcgen/src/core/game_mode.dart' show ACType, ACControl, GameMode;
+import 'package:flutter_pcgen/src/core/age_set.dart';
+import 'package:flutter_pcgen/src/core/bio_set.dart';
 import 'package:flutter_pcgen/src/core/rolling_methods.dart';
 import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/core/system/load_info.dart';
@@ -657,6 +659,36 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   @override
   int getAge() => (_data['age'] as num?)?.toInt() ?? 0;
+
+  /// FP-128: the bio set: the data set's (the game mode's with the sources'
+  /// BIOSET files), else the game mode's own.
+  BioSet? _bioSetOf(dynamic dataset) {
+    if (dataset is DataSet && dataset.bioSet != null) return dataset.bioSet;
+    return SystemCollections.getGameModeNamed(getGameMode())?.getBioSet();
+  }
+
+  /// FP-128: the character's region (the PCG's REGION line; Java
+  /// RegionFacet). "None" is a region of its own in Java, with no bio set
+  /// entries, so the lookups fall back to those with no region. The
+  /// templates' REGION is not read.
+  String? get _bioRegion {
+    final r = (_data['pcgSettings'] as Map?)?['REGION'];
+    return r is String && r.isNotEmpty ? r : null;
+  }
+
+  /// FP-128: Java AgeSetFacet.getAgeSetIndex: from the race's BASEAGE list
+  /// and the age. Before, always 0.
+  int _ageSetIndex(dynamic dataset) =>
+      _bioSetOf(dataset)?.ageSetIndexFor(_bioRegion, _bioRaceKey, getAge()) ?? 0;
+
+  String get _bioRaceKey {
+    final r = _raceRef.get();
+    return r is Race ? r.getKeyName() : getRaceKey();
+  }
+
+  /// FP-128: the character's age set (AgeSetFacet), or null.
+  AgeSet? _ageSet(dynamic dataset) =>
+      _bioSetOf(dataset)?.getAgeSet(_bioRegion, _ageSetIndex(dataset));
 
   @override
   void setAge(int age) {
@@ -8200,6 +8232,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
     }
 
+    // FP-128: the age set's bonuses (the BIOSET files' AGESET lines: Middle
+    // Age STR, CON, DEX -1 and INT, WIS, CHA +1, ...), as Java, where
+    // getBonusContainerList adds AgeSetFacet's set to the character's
+    // objects. Before, none: the age set index was always 0.
+    final ageSet = _ageSet(dataset);
+    if (ageSet != null) allBonuses.addAll(ageSet.parsedBonuses);
+
     // Equipped items + their EQMOD bonuses. FP-75: one pass per equipped
     // item of the character (two of the same base item both count, as in
     // Java). A customised item's own EQMODs, read from the .pcg, replace the
@@ -9013,6 +9052,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       moves: _movesForPass, // FP-84
       sizeKey: getRaceSize(), // FP-105
       baseSizeKey: _raceBaseSize(),
+      ageSetIndex: _ageSetIndex(dataset), // FP-128
+      ageSetNamed: (n) => _bioSetOf(dataset)?.getAgeSetNamed(n) ?? -1,
       skillTerm: _skillTerm, // FP-107
       skillInfo: _skillInfoForPass,
       weaponsAt: weaponsAt, // FP-87
@@ -9137,6 +9178,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         spellDescriptors:spellDescriptorMap,
         baseSizeKey: _raceBaseSize(),
         sizeKey: getRaceSize(),
+        ageSetIndex: _ageSetIndex(dataset), // FP-128
+        ageSetNamedOf: (n) => _bioSetOf(dataset)?.getAgeSetNamed(n) ?? -1,
         raceTypes: dataset is DataSet ? _raceTypes(dataset) : const [],
         weaponsAt: weaponsAt, // FP-87
         hooks: prereqHooks, // FP-140
@@ -10906,6 +10949,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       knownSpellNamesLower: knownSpellNamesLower,
       baseSizeKey: _raceBaseSize(),
       sizeKey: getRaceSize(),
+      ageSetIndex: _ageSetIndex(dataset), // FP-128
+      ageSetNamedOf: (n) => _bioSetOf(dataset)?.getAgeSetNamed(n) ?? -1,
       raceTypes: _raceTypes(dataset),
       deityKey: full ? getDeityKey() : '',
       domainKeys: full ? [for (final d in (_data['selectedDomains'] as List?) ?? const []) bareKey(d)] : const [],
@@ -11133,6 +11178,8 @@ class _SimplePrereqCtxFacade implements PrereqContext, ProfGrantsContext {
     this.dataset,
     this.variables = const {},
     this.baseSizeKey = 'M',
+    this.ageSetIndex = 0,
+    this.ageSetNamedOf,
     this.sizeKey = 'M',
     this.raceTypes = const [],
     this.deityKey = '',
@@ -11215,13 +11262,11 @@ class _SimplePrereqCtxFacade implements PrereqContext, ProfGrantsContext {
   /// as Java's racialSizeInt, for the Size Tracker's PREBASESIZEEQ grants.
   @override final String baseSizeKey;
   @override final List<String> raceTypes;
-  /// No bio set is loaded yet (FP-34), so, as Java does when the bio set
-  /// has no BASEAGE for the race, the age set index is 0 and no age set
-  /// name is known: PREAGESET:1,Youth fails, !PREAGESET passes. For a
-  /// character of age 0 (a new one) this is Java's answer with the bio set
-  /// too (the first set starts at age 0).
-  @override int get ageSetIndex => 0;
-  @override int ageSetNamed(String name) => -1;
+  /// FP-128: the character's age set index (Java AgeSetFacet), and the
+  /// index of an age set name (BioSet.getAgeSetNamed; -1 for none).
+  @override final int ageSetIndex;
+  final int Function(String name)? ageSetNamedOf;
+  @override int ageSetNamed(String name) => ageSetNamedOf?.call(name) ?? -1;
 
   @override String spellSchoolFor(String spellName) =>
       _spellSchools[spellName.toLowerCase()] ?? '';
