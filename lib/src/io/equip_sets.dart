@@ -147,7 +147,9 @@ class EquipSets {
       final qty = (item['qty'] as num?)?.toInt() ?? 1;
       if (name.isEmpty || insideContainer.contains(name)) continue;
       final ourSlot = keyToSlot[key];
-      final esSlot = (ourSlot != null && ourSlot != 'Carried') ? _slotToEquipsetName(ourSlot) : 'Equipped';
+      final esSlot = (ourSlot != null && ourSlot != 'Carried')
+          ? _slotToEquipsetName(ourSlot, both: keyToSlot.containsValue('Secondary Hand'))
+          : 'Equipped';
       out.add({
         'slot': esSlot,
         'id': '$setId.${esIdx.toString().padLeft(2, '0')}',
@@ -352,7 +354,8 @@ class EquipSets {
 
     for (final s in eq.entries) {
       if (haveEq[s.key] == s.value) continue;
-      kept.add(line(_slotToEquipsetName(s.key), '$id.${_maxChild(kept, id) + 1}', s.value));
+      kept.add(line(_slotToEquipsetName(s.key, both: eq.containsKey('Secondary Hand')),
+          '$id.${_maxChild(kept, id) + 1}', s.value));
     }
     for (final k in carried) {
       if (haveCarried.contains(k)) continue;
@@ -632,7 +635,22 @@ class EquipSets {
           if (!carried.contains(gearKey)) carried.add(gearKey);
         } else if (slot != null) {
           if (slot == 'Ring (Left)') leftRingUsed = true;
-          eq[slot] = gearKey;
+          if (slot == 'Off Hand' && eq.containsKey('Off Hand')) {
+            // FP-155: Java's "Shield" and "Secondary Hand" are two
+            // locations (EquipSet.equipItem wears both: a rogue's buckler
+            // and her off-hand dagger). The port has one Off Hand, so the
+            // later item replaced the first and the buckler's AC and check
+            // penalty were lost. The item from "Shield" keeps the Off Hand;
+            // the other goes to Secondary Hand, an off-hand weapon slot.
+            if (lower == 'shield') {
+              eq['Secondary Hand'] = eq['Off Hand']!;
+              eq['Off Hand'] = gearKey;
+            } else {
+              eq['Secondary Hand'] = gearKey;
+            }
+          } else {
+            eq[slot] = gearKey;
+          }
         }
         // Items with 'Equipped' slot that aren't body slots go to Carried
         // (slot == 'Carried' handled above)
@@ -703,10 +721,13 @@ class EquipSets {
   }
 
   /// Convert our slot name to the Java PCGen EQUIPSET slot name.
-  static String _slotToEquipsetName(String slot) {
+  /// FP-155: with [both] (an item in Secondary Hand too) the Off Hand item
+  /// is the shield, written at Java's "Shield" location so both read back.
+  static String _slotToEquipsetName(String slot, {bool both = false}) {
     switch (slot) {
       case 'Primary Hand':  return 'Primary Hand';
-      case 'Off Hand':      return 'Secondary Hand';
+      case 'Off Hand':      return both ? 'Shield' : 'Secondary Hand';
+      case 'Secondary Hand': return 'Secondary Hand';
       case 'Head':          return 'Head';
       case 'Eyes':          return 'Eyes';
       case 'Neck':          return 'Neck';

@@ -960,7 +960,9 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           }
           return;
         case 'MODS':
-          // MODS:YES/NO/REQUIRED — whether equipment mods can be applied.
+          // MODS:YES/NO/REQUIRED — whether equipment mods can be applied;
+          // FP-96: REQUIRED items are bought only customised (Java
+          // EqModControl.getModifiersRequired).
           // FP-143: Java ModsToken, ObjectKey.MOD_CONTROL (EqModControl, the
           // exact name), the last wins. Before, dropped.
           if (const {'YES', 'NO', 'REQUIRED'}.contains(value)) {
