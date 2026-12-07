@@ -7,7 +7,6 @@ import 'dart:io';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
-import 'package:flutter_pcgen/src/core/domain.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
@@ -71,7 +70,7 @@ void main() {
       [for (final s in c.getKnownSpellEntries()) '${s['level']}:${s['name']}']..sort();
 
   test('every spell keeps the PREs; a DOMAIN list or a bad level fails the whole token', () {
-    final lore = ds.domains.firstWhere((d) => d.getKeyName() == 'Lore') as Domain;
+    final lore = ds.domains.firstWhere((d) => d.getKeyName() == 'Lore');
     expect([...lore.getSafeListFor(ListKey.getConstant<String>('SPELLKNOWN_CLASS'))], [
       'Mage|1|Glow\tPREALIGN:LG',
       'Mage|1|Flare\tPREALIGN:LG,CE\tPREALIGN:CE',
