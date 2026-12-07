@@ -305,9 +305,7 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
                     if (custom == null) return;
                   }
                 }
-                final refused = custom != null
-                    ? _buyCustomised(character, item, custom)
-                    : _addToGear(character, item, rating: rating);
+                final refused = _addToGear(character, item, rating: rating, custom: custom);
                 final added = custom != null
                     ? (character as CharacterFacadeImpl).customisedName(item, custom.$1, custom.$2)
                     : rating == null
@@ -502,21 +500,15 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
 
   /// FP-96: Java addPurchasedEquipment, in the facade: null when bought,
   /// else the message why not ("Insufficient funds for purchase of ...").
-  /// With [rating], a composite bow bought with that strength rating.
-  String? _addToGear(dynamic character, Equipment item, {String? rating}) {
+  /// With [rating], a composite bow bought with that strength rating;
+  /// with [custom] (FP-159 phase 2), the item with that modifier and choice.
+  String? _addToGear(dynamic character, Equipment item, {String? rating, (EqModEquipment, String)? custom}) {
     if (character is! CharacterFacadeImpl) return null;
-    final refused = rating == null
-        ? character.buyEquipment(item, 1)
-        : character.buyWithStrengthRating(item, rating, 1);
-    currentCharacter.notifyListeners();
-    setState(() {});
-    return refused;
-  }
-
-  /// FP-159 phase 2: buy [item] with the modifier and choice picked.
-  String? _buyCustomised(dynamic character, Equipment item, (EqModEquipment, String) custom) {
-    if (character is! CharacterFacadeImpl) return null;
-    final refused = character.buyCustomised(item, custom.$1, custom.$2, 1);
+    final refused = custom != null
+        ? character.buyCustomised(item, custom.$1, custom.$2, 1)
+        : rating == null
+            ? character.buyEquipment(item, 1)
+            : character.buyWithStrengthRating(item, rating, 1);
     currentCharacter.notifyListeners();
     setState(() {});
     return refused;

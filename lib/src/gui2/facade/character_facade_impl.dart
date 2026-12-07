@@ -3020,7 +3020,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       !calc.hasBeenAdjusted(item);
 
   static String _choiceString(Equipment mod) =>
-      mod.getSafeObject(CDOMObjectKey.getConstant<String>('CHOICE_STRING')) as String? ?? '';
+      mod.getSafeObject(CDOMObjectKey.getConstant<String>('CHOICE_STRING')) ?? '';
 
   /// The modifiers that make [item] (MODS:REQUIRED, not yet customised)
   /// buyable: Java's customiser list ([ItemCost.availableMods]) less the
@@ -3061,14 +3061,14 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// associations joined by ", " (NORMAL: "Name (a, b)", NONAME: the list,
   /// NOLIST: the name, NOTHING: "", TEXT=x: x), every '|' as a space.
   static String _modNamePart(Equipment mod, List<String> assocs) {
-    final opt = mod.getSafeObject(CDOMObjectKey.getConstant<String>('NAME_OPT')) as String? ?? 'NORMAL';
+    final opt = mod.getSafeObject(CDOMObjectKey.getConstant<String>('NAME_OPT')) ?? 'NORMAL';
     final list = assocs.join(', ');
     final name = mod.getDisplayName();
     final s = switch (opt) {
       'NOTHING' => '',
       'NONAME' => list,
       'NOLIST' => name,
-      'TEXT' => mod.getSafeObject(CDOMObjectKey.getConstant<String>('EQMOD_NAME_TEXT')) as String? ?? '',
+      'TEXT' => mod.getSafeObject(CDOMObjectKey.getConstant<String>('EQMOD_NAME_TEXT')) ?? '',
       _ => list.isEmpty ? name : '$name ($list)',
     };
     return s.replaceAll('|', ' ').trim();
@@ -3085,7 +3085,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       final these = [
         for (final m in mods)
           if (m.$1.getSafeObject(CDOMObjectKey.getConstant<String>('VISIBLE')) != 'NO' &&
-              (m.$1.getSafeObject(CDOMObjectKey.getConstant<String>('FORMAT')) as String? ?? 'PARENS') == cat)
+              (m.$1.getSafeObject(CDOMObjectKey.getConstant<String>('FORMAT')) ?? 'PARENS') == cat)
             m,
       ]..sort((a, b) => a.$1.getDisplayName().compareTo(b.$1.getDisplayName()));
       final b = StringBuffer();
