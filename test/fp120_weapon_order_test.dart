@@ -66,6 +66,10 @@ void main() {
         'Clawed\tNATURALATTACKS:Claw,Weapon.Natural.Melee.Slashing,*2,1d4'
             '|Bite,Weapon.Natural.Melee.Piercing,*1,1d6|Claw,Weapon.Natural.Melee.Slashing,*1,1d3',
         'Huge Claws\tPRESIZEEQ:H\tNATURALATTACKS:Talon,Weapon.Natural.Melee.Slashing,*2,1d8',
+        // FP-150: a template's REACH, a COMBAT|REACH bonus, a WEAPONPROF REACH bonus.
+        'Long Limbed\tREACH:10',
+        'Stretchy\tBONUS:COMBAT|REACH|5',
+        'Spear Master\tBONUS:WEAPONPROF=Longspear|REACH|5',
       ]),
       'FILE_ABILITY': write('abilities.lst', [
         'Spirit Blade\tCATEGORY:Natural Attack\tTYPE:NaturalAttack',
@@ -74,6 +78,7 @@ void main() {
       'FILE_EQUIP': write('equip.lst', [
         'Longspear\tTYPE:Weapon.Melee.Martial\tPROFICIENCY:WEAPON|Longspear\tDAMAGE:1d8\tREACH:10\tWIELD:TwoHanded',
         'Outfit\tTYPE:Clothing',
+        'Pole Hook\tTYPE:Weapon.Melee.Martial\tPROFICIENCY:WEAPON|Pole Hook\tDAMAGE:1d4\tREACH:10\tREACHMULT:2\tWIELD:TwoHanded',
       ]),
     };
     final c = Campaign()..setName('FP120 Test');
@@ -169,5 +174,28 @@ void main() {
         .pcstring('countdistinct("ABILITIES","CATEGORY=Natural Attack","TYPE=NaturalAttack")');
     expect(count(character(cls: 'Priest')), '1', reason: 'a Priest 1 knows Bless');
     expect(count(character(cls: 'Knight')), '0');
+  });
+
+  // FP-150: the FP-120 reach behaviours its ac-check found no test for.
+  group('REACH', () {
+    const spear = [('Longspear', '', 'Carried')];
+    test("a template's REACH is the character's reach", () {
+      final c = character(templates: ['Long Limbed'], items: spear);
+      expect(c.characterReach(), 10);
+      expect(rows(c, 'REACH'), ['15'], reason: '(10 + (10 - 5)) x 1');
+    });
+    test('a COMBAT|REACH bonus adds to the character reach', () {
+      final c = character(templates: ['Stretchy'], items: spear);
+      expect(c.characterReach(), 10);
+      expect(rows(c, 'REACH'), ['15']);
+    });
+    test("the item's REACHMULT multiplies the formula", () {
+      expect(rows(character(templates: const [], items: [('Pole Hook', '', 'Carried')]), 'REACH'), ['20'],
+          reason: '(5 + (10 - 5)) x 2');
+    });
+    test('a WEAPONPROF=<prof>|REACH bonus is added after the formula', () {
+      expect(rows(character(templates: const [], items: spear), 'REACH'), ['10']);
+      expect(rows(character(templates: ['Spear Master'], items: spear), 'REACH'), ['15']);
+    });
   });
 }

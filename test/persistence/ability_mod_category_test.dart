@@ -56,8 +56,9 @@ Future<({List<Ability> abilities, List<LogRecord> logs, List<String> drops})> lo
   );
 }
 
+// FP-158: by the category's key; the built-in FEAT prints as Java's "Feat".
 Ability one(List<Ability> all, String key, String category) => all.singleWhere(
-    (a) => a.getKeyName() == key && a.getCDOMCategory().toString() == category);
+    (a) => a.getKeyName() == key && (a.getCDOMCategory() as dynamic).getKeyName() == category);
 
 const twoFighters = 'Fighter\tCATEGORY:Special Ability\tTYPE:FavoredClass\n'
     'Fighter\tCATEGORY:Class\tTYPE:BaseClass\n';

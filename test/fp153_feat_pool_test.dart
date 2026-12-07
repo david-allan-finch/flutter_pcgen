@@ -178,8 +178,11 @@ void main() {
     currentCharacter.value = c;
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: AbilitiesInfoTab())));
     await tester.pump();
-    expect(find.text('Feats: 1 / 3 used'), findsOneWidget, reason: 'before: 1 + 3/3 + 1 Human + 1 Fighter = 4');
-    expect(find.text('2 remaining'), findsOneWidget);
+    // FP-158: Java's pool table (Category, Total, Remaining), not a bar.
+    Finder inTable(String t) => find.descendant(of: find.byType(Table), matching: find.text(t));
+    expect(inTable('Remaining'), findsOneWidget);
+    expect(inTable('3'), findsOneWidget, reason: 'total; before: 1 + 3/3 + 1 Human + 1 Fighter = 4');
+    expect(inTable('2'), findsOneWidget, reason: 'remaining');
     currentCharacter.value = null;
     loadedDataSet.value = null;
   });

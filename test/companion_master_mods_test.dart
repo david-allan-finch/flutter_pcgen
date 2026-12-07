@@ -172,6 +172,8 @@ void main() {
       expect([m.getBABInt(), m.savePart('Will', 'BASE'), m.getMaxHP()], [3, 4, 20], reason: 'the master');
       final pet = read(companion(type: 'Bonded'), open: [m]);
       expect(pet.getBABInt(), 3);
+      expect(pet.prereqHooks.baseAttackTotal!(), 3,
+          reason: "FP-158: PRETOTALAB reads Java's baseAttackBonus, COPYMASTERBAB included");
       expect(pet.savePart('Will', 'BASE'), 5, reason: 'max(own 0, MASTER+1)');
       expect(pet.getWillSave(), 5);
       expect(pet.getMaxHP(), 10, reason: 'max(1, 20/2)');
