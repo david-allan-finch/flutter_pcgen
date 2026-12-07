@@ -144,6 +144,14 @@ void main() {
   test('review F1: with set lines but no natural item in the gear, the attack still counts (Java adds it)', () {
     final c = pc(['RACE:Biter', 'TEMPLATESAPPLIED:[NAME:Clawed]', 'EQUIPSET:Default Set|ID:0.1', 'CALCEQUIPSET:0.1']);
     expect(held(c), containsAll(['Bite', 'Claw']));
+    // The item is known by its CUSTOMIZATION BASEITEM, whatever its name.
+    final renamed = pc([
+      'RACE:Biter',
+      'EQUIPNAME:Big Chomp|OUTPUTORDER:0|COST:0|WT:0.0|QUANTITY:1.0|CUSTOMIZATION:[BASEITEM:Bite|DATA:KEY=Bite]',
+      'EQUIPSET:Default Set|ID:0.1',
+      'CALCEQUIPSET:0.1',
+    ]);
+    expect(held(renamed), isNot(contains('Bite')), reason: 'its item is in the gear, in no set');
   });
 
   test('"Unarmed Strike" is made, of TYPE Simple, when the data has none (SourceFileLoader)', () {
