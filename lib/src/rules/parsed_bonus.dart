@@ -160,13 +160,15 @@ class ParsedPrereq {
       case 'PREGENDER':       result = _evalPreGender(ctx); break;
       case 'PREDEITYALIGN':   result = _evalPreDeityAlign(ctx); break;
       case 'PRESPELLBOOK':    result = _evalPreSpellBook(ctx); break;
-      // Not supported: passes, as before FP-87. PRECAMPAIGN needs the loaded
-      // campaigns in the context (Java PreCampaignTester); FP-168 report.
-      case 'PRECAMPAIGN':     result = true; break;
+      // Not supported: passes both ways (FP-168 R1: returned before the
+      // negation, so !PRECAMPAIGN passes too, even when the book is loaded).
+      // PRECAMPAIGN needs the loaded campaigns in the context (Java
+      // PreCampaignTester); FP-179.
+      case 'PRECAMPAIGN':     return true;
       // Not supported: no Java tester or parser handles these kinds (Java
       // has only PREAGESET), and no data uses them.
       case 'PREAGEGTEQ':
-      case 'PREAGERANGE':     result = true; break;
+      case 'PREAGERANGE':     return true; // both ways, as PRECAMPAIGN
       // FP-87: Java's PreEquippedTester for the weapon locations.
       case 'PREEQUIPPRIMARY':   result = _evalPreEquipAt(ctx, 'PRIMARY'); break;
       case 'PREEQUIPSECONDARY': result = _evalPreEquipAt(ctx, 'SECONDARY'); break;
@@ -181,8 +183,10 @@ class ParsedPrereq {
       case 'PRESREQ':
       case 'PREREGION':
       case 'PRESUBCLASS':
-      case 'PRETEXT':         result = true; break;
-      default:                result = true; break;
+      // Not judged: pass both ways (FP-168 R1), so a negated one does not
+      // always fail.
+      case 'PRETEXT':         return true;
+      default:                return true;
     }
     return negated ? !result : result;
   }

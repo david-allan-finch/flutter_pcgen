@@ -82,13 +82,14 @@ Future<CharacterFacadeImpl> character(
   ds.addRace(withTokens(Race()..setName('Kin'), [
     if (raceHands.isNotEmpty) 'HANDS:$raceHands',
     if (templateHands.isNotEmpty) 'TEMPLATE:Kin Blood',
-    for (final v in ['Fem', 'Male', 'Hands3', 'DeityLaw', 'Book', 'Camp']) 'DEFINE:$v|0',
+    for (final v in ['Fem', 'Male', 'Hands3', 'DeityLaw', 'Book', 'Camp', 'NotCamp']) 'DEFINE:$v|0',
     'BONUS:VAR|Fem|1|PREGENDER:F',
     'BONUS:VAR|Male|1|!PREGENDER:F',
     'BONUS:VAR|Hands3|1|PREHANDSGTEQ:3',
     'BONUS:VAR|DeityLaw|1|PREDEITYALIGN:LG,LN,LE',
     'BONUS:VAR|Book|1|PRESPELLBOOK:YES',
     'BONUS:VAR|Camp|1|PRECAMPAIGN:1,Some Book',
+    'BONUS:VAR|NotCamp|1|!PRECAMPAIGN:1,Some Book',
   ]));
   ds.addTemplate(withTokens(PCTemplate()..setName('Kin Blood'), ['HANDS:$templateHands']));
   ds.addAlignment(withTokens(PCAlignment()..setName('LG'), const []));
@@ -239,6 +240,19 @@ void main() {
     expect([pass('PRECAMPAIGN:1,Some Book', c), pass('PREAGEGTEQ:20', c), pass('PREAGERANGE:20,30', c)],
         [true, true, true]);
     expect((await character()).getVariable('Camp'), 1);
+  });
+
+  test('R1: a kind not judged passes negated too (!PRECAMPAIGN, !PRETEXT, an unknown kind)', () async {
+    final c = _Ctx();
+    expect([
+      pass('!PRECAMPAIGN:1,Inner Sea World Guide', c),
+      pass('!PREAGEGTEQ:20', c),
+      pass('!PRETEXT:Some text', c),
+      pass('!PREITEM:1,Rope', c),
+      pass('!PREKIT:1,Some Kit', c),
+    ], [true, true, true, true, true]);
+    // A negated PRECAMPAIGN on the character grants too (BotD2 DOMAINS lines).
+    expect((await character()).getVariable('NotCamp'), 1);
   });
 
   test('no PRE kind shares another kind body through an empty case label', () {
