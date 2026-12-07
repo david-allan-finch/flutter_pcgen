@@ -8,6 +8,7 @@ import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/io/equip_sets.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
@@ -154,5 +155,77 @@ void main() {
     final again = PCGCharacterIO.read(out.join('\n'), dataset: ds)..restoreFromDataset(ds);
     final slots = again.toJson()['equippedSlots'] as Map;
     expect([slots['Off Hand'], slots['Secondary Hand']], ['Buckler', 'Dagger']);
+  });
+
+  // The same two lines the other way round (Java keeps the file's order): the
+  // dagger takes the Off Hand first, then the buckler from "Shield" takes it
+  // and the dagger moves to the Secondary Hand.
+  test('a shield read after an off-hand weapon: the weapon goes to the Secondary Hand', () {
+    final c = load([
+      both[0],
+      both[1],
+      both[2],
+      'EQUIPSET:Secondary Hand|ID:0.1.01|VALUE:Dagger|QUANTITY:1.0|USETEMPMODS:Y',
+      'EQUIPSET:Shield|ID:0.1.02|VALUE:Buckler|QUANTITY:1.0|USETEMPMODS:Y',
+    ]);
+    final slots = c.toJson()['equippedSlots'] as Map;
+    expect([slots['Off Hand'], slots['Secondary Hand']], ['Buckler', 'Dagger']);
+    expect(c.getArmorCheckPenalty(), -1);
+  });
+
+  // The set lines made again from the equipped state. Plain maps, the form
+  // the character's data has (gear, equippedSlots, equipSets).
+  group('equip-set lines with a second hand', () {
+    List<Map<String, dynamic>> gear() => [
+          {'name': 'Buckler', 'key': 'Buckler', 'qty': 1},
+          {'name': 'Dagger', 'key': 'Dagger', 'qty': 1},
+        ];
+    Map<String, String> slotsOf(List<String> lines) => {
+          for (final l in lines.skip(1))
+            (EquipSets.parseLine(l)['value'] as String): EquipSets.parseLine(l)['slot'] as String
+        };
+
+    test('new lines: the shield at "Shield", the weapon at "Secondary Hand"', () {
+      final data = <String, dynamic>{
+        'gear': gear(),
+        'equippedSlots': {'Off Hand': 'Buckler', 'Secondary Hand': 'Dagger'},
+      };
+      final (lines, _) = EquipSets.linesForSave(data);
+      expect(slotsOf(lines), {'Buckler': 'Shield', 'Dagger': 'Secondary Hand'});
+    });
+
+    test('Off Hand alone is still written as "Secondary Hand"', () {
+      final data = <String, dynamic>{
+        'gear': gear(),
+        'equippedSlots': {'Off Hand': 'Dagger'},
+      };
+      final (lines, _) = EquipSets.linesForSave(data);
+      expect(slotsOf(lines), {'Dagger': 'Secondary Hand', 'Buckler': 'Equipped'});
+    });
+
+    test('kept lines: a shield added beside a worn off-hand weapon is written at "Shield"', () {
+      final data = <String, dynamic>{
+        'gear': gear(),
+        'equippedSlots': {'Off Hand': 'Dagger'},
+        'carriedItems': <String>['Buckler'],
+        'containerContents': <String, List<String>>{},
+        'equipSets': [
+          EquipSets.parseLine('Default Set|ID:0.1|USETEMPMODS:Y'),
+          EquipSets.parseLine('Secondary Hand|ID:0.1.01|VALUE:Dagger|QUANTITY:1.0|USETEMPMODS:Y'),
+          EquipSets.parseLine('Carried|ID:0.1.02|VALUE:Buckler|QUANTITY:1.0|USETEMPMODS:Y'),
+        ],
+        'calcEquipSet': '0.1',
+      };
+      EquipSets.markBaseline(data);
+      // The edit: the buckler worn, the dagger kept in the other hand.
+      data['equippedSlots'] = {'Off Hand': 'Buckler', 'Secondary Hand': 'Dagger'};
+      data['carriedItems'] = <String>[];
+      final (lines, _) = EquipSets.linesForSave(data);
+      // Both old lines no longer hold (the dagger's location is read as the
+      // Off Hand, now the buckler's), so both get new lines with the next
+      // free ids (0.1.1, not the fresh set's 0.1.01): the kept-lines path.
+      expect(lines.skip(1).map((l) => EquipSets.parseLine(l)['id']), ['0.1.1', '0.1.2']);
+      expect(slotsOf(lines), {'Buckler': 'Shield', 'Dagger': 'Secondary Hand'});
+    });
   });
 }
