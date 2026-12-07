@@ -425,11 +425,10 @@ class PCClassLoader extends GenericLoader<PCClass> {
           // FP-170a: Java DonotaddToken (pcclass/level): HITDIE and
           // SKILLPOINTS, separated by '|' (its separator(); case as written),
           // put DONTADD_HITDIE / DONTADD_SKILLPOINTS on the level object. Any
-          // other value, or a leading, trailing or doubled '|'
-          // (AbstractTokenWithSeparator), fails the whole token. Before,
+          // other value (an empty one too, so a leading, trailing or doubled
+          // '|', as AbstractTokenWithSeparator) fails the whole token. Before,
           // dropped.
           {
-            if (value.isEmpty || value.startsWith('|') || value.endsWith('|') || value.contains('||')) break;
             final parts = value.split('|');
             if (parts.any((s) => s != 'HITDIE' && s != 'SKILLPOINTS')) break;
             for (final s in parts) {
