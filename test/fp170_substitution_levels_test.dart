@@ -56,7 +56,7 @@ Shaded\tVISIBLE:YES
 Plain\tSIZE:M
 '''),
   ('FILE_CLASS', '''
-CLASS:Keeper\tHD:6\tTYPE:PC.Base\tSTARTSKILLPTS:4\tDEFINE:KeepBonus|0\tDEFINE:SunBonus|0
+CLASS:Keeper\tHD:6\tTYPE:PC.Base\tSTARTSKILLPTS:4\tDEFINE:KeepBonus|0\tDEFINE:SunBonus|0\tBONUS:MISC|CasterGate|1|PRECLASS:1,SPELLCASTER=3
 1\tAUTO:WEAPONPROF|Plain Sword\tABILITY:FEAT|AUTOMATIC|Base Feat\tSAB:Base Gift\tDEFINE:KeepVar|1\tCSKILL:Base Lore\tBONUS:VAR|KeepBonus|1\tTEMPLATE:Shaded
 2\tSAB:Second Gift
 SUBSTITUTIONCLASS:Keeper (Suns)
@@ -187,6 +187,9 @@ void main() {
     expect(suns.bonusTotalForTest('PCLEVEL', 'Mage'), 1, reason: 'ADD:SPELLCASTER of the swapped level');
     expect(base.getVariable('CL.SPELLCASTER'), 1);
     expect(suns.getVariable('CL.SPELLCASTER'), 4, reason: 'BONUS:CASTERLEVEL|Mage|3 of the swapped level, plus its ADD:SPELLCASTER');
+    expect(base.bonusTotalForTest('MISC', 'CasterGate'), 0);
+    expect(suns.bonusTotalForTest('MISC', 'CasterGate'), 1,
+        reason: "PRECLASS:1,SPELLCASTER=3 in the bonus pass sees the swapped level's CASTERLEVEL bonus");
     expect(base.getMaxFollowers('Familiar'), 0);
     expect(suns.getMaxFollowers('Familiar'), 1, reason: 'FOLLOWERS of the swapped level');
   });
