@@ -181,7 +181,7 @@ void main() {
     expect(orc.onDeleted, isNotNull);
     final skillAdd = tester.widget<TextButton>(find.widgetWithText(TextButton, 'Add with Speak Language'));
     expect(skillAdd.onPressed, isNull);
-    await tester.tap(find.widgetWithText(TextButton, 'Add bonus language'));
+    await tester.tap(find.widgetWithText(TextButton, 'Add Bonus Language'));
     await tester.pumpAndSettle();
     expect(find.text('Common'), findsOneWidget, reason: 'the dialog offers only the bonus choices');
     await tester.tap(find.widgetWithText(ListTile, 'Gnome'));
