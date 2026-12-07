@@ -59,6 +59,9 @@ Minor\tKEY:SCROLL_MINOR\tTYPE:Scroll\tVISIBLE:QUALIFY\tITYPE:Minor\tPRETYPE:1,Ar
 |Spell Effect (Single Use/Completion)\tKEY:A_1USEMI\tNAMEOPT:SPELL\tTYPE:Scroll.Arcane.Minor\tCOST:(25*(max((%SPELLLEVEL),(1/2)))*%CASTERLEVEL)\tVISIBLE:QUALIFY\tITYPE:Enhancement.Magic.Consumable\tPRETYPE:3,Scroll,Arcane,Minor\tCHOOSE:EQBUILDER.SPELL|Arcane|0|3
 |Spell Effect (Single Use/Completion)\tKEY:D_1USEMI\tNAMEOPT:SPELL\tTYPE:Scroll.Divine.Minor\tCOST:(25*(max((%SPELLLEVEL),(1/2)))*%CASTERLEVEL)\tVISIBLE:QUALIFY\tITYPE:Enhancement.Magic.Consumable\tPRETYPE:3,Scroll,Divine,Minor\tCHOOSE:EQBUILDER.SPELL|Divine|0|3
 Intelligent Item\tKEY:INT_ITEM\tNAMEOPT:TEXT=Intelligent\tTYPE:Magic\tCOST:0\tVISIBLE:QUALIFY\tITYPE:IntItem\t!PRETYPE:1,IntItem
++1 (Enhancement to Weapon or Ammunition)\tKEY:PLUS1W\tFORMATCAT:MIDDLE\tNAMEOPT:TEXT=+1\tTYPE:Ammunition.Weapon\tPLUS:1\tVISIBLE:QUALIFY\tITYPE:Masterwork.Enhancement.Magic.Plus1\tPRETYPE:1,Ammunition,Weapon
+Flaming\tKEY:FLAM\tTYPE:Weapon\tPLUS:1\tVISIBLE:QUALIFY\tPRETYPE:2,Enhancement,Weapon
+Bane\tKEY:BANE_R\tTYPE:Weapon.Ranged\tPLUS:1\tVISIBLE:QUALIFY\tPRETYPE:3,Enhancement,Weapon,Ranged\tCHOOSE:STRING|Aberrations|Animals
 Common\tKEY:AA_COMMON\tTYPE:Hat\tNAMEOPT:TEXT=Common\tASSIGNTOALL:YES
 Own\tKEY:ZZ_OWN\tTYPE:Hat\tNAMEOPT:TEXT=Own
 |Spell Effect (Charged)\tKEY:SPL_CHRG\tNAMEOPT:SPELL\tTYPE:Wand\tCOST:(15*%SPELLLEVEL*%CASTERLEVEL*%CHARGES)\tCHOOSE:EQBUILDER.SPELL\tCHARGES:1|50
@@ -67,6 +70,7 @@ Own\tKEY:ZZ_OWN\tTYPE:Hat\tNAMEOPT:TEXT=Own
 Scroll\tTYPE:Scroll.Consumable\tCOST:0\tWT:0\tMODS:REQUIRED
 Wand\tTYPE:Wand\tCOST:0\tWT:0\tMODS:REQUIRED
 Hat\tTYPE:Hat\tCOST:1\tWT:0\tMODS:REQUIRED
+Longbow (Composite)\tTYPE:Weapon.Martial.Ranged.Bow.Longbow.Composite\tCOST:100\tWT:3\tMODS:REQUIRED
 ''',
 };
 
@@ -181,6 +185,15 @@ void main() {
       expect(c.customCanFinish(h, []), isFalse);
       expect(c.customCanFinish(h, [(mod('ZZ_OWN'), '')]), isTrue);
       expect(c.buyCustomisedAll(h, [(mod('ZZ_OWN'), '')], 1), isNull);
+    });
+
+    test('S5 re-review F1: +1 composite longbow: OK after +1 (Bane is one of several next steps)', () {
+      final c = character(), bow = item('Longbow (Composite)');
+      final next = keys(c.customStepMods(bow, [(mod('PLUS1W'), '')]));
+      expect(next, containsAll(['BANE_R', 'FLAM']));
+      expect(c.customCanFinish(bow, [(mod('PLUS1W'), '')]), isTrue);
+      expect(c.buyCustomisedAll(bow, [(mod('PLUS1W'), '')], 1), isNull);
+      expect(((c.toJson()['gear'] as List).single as Map)['eqmods'], ['PLUS1W']);
     });
 
     test('S6: named as Java: the spell part first (KEY order), "Scroll (Magic Missile/Wizard/1st/Arcane/Minor)"', () {

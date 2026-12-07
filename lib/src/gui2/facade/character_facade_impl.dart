@@ -3098,24 +3098,25 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// base material, so Java buys a scroll with no spell ("Scroll (Arcane)",
   /// 0 gp; JB entry in pcgen-bugs.md). Here: once a pick with a choice (a
   /// spell, a bonus) is on the item, every later step is optional (a
-  /// scroll's Intelligent Item); before that, OK only when no later step
-  /// leads to a modifier with a choice (Java's rule for the other
-  /// MODS:REQUIRED items: any one modifier, then OK).
+  /// scroll's Intelligent Item); before that, OK is withheld only while
+  /// EVERY next step leads to a modifier with a choice (re-review F1: a
+  /// scroll's Arcane leads only to Minor, Minor only to the spell). Where
+  /// some next step does not (a +1 composite bow: Flaming and others, not
+  /// only Bane), Java's rule for MODS:REQUIRED items holds: any one
+  /// modifier, then OK.
   bool customCanFinish(Equipment item, List<(EqModEquipment, String)> picks) {
     if (picks.isEmpty) return false;
     if (picks.any((p) => _choiceString(p.$1).isNotEmpty)) return true;
-    return !_choiceAhead(item, picks, 4);
+    return !_choiceRequired(item, picks, 4);
   }
 
-  /// A modifier with a choice among the steps after [picks] (up to [depth]
-  /// steps on).
-  bool _choiceAhead(Equipment item, List<(EqModEquipment, String)> picks, int depth) {
+  /// Whether every step after [picks] leads to a modifier with a choice
+  /// (up to [depth] steps on): false when there is no next step.
+  bool _choiceRequired(Equipment item, List<(EqModEquipment, String)> picks, int depth) {
     if (depth == 0) return false;
-    for (final m in customStepMods(item, picks)) {
-      if (_choiceString(m).isNotEmpty) return true;
-      if (_choiceAhead(item, [...picks, (m, '')], depth - 1)) return true;
-    }
-    return false;
+    final next = customStepMods(item, picks);
+    if (next.isEmpty) return false;
+    return next.every((m) => _choiceString(m).isNotEmpty || _choiceRequired(item, [...picks, (m, '')], depth - 1));
   }
 
   /// FP-159 2b app check S3: [g]'s name in the gear list, as Java's
