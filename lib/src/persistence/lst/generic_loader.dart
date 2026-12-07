@@ -1412,6 +1412,16 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
 
         // ---- Additional choice (alias for CHOOSE in some LST contexts) ----
         case 'CHOICE':
+          // FP-143 part 4: Java subclass ChoiceToken: TYPE|value with one '|',
+          // the type SCHOOL, SUBSCHOOL or DESCRIPTOR (as written), else the
+          // token fails; ObjectKey.CHOICE, one choice, the last wins. Kept as
+          // the one entry of CHOICE_LIST (the facade reads its first).
+          if (obj is SubClass) {
+            final pipe = value.indexOf('|');
+            if (!separatorsOk(value, '|') || pipe < 0 || pipe != value.lastIndexOf('|')) return;
+            if (!const {'SCHOOL', 'SUBSCHOOL', 'DESCRIPTOR'}.contains(value.substring(0, pipe))) return;
+            obj.removeListFor(ListKey.getConstant<String>('CHOICE_LIST'));
+          }
           try { obj.addToListFor(ListKey.getConstant<String>('CHOICE_LIST'), value); } catch (_) {}
           return;
 

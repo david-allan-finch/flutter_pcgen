@@ -728,7 +728,33 @@ class PCClassLoader extends GenericLoader<PCClass> {
       case 'ATTACKCYCLE':
         // ATTACKCYCLE:5|5|2 — non-standard attack progression (Monk).
         // Store as a pipe-joined string for the sheet to interpret.
-        try { pcClass.putString(StringKey.attackCycle, value); } catch (_) {}
+        // FP-143 part 4: Java AttackcycleToken: type|cycle pairs, each put in
+        // MapKey.ATTACK_CYCLE, so a type from an earlier token stays and the
+        // same type is replaced. An odd count, an empty part, a type that is
+        // not BAB, RAB or UAB as written (AttackType.getAttackInstance; GAB,
+        // the grapple type, is refused), or a cycle that is not a whole number
+        // above 0 fails the whole token.
+        // Before, each token replaced the text.
+        {
+          if (!GenericLoader.separatorsOk(value, '|')) return true;
+          final parts = value.split('|');
+          if (parts.length.isOdd) return true;
+          for (var i = 0; i < parts.length; i += 2) {
+            if (!const {'BAB', 'RAB', 'UAB'}.contains(parts[i])) return true;
+            final n = RegExp(r'^[+-]?[0-9]+$').hasMatch(parts[i + 1]) ? int.tryParse(parts[i + 1]) : null;
+            if (n == null || n <= 0) return true;
+          }
+          final old = (pcClass.getString(StringKey.attackCycle) ?? '').split('|');
+          final cycles = <String, String>{
+            for (var i = 0; i + 1 < old.length; i += 2) old[i]: old[i + 1],
+          };
+          for (var i = 0; i < parts.length; i += 2) {
+            cycles[parts[i]] = parts[i + 1];
+          }
+          try {
+            pcClass.putString(StringKey.attackCycle, [for (final e in cycles.entries) '${e.key}|${e.value}'].join('|'));
+          } catch (_) {}
+        }
         return true;
       case 'BONUSSPELLSTAT':
         // Which stat governs bonus spell slots (default is primary spellcasting stat).

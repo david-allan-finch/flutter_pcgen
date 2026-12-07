@@ -16,6 +16,7 @@ import 'package:flutter_pcgen/src/core/equipment.dart';
 import 'package:flutter_pcgen/src/core/equipment_modifier.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/core/pc_template.dart';
+import 'package:flutter_pcgen/src/core/sub_class.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
@@ -200,6 +201,37 @@ void main() {
           if (x.category.startsWith('MON')) '${x.category}|${x.formula}|${[for (final p in x.prereqs) '${p.type}:${p.raw}'].join(',')}'
       ];
       expect(b, ['MONSKILLPTS|2*INTSCORE|PRELEVELMAX:1', 'MONNONSKILLHD|4|PRESIZEEQ:H', 'MONNONSKILLHD|2|']);
+    });
+  });
+
+  group('ATTACKCYCLE (AttackcycleToken)', () {
+    Future<String?> cyc(List<String> toks) async {
+      final ds = await loadFiles({'FILE_CLASS': ['CLASS:C\tTYPE:Base.PC${[for (final t in toks) '\t$t'].join()}']});
+      return ds.findClass('C')!.getString(StringKey.attackCycle);
+    }
+
+    test('pairs per type: a later token replaces its own types only', () async {
+      expect(await cyc(['ATTACKCYCLE:BAB|5|UAB|3', 'ATTACKCYCLE:UAB|4|RAB|2']), 'BAB|5|UAB|4|RAB|2');
+    });
+    test('a bad token fails whole and changes nothing', () async {
+      for (final bad in ['BAB|5|UAB', 'GAB|5', 'bab|5', 'GRAPPLE|5', 'XAB|5', 'BAB|0', 'BAB|-1', 'BAB|x', 'BAB|2.5', 'BAB||UAB|3', '|BAB|5',
+        'BAB|5|']) {
+        expect(await cyc(['ATTACKCYCLE:BAB|4', 'ATTACKCYCLE:$bad']), 'BAB|4', reason: bad);
+      }
+      expect(await cyc(['ATTACKCYCLE:BAB|+6']), 'BAB|+6', reason: 'Integer.parseInt takes a sign');
+    });
+  });
+
+  group('subclass CHOICE (subclass ChoiceToken)', () {
+    List<String> ch(List<String> toks) => list(load(SubClass()..setName('S'), toks), 'CHOICE_LIST');
+    test('one choice, the last good token wins', () {
+      expect(ch(['CHOICE:SCHOOL|Evocation', 'CHOICE:DESCRIPTOR|Fire']), ['DESCRIPTOR|Fire']);
+      expect(ch(['CHOICE:SUBSCHOOL|Summoning']), ['SUBSCHOOL|Summoning']);
+    });
+    test('a bad type or pipe count fails the token', () {
+      for (final bad in ['school|Evocation', 'SPELL|Fireball', 'SCHOOL', 'SCHOOL|A|B', '|SCHOOL|A', 'SCHOOL|', 'SCHOOL||A']) {
+        expect(ch(['CHOICE:SCHOOL|Evocation', 'CHOICE:$bad']), ['SCHOOL|Evocation'], reason: bad);
+      }
     });
   });
 }
