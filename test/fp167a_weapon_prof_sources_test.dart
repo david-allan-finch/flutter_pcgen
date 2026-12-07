@@ -1,0 +1,197 @@
+// FP-167a: the weapon proficiencies the character holds, worked out as Java
+// (the WEAPONPROFS export: CharacterDisplay.getSortedWeaponProfs over
+// WeaponProfModelFacet), not read from the PCG's full WEAPONPROF list:
+// - NaturalWeaponProfFacet: NATURALATTACKS on any object the character has;
+// - SourceFileLoader: an "Unarmed Strike" of TYPE Simple when the data has none;
+// - DeityWeaponProfFacet, only with an AUTO:WEAPONPROF|DEITYWEAPONS;
+// - ChangeProfFacet: CHANGEPROF moves proficiencies between TYPE grants;
+// - BonusWeaponProfFacet: a PCG WEAPONPROF line with a SOURCE whose race,
+//   template or class has WEAPONBONUS (a class's on its level-1 line);
+// - AutoWeaponProfFacet: AUTO:WEAPONPROF on templates, %LIST picks (an old
+//   FEAT line's APPLIEDTO too);
+// - the order: WeaponProf.compareTo, the key with case ignored.
+// In memory and a temp folder only.
+import 'dart:io';
+
+import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/core/campaign.dart';
+import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
+import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
+import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
+import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+
+const _mode = 'FP167';
+
+class _QuietDelegate implements UIDelegate {
+  @override
+  dynamic noSuchMethod(Invocation i) => null;
+}
+
+const _files = <(String, String)>[
+  ('FILE_ABILITY_CATEGORY', '''
+ABILITYCATEGORY:FEAT\tVISIBLE:YES\tEDITABLE:YES\tEDITPOOL:YES\tCATEGORY:FEAT
+'''),
+  ('FILE_WEAPON_PROF', '''
+Club\tTYPE:Simple
+Longsword\tTYPE:Martial
+Bow\tTYPE:Martial
+aklys\tTYPE:Exotic
+Bastard Sword\tKEY:Sword (Bastard)\tTYPE:Exotic
+Jim Blade\tTYPE:Jim.Exotic
+Jim Knife\tTYPE:Jim.Exotic
+Whip\tTYPE:Exotic
+'''),
+  ('FILE_FEAT', '''
+Simple Prof\tCATEGORY:FEAT\tAUTO:WEAPONPROF|TYPE=Simple
+Martial Prof\tCATEGORY:FEAT\tAUTO:WEAPONPROF|TYPE=Martial
+Exotic Prof\tCATEGORY:FEAT\tMULT:YES\tCHOOSE:WEAPONPROFICIENCY|ANY[TYPE=Exotic]\tAUTO:WEAPONPROF|%LIST
+Devout\tCATEGORY:FEAT\tAUTO:WEAPONPROF|DEITYWEAPONS
+Tail\tCATEGORY:FEAT\tNATURALATTACKS:Tail Slap,Weapon.Natural.Melee,*1,1d8
+'''),
+  ('FILE_RACE', '''
+Biter\tSIZE:M\tNATURALATTACKS:Bite,Weapon.Natural.Melee,*1,1d6
+Changer\tSIZE:M\tCHANGEPROF:Longsword=Simple|TYPE.Jim=Simple
+Bonus Folk\tSIZE:M\tWEAPONBONUS:Club|Bow
+Plain\tSIZE:M
+'''),
+  ('FILE_TEMPLATE', '''
+Clawed\tNATURALATTACKS:Claw,Weapon.Natural.Melee,*2,1d4
+Martial Blood\tAUTO:WEAPONPROF|TYPE=Martial
+Bonus Blood\tWEAPONBONUS:Whip
+'''),
+  ('FILE_DEITY', '''
+Godly\tDEITYWEAP:Bow|Jim Knife
+Allgod\tDEITYWEAP:ALL
+'''),
+  ('FILE_CLASS', '''
+CLASS:Bardish\tHD:6
+1\tWEAPONBONUS:Bow|Longsword
+2\tWEAPONBONUS:Whip
+CLASS:Plainer\tHD:6
+'''),
+];
+
+void main() {
+  late Directory tmp;
+  late DataSet ds;
+  setUpAll(() async {
+    tmp = Directory.systemTemp.createTempSync('fp167a_');
+    final c = Campaign()
+      ..setName('FP167 Test')
+      ..setKeyName('FP167 Test');
+    c.addToListFor(ListKey.getConstant<String>('GAMEMODES'), _mode);
+    var n = 0;
+    for (final e in _files) {
+      final f = File(p.join(tmp.path, 'f${n++}.lst'))..writeAsStringSync(e.$2);
+      c.addToListFor(ListKey.getConstant<CampaignSourceEntry>(e.$1), CampaignSourceEntry(c, f.uri.toString()));
+    }
+    final l = SourceFileLoader(_QuietDelegate(), [c], _mode);
+    await l.run();
+    ds = l.getDataSetFacade() as DataSet;
+  });
+  tearDownAll(() {
+    CharacterFacadeImpl.weaponProfsFromFile = true;
+    try {
+      tmp.deleteSync(recursive: true);
+    } on FileSystemException {/* a load may still hold a file */}
+  });
+
+  // A character read from PCG lines, with the read WEAPONPROF list ignored
+  // (FP-167a measures what is worked out).
+  CharacterFacadeImpl pc(List<String> lines) {
+    CharacterFacadeImpl.weaponProfsFromFile = false;
+    addTearDown(() => CharacterFacadeImpl.weaponProfsFromFile = true);
+    return PCGCharacterIO.read(['NAME:T', ...lines].join('\n'))..restoreFromDataset(ds);
+  }
+
+  String export(CharacterFacadeImpl c) => PcgenTokenContext(c, ds).pcstring('WEAPONPROFS');
+  Set<String> held(CharacterFacadeImpl c) => c.getWeaponProficiencies();
+
+  test('natural attacks of the race, a template and a granted ability are held (NaturalWeaponProfFacet)', () {
+    expect(held(pc(['RACE:Biter'])), contains('Bite'));
+    expect(held(pc(['RACE:Plain', 'TEMPLATESAPPLIED:[NAME:Clawed]'])), contains('Claw'));
+    expect(held(pc(['RACE:Plain', 'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:Tail'])), contains('Tail Slap'));
+    expect(held(pc(['RACE:Plain'])), isNot(anyOf(contains('Bite'), contains('Claw'))));
+  });
+
+  test('"Unarmed Strike" is made, of TYPE Simple, when the data has none (SourceFileLoader)', () {
+    final us = ds.weaponProfs.where((w) => w.getKeyName() == 'Unarmed Strike').toList();
+    expect(us, hasLength(1));
+    expect(us.single.getSafeListFor(ListKey.getConstant<String>('TYPE')), ['Simple']);
+    expect(held(pc(['RACE:Plain', 'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:Simple Prof'])),
+        {'Club', 'Unarmed Strike'});
+  });
+
+  test("the deity's weapons only with AUTO:WEAPONPROF|DEITYWEAPONS; ALL is every one", () {
+    expect(held(pc(['RACE:Plain', 'DEITY:Godly'])), isEmpty, reason: 'no DEITYWEAPONS grant');
+    expect(held(pc(['RACE:Plain', 'DEITY:Godly', 'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:Devout'])),
+        {'Bow', 'Jim Knife'});
+    expect(held(pc(['RACE:Plain', 'DEITY:Allgod', 'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:Devout'])),
+        containsAll(['Club', 'Longsword', 'Whip', 'Bastard Sword', 'Unarmed Strike']));
+    expect(held(pc(['RACE:Plain', 'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:Devout'])), isEmpty,
+        reason: 'no deity');
+  });
+
+  test('CHANGEPROF moves a proficiency, or a TYPE, between TYPE grants (ChangeProfFacet)', () {
+    final simple = held(pc(['RACE:Changer', 'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:Simple Prof']));
+    expect(simple, {'Club', 'Unarmed Strike', 'Longsword', 'Jim Blade', 'Jim Knife'});
+    final martial = held(pc(['RACE:Changer', 'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:Martial Prof']));
+    expect(martial, {'Bow'}, reason: 'Longsword now counts as Simple, not Martial');
+    expect(held(pc(['RACE:Plain', 'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:Martial Prof'])),
+        {'Bow', 'Longsword'});
+  });
+
+  test('a sourced WEAPONPROF line restores the WEAPONBONUS pick of the race, a template or a class', () {
+    expect(held(pc(['RACE:Bonus Folk', 'WEAPONPROF:[WEAPON:Bow]|SOURCE:[TYPE:RACE|NAME:Bonus Folk]'])), {'Bow'});
+    expect(
+        held(pc([
+          'RACE:Plain',
+          'TEMPLATESAPPLIED:[NAME:Bonus Blood]',
+          'WEAPONPROF:[WEAPON:Whip]|SOURCE:[TYPE:PCTEMPLATE|NAME:Bonus Blood]',
+        ])),
+        {'Whip'});
+    // A class's WEAPONBONUS on its level-1 line is the class's (Java
+    // ClassWrappedToken); on level 2 it fails, so it is not there.
+    final bard = ['RACE:Plain', 'CLASS:Bardish|LEVEL:2', 'CLASSABILITIESLEVEL:Bardish=1|HITPOINTS:6',
+        'CLASSABILITIESLEVEL:Bardish=2|HITPOINTS:6'];
+    expect(held(pc([...bard, 'WEAPONPROF:[WEAPON:Longsword]|SOURCE:[TYPE:PCCLASS|NAME:Bardish]'])), {'Longsword'});
+    final bardish = ds.classes.firstWhere((c) => c.getKeyName() == 'Bardish');
+    expect(bardish.getSafeListFor(ListKey.getConstant<String>('WEAPON_BONUS_LIST')), ['Bow|Longsword']);
+    // Sources without WEAPONBONUS, or not the character's, give nothing;
+    // the full list without a SOURCE gives nothing either.
+    expect(held(pc(['RACE:Plain', 'WEAPONPROF:[WEAPON:Bow]|SOURCE:[TYPE:RACE|NAME:Plain]'])), isEmpty);
+    expect(
+        held(pc(['RACE:Plain', 'CLASS:Plainer|LEVEL:1', 'CLASSABILITIESLEVEL:Plainer=1|HITPOINTS:6',
+            'WEAPONPROF:[WEAPON:Bow]|SOURCE:[TYPE:PCCLASS|NAME:Plainer]'])),
+        isEmpty);
+    expect(held(pc(['RACE:Plain', 'WEAPONPROF:[WEAPON:Whip]|SOURCE:[TYPE:PCTEMPLATE|NAME:Bonus Blood]'])), isEmpty,
+        reason: 'the template is not applied');
+    expect(held(pc(['RACE:Bonus Folk', 'WEAPONPROF:[WEAPON:Bow|WEAPON:Club]'])), isEmpty);
+  });
+
+  test("a template's AUTO:WEAPONPROF counts (AutoWeaponProfFacet: every object)", () {
+    expect(held(pc(['RACE:Plain', 'TEMPLATESAPPLIED:[NAME:Martial Blood]'])), {'Bow', 'Longsword'});
+  });
+
+  test("an old FEAT line's APPLIEDTO is the feat's %LIST pick", () {
+    final c = pc(['RACE:Plain', 'FEAT:Exotic Prof|APPLIEDTO:Jim Blade']);
+    expect(held(c), {'Jim Blade'});
+    expect(held(pc(['RACE:Plain', 'FEAT:Exotic Prof'])), isEmpty);
+  });
+
+  test('the export is in key order, case ignored, by name (WeaponProf.compareTo)', () {
+    final c = pc([
+      'RACE:Plain',
+      'DEITY:Allgod',
+      'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:Devout',
+    ]);
+    expect(export(c),
+        'aklys, Bow, Club, Jim Blade, Jim Knife, Longsword, Bastard Sword, Unarmed Strike, Whip');
+    expect(PcgenTokenContext(c, ds).pcstring('WEAPONPROFS.6'), 'Bastard Sword');
+  });
+}

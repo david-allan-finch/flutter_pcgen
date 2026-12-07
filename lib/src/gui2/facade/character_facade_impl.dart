@@ -459,14 +459,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     _keptAvailableDomains = null; // FP-156 D2: Java setDeity rebuilds the domain list
     if (deity != null) {
       _data['deityKey'] = (deity as dynamic).getKeyName() as String? ?? '';
-      // Auto-grant proficiency with the deity's favoured weapon (DEITYWEAP token)
-      try {
-        final weap = (deity as dynamic).getString(StringKey.nameText) as String?;
-        if (weap != null && weap.isNotEmpty && weap.toUpperCase() != 'ANY') {
-          final profs = (_data['deityWeaponProfs'] ??= <String>[]) as List;
-          if (!profs.contains(weap)) profs.add(weap);
-        }
-      } catch (_) {}
+      // FP-167a: the deity's weapons are no longer granted here: Java gives
+      // them only with an AUTO:WEAPONPROF|DEITYWEAPONS ([getWeaponProficiencies]).
     }
     _deityRef.set(deity);
     notifyListeners();
@@ -5952,7 +5946,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final profs = <String>{};
     try {
       final dataset = _dataset;
-      final grants = _autoProfGrants('AUTO_WEAPONPROF');
+      final grants = _autoProfGrants('AUTO_WEAPONPROF', templates: true); // FP-167a: templates too (Java AutoWeaponProfFacet: every object)
+      final changes = dataset is DataSet ? _changeProfs(dataset) : const <(String, String)>[];
+      // FP-167a: Java HasDeityWeaponProfFacet: an AUTO:WEAPONPROF|DEITYWEAPONS
+      // on any object the character has.
+      var deityWeapons = false;
       final all = dataset is DataSet ? dataset.weaponProfs : const <WeaponProf>[];
       String nameOf(String key) {
         for (final w in all) {
@@ -5966,9 +5964,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         if (u == 'ALL') {
           profs.addAll(all.map((w) => w.getDisplayName()));
         } else if (u.startsWith('TYPE=') || u.startsWith('TYPE.')) {
-          profs.addAll(_ofTypes(all, g.substring(5)).map((w) => w.getDisplayName()));
+          profs.addAll(_weaponProfsInTarget(all, g.substring(5), changes).map((w) => w.getDisplayName()));
         } else if (u == 'DEITYWEAPONS') {
-          // the deity's weapons, below
+          deityWeapons = true; // the deity's weapons, below
         } else {
           profs.add(nameOf(g));
         }
@@ -5990,9 +5988,6 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           }
         }
       }
-      // Deity weapon
-      final deityProfs = _data['deityWeaponProfs'] as List? ?? [];
-      profs.addAll(deityProfs.cast<String>());
       // Explicit proficiency list stored in the PCG file (WEAPONPROF: line).
       // FP-167a: Java adds nothing from it (only a line with a SOURCE acts);
       // kept as a fallback until FP-167b, while the computed list catches up.
@@ -6000,6 +5995,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         final pcgProfs = _data['weaponProfs'] as List? ?? [];
         profs.addAll(pcgProfs.cast<String>());
       }
+      // FP-167a: the bonus weapons a race, template or class chose (the PCG's
+      // WEAPONPROF lines with a SOURCE), as Java's BonusWeaponProfFacet.
+      profs.addAll(bonusWeaponProfChoices());
       // FP-116: what every granted ability gives (a class level's Special
       // Ability grants "Weapon Prof ~ Auto" in turn), as Java's
       // WeaponProfFacet.
@@ -6009,8 +6007,38 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           // loop above works those out, so only names and TYPE= are taken here.
           for (final p in a.getSafeListFor(ListKey.getConstant<String>('AUTO_WEAPONPROF'))) {
             final u = p.toUpperCase();
+            if (u == 'DEITYWEAPONS') deityWeapons = true;
             if (u == 'ALL' || u == 'DEITYWEAPONS' || u.startsWith('%')) continue;
             profs.add(u.startsWith('TYPE=') || u.startsWith('TYPE.') ? p : nameOf(p)); // FP-85: names
+          }
+        }
+      }
+      // FP-167a: the deity's weapons, as Java's WeaponProfModelFacet: the
+      // DeityWeaponProfFacet (the deity's DEITYWEAP; ALL or ANY is every
+      // weapon proficiency) when HasDeityWeaponProfFacet says so. Before, the
+      // deity's whole DEITYWEAP text was one name, given with no grant.
+      if (deityWeapons) {
+        for (final w in deityWeaponsForPrereq() ?? const <String>[]) {
+          final u = w.toUpperCase();
+          if (u == '.CLEAR') continue;
+          if (u == 'ALL' || u == 'ANY') {
+            profs.addAll(all.map((x) => x.getDisplayName()));
+          } else {
+            profs.add(nameOf(w));
+          }
+        }
+      }
+      // FP-167a: the natural weapons' proficiencies, as Java's
+      // NaturalWeaponProfFacet (fed by CDOMObjectFacet, so every object the
+      // character has): NATURALATTACKS makes a WeaponProf keyed by each
+      // attack's name (NaturalattacksLst), so a race's, a template's or a
+      // granted ability's Bite is held.
+      if (dataset is DataSet) {
+        for (final o in _saSources(dataset)) {
+          if (o is! CDOMObject) continue;
+          for (final a in o.getSafeListFor(ListKey.getConstant<String>('NATURAL_ATTACKS'))) {
+            final n = _naturalAttackName(a);
+            if (n.isNotEmpty) profs.add(nameOf(n));
           }
         }
       }
@@ -6022,16 +6050,51 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         profs.removeAll(byType);
         if (dataset is DataSet) {
           for (final t in byType) {
-            final want = t.substring(5).split('.').map((x) => x.toUpperCase()).toList();
-            for (final wp in dataset.weaponProfs) {
-              final types = {for (final x in wp.getSafeListFor(ListKey.getConstant<String>('TYPE'))) x.toString().toUpperCase()};
-              if (want.every(types.contains)) profs.add(wp.getDisplayName()); // FP-85: names
-            }
+            // FP-85: names; FP-167a: with the CHANGEPROFs.
+            profs.addAll(_weaponProfsInTarget(dataset.weaponProfs, t.substring(5), changes).map((w) => w.getDisplayName()));
           }
         }
       }
     } catch (_) {}
     return profs;
+  }
+
+  /// FP-167a: the bonus weapons the PCG's sourced WEAPONPROF lines restore,
+  /// as Java's PCGVer2Parser.parseWeaponProficienciesLine: the SOURCE is
+  /// the character's race (TYPE RACE), a template it has (PCTEMPLATE, by
+  /// key) or a class it has (PCCLASS, by key); its WEAPONBONUS choice (Java
+  /// ListKey.ADD of WeaponProf, from the race, template or class
+  /// WeaponbonusToken) takes each WEAPON named that is a weapon
+  /// proficiency of the data (by key), into BonusWeaponProfFacet. Names, as
+  /// the data's lines.
+  List<String> bonusWeaponProfChoices() {
+    final ds = _dataset;
+    if (ds is! DataSet) return const [];
+    final lines = _data['weaponProfSourceLines'] as List? ?? const [];
+    if (lines.isEmpty) return const [];
+    final sources = _saSources(ds);
+    final out = <String>[];
+    for (final l in lines) {
+      final text = '$l';
+      final close = text.indexOf(']');
+      if (close < 0) continue;
+      final src = RegExp(r'SOURCE:\[TYPE:([^|\]]*)\|NAME:([^\]]*)\]', caseSensitive: false).firstMatch(text.substring(close));
+      if (src == null) continue;
+      final type = src.group(1)!.toUpperCase(), name = src.group(2)!;
+      final Object? owner = switch (type) {
+        'RACE' => sources.whereType<Race>().firstOrNull,
+        'PCTEMPLATE' => sources.whereType<PCTemplate>().where((t) => t.getKeyName().toLowerCase() == name.toLowerCase()).firstOrNull,
+        'PCCLASS' => sources.whereType<PCClass>().where((c) => c.getKeyName().toLowerCase() == name.toLowerCase()).firstOrNull,
+        _ => null,
+      };
+      if (owner is! CDOMObject || owner.getSafeListFor(ListKey.getConstant<String>('WEAPON_BONUS_LIST')).isEmpty) continue;
+      for (final m in RegExp(r'WEAPON:([^|\]]+)').allMatches(text.substring(0, close))) {
+        final key = EntityEncoder.decode(m.group(1)!.trim()).toLowerCase();
+        final wp = ds.weaponProfs.where((w) => w.getKeyName().toLowerCase() == key).firstOrNull;
+        if (wp != null) out.add(wp.getDisplayName());
+      }
+    }
+    return out;
   }
 
   /// FP-85: the armour proficiencies granted (AUTO:ARMORPROF): names of
@@ -6159,6 +6222,42 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       };
       return want.isNotEmpty && want.every(have.contains);
     });
+  }
+
+  /// FP-167a: the CHANGEPROFs of every object the character has (Java
+  /// ChangeProfFacet), as (source, type): a source is a proficiency's key or
+  /// `TYPE.x` / `TYPE=x`.
+  List<(String, String)> _changeProfs(DataSet ds) => [
+        for (final o in _saSources(ds))
+          if (o is CDOMObject)
+            for (final c in o.getSafeListFor(ListKey.getConstant<String>('CHANGE_PROF')))
+              if (c.contains('=')) (c.substring(0, c.lastIndexOf('=')), c.substring(c.lastIndexOf('=') + 1)),
+      ];
+
+  /// FP-167a: Java ChangeProfFacet.getWeaponProfsInTarget for a TYPE grant
+  /// ([types] as `a.b`): the proficiencies of those types, less the sources
+  /// of every CHANGEPROF to another type, plus the sources of those to this
+  /// one (a CHANGEPROF's type is a single type, so only a single-type grant
+  /// can match it). So `CHANGEPROF:Longsword=Simple` makes AUTO:WEAPONPROF|
+  /// TYPE=Simple give Longsword and TYPE=Martial not.
+  static List<CDOMObject> _weaponProfsInTarget(
+      List<CDOMObject> all, String types, List<(String, String)> changes) {
+    final out = _ofTypes(all, types).toList();
+    if (changes.isEmpty) return out;
+    final want = [for (final t in types.split('.')) if (t.isNotEmpty) t.toUpperCase()];
+    final added = <CDOMObject>[];
+    for (final (src, type) in changes) {
+      final u = src.toUpperCase();
+      final contained = u.startsWith('TYPE.') || u.startsWith('TYPE=')
+          ? _ofTypes(all, src.substring(5)).toList()
+          : [for (final w in all) if (w.getKeyName().toLowerCase() == src.toLowerCase()) w];
+      if (want.length == 1 && want.single == type.toUpperCase()) {
+        added.addAll(contained);
+      } else {
+        out.removeWhere(contained.contains);
+      }
+    }
+    return [...added, ...out];
   }
 
   /// Whether the character is proficient with [weaponTypes] (TYPE list from the item).
@@ -6321,6 +6420,26 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     if (d == null) return null;
     final w = d.getString(StringKey.nameText) ?? '';
     return [for (final s in w.split('|')) if (s.trim().isNotEmpty) s.trim()];
+  }
+
+  /// FP-167a: the weapon proficiencies as Java's WEAPONPROFS export
+  /// (CharacterDisplay.getSortedWeaponProfs: a TreeSet by WeaponProf.compareTo,
+  /// the key with case ignored), as names. Two names with keys equal but for
+  /// case are one proficiency, as in the TreeSet.
+  List<String> getSortedWeaponProficiencies() {
+    final ds = _dataset;
+    final keyOf = <String, String>{
+      if (ds is DataSet)
+        for (final w in ds.weaponProfs) w.getDisplayName().toLowerCase(): w.getKeyName(),
+    };
+    final byKey = <String, ({String key, String name})>{};
+    for (final n in getWeaponProficiencies()) {
+      final k = keyOf[n.toLowerCase()] ?? n;
+      byKey.putIfAbsent(k.toLowerCase(), () => (key: k, name: n));
+    }
+    final rows = byKey.values.toList()
+      ..sort((a, b) => a.key.toLowerCase().compareTo(b.key.toLowerCase()));
+    return [for (final r in rows) r.name];
   }
 
   bool _inPrereqProfs = false;

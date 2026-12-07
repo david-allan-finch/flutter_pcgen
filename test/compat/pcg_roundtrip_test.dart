@@ -318,7 +318,12 @@ void main() {
               // FP-167a: the weapon proficiency line, as exported and computed alone.
               final javaProfs = RegExp(r'<weapon_proficiencies>([^<]*)</weapon_proficiencies>')
                   .firstMatch(sheet.readAsStringSync())
-                  ?.group(1);
+                  ?.group(1)
+                  ?.replaceAll('&#39;', "'")
+                  .replaceAll('&quot;', '"')
+                  .replaceAll('&lt;', '<')
+                  .replaceAll('&gt;', '>')
+                  .replaceAll('&amp;', '&');
               if (javaProfs != null) {
                 row.weaponProfsInSheet = true;
                 String token() => PcgenTokenContext(character, loadedDataSet.value).pcstring('WEAPONPROFS');

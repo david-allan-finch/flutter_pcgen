@@ -329,6 +329,17 @@ class PCClassLoader extends GenericLoader<PCClass> {
       final tok = field.trim();
       if (tok.isEmpty) continue;
       final (tag, value) = LstUtils.splitToken(tok);
+      if (tag.toUpperCase() == 'WEAPONBONUS') {
+        // FP-167a: WEAPONBONUS is a class token (Java pcclass
+        // WeaponbonusToken). On a level line Java's ClassWrappedToken puts it
+        // on the class when the level is 1 and fails it on any other level,
+        // so the class has the bonus weapon choice its PCG lines restore
+        // (3e Bard). Before, it went on the level object.
+        if (level == 1 && value.isNotEmpty) {
+          try { pcClass.addToListFor(ListKey.getConstant<String>('WEAPON_BONUS_LIST'), value); } catch (_) {}
+        }
+        continue;
+      }
       if (!_levelOnlyTokens.contains(tag.toUpperCase())) {
         _levelLoader.processToken(context, levelObj, source, tok);
       }

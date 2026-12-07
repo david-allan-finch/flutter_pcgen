@@ -1613,9 +1613,16 @@ class PCGCharacterIO {
     if (parts.isEmpty) return;
     final featName = parts[0].trim();
     if (featName.isEmpty) return;
+    // FP-167a: the APPLIEDTO choice too, as an ABILITY line's (Java
+    // parseFeatsHandleAppliedToAndSaveTags gives a MULT:YES feat a selection
+    // per choice), so `FEAT:Exotic Weapon Proficiency|APPLIEDTO:Flail (Dire)`
+    // keeps its %LIST pick. Before, the choice was dropped.
+    final applied = parts.skip(1).where((p) => p.toUpperCase().startsWith('APPLIEDTO:')).firstOrNull;
+    final appliedTo = applied == null ? '' : EntityEncoder.decode(applied.substring(10).trim());
+    final storeKey = appliedTo.isEmpty ? featName : '$featName|$appliedTo';
     final abilities = data['selectedAbilities'] as Map;
     final feats = (abilities['FEAT'] ??= <String>[]) as List;
-    if (!feats.contains(featName)) feats.add(featName);
+    if (!feats.contains(storeKey)) feats.add(storeKey);
   }
 
   static void _readEquip(Map<String, dynamic> data, String value) {
