@@ -124,6 +124,19 @@ void main() {
           reason: "North's set 1 is the first file's, with no bonus, so Java takes set 1 with no region: none");
     });
 
+    test("a region's set with BONUS tokens is the region's own, not the one with no region", () {
+      // The loader keeps BONUS tokens as parsed bonuses only: they must count
+      // as bonuses for Java's getAgeSet, or the region's set is passed over.
+      final bio = _parse([
+        'AGESET:1|Middle Age\tBONUS:STAT|STR|-1\nRACENAME:Human%\tBASEAGE:20\n'
+            'REGION:North\nAGESET:1|Middle Age\tBONUS:STAT|STR|-2\nRACENAME:Human%\tBASEAGE:20',
+      ]);
+      final north = bio.getAgeSet('North', 1)!;
+      expect(north.hasBonuses(), isTrue);
+      expect([for (final b in north.parsedBonuses) b.formula], ['-2']);
+      expect([for (final b in bio.getAgeSet(null, 1)!.parsedBonuses) b.formula], ['-1']);
+    });
+
     test('the index stops at the first higher base age; "0" fills a set the race skips', () {
       // Gnome: BASEAGE in sets 0 and 3 only, so its list is 40, 0, 0, 200.
       final bio = _parse(['AGESET:0|A\nRACENAME:Gnome%\tBASEAGE:40\nAGESET:3|D\nRACENAME:Gnome%\tBASEAGE:200']);
