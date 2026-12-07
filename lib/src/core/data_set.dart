@@ -35,6 +35,7 @@ import 'package:flutter_pcgen/src/core/size_adjustment.dart';
 import 'package:flutter_pcgen/src/core/skill.dart';
 import 'package:flutter_pcgen/src/core/spell/spell.dart';
 import 'package:flutter_pcgen/src/core/weapon_prof.dart';
+import 'package:flutter_pcgen/src/core/character/companion_mod.dart';
 import 'package:flutter_pcgen/src/core/armor_prof.dart';
 import 'package:flutter_pcgen/src/core/shield_prof.dart';
 
@@ -54,6 +55,7 @@ class DataSet {
   final List<Domain> domains = [];
   final List<Language> languages = [];
   final List<WeaponProf> weaponProfs = [];
+  final List<CompanionMod> companionMods = []; // FP-63: COMPANIONMOD lines
   final List<ArmorProf> armorProfs = []; // FP-85
   final List<ShieldProf> shieldProfs = []; // FP-85
   final List<SizeAdjustment> sizeAdjustments = [];
@@ -69,6 +71,10 @@ class DataSet {
   /// folder), empty if it has none. Java's GAMEMODEKEY token sets the game
   /// mode's name, which is what Java writes as GAMEMODE in a .pcg file.
   String gameModeKey = '';
+
+  /// FP-156 D3: DEFAULTVARIABLEVALUE:DEITY (Java's DEITYINPUT channel
+  /// default): the deity a character with none, or an unknown one, has.
+  String defaultDeityKey = '';
 
   /// The GAMEMODE value for a .pcg file: the key, else the name (as
   /// GameMode.getGameModeKey falls back).
@@ -183,16 +189,19 @@ class DataSet {
   /// the grant's own PRE tokens (from the ABILITY: line) and the ability, as
   /// Java applies a grant only when its prerequisites pass. A grant that does
   /// not qualify is not marked as [seen], so another path may still grant it.
+  ///
+  /// FP-130: with [virtual], the grants of `ABILITY:<category>|VIRTUAL|...`
+  /// tokens instead (VIRTUAL_ABILITY_REFS).
   List<Ability> autoGrantedAbilities(dynamic obj, [Set<String>? seen,
-      bool Function(List<String> grantPres, Ability ability)? qualifies]) {
+      bool Function(List<String> grantPres, Ability ability)? qualifies, bool virtual = false]) {
     final out = <Ability>[];
     List? refs;
     List? presList;
     try {
       refs = (obj as dynamic).getSafeListFor(
-          ListKey.getConstant<String>('AUTO_ABILITY_REFS')) as List?;
+          ListKey.getConstant<String>(virtual ? 'VIRTUAL_ABILITY_REFS' : 'AUTO_ABILITY_REFS')) as List?;
       presList = (obj as dynamic).getSafeListFor(
-          ListKey.getConstant<String>('AUTO_ABILITY_REF_PRES')) as List?;
+          ListKey.getConstant<String>(virtual ? 'VIRTUAL_ABILITY_REF_PRES' : 'AUTO_ABILITY_REF_PRES')) as List?;
     } catch (_) {
       return out;
     }

@@ -41,6 +41,7 @@ import 'package:flutter_pcgen/src/core/pc_alignment.dart';
 import 'package:flutter_pcgen/src/core/pc_check.dart';
 import 'package:flutter_pcgen/src/core/pc_stat.dart';
 import 'package:flutter_pcgen/src/core/weapon_prof.dart';
+import 'package:flutter_pcgen/src/core/character/companion_mod.dart';
 import 'package:flutter_pcgen/src/core/armor_prof.dart';
 import 'package:flutter_pcgen/src/core/spell/spell.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
@@ -54,6 +55,7 @@ import 'package:flutter_pcgen/src/persistence/lst/ability_category_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/ability_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
+import 'package:flutter_pcgen/src/persistence/lst/lst_file_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/companion_mod_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/feat_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/generic_loader.dart';
@@ -229,6 +231,18 @@ class SourceFileLoader extends PCGenTask {
       ..gameModeStr = _selectedGame.getName()
       ..gameModeKey = _selectedGame.getGameModeKey()
       ..campaigns.addAll(_selectedCampaigns);
+    // FP-156 D3: the DEITY channel's default (DEFAULTVARIABLEVALUE:DEITY|x
+    // in the data controls; "None" in 3.5e and Pathfinder). The rest of the
+    // data control files is not ported (no FILE_DATACTRL loader).
+    for (final e in (_fileLists['FILE_DATACTRL'] ?? const []).cast<CampaignSourceEntry>()) {
+      try {
+        final text = await LstFileLoader.readFromURI(e.getURI());
+        for (final l in (text ?? '').split(RegExp(LstFileLoader.lineSeparatorRegexp))) {
+          final m = RegExp(r'^DEFAULTVARIABLEVALUE:DEITY\|([^\t]+)').firstMatch(l.trim());
+          if (m != null) _dataset!.defaultDeityKey = m.group(1)!.trim();
+        }
+      } catch (_) {/* unreadable: no default, as before */}
+    }
 
     // Extract registered objects from the reference context into the DataSet.
     final ref = context.getReferenceContext();
@@ -240,6 +254,8 @@ class SourceFileLoader extends PCGenTask {
     _dataset!.sizeAdjustments.addAll(ref.getAllConstructed<SizeAdjustment>(SizeAdjustment)); // FP-84
     _dataset!.alignments.addAll(ref.getAllConstructed<PCAlignment>(PCAlignment));
     _dataset!.deities .addAll(ref.getAllConstructed<Deity>(Deity));
+    // FP-63: the companion mods were read but not kept.
+    _dataset!.companionMods.addAll(ref.getAllConstructed<CompanionMod>(CompanionMod));
     // FP-85: the WEAPONPROF / ARMORPROF / SHIELDPROF files were read but
     // not kept, so a TYPE= proficiency grant had nothing to give.
     _dataset!.weaponProfs.addAll(ref.getAllConstructed<WeaponProf>(WeaponProf));

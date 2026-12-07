@@ -4,6 +4,7 @@
 // case is N/A here (the port does not write LST); each case checks the
 // runtime result of the same base and .MOD lines. See token_it_support.dart.
 // ignore_for_file: unused_import, unused_element
+import 'package:flutter_pcgen/src/core/qualified_domain.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
@@ -26,11 +27,7 @@ List<String> _split(String t) {
 void main() {
   tearDownIt();
   // Java: each domain (with its PREs) added to ListKey.DOMAIN; .CLEAR removes the list.
-  const skips = <String, String>{
-    'testRoundRobinDotClear': 'DOMAIN:.CLEAR kept as a domain, not a removal (DomainToken)',
-    'testRoundRobinNoModClear': 'DOMAIN:.CLEAR kept as a domain, not a removal (DomainToken)',
-    'testRoundRobinNoOriginalClear': 'DOMAIN:.CLEAR kept as a domain, not a removal (DomainToken)',
-  };
-  listFamily(ItKind.pcClass, 'DOMAIN', (o) => [for (final t in _list(o, 'DOMAIN_GRANTS')) ..._split(t)],
+  const skips = <String, String>{}; // FP-146: all pass
+  listFamily(ItKind.pcClass, 'DOMAIN', (o) => [for (final d in (o as dynamic).getSafeListFor(classDomainsKey) as List) (d as QualifiedDomain).text], // FP-146
       typeLegal: false, allLegal: false, clearLegal: true, clearDotLegal: false, prereqLegal: true, skips: skips);
 }

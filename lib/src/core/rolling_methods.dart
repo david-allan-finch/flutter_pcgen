@@ -80,8 +80,28 @@ class RollingMethods {
       return _rollKeepTop(times, sides, times, 0) + modifier;
     }
 
-    // stub: complex expressions (JEP-based: roll, top, reroll, list functions)
-    // log: complex dice expression not fully supported: $method
+    // FP-153: the game modes' ROLLMETHOD form, Java's JEP roll function:
+    // roll(times,sides[,top(n)][,reroll(n)]): keep the n highest, and
+    // reroll(n) rolls 1d(sides-n)+n (no result of n or below).
+    final rollFn = RegExp(r'^roll\(\s*(\d+)\s*,\s*(\d+)\s*((?:,\s*(?:top|reroll)\(\s*\d+\s*\)\s*)*)\)$',
+        caseSensitive: false);
+    final r = rollFn.firstMatch(expr);
+    if (r != null) {
+      final times = int.parse(r.group(1)!);
+      final sides = int.parse(r.group(2)!);
+      var keep = times, reroll = 0;
+      for (final opt in RegExp(r'(top|reroll)\(\s*(\d+)\s*\)', caseSensitive: false).allMatches(r.group(3)!)) {
+        final v = int.parse(opt.group(2)!);
+        if (opt.group(1)!.toLowerCase() == 'top') {
+          keep = v;
+        } else {
+          reroll = v;
+        }
+      }
+      return _rollKeepTop(times, sides, keep > times ? times : keep, reroll);
+    }
+
+    // Other JEP expressions are not ported: 0.
     return 0;
   }
 
