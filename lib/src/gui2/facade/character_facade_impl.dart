@@ -3946,8 +3946,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// Java's SpellSupportForPCClass.getSpecialtyKnownForLevel, for the
   /// class's subclass when it has one (Java asks the subclass): the
   /// BONUS:SPECIALTYSPELLKNOWN bonuses (CLASS.x;LEVEL.n and TYPE.x;LEVEL.n)
-  /// plus the subclass's KNOWNSPELLSFROMSPECIALTY. The SPECIALTYKNOWN level
-  /// table (2 data files) and the domain spell count are not done.
+  /// plus the subclass's KNOWNSPELLSFROMSPECIALTY. FP-143 part 4: plus the
+  /// class's SPECIALTYKNOWN row at its spell table level (none above the
+  /// MAXLEVELSTAT of its spell stat, as Java). The domain spell count is not
+  /// done.
   int _specialtyKnownForLevel(PCClass cls, int level) {
     final target = getSubClassOf(cls) ?? cls;
     final key = target.getKeyName().toUpperCase();
@@ -3959,6 +3961,21 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       if (n == 'CLASS.$key;LEVEL.$level' || (type.isNotEmpty && n == 'TYPE.$type;LEVEL.$level')) {
         total += _bonusAcc.totalInt('SPECIALTYSPELLKNOWN', t);
       }
+    }
+    final stat = _spellStatOf(cls);
+    final maxLevelStat = stat == null ? null : _variableOrNull('MAXLEVELSTAT=${stat.getKeyName()}');
+    if (maxLevelStat != null && level > maxLevelStat) return total;
+    final row = cls.specialtyKnownFor(spellTableLevel(cls));
+    if (row != null && row.length > level) {
+      final f = row[level];
+      total += int.tryParse(f) ??
+          (() {
+            try {
+              return FormulaEvaluator.evaluate(f, _buildFormulaCtx()).toInt();
+            } catch (_) {
+              return 0;
+            }
+          })();
     }
     return total + target.getSafeInt(IntegerKey.knownSpellsFromSpecialty);
   }

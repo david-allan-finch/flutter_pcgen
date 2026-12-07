@@ -234,4 +234,49 @@ void main() {
       }
     });
   });
+
+  group('SPECIALTYKNOWN (SpecialtyknownToken)', () {
+    Future<PCClass> cls(List<String> lines) async {
+      final ds = await loadFiles({'FILE_CLASS': ['CLASS:C\tTYPE:Base.PC', ...lines]});
+      return ds.findClass('C')!;
+    }
+
+    test('on its own level; a later token on the level replaces it', () async {
+      final c = await cls(['CLASS:C\tSPECIALTYKNOWN:1,2', '2\tSPECIALTYKNOWN:1,(2,3)', '2\tSPECIALTYKNOWN:0,1,1', '4\tSPECIALTYKNOWN:2']);
+      expect([for (var l = 1; l <= 5; l++) c.getSpecialtyKnownAt(l)], [null, ['0', '1', '1'], null, ['2'], null]);
+      expect(c.specialtyKnownFor(3), ['0', '1', '1'], reason: 'SpellProgressionCache: the highest level set below');
+      expect(c.specialtyKnownFor(1), isNull);
+    });
+    test('a bad token fails and keeps the level as it was', () async {
+      for (final bad in ['1,-1', '-2', '1,,2', ',1', '1,']) {
+        final c = await cls(['2\tSPECIALTYKNOWN:3', '2\tSPECIALTYKNOWN:$bad']);
+        expect(c.getSpecialtyKnownAt(2), ['3'], reason: bad);
+      }
+      expect((await cls(['2\tSPECIALTYKNOWN:(1,2),max(0,-1)'])).getSpecialtyKnownAt(2), ['(1,2)', 'max(0,-1)']);
+    });
+    test("a specialist's \"+n\" adds the row at its class level (SpellSupportForPCClass.getSpecialtyKnownForLevel)", () async {
+      final ds = await loadFiles({
+        'FILE_CLASS': [
+          'CLASS:Mage\tHD:4\tTYPE:Base.PC\tFACT:SpellType|Arcane\tMEMORIZE:YES',
+          '1\tCAST:3,1,1\tSPECIALTYKNOWN:0,1+1',
+          '2\tCAST:4,2,1',
+          '3\tCAST:4,2,1\tSPECIALTYKNOWN:1',
+          'SUBCLASS:Evoker\tCOST:4\tCHOICE:SCHOOL|Evocation\tKNOWNSPELLSFROMSPECIALTY:1',
+        ],
+      });
+      List<String> casts(int levels) {
+        final c = CharacterFacadeImpl({
+          'name': 'E',
+          'gameMode': 'FP143P4T',
+          'classLevels': [for (var i = 0; i < levels; i++) {'classKey': 'Mage'}],
+          'classSubClass': {'Mage': 'Evoker'},
+        })..restoreFromDataset(ds);
+        return [for (var l = 0; l < 3; l++) c.getCastString('Mage', l)];
+      }
+
+      expect(casts(1), ['3+1', '1+3', '1+1'], reason: 'row 0,1+1 and KNOWNSPELLSFROMSPECIALTY 1');
+      expect(casts(2), ['4+1', '2+3', '1+1'], reason: 'level 2 has no row: level 1 row');
+      expect(casts(3), ['4+2', '2+1', '1+1'], reason: "level 3's row");
+    });
+  });
 }

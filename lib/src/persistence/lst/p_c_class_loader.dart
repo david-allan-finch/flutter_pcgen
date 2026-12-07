@@ -462,8 +462,28 @@ class PCClassLoader extends GenericLoader<PCClass> {
           try { pcClass.addToListFor(ListKey.getConstant<String>('SPELL_LIST_REFS'), value); } catch (_) {}
           break;
         case 'SPECIALTYKNOWN':
-          // SPECIALTYKNOWN:N,N,... — wizard specialty school extra spells known per level
-          try { pcClass.putString(StringKey.knownSpellFormula, 'SPECIALTY:$value'); } catch (_) {}
+          // SPECIALTYKNOWN:N,N,... — specialty spells known per spell level.
+          // FP-143 part 4: Java SpecialtyknownToken: on this class level only
+          // (before: class-wide), the token replaces the level's list; parts
+          // split at commas outside (); a whole number below 0 fails the
+          // token, as does a bad comma.
+          {
+            if (!GenericLoader.separatorsOk(value, ',')) break;
+            final parts = <String>[];
+            var depth = 0, start = 0;
+            for (var i = 0; i < value.length; i++) {
+              final ch = value[i];
+              if (ch == '(') depth++;
+              if (ch == ')' && depth > 0) depth--;
+              if (ch == ',' && depth == 0) {
+                parts.add(value.substring(start, i));
+                start = i + 1;
+              }
+            }
+            parts.add(value.substring(start));
+            if (parts.any((t) => t.isEmpty || (int.tryParse(t) ?? 0) < 0)) break;
+            pcClass.setSpecialtyKnown(level, parts);
+          }
           break;
         case 'DOMAIN':
           // FP-146: Java DomainToken on the class level: granted at that
