@@ -6443,7 +6443,74 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // counts), not COMBAT|BASEAB alone.
     baseAttackTotal: () => _babTotal() + _bonusAcc.totalInt('COMBAT', 'EPICAB'),
     deityWeapons: deityWeaponsForPrereq,
+    gender: genderForPrereq,
+    hands: getHands,
+    deityAlignment: deityAlignmentForPrereq,
+    spellBookClassCount: spellBookClassCountForPrereq,
   );
+
+  /// FP-168: the gender as Java's Gender name for PREGENDER: the PCG's
+  /// "M" and "F" read as Male and Female (PCGVer2Parser.parseGenderLine),
+  /// Male when none is set (Gender.getDefaultValue). Template GENDERLOCK is
+  /// not applied here (GenderFacet.findTemplateGender; not ported).
+  String genderForPrereq() {
+    final g = getGender().trim();
+    return switch (g) { '' => 'Male', 'M' => 'Male', 'F' => 'Female', _ => g };
+  }
+
+  /// FP-168: the character's hands, as Java HandsFacet: the race's HANDS
+  /// (IntegerKey.CREATURE_HANDS, 2 when it does not say), a template's
+  /// HANDS in its place.
+  int getHands() {
+    final key = CDOMObjectKey.getConstant<int>('CREATURE_HANDS');
+    var hands = 2;
+    final race = _raceRef.get();
+    if (race != null) {
+      final h = (race as dynamic).getSafeObject(key);
+      if (h is int) hands = h;
+    }
+    final ds = _dataset;
+    if (ds is DataSet) {
+      final byKey = {for (final t in ds.templates) t.getKeyName(): t};
+      final templates = _walkedTemplates ??
+          [for (final k in getAppliedTemplateKeys()) if (byKey[k] case final PCTemplate t) t];
+      for (final t in templates) {
+        final h = t.getSafeObject(key);
+        if (h is int) hands = h;
+      }
+    }
+    return hands;
+  }
+
+  /// FP-168: the deity's alignment for PREDEITYALIGN (its ALIGN, as
+  /// [_spellProhibition] reads it); '' with no deity; null when the game
+  /// mode has no alignment (Java's ALIGNMENTFEATURE: the PRE passes).
+  String? deityAlignmentForPrereq() {
+    final ds = _dataset;
+    if (ds is! DataSet) return null;
+    final gm = SystemCollections.getGameModeNamed(getGameMode());
+    if (gm != null && !gm.isAlignmentFeatureEnabled()) return null;
+    final key = getDeityKey();
+    if (key.isEmpty) return '';
+    final d = ds.findDeity(key);
+    if (d == null) return '';
+    return d.getSafeListFor(ListKey.getConstant<String>('ALIGN_ALLOWED')).firstOrNull ?? '';
+  }
+
+  /// FP-168: the character's classes whose SPELLBOOK is [usesBook], for
+  /// PRESPELLBOOK (Java's display.getClassSet(), ObjectKey.SPELLBOOK,
+  /// false when the class does not say).
+  int spellBookClassCountForPrereq(bool usesBook) {
+    final ds = _dataset;
+    if (ds is! DataSet) return 0;
+    var n = 0;
+    for (final k in _classLevelCounts().keys) {
+      final c = ds.findClass(k);
+      if (c == null) continue;
+      if ((c.getSafeObject(CDOMObjectKey.getConstant<bool>('SPELLBOOK')) == true) == usesBook) n++;
+    }
+    return n;
+  }
 
   /// FP-140 review F1: the deity's DEITYWEAP proficiencies (Java
   /// ListKey.DEITYWEAPON), null with no deity.
@@ -10868,6 +10935,11 @@ class _SimplePrereqCtxFacade implements PrereqContext, ProfGrantsContext {
   @override double? exportVariable(String term) => hooks?.exportVariable(term);
   @override int? baseAttackTotal() => hooks?.baseAttackTotal?.call();
   @override List<String>? deityWeapons() => hooks?.deityWeapons?.call();
+  // FP-168: PREGENDER, PREHANDS, PREDEITYALIGN, PRESPELLBOOK.
+  @override String? get gender => hooks?.gender?.call();
+  @override int? get hands => hooks?.hands?.call();
+  @override String? get deityAlignment => hooks?.deityAlignment?.call();
+  @override int? spellBookClassCount(bool usesBook) => hooks?.spellBookClassCount?.call(usesBook);
   /// The current size (FP-90, as Java's SizeFacet; FP-79 took the base
   /// size, before that always 'M'), for PRESIZE.
   @override final String sizeKey;

@@ -347,6 +347,11 @@ class _PrereqCtx implements PrereqContext {
   @override double? exportVariable(String term) => _state.hooks?.exportVariable(term);
   @override int? baseAttackTotal() => _state.hooks?.baseAttackTotal?.call();
   @override List<String>? deityWeapons() => _state.hooks?.deityWeapons?.call();
+  // FP-168: PREGENDER, PREHANDS, PREDEITYALIGN, PRESPELLBOOK.
+  @override String? get gender => _state.hooks?.gender?.call();
+  @override int? get hands => _state.hooks?.hands?.call();
+  @override String? get deityAlignment => _state.hooks?.deityAlignment?.call();
+  @override int? spellBookClassCount(bool usesBook) => _state.hooks?.spellBookClassCount?.call(usesBook);
   @override String get sizeKey => _state.sizeKey;
   @override String get baseSizeKey => _state.baseSizeKey;
   @override List<String> get raceTypes => const [];
