@@ -97,6 +97,8 @@ void main() {
         expect(isValidVisionText(good), isTrue, reason: good);
       }
       expect(isValidVisionText("Darkvision ( 60')"), isFalse, reason: "Integer.parseInt(' 60') fails");
+      expect(isValidVisionText('Dark,vision (60)'), isFalse, reason: 'a comma, else well formed');
+      expect(isValidVisionText("Dark'vision (60)"), isFalse, reason: "a ' not just before the ')'");
     });
   });
 

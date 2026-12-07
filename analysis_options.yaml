@@ -100,3 +100,10 @@ analyzer:
     - "lib/src/system/main.dart"
     - "lib/src/system/recent_file_list.dart"
     - "lib/src/util/**"
+    - build/**
+    - android/**
+    - ios/**
+    - web/**
+    - windows/**
+    - macos/**
+    - linux/**
