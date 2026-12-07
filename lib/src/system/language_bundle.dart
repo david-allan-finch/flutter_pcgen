@@ -86,6 +86,19 @@ final class LanguageBundle {
   /// Loads the language the settings choose (Java Main.configureUI, then
   /// LanguageBundle.init) from [assets]. A file that cannot be read gives
   /// no texts.
+  /// At start (Java Main.loadProperties, configureUI, LanguageBundle.init):
+  /// reads the settings file, then loads the language it chooses. So a
+  /// choice made in Preferences applies at the next start.
+  static Future<void> start({AssetBundle? assets}) async {
+    try {
+      await ConfigurationSettings.load();
+    } catch (e) {
+      // ignore: avoid_print
+      print('PCGen: the settings file could not be read ($e)');
+    }
+    await init(assets: assets);
+  }
+
   static Future<void> init({AssetBundle? assets}) async {
     final bundle = assets ?? rootBundle;
     final code = fileCodeFor(ConfigurationSettings.getLanguage(), systemLanguage: systemLanguage());

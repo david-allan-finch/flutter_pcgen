@@ -138,6 +138,23 @@ void main() {
       expect(LanguageBundle.getString('in_summary'), _asset('fr')['in_summary']);
     });
 
+    test('a choice saved now applies at the next start (start: settings file, then bundle)', () async {
+      ConfigurationSettings.reset();
+      ConfigurationSettings.setLanguage('ger');
+      ConfigurationSettings.setCountry('GER');
+      await ConfigurationSettings.save();
+      ConfigurationSettings.reset();
+      LanguageBundle.clear();
+      await LanguageBundle.start();
+      expect(LanguageBundle.languageCode, 'de');
+      expect(LanguageBundle.getString('in_summary'), 'Übersicht');
+      (await ConfigurationSettings.configFile()).deleteSync();
+      ConfigurationSettings.reset();
+      await LanguageBundle.start();
+      expect(LanguageBundle.getString('in_Prefs_language'), isNot('Sprache'),
+          reason: 'no settings file: the system language (the test machine is not German)');
+    });
+
     test('init with a file that cannot be read keeps English', () async {
       ConfigurationSettings.reset();
       ConfigurationSettings.setLanguage('it');
