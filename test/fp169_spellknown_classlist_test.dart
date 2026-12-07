@@ -9,6 +9,8 @@ import 'dart:io';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/pc_class.dart';
+import 'package:flutter_pcgen/src/core/spell/spell.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
@@ -67,8 +69,8 @@ void main() {
         'domainSources': {'Lore': 'Mage'},
       })..restoreFromDataset(ds);
 
-  final mageCls = () => ds.classes.firstWhere((c) => c.getKeyName() == 'Mage');
-  final spell = (String n) => ds.spells.firstWhere((s) => s.getKeyName() == n);
+  PCClass mageCls() => ds.classes.firstWhere((c) => c.getKeyName() == 'Mage');
+  Spell spell(String n) => ds.spells.firstWhere((s) => s.getKeyName() == n);
   Map<String, int?> levels(CharacterFacadeImpl c) =>
       {for (final n in ['Light', 'Glow', 'Flare', 'Ward', 'Hex']) n: c.classSpellLevel(spell(n), mageCls())};
 
