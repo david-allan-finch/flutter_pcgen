@@ -55,6 +55,7 @@ import 'package:flutter_pcgen/src/persistence/lst/ability_category_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/ability_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
+import 'package:flutter_pcgen/src/persistence/lst/lst_file_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/companion_mod_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/feat_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/generic_loader.dart';
@@ -240,6 +241,18 @@ class SourceFileLoader extends PCGenTask {
       for (final c in (_loaders[k] as AbilityCategoryLoader).loaded) {
         if (!_dataset!.abilityCategories.contains(c)) _dataset!.abilityCategories.add(c);
       }
+    }
+    // FP-156 D3: the DEITY channel's default (DEFAULTVARIABLEVALUE:DEITY|x
+    // in the data controls; "None" in 3.5e and Pathfinder). The rest of the
+    // data control files is not ported (no FILE_DATACTRL loader).
+    for (final e in (_fileLists['FILE_DATACTRL'] ?? const []).cast<CampaignSourceEntry>()) {
+      try {
+        final text = await LstFileLoader.readFromURI(e.getURI());
+        for (final l in (text ?? '').split(RegExp(LstFileLoader.lineSeparatorRegexp))) {
+          final m = RegExp(r'^DEFAULTVARIABLEVALUE:DEITY\|([^\t]+)').firstMatch(l.trim());
+          if (m != null) _dataset!.defaultDeityKey = m.group(1)!.trim();
+        }
+      } catch (_) {/* unreadable: no default, as before */}
     }
 
     // Extract registered objects from the reference context into the DataSet.

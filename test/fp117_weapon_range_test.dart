@@ -10,6 +10,7 @@ import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/ability_category.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
 import 'package:flutter_pcgen/src/core/equipment.dart';
 import 'package:flutter_pcgen/src/core/game_mode.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
@@ -39,8 +40,8 @@ T withTokens<T extends CDOMObject>(T obj, List<String> toks) {
   return obj;
 }
 
-Future<CharacterFacadeImpl> character({List<String> feats = const []}) async {
-  final ds = DataSet()..gameModeStr = 'FP117';
+Future<CharacterFacadeImpl> character({List<String> feats = const [], String gm = 'FP117'}) async {
+  final ds = DataSet()..gameModeStr = gm;
   final ctx = RuntimeLoadContext();
   final loader = PCClassLoader();
   await loader.loadLstFiles(ctx, [entry('CLASS:Fighter\tHD:10\n')]);
@@ -54,6 +55,9 @@ Future<CharacterFacadeImpl> character({List<String> feats = const []}) async {
     ('Point Blank', ['BONUS:COMBAT|TOHIT-SHORTRANGE|1', 'BONUS:COMBAT|DAMAGE-SHORTRANGE|1']),
     ('Strong Arm', ['BONUS:COMBAT|DAMAGE.Thrown|3']),
     ('Close Aim', ['BONUS:COMBAT|RANGEPENALTY|1']),
+    // FP-150: the character's RANGEMULT (percent) and POSTRANGEADD.
+    ('Far Shot', ['BONUS:RANGEMULT|PROJECTILE|50']),
+    ('Last Step', ['BONUS:POSTRANGEADD|THROWN|5']),
   ]) {
     ds.addAbility(AbilityCategory.feat, withTokens(Ability()
       ..setName(name)
@@ -64,10 +68,11 @@ Future<CharacterFacadeImpl> character({List<String> feats = const []}) async {
   ds.addEquipment(withTokens(Equipment()..setName('Great Bow'),
       ['TYPE:Weapon.Ranged.Projectile.Martial.Standard.Piercing', 'PROFICIENCY:WEAPON|Great Bow', 'DAMAGE:1d8', 'RANGE:100',
        'BONUS:EQMWEAPON|RANGEMULT|2']));
+  ds.addEquipment(withTokens(EqModEquipment()..setName('Distance'), ['KEY:DIST', 'TYPE:Weapon', 'BONUS:EQMWEAPON|RANGEADD|10']));
   return PCGCharacterIO.read([
     'PCGVERSION:2.0',
     'CHARACTERNAME:FR',
-    'GAMEMODE:FP117',
+    'GAMEMODE:$gm',
     'RACE:Veteran',
     'CLASS:Fighter|LEVEL:1',
     'CLASSABILITIESLEVEL:Fighter=1|HITPOINTS:10',
@@ -75,9 +80,11 @@ Future<CharacterFacadeImpl> character({List<String> feats = const []}) async {
     for (final f in feats) 'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:$f|TYPE:x',
     'EQUIPNAME:Javelin|OUTPUTORDER:1|COST:0|WT:0.0|QUANTITY:1.0',
     'EQUIPNAME:Great Bow|OUTPUTORDER:2|COST:0|WT:0.0|QUANTITY:1.0',
+    'EQUIPNAME:Javelin (Distance)|OUTPUTORDER:3|COST:0|WT:0.0|QUANTITY:1.0|CUSTOMIZATION:[BASEITEM:Javelin|DATA:NAME=Javelin (Distance)\$EQMOD=DIST]',
     'EQUIPSET:Default Set|ID:0.1|USETEMPMODS:Y',
     'EQUIPSET:Carried|ID:0.1.1|VALUE:Javelin|QUANTITY:1.0|USETEMPMODS:Y',
     'EQUIPSET:Carried|ID:0.1.2|VALUE:Great Bow|QUANTITY:1.0|USETEMPMODS:Y',
+    'EQUIPSET:Carried|ID:0.1.3|VALUE:Javelin (Distance)|QUANTITY:1.0|USETEMPMODS:Y',
     'CALCEQUIPSET:0.1',
   ].join('\n'), dataset: ds)
     ..restoreFromDataset(ds)
@@ -102,6 +109,9 @@ void main() {
     tmp = Directory.systemTemp.createTempSync('fp117_');
     SystemCollections.addToGameModeList(GameMode('FP117')
       ..setRangePenalty(-2)
+      ..setShortRangeDistance(30));
+    SystemCollections.addToGameModeList(GameMode('FP117B')
+      ..setRangePenalty(-3)
       ..setShortRangeDistance(30));
   });
   tearDownAll(() => tmp.deleteSync(recursive: true));
@@ -148,5 +158,29 @@ void main() {
     expect(w('RANGELIST.0.DAMAGE'), '1d6+4');
     expect(w('RANGELIST.1.TOTALHIT'), shift(hit, -2));
     expect(w('RANGELIST.1.DAMAGE'), '1d6+3');
+  });
+
+  // FP-150: the FP-117 behaviours its ac-check found no test for.
+  test("an EQMOD's EQMWEAPON|RANGEADD lengthens the item's range", () async {
+    final (w, _) = weapon(await character(), 'Javelin (Distance)');
+    expect(w('RANGE'), "40'");
+  });
+
+  test("the character's RANGEMULT (Far Shot, percent) multiplies a projectile weapon's range", () async {
+    final (w, _) = weapon(await character(feats: ['Far Shot']), 'Great Bow');
+    expect(w('RANGE'), "250'", reason: '100 x (2 + 0.5)');
+    final (j, _) = weapon(await character(feats: ['Far Shot']), 'Javelin');
+    expect(j('RANGE'), "30'", reason: 'PROJECTILE only');
+  });
+
+  test('POSTRANGEADD|THROWN is added after the multipliers', () async {
+    final (w, _) = weapon(await character(feats: ['Last Step']), 'Javelin');
+    expect(w('RANGE'), "35'");
+  });
+
+  test("the range penalty is the game mode's RANGEPENALTY", () async {
+    final (w, _) = weapon(await character(gm: 'FP117B'), 'Javelin');
+    final hit = w('TOTALHIT');
+    expect(w('RANGELIST.1.TOTALHIT'), shift(hit, -3));
   });
 }

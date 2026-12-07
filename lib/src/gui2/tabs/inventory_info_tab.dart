@@ -116,7 +116,7 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
     final filtered = query.isEmpty
         ? equipment
         : equipment
-            .where((e) => e.getDisplayName().toLowerCase().contains(query))
+            .where((e) => e.getListName().toLowerCase().contains(query))
             .toList();
 
     // Group by primary type, sorted alphabetically within each group
@@ -129,7 +129,7 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
     final categories = grouped.keys.toList()..sort();
     for (final cat in categories) {
       grouped[cat]!.sort((a, b) =>
-          a.getDisplayName().toLowerCase().compareTo(b.getDisplayName().toLowerCase()));
+          a.getListName().toLowerCase().compareTo(b.getListName().toLowerCase()));
     }
 
     return Row(
@@ -190,8 +190,7 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
                                 style: const TextStyle(
                                     fontSize: 11, color: Colors.grey)),
                             children: items.map((item) {
-                              String cost = '';
-                              try { cost = item.getString(StringKey.cost) ?? ''; } catch (_) {}
+                              final cost = _price(item, character);
                               return ListTile(
                                 dense: true,
                                 contentPadding: const EdgeInsets.only(
@@ -201,7 +200,7 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
                                     .colorScheme
                                     .primaryContainer
                                     .withAlpha(80),
-                                title: Text(item.getDisplayName(),
+                                title: Text(item.getListName(),
                                     style: const TextStyle(fontSize: 12)),
                                 trailing: cost.isNotEmpty
                                     ? Text('$cost gp',
@@ -229,14 +228,27 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
     );
   }
 
+  /// FP-96 part 2: the price Java shows (Equipment.getCost, with the
+  /// EQMOD costs), from the facade; the COST as written without one.
+  String _price(Equipment item, dynamic character) {
+    if (character is CharacterFacadeImpl) {
+      final c = (character.itemCost(item) * 100).round() / 100;
+      return c == c.roundToDouble() ? '${c.toInt()}' : '$c';
+    }
+    try {
+      return item.getString(StringKey.cost) ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
   Widget _buildItemDetail(Equipment item, dynamic character) {
     // Pull parsed LST data
-    String cost = '';
+    final cost = _price(item, character);
     String wt = '';
     String damage = '';
     String wield = '';
     List<String> types = [];
-    try { cost = item.getString(StringKey.cost) ?? ''; } catch (_) {}
     try {
       final w = item.getSafeObject(cdom.CDOMObjectKey.getConstant<double>('WEIGHT'));
       if (w != null) wt = '${w} lb';
@@ -253,7 +265,7 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(item.getDisplayName(),
+          Text(item.getListName(),
               style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
           _row('Key', item.getKeyName()),
@@ -270,11 +282,25 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
             ElevatedButton.icon(
               icon: const Icon(Icons.add_shopping_cart),
               label: const Text('Add to Gear'),
-              onPressed: () {
-                final refused = _addToGear(character, item);
-                ScaffoldMessenger.of(context).showSnackBar(
+              onPressed: () async {
+                final messenger = ScaffoldMessenger.of(context);
+                // FP-96 part 2 review N1: a composite bow asks for its
+                // strength rating first, as Java's customiser.
+                final ratings = character is CharacterFacadeImpl
+                    ? character.strengthRatingChoices(item)
+                    : const <String>[];
+                String? rating;
+                if (ratings.isNotEmpty) {
+                  rating = await _askStrengthRating(item, ratings);
+                  if (rating == null) return;
+                }
+                final refused = _addToGear(character, item, rating: rating);
+                final added = rating == null
+                    ? item.getListName()
+                    : CharacterFacadeImpl.strengthRatedName(item.getName(), rating);
+                messenger.showSnackBar(
                   SnackBar(
-                    content: Text(refused ?? 'Added ${item.getDisplayName()} to carried gear'),
+                    content: Text(refused ?? 'Added $added to carried gear'),
                     duration: const Duration(seconds: 2),
                   ),
                 );
@@ -461,12 +487,38 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
 
   /// FP-96: Java addPurchasedEquipment, in the facade: null when bought,
   /// else the message why not ("Insufficient funds for purchase of ...").
-  String? _addToGear(dynamic character, Equipment item) {
+  /// With [rating], a composite bow bought with that strength rating.
+  String? _addToGear(dynamic character, Equipment item, {String? rating}) {
     if (character is! CharacterFacadeImpl) return null;
-    final refused = character.buyEquipment(item, 1);
+    final refused = rating == null
+        ? character.buyEquipment(item, 1)
+        : character.buyWithStrengthRating(item, rating, 1);
     currentCharacter.notifyListeners();
     setState(() {});
     return refused;
+  }
+
+  /// FP-96 part 2 review N1: Java's customiser asks a composite bow's
+  /// strength rating (BOWSTR, "STR mod"); null when cancelled.
+  Future<String?> _askStrengthRating(Equipment item, List<String> ratings) {
+    var chosen = ratings.contains('0') ? '0' : ratings.first;
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text('${item.getName()}: STR mod'),
+          content: DropdownButton<String>(
+            value: chosen,
+            items: [for (final r in ratings) DropdownMenuItem(value: r, child: Text(r))],
+            onChanged: (v) => setLocal(() => chosen = v ?? chosen),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+            TextButton(onPressed: () => Navigator.of(ctx).pop(chosen), child: const Text('OK')),
+          ],
+        ),
+      ),
+    );
   }
 
   /// FP-22: the item also leaves its slots, and the bonuses are rebuilt.

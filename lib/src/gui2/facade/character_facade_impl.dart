@@ -17,6 +17,7 @@
 //
 // Translation of pcgen.gui2.facade.CharacterFacadeImpl
 
+import 'package:flutter_pcgen/src/core/qualified_object.dart';
 import 'package:flutter_pcgen/src/core/qualified_domain.dart';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
@@ -28,6 +29,7 @@ import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/gear_buy_sell_scheme.dart';
+import 'package:flutter_pcgen/src/core/analysis/item_cost.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/ability_category.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
@@ -382,6 +384,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// the live object is kept in [_raceRef] for in-session use.
   @override
   void setRace(Object race) {
+    _keptAvailableDomains = null; // FP-156 D2: Java refreshRaceRelatedFields rebuilds the domain list
     // FP-64: the old race's automatic languages go with it, as in Java (a
     // Dwarf turned Halfling no longer speaks Dwarven). Those the new race
     // also grants are added back below.
@@ -453,6 +456,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   @override
   void setDeity(Object? deity) {
+    _keptAvailableDomains = null; // FP-156 D2: Java setDeity rebuilds the domain list
     if (deity != null) {
       _data['deityKey'] = (deity as dynamic).getKeyName() as String? ?? '';
       // Auto-grant proficiency with the deity's favoured weapon (DEITYWEAP token)
@@ -1785,41 +1789,21 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return sum;
   }
 
-  /// FP-121: Java PlayerCharacter.isProficientWith for armour and shields:
-  /// an AUTO:ARMORPROF (AUTO:SHIELDPROF) of the item's PROFICIENCY, or of a
-  /// type it has (ARMORTYPE=Light, SHIELDTYPE=Buckler), from the race, the
-  /// classes and their levels, the templates and every granted ability.
-  bool isProficientWithArmor(dynamic item) {
-    bool shield;
-    List<String> types;
-    String prof;
-    try {
-      shield = (item as dynamic).isShield() as bool? ?? false;
-      types = [for (final t in (item as dynamic).getSafeListFor(ListKey.getConstant<String>('TYPE')) as List) t.toString().toUpperCase()];
-      prof = ((item as dynamic).getString(StringKey.targetArea) as String? ?? '').toUpperCase();
-    } catch (_) {
-      return true;
-    }
-    final have = _armorProfs(shield ? 'AUTO_SHIELDPROF' : 'AUTO_ARMORPROF');
-    for (final p in have) {
-      final m = RegExp(r'^(?:ARMOR|SHIELD)?TYPE[=.](.*)$').firstMatch(p);
-      if (m != null) {
-        if (m.group(1)!.split('.').every(types.contains)) return true;
-      } else if (prof.isNotEmpty && p == prof) {
-        return true;
-      }
-    }
-    return false;
-  }
+  /// FP-121: Java PlayerCharacter.isProficientWith for armour and shields.
+  /// FP-150 (review N1): FP-85's [isProficientWithArmorOrShield]; an item
+  /// that is not a data object counts as proficient, as before.
+  bool isProficientWithArmor(dynamic item) =>
+      item is CDOMObject ? isProficientWithArmorOrShield(item) : true;
 
-  /// FP-158: the armour or shield proficiency grants for a PRE; null while
-  /// they are being worked out (their grant walk judges PREs too), so a PRE
-  /// met then passes, as before.
+  /// FP-158: the armour or shield proficiency grants for a PRE, upper case;
+  /// null while they are being worked out (their grant walk judges PREs
+  /// too), so a PRE met then passes, as before. The grants are FP-150's
+  /// [getArmorProficiencies] / [getShieldProficiencies].
   Set<String>? _profGrantsForPre(bool shield) {
     if (_profGrantsBusy) return null;
     _profGrantsBusy = true;
     try {
-      return _armorProfs(shield ? 'AUTO_SHIELDPROF' : 'AUTO_ARMORPROF');
+      return {for (final p in shield ? getShieldProficiencies() : getArmorProficiencies()) p.toUpperCase()};
     } finally {
       _profGrantsBusy = false;
     }
@@ -1827,52 +1811,24 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   bool _profGrantsBusy = false;
 
-  Set<String> _armorProfs(String listKey) {
-    final cache = _armorProfCache ??= {};
-    return cache[listKey] ??= () {
-      final out = <String>{};
-      void add(dynamic o) {
-        try {
-          for (final p in (o as dynamic).getSafeListFor(ListKey.getConstant<String>(listKey)) as List) {
-            out.add(p.toString().toUpperCase());
-          }
-        } catch (_) {}
-      }
-      final dataset = _dataset;
-      add(_raceRef.get());
-      if (dataset is DataSet) {
-        final classLevels = _data['classLevels'] as List? ?? [];
-        final done = <String>{};
-        for (final l in classLevels) {
-          if (l is! Map) continue;
-          final key = l['classKey'] as String? ?? '';
-          if (!done.add(key)) continue;
-          for (final cls in dataset.classes) {
-            if (cls.getKeyName() != key) continue;
-            add(cls);
-            final lvl = classLevels.where((x) => x is Map && x['classKey'] == key).length;
-            for (final cl in cls.levelsUpTo(lvl)) {
-              add(cl);
-            }
-          }
-        }
-        final byKey = {for (final t in dataset.templates) t.getKeyName(): t};
-        for (final k in getAppliedTemplateKeys()) {
-          add(byKey[k]);
-        }
-        final selected = _data['selectedAbilities'] as Map? ?? {};
-        for (final e in selected.entries) {
-          if (e.value is! List) continue;
-          for (final stored in e.value as List) {
-            add(dataset.findSelectedAbility(e.key as String, stored.toString()));
-          }
-        }
-        for (final a in walkGrantedAbilities(dataset)) {
-          add(a);
-        }
-      }
-      return out;
-    }();
+  /// FP-158 review N1: the item keyed [key] (case ignored, as Java's
+  /// reference lookup), as its proficiency key and types, upper case: the
+  /// proficiency is PROFICIENCY:ARMOR|x / SHIELD|x, else the item's own key
+  /// (as [isProficientWithArmorOrShield]).
+  ({String prof, Set<String> types})? _equipmentForPre(String key, bool shield) {
+    final ds = _dataset;
+    if (ds is! DataSet) return null;
+    final k = key.toLowerCase();
+    for (final e in ds.equipment) {
+      if (e.getKeyName().toLowerCase() != k) continue;
+      var prof = e.getString(StringKey.targetArea) ?? '';
+      if (prof.isEmpty) prof = e.getKeyName();
+      return (
+        prof: prof.toUpperCase(),
+        types: {for (final t in e.getSafeListFor(ListKey.getConstant<String>('TYPE'))) t.toString().toUpperCase()},
+      );
+    }
+    return null;
   }
 
   /// The armour check penalty [skill] takes (FP-22; FP-84 as Java
@@ -2869,8 +2825,29 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return total;
   }
 
-  /// The price of one [item]: its COST.
-  double itemCost(Equipment item) => double.tryParse(item.getString(StringKey.cost) ?? '') ?? 0;
+  /// The price of one [item], as Java's Equipment.getCost: its COST with
+  /// its EQMODs' costs (FP-96 part 2).
+  double itemCost(Equipment item) => _itemCostCalc()?.getCost(item) ??
+      double.tryParse(item.getString(StringKey.cost) ?? '') ?? 0;
+
+  ItemCost? _itemCost;
+  Object? _itemCostFor;
+
+  /// The price calculator for the data set (its modifiers and the game
+  /// mode's PLUSCOST), made again when the data set changes.
+  ItemCost? _itemCostCalc() {
+    final ds = _dataset;
+    if (ds is! DataSet) return null;
+    if (!identical(_itemCostFor, ds)) {
+      _itemCostFor = ds;
+      final gm = SystemCollections.getGameModeNamed(getGameMode());
+      _itemCost = ItemCost.of(ds, plusCosts: gm?.getAllPlusCosts() ?? const {});
+    }
+    return _itemCost;
+  }
+
+  /// Java's message for an item with MODS:REQUIRED bought as it is.
+  static const mustCustomizeMessage = "You cannot buy this item as is, you must 'customize' it first.";
 
   /// Java calcItemCost: [qty] (negative for a sale) times the buy or sell
   /// rate (the cash-sell rate for a coin, gem or trade good) times the
@@ -2890,6 +2867,14 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// (by name, case ignored, as getEquipmentNamed) gains the quantity.
   String? buyEquipment(Equipment item, int quantity, {bool free = false}) {
     if (quantity <= 0) return null;
+    // Java: an item with MODS:REQUIRED is bought only once customised (a
+    // modifier other than its material).
+    final calc = _itemCostCalc();
+    if (item.getSafeObject(CDOMObjectKey.getConstant<String>('MOD_CONTROL')) == 'REQUIRED' &&
+        calc != null &&
+        !calc.hasBeenAdjusted(item)) {
+      return mustCustomizeMessage;
+    }
     final unit = itemCost(item);
     final cost = calcItemCost(unit, quantity.toDouble());
     // Java compares BigDecimals, which are exact: here whole cents (review
@@ -2898,7 +2883,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       return 'Insufficient funds for purchase of $quantity ${item.getName()}';
     }
     final gear = (_data['gear'] ??= <Map<String, dynamic>>[]) as List;
-    final name = item.getDisplayName();
+    // FP-96 app check P1: the item's own name, as Java's gear (getName),
+    // not its OUTPUTNAME as written.
+    final name = item.getPlainName();
     final existing = gear.whereType<Map>().where((g) => '${g['name']}'.toLowerCase() == name.toLowerCase()).firstOrNull;
     if (existing != null) {
       existing['qty'] = ((existing['qty'] as num?)?.toInt() ?? 0) + quantity;
@@ -2907,6 +2894,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       gear.add(<String, dynamic>{
         'name': name,
         'key': item.getKeyName(),
+        'dsKey': item.getKeyName(),
         'qty': quantity,
         'cost': unit,
         'weight': item.getSafeObject(CDOMObjectKey.getConstant<double>('WEIGHT')) ?? 0.0,
@@ -2919,6 +2907,124 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   /// An amount of gold in whole cents (MONEY is saved to 2 places).
   static int _cents(double gp) => (gp * 100).round();
+
+  // ---- The composite bow's strength rating (FP-96 part 2 review N1) ------
+  //
+  // David's choice, brought forward from FP-159 (the customiser): a
+  // composite bow (MODS:REQUIRED) is bought with its strength rating, the
+  // one choice Java's customiser asks for it (the EQMOD BOWSTR, CHOOSE:
+  // NUMBER). Every other MODS:REQUIRED item stays refused until FP-159.
+
+  /// The data's strength rating modifier for [item]: BOWSTR with a
+  /// CHOOSE:NUMBER, when [item] is a Composite item that must be
+  /// customised and has not been. Null otherwise.
+  EqModEquipment? strengthRatingModFor(Equipment item) {
+    final ds = _dataset;
+    final calc = _itemCostCalc();
+    if (ds is! DataSet || calc == null) return null;
+    if (item.getSafeObject(CDOMObjectKey.getConstant<String>('MOD_CONTROL')) != 'REQUIRED') return null;
+    if (calc.hasBeenAdjusted(item) || !item.isType('Composite')) return null;
+    final mod = calc.eqMods['BOWSTR'];
+    if (mod is! EqModEquipment) return null;
+    final choose = mod.getSafeObject(CDOMObjectKey.getConstant<ParsedChoose>('PARSED_CHOOSE'));
+    return choose?.type == ChooseType.number ? mod : null;
+  }
+
+  /// The strength ratings [item] can be bought with, as Java's number
+  /// choice lists them (EquipmentChoice with SignedInteger): MIN to MAX,
+  /// "+4", "0", "-1". Empty when [item] has no such choice.
+  List<String> strengthRatingChoices(Equipment item) {
+    final mod = strengthRatingModFor(item);
+    final c = mod?.getSafeObject(CDOMObjectKey.getConstant<ParsedChoose>('PARSED_CHOOSE'));
+    if (c == null) return const [];
+    return [for (var j = c.numberMin; j <= c.numberMax; j++) j > 0 ? '+$j' : '$j'];
+  }
+
+  /// Java Equipment.getItemNameFromModifiers for a base item with one
+  /// modifier choice in the parentheses (BOWSTR is NAMEOPT:NONAME, so its
+  /// part is just the choice): "Longbow (Composite)" with "+4" is
+  /// "Longbow (Composite/+4)", "Club" with "+4" would be "Club (+4)".
+  static String strengthRatedName(String baseName, String rating) {
+    final b = baseName.trim();
+    final i = b.indexOf('(');
+    var name = i >= 0 ? '${b.substring(0, i).trim()} ${b.substring(i)}' : b;
+    final close = name.lastIndexOf(')');
+    name = close >= 0 ? '${name.substring(0, close)}/' : '$name (';
+    return '$name$rating)';
+  }
+
+  /// Java PCGVer2Creator's CUSTOMIZATION part with EntityEncoder: the
+  /// base item's key, then NAME and EQMOD (Java's getEqModifierString:
+  /// the modifiers in the order added, "KEY|choice" each, joined by ".").
+  static String _customization(String baseKey, String name, List<String> eqModInfo) {
+    String enc(String s) {
+      final b = StringBuffer();
+      for (final ch in s.split('')) {
+        b.write(switch (ch) {
+          '\n' => '&nl;',
+          '\r' => '&cr;',
+          '\f' => '&lf;',
+          ':' => '&colon;',
+          '|' => '&pipe;',
+          '[' => '&lbracket;',
+          ']' => '&rbracket;',
+          '&' => '&amp;',
+          _ => ch,
+        });
+      }
+      return b.toString();
+    }
+
+    return 'BASEITEM:${enc(baseKey)}|DATA:${enc('NAME=$name\$EQMOD=${eqModInfo.join('.')}')}';
+  }
+
+  /// Buy [quantity] of composite bow [item] with strength rating [rating]
+  /// (one of [strengthRatingChoices]), as Java's customiser then
+  /// addPurchasedEquipment: the item gains BOWSTR|rating after its own
+  /// modifiers, is named from them ("Longbow (Composite/+4)"), and costs
+  /// Java's getCost with them (100 + 100 x 4 = 500 gp). It is kept as a
+  /// customised item (base item, EQMOD with the choice), so it saves as
+  /// Java's CUSTOMIZATION and its modifiers' bonuses apply. Null when
+  /// bought, else why not (the funds, or no such rating).
+  String? buyWithStrengthRating(Equipment item, String rating, int quantity, {bool free = false}) {
+    if (quantity <= 0) return null;
+    final mod = strengthRatingModFor(item);
+    final calc = _itemCostCalc();
+    if (mod == null || calc == null) return mustCustomizeMessage;
+    if (!strengthRatingChoices(item).contains(rating)) return 'No strength rating $rating for ${item.getDisplayName()}';
+    final own = [for (final s in item.getSafeListFor<String>(ListKey.getConstant<String>('EQMOD_INFO'))) s];
+    final info = [...own, '${mod.getKeyName()}|$rating'];
+    final unit = calc.getCost(item, eqModInfo: info);
+    final cost = calcItemCost(unit, quantity.toDouble());
+    final name = strengthRatedName(item.getName(), rating);
+    if (!free && !isAllowDebt() && _cents(cost) > _cents(getFunds())) {
+      return 'Insufficient funds for purchase of $quantity $name';
+    }
+    final gear = (_data['gear'] ??= <Map<String, dynamic>>[]) as List;
+    final existing = gear.whereType<Map>().where((g) => '${g['name']}'.toLowerCase() == name.toLowerCase()).firstOrNull;
+    if (existing != null) {
+      existing['qty'] = ((existing['qty'] as num?)?.toInt() ?? 0) + quantity;
+      existing.remove('qtyText');
+    } else {
+      final keys = [for (final s in info) s.split('|').first];
+      gear.add(<String, dynamic>{
+        'name': name,
+        'key': name,
+        'dsKey': item.getKeyName(),
+        'qty': quantity,
+        'cost': unit,
+        'weight': item.getSafeObject(CDOMObjectKey.getConstant<double>('WEIGHT')) ?? 0.0,
+        'baseItem': item.getKeyName(),
+        'customName': name,
+        'eqmods': keys,
+        'eqmodArgs': {mod.getKeyName().toUpperCase(): rating},
+        'customization': _customization(item.getKeyName(), name, info),
+      });
+    }
+    if (!free) _data['funds'] = (_cents(getFunds()) - _cents(cost)) / 100;
+    equipmentChanged();
+    return null;
+  }
 
   /// Java removePurchasedEquipment: [quantity] (at most what is carried) of
   /// the gear entry at [index] leave; unless [free] (Remove), the funds
@@ -3361,6 +3467,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   @override
   void addCharacterLevels(List<PCClass> classes) {
+    _keptAvailableDomains = null; // FP-156 D2: Java addCharacterLevels rebuilds the domain list
     final levels = (_data['classLevels'] ??= <dynamic>[]) as List;
     for (final cls in classes) {
       final hd = int.tryParse(cls.getHD()) ?? 8;
@@ -3411,6 +3518,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
       _validateCharacterDomains();
     }
+    _keptAvailableDomains = null; // FP-156 review F1: Java postLevellingUpdates rebuilds the domain list
     _rebuild();
     notifyListeners();
   }
@@ -3550,6 +3658,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       getSelectedAbilityKeys(categoryKey).contains(abilityKey);
 
   void addSelectedAbility(String categoryKey, String abilityKey) {
+    _keptAvailableDomains = null; // FP-156 D2: Java addAbility rebuilds the domain list
     final map = (_data['selectedAbilities'] ??= <String, dynamic>{}) as Map;
     final list = (map[categoryKey] ??= <String>[]) as List;
     if (!list.contains(abilityKey)) {
@@ -3726,16 +3835,62 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   List<({Domain domain, List<ParsedPrereq> prereqs})> availableDomains() {
     final ds = _dataset;
     if (ds is! DataSet) return const [];
+    final out = _buildAvailableDomains(ds);
+    // FP-156 D2: Java removeDomain takes the domain from the selected list
+    // only; the available list (availDomains) keeps it, unticked, until
+    // buildAvailableDomainsList runs again (initForCharacter, addAbility,
+    // addCharacterLevels, refreshRaceRelatedFields, setDeity, addKit).
+    final kept = _keptAvailableDomains;
+    if (kept != null) {
+      for (var i = 0; i < kept.length; i++) {
+        if (out.any((e) => e.domain.getKeyName() == kept[i])) continue;
+        final d = _domainNamed(ds, kept[i]);
+        if (d != null) out.insert(i < out.length ? i : out.length, (domain: d, prereqs: const []));
+      }
+    }
+    return out;
+  }
+
+  /// FP-156 D3: Java's DEITYINPUT channel: the character's deity when the
+  /// data has it; else (none chosen, or a file's deity not in the sources:
+  /// PCGVer2Parser.parseDeityLine leaves the channel unset) the channel's
+  /// default, DEFAULTVARIABLEVALUE:DEITY ("None", whose DOMAINS:ANY lists
+  /// every domain). Null when neither is in the data.
+  @override
+  Deity? effectiveDeity() {
+    final ds = _dataset;
+    if (ds is! DataSet) return null;
+    Deity? find(String key) {
+      if (key.isEmpty) return null;
+      final up = key.toUpperCase();
+      return ds.deities.where((x) => x.getKeyName().toUpperCase() == up).firstOrNull;
+    }
+    return find(getDeityKey()) ?? find(ds.defaultDeityKey);
+  }
+
+  /// FP-156 D2: the available list's keys when the Domain tab last removed
+  /// a domain (null: none kept; the list is built afresh).
+  List<String>? _keptAvailableDomains;
+
+  /// FP-156 D2: Java CharacterFacadeImpl.removeDomain, from the Domain tab:
+  /// the domain leaves the character; the available list stays as it was.
+  void removeChosenDomain(String key) {
+    _keptAvailableDomains ??= [for (final e in availableDomains()) e.domain.getKeyName()];
+    removeDomainKey(key);
+  }
+
+  @override
+  void removeDomain(QualifiedObject<Domain> domain) => removeChosenDomain(domain.getRawObject().getKeyName());
+
+  List<({Domain domain, List<ParsedPrereq> prereqs})> _buildAvailableDomains(DataSet ds) {
     final out = <({Domain domain, List<ParsedPrereq> prereqs})>[];
     bool listed(Domain d) => out.any((e) => identical(e.domain, d));
     void add(Domain? d, List<ParsedPrereq> pres) {
       if (d != null && !listed(d)) out.add((domain: d, prereqs: pres));
     }
 
-    final deityKey = getDeityKey();
-    if (deityKey.isNotEmpty) {
-      final up = deityKey.toUpperCase();
-      final deity = ds.deities.where((x) => x.getKeyName().toUpperCase() == up).firstOrNull;
+    {
+      final deity = effectiveDeity();
       if (deity != null) {
         for (final e in deity.getSafeListFor(deityDomainsKey)) {
           if (e.isAll) {
@@ -4839,6 +4994,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// [dataset] after loading a character from disk.
   void restoreFromDataset(dynamic dataset) {
     if (dataset == null) return;
+    _keptAvailableDomains = null; // FP-156 D2: Java initForCharacter builds the domain list
     if (dataset is DataSet) canonicalizeKeys(dataset);
     try {
       final raceKey = _data['raceKey'] as String? ?? '';
@@ -5404,6 +5560,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// Java setDeity: the deity only when [canSelectDeity]; true when set.
   bool selectDeity(Deity deity) {
     if (!canSelectDeity(deity)) return false;
+    _keptAvailableDomains = null; // FP-156 D2: Java setDeity rebuilds the domain list
     setDeityKey(deity.getKeyName());
     _rebuild();
     notifyListeners();
@@ -6013,11 +6170,15 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// FP-85: the armour proficiencies granted (AUTO:ARMORPROF): names of
   /// ARMORPROF lines, and `ARMORTYPE=x` for every armour of type x, as Java's
   /// ArmorProfProvider.
-  Set<String> getArmorProficiencies() => _autoProfGrants('AUTO_ARMORPROF');
+  /// FP-150: the templates' grants too (Java's ArmorProfProvider is on any
+  /// object, FP-121 read them), kept until the character changes.
+  Set<String> getArmorProficiencies() =>
+      (_armorProfCache ??= {})['AUTO_ARMORPROF'] ??= _autoProfGrants('AUTO_ARMORPROF', templates: true);
 
   /// FP-85: the shield proficiencies granted (AUTO:SHIELDPROF), as
   /// [getArmorProficiencies] with `SHIELDTYPE=x`.
-  Set<String> getShieldProficiencies() => _autoProfGrants('AUTO_SHIELDPROF');
+  Set<String> getShieldProficiencies() =>
+      (_armorProfCache ??= {})['AUTO_SHIELDPROF'] ??= _autoProfGrants('AUTO_SHIELDPROF', templates: true);
 
   /// FP-85: whether the character is proficient with armour or a shield
   /// [eq], as Java's ArmorProfProvider / ShieldProfProvider: its
@@ -6037,7 +6198,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     for (final g in grants) {
       final u = g.toUpperCase();
       if (u == 'ALL') return true;
-      if (u.startsWith(typePrefix)) {
+      // Java's ArmorProfToken takes ARMORTYPE= and ARMORTYPE. (FP-150).
+      if (u.startsWith(typePrefix) || u.startsWith(typePrefix.replaceFirst('=', '.'))) {
         if (u.substring(typePrefix.length).split('.').every(types.contains)) return true;
       } else if (u == prof.toUpperCase()) {
         return true;
@@ -6050,7 +6212,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// the classes, their level lines up to the level held, the selected
   /// abilities and every ability those grant (Java's ability grants on a
   /// level line included). %LIST is the granting selection's choices.
-  Set<String> _autoProfGrants(String listKey) {
+  Set<String> _autoProfGrants(String listKey, {bool templates = false}) {
     final out = <String>{};
     final dataset = _dataset;
     final seen = <String>{};
@@ -6107,6 +6269,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
                 ? const <String>[]
                 : [for (final c in st.substring(bar + 1).split(',')) if (c.trim().isNotEmpty) c.trim()];
             if (ab != null) walk(ab, choices);
+          }
+        }
+        if (templates && dataset is DataSet) {
+          final byKey = {for (final t in dataset.templates) t.getKeyName(): t};
+          for (final k in getAppliedTemplateKeys()) {
+            walk(byKey[k], const []);
           }
         }
       }
@@ -10368,6 +10536,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     List<EquippedWeapon> Function(String location)? equipped;
     return _SimplePrereqCtxFacade(
       profs: _profGrantsForPre, // FP-158
+      equipmentByKey: _equipmentForPre, // FP-158 review N1
       rules: checkRule, // FP-151 G3
       // FP-151 G11: the equipped items, for PREEQUIP and its kinds (built at
       // the first PRE that asks). Before, none: they all passed here.
@@ -10519,6 +10688,12 @@ class _SimplePrereqCtxFacade implements PrereqContext, ProfGrantsContext {
   @override
   Set<String>? profGrants({required bool shield}) => profs?.call(shield);
 
+  final ({String prof, Set<String> types})? Function(String key, bool shield)? equipmentByKey;
+
+  @override
+  ({String prof, Set<String> types})? equipmentForPre(String key, {required bool shield}) =>
+      equipmentByKey?.call(key, shield);
+
   /// FP-115: the character's speeds, for PREMOVE (null: not known here,
   /// and PREMOVE passes, as before).
   final Map<String, int>? moves;
@@ -10629,6 +10804,7 @@ class _SimplePrereqCtxFacade implements PrereqContext, ProfGrantsContext {
     this.objectTypes = const [],
     List<EquippedWeapon> Function(String location)? weaponsAt,
     this.profs,
+    this.equipmentByKey,
   })  : _weaponsAt = weaponsAt, // ignore: prefer_initializing_formals
         _statMods = statMods,
         _statScores = statScores,
