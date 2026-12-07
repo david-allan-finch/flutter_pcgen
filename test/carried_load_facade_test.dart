@@ -69,6 +69,10 @@ Anvil\tTYPE:Goods.General\tCOST:5\tWT:30
 Chainmail\tTYPE:Armor.Medium.Suit\tCOST:150\tWT:0
 Scale Mail\tTYPE:Armor.Light.Suit\tCOST:50\tWT:0\tACCHECK:-4
 ''',
+  'FILE_EQUIP_MOD': '''
+Mithral\tKEY:MITHRAL_ARMR_MED\tTYPE:BaseMaterial.Armor\tITYPE:Metal.Mithral.Masterwork\tPRETYPE:1,Medium\tARMORTYPE:Medium|Light
+Mithral\tKEY:MITHRAL_ARMR_HVY\tTYPE:BaseMaterial.Armor\tITYPE:Metal.Mithral.Masterwork\tPRETYPE:1,Heavy\tARMORTYPE:Heavy|Medium
+''',
   'FILE_SKILL': '''
 Climb\tKEYSTAT:STR\tUSEUNTRAINED:YES\tACHECK:YES
 Swim\tKEYSTAT:STR\tUSEUNTRAINED:YES\tACHECK:DOUBLE
@@ -233,6 +237,25 @@ void main() {
     ];
     expect(load(str: '14', extra: armour).getMovementValues()['Walk'], 20);
     expect(load(str: '14', extra: armour, mode: _modeNoLoad).getMovementValues()['Walk'], 30);
+  });
+
+  test("FP-136: an EQMOD's ARMORTYPE changes the armour's type for the move, as Java's Equipment.typeList", () {
+    // Java: mithral chainmail (ARMORTYPE:Medium|Light) is light armour, so a
+    // light load keeps the full speed (DD Vulf: Walk 40, Jump +4).
+    const mithral = [
+      'EQUIPNAME:Chainmail (Mithral)|OUTPUTORDER:5|COST:4150.0|WT:0.0|QUANTITY:1.0|'
+          'CUSTOMIZATION:[BASEITEM:Chainmail|DATA:NAME=Chainmail (Mithral)\$EQMOD=MITHRAL_ARMR_MED]',
+      'EQUIPSET:Body|ID:0.1.4|VALUE:Chainmail (Mithral)|QUANTITY:1.0|USETEMPMODS:Y',
+    ];
+    expect(load(str: '14', extra: mithral).getMovementValues()['Walk'], 30);
+    // The heavy-armour mod does not apply to Medium (no change), and plain
+    // chainmail still slows.
+    const wrongMod = [
+      'EQUIPNAME:Chainmail (H)|OUTPUTORDER:5|COST:150.0|WT:0.0|QUANTITY:1.0|'
+          'CUSTOMIZATION:[BASEITEM:Chainmail|DATA:NAME=Chainmail (H)\$EQMOD=MITHRAL_ARMR_HVY]',
+      'EQUIPSET:Body|ID:0.1.4|VALUE:Chainmail (H)|QUANTITY:1.0|USETEMPMODS:Y',
+    ];
+    expect(load(str: '14', extra: wrongMod).getMovementValues()['Walk'], 20);
   });
 
   test('UNENCUMBEREDMOVE:MediumLoad: a medium load does not slow a Dwarf, a heavy one does', () {

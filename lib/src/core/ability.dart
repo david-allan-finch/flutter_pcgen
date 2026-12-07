@@ -20,6 +20,7 @@ import 'package:flutter_pcgen/src/cdom/base/loadable.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/ability_category.dart';
 import 'package:flutter_pcgen/src/core/pcobject.dart';
 
@@ -48,9 +49,13 @@ final class Ability extends PObject implements Categorized<Ability> {
   bool isStackable() =>
       getSafeObject(CDOMObjectKey.getConstant<bool>('STACK', defaultValue: false)) as bool? ?? false;
 
-  /// Returns the cost of this ability in pool points.
+  /// Returns the cost of this ability in pool points (Java SELECTION_COST:
+  /// the COST token, 1 by default). FP-153: the loader keeps COST as the
+  /// cost string; before, this read another key and was always 1.
   double getCost() =>
-      (getSafeObject(CDOMObjectKey.getConstant<dynamic>('COST')) as num?)?.toDouble() ?? 1.0;
+      (getSafeObject(CDOMObjectKey.getConstant<dynamic>('COST')) as num?)?.toDouble() ??
+      double.tryParse(getSafeString(StringKey.cost).trim()) ??
+      1.0;
 
   /// Returns all description keys used by this ability.
   List<dynamic> getDescriptionKey() =>

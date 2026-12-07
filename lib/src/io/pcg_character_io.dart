@@ -20,8 +20,11 @@
 //   SPELLNAME:Fireball|TIMES:1|CLASS:Wizard|BOOK:Class|SPELLLEVEL:3|SOURCE:[TYPE:CLASS|NAME:Wizard]
 //   NOTE:name|ID:1|PARENTID:-1|VALUE:text
 
+import 'dart:io';
 import 'package:flutter_pcgen/src/io/migration/migration_utils.dart';
 import 'package:flutter_pcgen/src/io/migration/ability_migration.dart';
+import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/settings_handler.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/entity_encoder.dart';
 import 'package:flutter_pcgen/src/io/equip_sets.dart';
@@ -555,10 +558,13 @@ class PCGCharacterIO {
       final cType = c['type'] as String? ?? 'Familiar';
       final cRace = c['race'] as String? ?? '';
       final cFile = c['file'] as String? ?? '';
-      final b2 = StringBuffer('FOLLOWER:$cName|TYPE:$cType');
-      if (cRace.isNotEmpty) b2.write('|RACE:$cRace');
-      b2.write('|HITDICE:0');
-      if (cFile.isNotEmpty) b2.write('|FILE:$cFile');
+      // FP-63: as Java's appendFollowerLines: the texts encoded, the race
+      // key in capitals, HITDICE as read, FILE: always (empty when none).
+      String enc(String s) => EntityEncoder.encode(s);
+      final b2 = StringBuffer('FOLLOWER:${enc(cName)}|TYPE:${enc(cType)}');
+      if (cRace.isNotEmpty) b2.write('|RACE:${enc(cRace.toUpperCase())}');
+      b2.write('|HITDICE:${(c['hitDice'] as num?)?.toInt() ?? 0}');
+      b2.write('|FILE:${enc(cFile)}');
       buf.writeln(b2);
     }
     buf.writeln();
@@ -692,6 +698,9 @@ class PCGCharacterIO {
 
   static String _setting(Map<String, dynamic> data, String tag) {
     final read = (data['pcgSettings'] as Map?)?[tag];
+    // FP-96 review N1: a new character's ALLOWDEBT is the preference
+    // GearTab.allowDebt, as Java's PlayerCharacter.isAllowDebt.
+    if (read == null && tag == 'ALLOWDEBT') return SettingsHandler.getGearTab_AllowDebt() ? 'Y' : 'N';
     return read?.toString() ?? settingDefaults[tag] ?? '';
   }
 
@@ -699,7 +708,15 @@ class PCGCharacterIO {
   // Read
   // ---------------------------------------------------------------------------
 
-  static CharacterFacadeImpl read(String content, {dynamic dataset}) {
+  /// [path] is the file's own path and [pcgDir] the characters folder, for
+  /// finding a FOLLOWER's file as Java does (FP-63); without them no
+  /// follower file is found.
+  /// [openCharacters] are the characters already open (Java's
+  /// Globals.getPCList): a companion's MASTER is looked for among them, by
+  /// its FILE then by its name (Java getMasterPC), and the master's
+  /// companion mods apply to it only then (FP-63 part B).
+  static CharacterFacadeImpl read(String content,
+      {dynamic dataset, String? path, String? pcgDir, List<CharacterFacadeImpl>? openCharacters}) {
     final data = <String, dynamic>{
       'name': '', 'tabName': '', 'fileName': null, 'modified': false,
       'playerName': '', 'gender': '', 'age': 0,
@@ -942,6 +959,9 @@ class PCGCharacterIO {
         // Tags Java writes that the port does not model: kept as read and
         // written back unchanged in Java's place (see rawTags).
         case 'MASTER':
+          _readMaster(data, value);
+          ((data['pcgRaw'] as Map<String, List<String>>)[key] ??= <String>[]).add(value);
+          break;
         case 'KIT':
         case 'CHRONICLEENTRY':
         case 'SPELLLIST':
@@ -1050,9 +1070,22 @@ class PCGCharacterIO {
       ((data['bookSpells'] ??= <dynamic>[]) as List).addAll(other);
     }
 
+    // FP-63: as Java's PCGVer2Parser.parseFollowerLine, a follower counts
+    // (Java adds it to the character) only when its FILE is found: next to
+    // this file, in the characters folder, or as an absolute path
+    // (makeFilenameAbsolute). The line is kept and written back either way.
+    for (final c in data['companions'] as List) {
+      if (c is Map) c['found'] = followerFileFound(c['file'] as String? ?? '', path, pcgDir);
+    }
     data['notesRead'] = data['notes'] ?? ''; // FP-111 point 4
+    // FP-63 part B: the file's own path (Java's PlayerCharacter fileName,
+    // which getMasterPC matches a companion's MASTER FILE against).
+    if (path != null && path.isNotEmpty) data['fileName'] = File(path).absolute.path;
     final character = CharacterFacadeImpl(data);
+    character.masterCharacter = findMaster(data['master'], path, pcgDir, openCharacters ?? const []);
     if (dataset != null) character.restoreFromDataset(dataset);
+    // FP-63 B6: Java setMaster's added hit dice (MONSTERCLASS levels).
+    if (dataset is DataSet && character.masterCharacter != null) character.applyMasterHitDice(dataset);
     // The equipped state as built from the active set; a save writes the
     // set's lines as read until it changes (FP-45).
     EquipSets.markBaseline(character.toJson());
@@ -1576,10 +1609,11 @@ class PCGCharacterIO {
       // Equipment.load: setName and OUTPUT_NAME). FP-70.
       final nm = RegExp(r'(?:DATA:|\$)NAME=([^$\]|]*)').firstMatch(custContent);
       if (nm != null) customName = nm.group(1)!.trim();
-      // FP-155: DATA holds key=value pairs separated by '$' (Java
-      // Equipment.load); the first follows DATA: with no '$', so
-      // DATA:EQMOD=... (Java's own saves) was missed and the item kept no
-      // modifier. SIZE and EQMOD are found in either place, as NAME.
+      // FP-155 / FP-151 G2: DATA holds key=value pairs separated by '$'
+      // (Java Equipment.load); the first follows DATA: with no '$', so
+      // DATA:EQMOD=... (Java's own saves, e.g. `DATA:EQMOD=DP&pipe;-1`,
+      // Fantasy Craft armour) was missed and the item kept no modifier.
+      // SIZE and EQMOD are found in either place, as NAME above.
       final sz = RegExp(r'(?:DATA:|\$)SIZE=([A-Za-z]+)').firstMatch(custContent);
       if (sz != null) customSize = sz.group(1)!;
       final em = RegExp(r'(?:DATA:|\$)EQMOD=([^\$\]]+)').firstMatch(custContent);
@@ -1874,25 +1908,92 @@ class PCGCharacterIO {
     }
   }
 
+  /// FP-63: Java's makeFilenameAbsolute: [file] relative to the folder of
+  /// [pcPath], then to [pcgDir], then as it is.
+  static bool followerFileFound(String file, String? pcPath, String? pcgDir) =>
+      resolvePcgFile(file, pcPath, pcgDir) != null;
+
+  /// FP-63 part B: Java's makeFilenameAbsolute: the absolute path of [file]
+  /// next to [pcPath], in [pcgDir], or as an absolute path; null if none.
+  static String? resolvePcgFile(String file, String? pcPath, String? pcgDir) {
+    if (file.isEmpty) return null;
+    bool there(String p) {
+      try {
+        return File(p).existsSync();
+      } catch (_) {
+        return false;
+      }
+    }
+    for (final p in [
+      if (pcPath != null && pcPath.isNotEmpty) '${File(pcPath).parent.path}${Platform.pathSeparator}$file',
+      if (pcgDir != null && pcgDir.isNotEmpty) '$pcgDir${Platform.pathSeparator}$file',
+      if (File(file).isAbsolute) file,
+    ]) {
+      if (there(p)) return File(p).absolute.path;
+    }
+    return null;
+  }
+
+  /// FP-63 part B: the MASTER line as Java's parseMasterLine: name, TYPE,
+  /// HITDICE (used HD), FILE and ADJUSTMENT, texts entity-decoded.
+  static void _readMaster(Map<String, dynamic> data, String value) {
+    final parts = value.split('|');
+    final m = <String, dynamic>{'name': EntityEncoder.decode(parts[0].trim()), 'type': '', 'hitDice': 0, 'file': '', 'adjustment': 0};
+    for (final p in parts.skip(1)) {
+      final up = p.toUpperCase();
+      if (up.startsWith('TYPE:')) m['type'] = EntityEncoder.decode(p.substring(5).trim());
+      if (up.startsWith('HITDICE:')) m['hitDice'] = int.tryParse(p.substring(8).trim()) ?? 0;
+      if (up.startsWith('FILE:')) m['file'] = EntityEncoder.decode(p.substring(5).trim());
+      if (up.startsWith('ADJUSTMENT:')) m['adjustment'] = int.tryParse(p.substring(11).trim()) ?? 0;
+    }
+    data['master'] = m;
+  }
+
+  /// FP-63 part B: Java's setMaster/getMasterPC. A MASTER counts only with
+  /// a name, a type and a FILE that is found (parseMasterLine); the master
+  /// is the open character whose file is that FILE, else the first whose
+  /// name is the MASTER name; null if none is open.
+  static CharacterFacadeImpl? findMaster(Object? master, String? pcPath, String? pcgDir, List<CharacterFacadeImpl> open) {
+    if (master is! Map || open.isEmpty) return null;
+    final name = master['name'] as String? ?? '';
+    final type = master['type'] as String? ?? '';
+    final file = resolvePcgFile(master['file'] as String? ?? '', pcPath, pcgDir);
+    if (name.isEmpty || type.isEmpty || file == null) return null;
+    for (final c in open) {
+      final f = c.getFilePath();
+      if (f != null && File(f).absolute.path == file) return c;
+    }
+    for (final c in open) {
+      if (c.getName() == name) return c;
+    }
+    return null;
+  }
+
   static void _readFollower(Map<String, dynamic> data, String value) {
     // FOLLOWER:name|TYPE:Familiar|RACE:race|HITDICE:0|FILE:x.pcg
+    // FP-63: as Java's parseFollowerLine: each text decoded (EntityEncoder)
+    // and HITDICE kept (Java's usedHD). Before, the texts were kept encoded
+    // and HITDICE dropped (written back as 0).
     final parts = value.split('|');
     if (parts.isEmpty) return;
-    final name = parts[0].trim();
+    final name = EntityEncoder.decode(parts[0].trim());
     String type = '';
     String race = '';
     String file = '';
+    var hitDice = 0;
     for (final p in parts.skip(1)) {
       final up = p.toUpperCase();
-      if (up.startsWith('TYPE:'))     type = p.substring(5).trim();
-      if (up.startsWith('RACE:'))     race = p.substring(5).trim();
-      if (up.startsWith('FILE:'))     file = p.substring(5).trim();
+      if (up.startsWith('TYPE:'))     type = EntityEncoder.decode(p.substring(5).trim());
+      if (up.startsWith('RACE:'))     race = EntityEncoder.decode(p.substring(5).trim());
+      if (up.startsWith('FILE:'))     file = EntityEncoder.decode(p.substring(5).trim());
+      if (up.startsWith('HITDICE:'))  hitDice = int.tryParse(p.substring(8).trim()) ?? 0;
     }
-    (data['companions'] as List).add({
+    (data['companions'] as List).add(<String, dynamic>{
       'name': name,
       'type': type,
       'race': race,
       'file': file,
+      'hitDice': hitDice,
     });
   }
 

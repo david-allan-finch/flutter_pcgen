@@ -22,6 +22,11 @@ class PointBuyLoader extends LstLineFileLoader {
 
   List<PointBuyMethod> get methods => List.unmodifiable(_methods);
 
+  /// FP-153: every STAT line's score and cost. In Java they are the game
+  /// mode's (GameMode.addPointBuyStatCost), not a method's; 3.5e's come
+  /// before any METHOD line, so they were dropped.
+  final List<({int stat, int cost})> statCosts = [];
+
   @override
   void parseLine(dynamic context, String lstLine, Uri sourceUri) {
     if (lstLine.isEmpty || lstLine.startsWith('#')) return;
@@ -57,6 +62,7 @@ class PointBuyLoader extends LstLineFileLoader {
       final score = int.tryParse(subs['STAT'] ?? '');
       final cost  = int.tryParse(subs['COST'] ?? '');
       if (score == null || cost == null) return;
+      statCosts.add((stat: score, cost: cost));
 
       final pbc = PointBuyCost();
       pbc.setName(score.toString());
