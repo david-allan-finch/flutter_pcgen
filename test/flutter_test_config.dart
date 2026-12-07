@@ -11,5 +11,6 @@ import 'package:flutter_pcgen/src/system/user_folders.dart';
 Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   final docs = Directory.systemTemp.createTempSync('fp_test_documents_');
   UserFolders.documentsForTest = docs.path;
+  UserFolders.settingsForTest = Directory.systemTemp.createTempSync('fp_test_settings_').path;
   await testMain();
 }

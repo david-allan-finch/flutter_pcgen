@@ -17,33 +17,179 @@
 //
 // Translation of pcgen.system.LanguageBundle
 
-/// Provides localised strings from resource bundles.
-final class LanguageBundle {
-  static final Map<String, String> _bundle = {};
+import 'dart:convert';
+import 'dart:io';
 
+import 'package:flutter/services.dart';
+import 'package:flutter_pcgen/src/system/configuration_settings.dart';
+
+/// Provides localised strings from the language files `assets/lang/<code>.json`
+/// (made by `tool/lang_convert.dart` from Java's LanguageBundle*.properties).
+///
+/// FP-175a: as Java's `ResourceBundle.getBundle("pcgen.lang.LanguageBundle")`
+/// with the chosen locale as the default: a key is looked up in the chosen
+/// language's file, then in the base file (English); a key in neither gives
+/// Java's `"<key> not defined."`.
+final class LanguageBundle {
   LanguageBundle._();
 
-  static void setBundle(Map<String, String> bundle) =>
-      _bundle
-        ..clear()
-        ..addAll(bundle);
+  /// Java's LanguageBundle.KEY_PREFIX: a value starting with it is a key.
+  static const String keyPrefix = 'in_';
 
-  static String getString(String key, [List<Object>? args]) {
-    String? value = _bundle[key];
-    if (value == null) return '[$key not defined]';
-    if (args != null) {
-      for (int i = 0; i < args.length; i++) {
-        value = value!.replaceAll('{$i}', args[i].toString());
-      }
-    }
-    return value!;
+  /// The language codes that have a file under assets/lang.
+  static const List<String> languageFiles = ['en', 'de', 'es', 'fr', 'it', 'ja', 'pt'];
+
+  static Map<String, String> _chosen = const {};
+  static Map<String, String> _base = const {};
+  static String _code = 'en';
+
+  /// The language code whose file is in use (`en` when English or none).
+  static String get languageCode => _code;
+
+  /// Sets the chosen language's texts and the base (English) texts.
+  static void setBundles(Map<String, String> chosen, Map<String, String> base, {String code = 'en'}) {
+    _chosen = Map.unmodifiable(chosen);
+    _base = Map.unmodifiable(base);
+    _code = code;
   }
 
-  static int getMnemonic(String key, [String defaultChar = '']) {
-    final s = _bundle[key];
-    if (s == null || s.isEmpty) {
-      return defaultChar.isEmpty ? 0 : defaultChar.codeUnitAt(0);
+  /// The old single-map form: [bundle] as the base, no chosen language.
+  static void setBundle(Map<String, String> bundle) => setBundles(const {}, bundle);
+
+  /// Empties the bundle (tests).
+  static void clear() => setBundles(const {}, const {});
+
+  /// Whether any text is loaded.
+  static bool get isLoaded => _base.isNotEmpty || _chosen.isNotEmpty;
+
+  /// The language file code for the settings' [language] (and
+  /// [systemLanguage] for Java's "system" choice or none).
+  ///
+  /// Java's LanguagePanel stores French as "fre" and German as "ger", which
+  /// no bundle file matches, so Java shows English for them (JB-23); the
+  /// port reads them as fr and de. Java's "system" choice (language
+  /// "system", country "SYSTEM") matches no file either; the port reads it
+  /// as the system's language, as Java's default settings do.
+  static String fileCodeFor(String? language, {String? systemLanguage}) {
+    var l = (language ?? '').trim().toLowerCase();
+    if (l.isEmpty || l == 'system') l = (systemLanguage ?? '').toLowerCase();
+    l = switch (l) { 'fre' || 'fra' => 'fr', 'ger' || 'deu' => 'de', _ => l };
+    return languageFiles.contains(l) ? l : 'en';
+  }
+
+  /// The system's language code from [Platform.localeName] (`en_US` -> `en`).
+  static String systemLanguage() {
+    final m = RegExp(r'^[A-Za-z]+').firstMatch(Platform.localeName);
+    return m?.group(0)?.toLowerCase() ?? 'en';
+  }
+
+  /// Loads the language the settings choose (Java Main.configureUI, then
+  /// LanguageBundle.init) from [assets]. A file that cannot be read gives
+  /// no texts.
+  static Future<void> init({AssetBundle? assets}) async {
+    final bundle = assets ?? rootBundle;
+    final code = fileCodeFor(ConfigurationSettings.getLanguage(), systemLanguage: systemLanguage());
+    Future<Map<String, String>> load(String c) async {
+      try {
+        final m = jsonDecode(await bundle.loadString('assets/lang/$c.json')) as Map<String, dynamic>;
+        return {for (final e in m.entries) e.key: e.value as String};
+      } catch (_) {
+        return const {};
+      }
     }
+
+    final base = await load('en');
+    setBundles(code == 'en' ? const {} : await load(code), base, code: code);
+  }
+
+  /// Java getString: the text of [key]. With [args], as
+  /// [getFormattedString].
+  static String getString(String key, [List<Object>? args]) {
+    if (args != null && args.isNotEmpty) return getFormattedString(key, args);
+    return _chosen[key] ?? _base[key] ?? '$key not defined.';
+  }
+
+  /// Java getFormattedString: [key]'s text through `MessageFormat.format`
+  /// when there are [args], else the text as it is.
+  static String getFormattedString(String key, [List<Object?> args = const []]) {
+    final s = _chosen[key] ?? _base[key] ?? '$key not defined.';
+    return args.isEmpty ? s : messageFormat(s, args, languageCode: _code);
+  }
+
+  /// Java getMnemonic: the first character of [key]'s text, else
+  /// [defaultChar].
+  static int getMnemonic(String key, [String defaultChar = '']) {
+    final s = getString(key);
+    if (s.isEmpty) return defaultChar.isEmpty ? 0 : defaultChar.codeUnitAt(0);
     return s.codeUnitAt(0);
+  }
+
+  /// Java getPrettyMultiplier.
+  static String getPrettyMultiplier(double d) {
+    if (d == 0.25) return getString('in_multQuarter');
+    if (d == 0.5) return getString('in_multHalf');
+    if (d == 0.75) return getString('in_multThreeQuarter');
+    return messageFormat(getString('in_multiply'), [d], languageCode: _code);
+  }
+
+  /// [value]'s text when it starts with `in_`, else [value] itself: Java
+  /// reads such game-mode values from LanguageBundle (TabInfo,
+  /// AbilityCategory, DisplayLocationToken, SimplePrefixLoader, PaperInfo).
+  static String resolve(String value) => value.startsWith(keyPrefix) ? getString(value) : value;
+
+  /// java.text.MessageFormat.format for the patterns Java's bundle uses:
+  /// `{n}` is argument n; a single quote starts or ends quoted text (taken as
+  /// written) and `''` is one quote. A number is written as Java's
+  /// NumberFormat for the language writes it (grouped, at most three
+  /// decimals); null as "null".
+  static String messageFormat(String pattern, List<Object?> args, {String languageCode = 'en'}) {
+    final out = StringBuffer();
+    var inQuote = false;
+    for (var i = 0; i < pattern.length; i++) {
+      final c = pattern[i];
+      if (c == "'") {
+        if (i + 1 < pattern.length && pattern[i + 1] == "'") {
+          out.write("'");
+          i++;
+        } else {
+          inQuote = !inQuote;
+        }
+        continue;
+      }
+      if (!inQuote && c == '{') {
+        final end = pattern.indexOf('}', i);
+        final n = end > i ? int.tryParse(pattern.substring(i + 1, end).split(',').first.trim()) : null;
+        if (n == null) throw ArgumentError('Unmatched braces in the pattern.');
+        out.write(n < args.length ? _formatArg(args[n], languageCode) : '{$n}');
+        i = end;
+        continue;
+      }
+      out.write(c);
+    }
+    return out.toString();
+  }
+
+  static String _formatArg(Object? a, String code) {
+    if (a == null) return 'null';
+    if (a is! num) return a.toString();
+    final (group, decimal) = switch (code) {
+      'de' || 'es' || 'it' || 'pt' => ('.', ','),
+      'fr' => (' ', ','),
+      _ => (',', '.'),
+    };
+    final abs = a.abs();
+    var whole = abs is int ? '$abs' : abs.toStringAsFixed(3);
+    var frac = '';
+    if (whole.contains('.')) {
+      final parts = whole.split('.');
+      whole = parts[0];
+      frac = parts[1].replaceFirst(RegExp(r'0+$'), '');
+    }
+    final b = StringBuffer();
+    for (var i = 0; i < whole.length; i++) {
+      if (i > 0 && (whole.length - i) % 3 == 0) b.write(group);
+      b.write(whole[i]);
+    }
+    return '${a < 0 ? '-' : ''}$b${frac.isEmpty ? '' : '$decimal$frac'}';
   }
 }

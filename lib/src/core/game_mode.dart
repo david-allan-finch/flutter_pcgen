@@ -22,6 +22,7 @@ import 'package:flutter_pcgen/src/cdom/enumeration/type.dart';
 import 'package:flutter_pcgen/src/core/level_info.dart';
 import 'package:flutter_pcgen/src/core/system/load_info.dart';
 import 'package:flutter_pcgen/src/rules/context/load_context.dart';
+import 'package:flutter_pcgen/src/system/language_bundle.dart';
 
 // ---------------------------------------------------------------------------
 // XPTable — experience point table
@@ -757,6 +758,17 @@ final class GameMode implements Comparable<Object> {
   bool isTabVisible(String tabKey) => _tabVisible[tabKey.toUpperCase()] ?? true;
   void setTabVisible(String tabKey, bool visible) {
     _tabVisible[tabKey.toUpperCase()] = visible;
+  }
+
+  /// FP-175a: each TAB line's NAME (`in_summary`), by tab key.
+  final Map<String, String> _tabNames = {};
+  void setTabInfoName(String tabKey, String name) => _tabNames[tabKey.toUpperCase()] = name;
+
+  /// The tab's NAME as Java's TabInfo.getResolvedName gives it (an `in_`
+  /// name read from LanguageBundle), or null when the game mode names none.
+  String? getTabResolvedName(String tabKey) {
+    final n = _tabNames[tabKey.toUpperCase()];
+    return n == null ? null : LanguageBundle.resolve(n);
   }
 
   // ---------------------------------------------------------------------------

@@ -21,6 +21,7 @@ import 'dart:convert' show JsonEncoder;
 import 'dart:io';
 import 'package:file_selector/file_selector.dart' as fs;
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/dialog/preferences_dialog.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 import 'package:flutter_pcgen/src/gui2/character_file_groups.dart';
@@ -670,23 +671,8 @@ class PCGenFrameState extends State<PCGenFrame> {
 
   void displayPreferencesDialog() {
     if (!mounted) return;
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Preferences'),
-        content: const SizedBox(
-          width: 400,
-          height: 200,
-          child: Center(child: Text('Preferences dialog — not yet implemented.')),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
-    );
+    // FP-175a: Java's preferences tree; the Language panel is ported.
+    PreferencesDialog.show(context);
   }
 
   void showDebugDialog() {

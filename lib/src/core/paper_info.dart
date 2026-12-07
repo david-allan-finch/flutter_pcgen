@@ -18,6 +18,7 @@
 //
 // Translation of pcgen.core.PaperInfo
 import 'package:flutter_pcgen/src/cdom/base/loadable.dart';
+import 'package:flutter_pcgen/src/system/language_bundle.dart';
 import 'package:flutter_pcgen/src/cdom/base/sort_key_required.dart';
 
 // Holds page-size and margin info for a paper type used in character output.
@@ -39,7 +40,8 @@ final class PaperInfo implements Loadable, SortKeyRequired {
     if (!_validIndex(infoType)) {
       throw RangeError('invalid index: $infoType');
     }
-    _paperInfo[infoType] = info;
+    // FP-175a: as Java, an `in_` value is read from LanguageBundle.
+    _paperInfo[infoType] = info.trim().isNotEmpty ? LanguageBundle.resolve(info) : info;
   }
 
   String? getPaperInfo(int infoType) =>
@@ -51,7 +53,7 @@ final class PaperInfo implements Loadable, SortKeyRequired {
   String? getSourceURI() => _sourceUri;
 
   @override
-  void setSourceURI(String source) => _sourceUri = source;
+  void setSourceURI(String? source) => _sourceUri = source;
 
   @override
   void setName(String n) {

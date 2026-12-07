@@ -19,18 +19,67 @@
 // Translation of pcgen.gui2.dialog.PreferencesDialog
 
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/prefs/language_panel.dart';
+import 'package:flutter_pcgen/src/system/configuration_settings.dart';
+import 'package:flutter_pcgen/src/system/language_bundle.dart';
 
-/// The PCGen preferences dialog.
+/// One node of the preferences tree (Java PCGenPreferencesModel.buildRoot):
+/// a group with its leaves, or a leaf panel.
+class PrefsNode {
+  const PrefsNode(this.titleKey, {this.children = const [], this.isLanguage = false, this.literalTitle});
+
+  final String titleKey;
+  final List<PrefsNode> children;
+  final bool isLanguage;
+  final String? literalTitle;
+
+  String get title => literalTitle ?? LanguageBundle.getString(titleKey);
+}
+
+/// Java's preferences tree, in Java's order. Only the Language panel is
+/// ported; the others show that they are not done yet.
+const List<PrefsNode> preferencesTree = [
+  PrefsNode('in_Prefs_character', children: [
+    PrefsNode('in_Prefs_abilities'),
+    PrefsNode('in_Prefs_hp'),
+    PrefsNode('in_Prefs_houseRules'),
+    PrefsNode('in_Prefs_monsters'),
+    PrefsNode('in_Prefs_defaults'),
+  ]),
+  PrefsNode('in_Prefs_appearance', children: [
+    PrefsNode('in_Prefs_color'),
+    PrefsNode('in_Prefs_displayOpts'),
+    PrefsNode('in_Prefs_levelUp'),
+  ]),
+  PrefsNode('', literalTitle: 'PCGen', children: [
+    PrefsNode('in_Prefs_equipment'),
+    PrefsNode('in_Prefs_language', isLanguage: true),
+    PrefsNode('in_Prefs_location'),
+    PrefsNode('in_Prefs_input'),
+    PrefsNode('in_Prefs_output'),
+    PrefsNode('in_Prefs_sources'),
+  ]),
+  PrefsNode('in_mnuSettingsCampaign', children: [
+    PrefsNode('in_Prefs_copy'),
+  ]),
+];
+
+/// A button text from the bundle without JavaFX's mnemonic mark (`_OK`).
+String buttonText(String key) {
+  final s = LanguageBundle.getString(key);
+  final i = s.indexOf('_');
+  return i < 0 ? s : s.replaceRange(i, i + 1, '');
+}
+
+/// The PCGen preferences dialog (Java PreferencesDialog): the tree on the
+/// left, the selected panel on the right; OK and Apply store the panels'
+/// choices (setOptionsBasedOnControls) and save the settings; a change that
+/// needs a restart shows Java's message.
 class PreferencesDialog extends StatefulWidget {
-  final String title;
-
-  const PreferencesDialog({super.key, this.title = 'Preferences'});
+  const PreferencesDialog({super.key});
 
   static Future<void> show(BuildContext context) {
-    return showDialog(
-      context: context,
-      builder: (_) => const PreferencesDialog(),
-    );
+    return showDialog(context: context, builder: (_) => const PreferencesDialog());
   }
 
   @override
@@ -38,50 +87,79 @@ class PreferencesDialog extends StatefulWidget {
 }
 
 class _PreferencesDialogState extends State<PreferencesDialog> {
-  int _selectedPanel = 0;
+  final _languagePrefs = LanguagePrefs();
+  late PrefsNode _selected = preferencesTree.first.children.first;
 
-  static const _panels = [
-    'Display', 'Defaults', 'Input', 'Level Up', 'Hit Points',
-    'Equipment', 'Sources', 'Colors', 'Copy Settings',
-  ];
+  Future<void> _apply() async {
+    final restart = _languagePrefs.apply();
+    try {
+      await ConfigurationSettings.save();
+    } catch (e) {
+      // ignore: avoid_print
+      print('PCGen: the settings could not be saved ($e)');
+    }
+    if (restart && mounted) {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('PCGen'),
+          content: Text(LanguageBundle.getString('in_Prefs_restartRequired')),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: Text(buttonText('in_ok'))),
+          ],
+        ),
+      );
+    }
+  }
+
+  Widget _panel() {
+    if (_selected.isLanguage) return LanguagePanel(_languagePrefs);
+    return Center(child: Text(_selected.title));
+  }
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(widget.title),
+      title: Text(LanguageBundle.getFormattedString('in_Prefs_title', ['PCGen'])),
       content: SizedBox(
-        width: 700,
-        height: 500,
+        width: 780,
+        height: 420,
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SizedBox(
-              width: 160,
-              child: ListView.builder(
-                itemCount: _panels.length,
-                itemBuilder: (ctx, i) => ListTile(
-                  title: Text(_panels[i], style: const TextStyle(fontSize: 13)),
-                  selected: _selectedPanel == i,
-                  onTap: () => setState(() => _selectedPanel = i),
-                ),
+              width: 200,
+              child: ListView(
+                children: [
+                  for (final group in preferencesTree) ...[
+                    ListTile(dense: true, title: Text(group.title, style: const TextStyle(fontWeight: FontWeight.bold))),
+                    for (final leaf in group.children)
+                      ListTile(
+                        key: ValueKey('prefs_${leaf.titleKey}'),
+                        dense: true,
+                        contentPadding: const EdgeInsets.only(left: 32),
+                        title: Text(leaf.title),
+                        selected: identical(_selected, leaf),
+                        onTap: () => setState(() => _selected = leaf),
+                      ),
+                  ],
+                ],
               ),
             ),
             const VerticalDivider(),
-            Expanded(
-              child: Center(
-                child: Text('${_panels[_selectedPanel]} preferences'),
-              ),
-            ),
+            Expanded(child: _panel()),
           ],
         ),
       ),
       actions: [
-        TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel')),
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(buttonText('in_cancel'))),
+        TextButton(onPressed: _apply, child: Text(buttonText('in_apply'))),
         ElevatedButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('OK'),
+          onPressed: () async {
+            await _apply();
+            if (context.mounted) Navigator.pop(context);
+          },
+          child: Text(buttonText('in_ok')),
         ),
       ],
     );

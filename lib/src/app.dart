@@ -9,6 +9,8 @@ import 'package:flutter_pcgen/src/gui3/preloader/pc_gen_preloader_controller.dar
 import 'package:flutter_pcgen/src/gui2/ui_context.dart';
 import 'package:flutter_pcgen/src/gui2/ui_property_context.dart';
 import 'package:flutter_pcgen/src/persistence/lst/lst_system_loader.dart';
+import 'package:flutter_pcgen/src/system/configuration_settings.dart';
+import 'package:flutter_pcgen/src/system/language_bundle.dart';
 
 class PCGenApp extends StatelessWidget {
   const PCGenApp({super.key});
@@ -78,6 +80,17 @@ class _PCGenRootState extends State<_PCGenRoot> {
 
   Future<void> _checkData() async {
     if (debugOnStartUp?.call(context) ?? false) return;
+    // FP-175a: Java Main.loadProperties, configureUI and LanguageBundle.init:
+    // the settings file, then the chosen language's texts, before any game
+    // mode is read (its `in_` values are read from the bundle as they load).
+    try {
+      await ConfigurationSettings.load();
+    } catch (e) {
+      // ignore: avoid_print
+      print('PCGen: the settings file could not be read ($e)');
+    }
+    await LanguageBundle.init();
+    if (!mounted) return;
     // Only mobile platforms need the download gate.
     if (Platform.isAndroid || Platform.isIOS) {
       final ready = await _dataMgr.isDataReady();
