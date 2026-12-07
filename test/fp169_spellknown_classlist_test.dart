@@ -83,7 +83,7 @@ void main() {
 
   test("SOURCELEVEL names each class level, a SPELLKNOWN one too (Java's TreeSet)", () {
     final c = mage('LG');
-    expect([for (final n in ['Glow', 'Flare', 'Hex']) c.spellSourceLevel(spell(n))], ['Mag1', '', 'Mag1, Mag2']);
+    expect([for (final n in ['Light', 'Glow', 'Flare', 'Hex']) c.spellSourceLevel(spell(n))], ['Mag0', 'Mag1', '', 'Mag1, Mag2']);
   });
 
   test('a spell known through SPELLKNOWN is known once', () {
