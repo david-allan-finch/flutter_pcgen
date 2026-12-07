@@ -6,6 +6,7 @@ import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart' as cdom;
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
 import 'package:flutter_pcgen/src/core/equipment.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
@@ -116,7 +117,7 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
     final filtered = query.isEmpty
         ? equipment
         : equipment
-            .where((e) => e.getDisplayName().toLowerCase().contains(query))
+            .where((e) => e.getListName().toLowerCase().contains(query))
             .toList();
 
     // Group by primary type, sorted alphabetically within each group
@@ -129,7 +130,7 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
     final categories = grouped.keys.toList()..sort();
     for (final cat in categories) {
       grouped[cat]!.sort((a, b) =>
-          a.getDisplayName().toLowerCase().compareTo(b.getDisplayName().toLowerCase()));
+          a.getListName().toLowerCase().compareTo(b.getListName().toLowerCase()));
     }
 
     return Row(
@@ -190,8 +191,7 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
                                 style: const TextStyle(
                                     fontSize: 11, color: Colors.grey)),
                             children: items.map((item) {
-                              String cost = '';
-                              try { cost = item.getString(StringKey.cost) ?? ''; } catch (_) {}
+                              final cost = _price(item, character);
                               return ListTile(
                                 dense: true,
                                 contentPadding: const EdgeInsets.only(
@@ -201,7 +201,7 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
                                     .colorScheme
                                     .primaryContainer
                                     .withAlpha(80),
-                                title: Text(item.getDisplayName(),
+                                title: Text(item.getListName(),
                                     style: const TextStyle(fontSize: 12)),
                                 trailing: cost.isNotEmpty
                                     ? Text('$cost gp',
@@ -229,14 +229,27 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
     );
   }
 
+  /// FP-96 part 2: the price Java shows (Equipment.getCost, with the
+  /// EQMOD costs), from the facade; the COST as written without one.
+  String _price(Equipment item, dynamic character) {
+    if (character is CharacterFacadeImpl) {
+      final c = (character.itemCost(item) * 100).round() / 100;
+      return c == c.roundToDouble() ? '${c.toInt()}' : '$c';
+    }
+    try {
+      return item.getString(StringKey.cost) ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
   Widget _buildItemDetail(Equipment item, dynamic character) {
     // Pull parsed LST data
-    String cost = '';
+    final cost = _price(item, character);
     String wt = '';
     String damage = '';
     String wield = '';
     List<String> types = [];
-    try { cost = item.getString(StringKey.cost) ?? ''; } catch (_) {}
     try {
       final w = item.getSafeObject(cdom.CDOMObjectKey.getConstant<double>('WEIGHT'));
       if (w != null) wt = '${w} lb';
@@ -253,7 +266,7 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(item.getDisplayName(),
+          Text(item.getListName(),
               style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
           _row('Key', item.getKeyName()),
@@ -270,11 +283,37 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
             ElevatedButton.icon(
               icon: const Icon(Icons.add_shopping_cart),
               label: const Text('Add to Gear'),
-              onPressed: () {
-                _addToGear(character, item);
-                ScaffoldMessenger.of(context).showSnackBar(
+              onPressed: () async {
+                final messenger = ScaffoldMessenger.of(context);
+                // FP-96 part 2 review N1: a composite bow asks for its
+                // strength rating first, as Java's customiser.
+                final ratings = character is CharacterFacadeImpl
+                    ? character.strengthRatingChoices(item)
+                    : const <String>[];
+                String? rating;
+                (EqModEquipment, String)? custom;
+                if (ratings.isNotEmpty) {
+                  rating = await _askStrengthRating(item, ratings);
+                  if (rating == null) return;
+                } else if (character is CharacterFacadeImpl) {
+                  // FP-159 phase 2: any other MODS:REQUIRED item asks for
+                  // the one modifier (and its choice) Java's customiser
+                  // needs before it can be bought.
+                  final mods = character.customChoiceMods(item);
+                  if (mods.isNotEmpty) {
+                    custom = await _askCustomChoice(character, item, mods);
+                    if (custom == null) return;
+                  }
+                }
+                final refused = _addToGear(character, item, rating: rating, custom: custom);
+                final added = custom != null
+                    ? (character as CharacterFacadeImpl).customisedName(item, custom.$1, custom.$2)
+                    : rating == null
+                        ? item.getListName()
+                        : CharacterFacadeImpl.strengthRatedName(item.getName(), rating);
+                messenger.showSnackBar(
                   SnackBar(
-                    content: Text('Added ${item.getDisplayName()} to carried gear'),
+                    content: Text(refused ?? 'Added $added to carried gear'),
                     duration: const Duration(seconds: 2),
                   ),
                 );
@@ -285,48 +324,127 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
     );
   }
 
+  // FP-96: Java's PurchaseInfoTab funds panel (Total Value, Funds, Add or
+  // Subtract Funds, Buy / Sell Rate, Allow Debt); the rules are the
+  // facade's (getWealth, adjustFunds, the buy/sell scheme, isAllowDebt).
+  final _fundsModController = TextEditingController();
+
+  Widget _buildFundsPanel(CharacterFacadeImpl character) {
+    void changed() {
+      currentCharacter.notifyListeners();
+      setState(() {});
+    }
+
+    void adjust(double sign) {
+      final v = double.tryParse(_fundsModController.text);
+      if (v == null) return;
+      character.adjustFunds(v * sign);
+      changed();
+    }
+
+    final scheme = character.getGearBuySellScheme();
+    final schemes = [
+      ...CharacterFacadeImpl.gearBuySellSchemes,
+      if (!CharacterFacadeImpl.gearBuySellSchemes.any((g) => g.name == scheme.name)) scheme,
+    ];
+    return Padding(
+      padding: const EdgeInsets.all(8),
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text('Total Value: ${character.getWealth().toStringAsFixed(2)} gp', style: const TextStyle(fontSize: 12)),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            const Text('Funds: ', style: TextStyle(fontSize: 12)),
+            SizedBox(
+              width: 80,
+              child: TextFormField(
+                key: ValueKey('funds-${character.getFunds()}'),
+                initialValue: character.getFunds().toStringAsFixed(2),
+                keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+                style: const TextStyle(fontSize: 12),
+                decoration: const InputDecoration(
+                  isDense: true,
+                  border: OutlineInputBorder(),
+                  contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                  suffixText: 'gp',
+                ),
+                onFieldSubmitted: (v) {
+                  final amount = double.tryParse(v);
+                  if (amount == null) return;
+                  character.setFunds(amount);
+                  changed();
+                },
+              ),
+            ),
+          ]),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            const Text('Add or Subtract Funds: ', style: TextStyle(fontSize: 12)),
+            IconButton(
+                tooltip: 'Add', icon: const Icon(Icons.add, size: 16), onPressed: () => adjust(1)),
+            IconButton(
+                tooltip: 'Subtract', icon: const Icon(Icons.remove, size: 16), onPressed: () => adjust(-1)),
+            SizedBox(
+              width: 70,
+              child: TextField(
+                controller: _fundsModController,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                style: const TextStyle(fontSize: 12),
+                decoration: const InputDecoration(
+                  isDense: true,
+                  border: OutlineInputBorder(),
+                  contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                  suffixText: 'gp',
+                ),
+              ),
+            ),
+          ]),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            const Text('Buy / Sell Rate: ', style: TextStyle(fontSize: 12)),
+            DropdownButton<String>(
+              value: scheme.name,
+              isDense: true,
+              style: const TextStyle(fontSize: 12, color: Colors.black),
+              items: [for (final g in schemes) DropdownMenuItem(value: g.name, child: Text(g.toString()))],
+              onChanged: (name) {
+                final g = schemes.where((g) => g.name == name).firstOrNull;
+                if (g == null) return;
+                character.setGearBuySellScheme(g);
+                changed();
+              },
+            ),
+          ]),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            Checkbox(
+              value: character.isAllowDebt(),
+              onChanged: (v) {
+                character.setAllowDebt(v ?? false);
+                changed();
+              },
+            ),
+            const Text('Allow Debt', style: TextStyle(fontSize: 12)),
+          ]),
+        ],
+      ),
+    );
+  }
+
   Widget _buildCarriedTab(dynamic character) {
     if (character == null) {
       return const Center(child: Text('No character selected.'));
     }
     final gear = _getGear(character);
-    final funds = _getFunds(character);
     return Column(
       children: [
+        if (character is CharacterFacadeImpl) _buildFundsPanel(character),
+        const Divider(height: 1),
         Padding(
           padding: const EdgeInsets.all(8),
-          child: Row(
-            children: [
-              Text('Carried Gear (${gear.length} items)',
-                  style: const TextStyle(fontWeight: FontWeight.bold)),
-              const Spacer(),
-              // Funds display + edit
-              const Text('Gold: ', style: TextStyle(fontSize: 12)),
-              SizedBox(
-                width: 70,
-                child: TextFormField(
-                  initialValue: funds.toStringAsFixed(2),
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  style: const TextStyle(fontSize: 12),
-                  decoration: const InputDecoration(
-                    isDense: true,
-                    border: OutlineInputBorder(),
-                    contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                    suffixText: 'gp',
-                  ),
-                  onFieldSubmitted: (v) {
-                    final amount = double.tryParse(v);
-                    if (amount != null) {
-                      try {
-                        (character as dynamic).setFunds(amount);
-                        currentCharacter.notifyListeners();
-                        setState(() {});
-                      } catch (_) {}
-                    }
-                  },
-                ),
-              ),
-            ],
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text('Carried Gear (${gear.length} items)',
+                style: const TextStyle(fontWeight: FontWeight.bold)),
           ),
         ),
         const Divider(height: 1),
@@ -348,10 +466,18 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text('×$qty'),
+                          // Java: Sell Equipment (for currency at the sell
+                          // rate) and Remove Equipment (for free).
                           IconButton(
+                            tooltip: 'Sell Equipment',
+                            icon: const Icon(Icons.sell_outlined, size: 16),
+                            onPressed: () => _removeFromGear(character, i, free: false),
+                          ),
+                          IconButton(
+                            tooltip: 'Remove Equipment',
                             icon: const Icon(Icons.remove_circle_outline,
                                 size: 16, color: Colors.red),
-                            onPressed: () => _removeFromGear(character, i),
+                            onPressed: () => _removeFromGear(character, i, free: true),
                           ),
                         ],
                       ),
@@ -372,49 +498,120 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
     return [];
   }
 
-  void _addToGear(dynamic character, Equipment item) {
-    try {
-      final data = (character as dynamic).toJson() as Map<String, dynamic>;
-      final gear = (data['gear'] ??= <Map<String, dynamic>>[]) as List;
-      final existing = gear.firstWhere(
-        (e) => e is Map && e['key'] == item.getKeyName(),
-        orElse: () => null,
-      );
-      if (existing != null) {
-        existing['qty'] = (existing['qty'] as int? ?? 1) + 1;
-      } else {
-        // Parse cost from stored string (e.g. '50' gp)
-        String costStr = '';
-        try { costStr = item.getString(StringKey.cost) ?? ''; } catch (_) {}
-        final costGp = double.tryParse(costStr) ?? 0.0;
-        gear.add({
-          'name': item.getDisplayName(),
-          'key': item.getKeyName(),
-          'qty': 1,
-          'cost': costGp,
-        });
-        // Deduct cost from funds
-        if (costGp > 0) {
-          final current = (character as dynamic).getFunds() as double? ?? 0.0;
-          (character as dynamic).setFunds(current - costGp);
-        }
-      }
-      currentCharacter.notifyListeners();
-      setState(() {});
-    } catch (_) {}
-  }
-
-  void _removeFromGear(dynamic character, int index) {
-    // FP-22: the item also leaves its slots, and the bonuses are rebuilt.
-    if (character is! CharacterFacadeImpl) return;
-    character.removeGearAt(index);
+  /// FP-96: Java addPurchasedEquipment, in the facade: null when bought,
+  /// else the message why not ("Insufficient funds for purchase of ...").
+  /// With [rating], a composite bow bought with that strength rating;
+  /// with [custom] (FP-159 phase 2), the item with that modifier and choice.
+  String? _addToGear(dynamic character, Equipment item, {String? rating, (EqModEquipment, String)? custom}) {
+    if (character is! CharacterFacadeImpl) return null;
+    final refused = custom != null
+        ? character.buyCustomised(item, custom.$1, custom.$2, 1)
+        : rating == null
+            ? character.buyEquipment(item, 1)
+            : character.buyWithStrengthRating(item, rating, 1);
     currentCharacter.notifyListeners();
     setState(() {});
+    return refused;
   }
 
-  double _getFunds(dynamic character) {
-    try { return (character as dynamic).getFunds() as double? ?? 0.0; }
-    catch (_) { return 0.0; }
+  /// FP-159 phase 2: the one choice a MODS:REQUIRED item needs, as Java's
+  /// customiser asks it: a modifier from [mods], then its choice (the
+  /// facade's [CharacterFacadeImpl.customChoiceFor]: a list, and for a
+  /// stat or skill bonus a number). The name and cost come from the
+  /// facade. Null when cancelled.
+  Future<(EqModEquipment, String)?> _askCustomChoice(
+      CharacterFacadeImpl character, Equipment item, List<EqModEquipment> mods) {
+    var mod = mods.first;
+    String? option;
+    String? number;
+    void reset() {
+      final c = character.customChoiceFor(mod);
+      option = c == null || c.options.isEmpty ? null : c.options.first;
+      number = c == null || c.numbers.isEmpty ? null : c.numbers.first;
+    }
+
+    reset();
+    return showDialog<(EqModEquipment, String)>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setLocal) {
+        final choice = character.customChoiceFor(mod);
+        final assoc = choice == null || option == null ? '' : choice.association(option!, number);
+        final ok = choice == null || choice.accepts(assoc);
+        return AlertDialog(
+          title: Text('Customize ${item.getName()}'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            DropdownButton<EqModEquipment>(
+              key: const ValueKey('customMod'),
+              isExpanded: true,
+              value: mod,
+              items: [for (final m in mods) DropdownMenuItem(value: m, child: Text(m.getDisplayName()))],
+              onChanged: (v) => setLocal(() {
+                mod = v ?? mod;
+                reset();
+              }),
+            ),
+            if (choice != null && choice.options.isNotEmpty)
+              DropdownButton<String>(
+                key: const ValueKey('customOption'),
+                isExpanded: true,
+                hint: Text(choice.title),
+                value: option,
+                items: [for (final o in choice.options) DropdownMenuItem(value: o, child: Text(o))],
+                onChanged: (v) => setLocal(() => option = v ?? option),
+              ),
+            if (choice != null && choice.numbers.isNotEmpty)
+              DropdownButton<String>(
+                key: const ValueKey('customNumber'),
+                value: number,
+                items: [for (final n in choice.numbers) DropdownMenuItem(value: n, child: Text(n))],
+                onChanged: (v) => setLocal(() => number = v ?? number),
+              ),
+            const SizedBox(height: 8),
+            if (ok)
+              Text('${character.customisedName(item, mod, assoc)}: '
+                  '${character.customisedCost(item, mod, assoc).toStringAsFixed(2)} gp')
+            else
+              Text('${choice.title}: nothing to choose'),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+            TextButton(onPressed: ok ? () => Navigator.of(ctx).pop((mod, assoc)) : null, child: const Text('OK')),
+          ],
+        );
+      }),
+    );
+  }
+
+  /// FP-96 part 2 review N1: Java's customiser asks a composite bow's
+  /// strength rating (BOWSTR, "STR mod"); null when cancelled.
+  Future<String?> _askStrengthRating(Equipment item, List<String> ratings) {
+    var chosen = ratings.contains('0') ? '0' : ratings.first;
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text('${item.getName()}: STR mod'),
+          content: DropdownButton<String>(
+            value: chosen,
+            items: [for (final r in ratings) DropdownMenuItem(value: r, child: Text(r))],
+            onChanged: (v) => setLocal(() => chosen = v ?? chosen),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+            TextButton(onPressed: () => Navigator.of(ctx).pop(chosen), child: const Text('OK')),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// FP-22: the item also leaves its slots, and the bonuses are rebuilt.
+  /// FP-96: one of it, sold at the sell rate, or removed for nothing ([free]).
+  void _removeFromGear(dynamic character, int index, {required bool free}) {
+    if (character is! CharacterFacadeImpl) return;
+    character.sellGearAt(index, 1, free: free);
+    currentCharacter.notifyListeners();
+    setState(() {});
   }
 
   Widget _row(String label, String value) => Padding(

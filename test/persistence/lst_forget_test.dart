@@ -111,7 +111,8 @@ void main() {
           'Familiar\tKEY:Wizard ~ Familiar\tCATEGORY:FEAT\n'
           'CATEGORY=Special Ability|Wizard ~ Familiar.FORGET\n'),
     ]);
-    expect(r.keys, ['FEAT|Wizard ~ Familiar']);
+    // FP-158: the built-in FEAT category prints as Java's, "Feat".
+    expect(r.keys, ['Feat|Wizard ~ Familiar']);
     expect(r.made, ['.FORGET made: Wizard ~ Familiar']);
   });
 

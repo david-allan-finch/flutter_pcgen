@@ -24,6 +24,7 @@ import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/type.dart';
 import 'package:flutter_pcgen/src/core/pcobject.dart';
+import 'package:flutter_pcgen/src/core/settings_handler.dart';
 
 // ---------------------------------------------------------------------------
 // Equipment location enum
@@ -137,6 +138,37 @@ class Equipment extends PObject {
     return dn.isNotEmpty ? dn : getKeyName();
   }
 
+  /// For [getListName], Java OutputNameFormatting.getOutputName on the
+  /// item's own name (the inherited getOutputName starts from OUTPUTNAME):
+  /// OUTPUTNAME with `[BASE]` (the name before its parentheses) and
+  /// `[NAME]` (what is inside them, the parts between '/' in reverse
+  /// order: "Longbow (Composite)" gives "Composite") filled in; the name
+  /// when there is no OUTPUTNAME.
+  String _listOutputName() {
+    final name = getPlainName();
+    var out = getString(StringKey.outputName);
+    if (out == null || out.isEmpty) return name;
+    if (out.toUpperCase() == '[BASE]' && name.contains('(')) {
+      out = name.substring(0, name.indexOf('(')).trim();
+    }
+    if (out.contains('[NAME]')) {
+      var inner = name;
+      if (name.contains('(') && name.contains(')')) {
+        final parts = name.substring(name.indexOf('(') + 1, name.lastIndexOf(')')).split('/').where((p) => p.isNotEmpty);
+        inner = parts.toList().reversed.join(' ');
+      }
+      out = out.replaceAll('[NAME]', inner);
+    }
+    return out;
+  }
+
+  /// FP-96 app check P1: the name Java's equipment lists show
+  /// (Equipment.toString): the output name when the preference
+  /// GUIUsesOutputNameEquipment is on, else the item's own name. The port's
+  /// lists showed OUTPUTNAME as written ("[NAME] Longbow STR").
+  String getListName() =>
+      SettingsHandler.guiUsesOutputNameEquipment() ? _listOutputName() : getPlainName();
+
   /// Java Equipment.setName: super.setName (PObject: display and KEY name,
   /// but not for a `.MOD` line's `X.MOD`, which would rename the item).
   @override
@@ -245,9 +277,10 @@ class Equipment extends PObject {
   int getMinCharges()   => getSafeInt(IntegerKey.minCharges);
   int getNumAttacks()   => 1;
 
+  /// The WIELD (the loader keeps it as StringKey.nameText).
   String getWieldName() {
     final wield = getSafeObject(CDOMObjectKey.getConstant<dynamic>('WIELD'));
-    return wield?.toString() ?? '';
+    return wield?.toString() ?? getString(StringKey.nameText) ?? '';
   }
 
   /// Armor check penalty (0 or negative). E.g. Chainmail → -5.

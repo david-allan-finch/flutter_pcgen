@@ -136,15 +136,15 @@ class GameModeFileLoader extends PCGenTask {
     await _loadMigrationFile(gameMode, specDir, gameModeDir);
 
     // Standard LST files
-    _loadModeLstFile(gameMode, specDir, gameModeDir, 'statsandchecks.lst', StatsAndChecksLoader(gameMode.getModeContext()));
-    _loadModeLstFile(gameMode, specDir, gameModeDir, 'sizeAdjustment.lst', SizeAdjustmentLoader(), required: false);
+    await _loadModeLstFile(gameMode, specDir, gameModeDir, 'statsandchecks.lst', StatsAndChecksLoader(gameMode.getModeContext()));
+    await _loadModeLstFile(gameMode, specDir, gameModeDir, 'sizeAdjustment.lst', SizeAdjustmentLoader(), required: false);
     final loadLoader = LoadInfoLoader();
-    _loadModeLstFile(gameMode, specDir, gameModeDir, 'load.lst', loadLoader);
+    await _loadModeLstFile(gameMode, specDir, gameModeDir, 'load.lst', loadLoader);
     gameMode.loadInfo = loadLoader.info; // FP-105
-    _loadModeLstFile(gameMode, specDir, gameModeDir, 'bio/biosettings.lst', BioSetLoader(gameMode.getBioSet()), required: false);
+    await _loadModeLstFile(gameMode, specDir, gameModeDir, 'bio/biosettings.lst', BioSetLoader(gameMode.getBioSet()), required: false);
 
     // Point buy
-    _loadPointBuyFile(gameMode, specDir, gameModeDir, gameFile);
+    await _loadPointBuyFile(gameMode, specDir, gameModeDir, gameFile);
 
     // Traits, locations, equipment slots
     await _loadTraitsFile(gameMode, specDir, gameModeDir);
@@ -223,9 +223,11 @@ class GameModeFileLoader extends PCGenTask {
     }
   }
 
-  void _loadModeLstFile(
+  // FP-153: awaited. loadLstFile is async, so before, the point-buy
+  // methods were read before the file was parsed: none in any game mode.
+  Future<void> _loadModeLstFile(
       GameMode gameMode, Directory specDir, Directory gameModeDir, String lstFileName,
-      dynamic loader, {bool required = true}) {
+      dynamic loader, {bool required = true}) async {
     // Try game-mode-specific file first, then 'default' game mode
     final candidates = [
       File('${specDir.path}/$lstFileName'),
@@ -234,7 +236,7 @@ class GameModeFileLoader extends PCGenTask {
     for (final file in candidates) {
       if (file.existsSync()) {
         try {
-          loader.loadLstFile(gameMode.getModeContext(), file.uri);
+          await loader.loadLstFile(gameMode.getModeContext(), file.uri);
           return;
         } on PersistenceLayerException {
           // Try next candidate
@@ -246,11 +248,23 @@ class GameModeFileLoader extends PCGenTask {
     }
   }
 
-  void _loadPointBuyFile(
-      GameMode gameMode, Directory specDir, Directory gameModeDir, String gameFile) {
+  Future<void> _loadPointBuyFile(
+      GameMode gameMode, Directory specDir, Directory gameModeDir, String gameFile) async {
     final loader = PointBuyLoader();
     // TODO: check CustomData.customPurchaseModeFilePath first
-    _loadModeLstFile(gameMode, specDir, gameModeDir, 'pointbuymethods.lst', loader, required: false);
+    // FP-153: Java PointBuyMethodReader.bundledFile: pointbuymethods.lst
+    // (Fantasy Craft), otherwise pointbuymethods_system.lst (3.5e and most).
+    // Before, only the first name, so most game modes had no methods.
+    final own = File('${specDir.path}/pointbuymethods.lst');
+    await _loadModeLstFile(gameMode, specDir, gameModeDir,
+        own.existsSync() ? 'pointbuymethods.lst' : 'pointbuymethods_system.lst', loader,
+        required: false);
+    for (final m in loader.methods) {
+      gameMode.addPurchaseMethod(m.getDisplayName(), m.getPointFormula());
+    }
+    for (final c in loader.statCosts) {
+      gameMode.addPointBuyStatCost(PointBuyCost(c.stat, c.cost));
+    }
   }
 
   Future<void> _loadTraitsFile(
