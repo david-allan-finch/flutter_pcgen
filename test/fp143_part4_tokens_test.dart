@@ -187,6 +187,10 @@ void main() {
       expect(sp('Sum'), sp('Six'));
       expect(sp('Sum'), isNot(sp('Two')));
     });
+    test('an empty STARTSKILLPTS fails the token (Java parseNonEmptyToken)', () {
+      final c = load(PCClass()..setName('C'), ['STARTSKILLPTS:4', 'STARTSKILLPTS:']);
+      expect(c.getSafeObject(CDOMObjectKey.getConstant<String>('START_SKILL_PTS_FORMULA')), '4');
+    });
     test('MONSKILL and MONNONSKILLHD add stacking bonuses with their prerequisites', () async {
       final ds = await loadFiles({
         'FILE_CLASS': ['CLASS:Beast\tTYPE:Monster\tMONSKILL:2*INTSCORE\tMONNONSKILLHD:4|PRESIZEEQ:H\tMONNONSKILLHD:2'],
