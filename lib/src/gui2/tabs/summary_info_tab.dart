@@ -13,6 +13,7 @@ import 'package:flutter_pcgen/src/core/pc_stat.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/tabs/character_info_tab.dart';
 import 'package:flutter_pcgen/src/gui2/tabs/tab_title.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/gender.dart';
 import 'package:flutter_pcgen/src/gui2/tabs/todo_handler.dart';
 
 const _kDefaultStatKeys = ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'];
@@ -42,7 +43,6 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
   bool _hpEditPending = false;
   late TextEditingController _playerNameController;
   late TextEditingController _ageController;
-  late TextEditingController _genderController;
   late TextEditingController _heightController;
   late TextEditingController _weightController;
   late TextEditingController _eyeColorController;
@@ -60,7 +60,6 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
     _hpController = TextEditingController();
     _playerNameController = TextEditingController();
     _ageController = TextEditingController();
-    _genderController = TextEditingController();
     _heightController = TextEditingController();
     _weightController = TextEditingController();
     _eyeColorController = TextEditingController();
@@ -74,7 +73,6 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
     _hpController.dispose();
     _playerNameController.dispose();
     _ageController.dispose();
-    _genderController.dispose();
     _heightController.dispose();
     _weightController.dispose();
     _eyeColorController.dispose();
@@ -204,7 +202,6 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
 
     String gender = '';
     try { gender = (character as dynamic).getGender() as String? ?? ''; } catch (_) {}
-    if (_genderController.text != gender) _genderController.text = gender;
 
     int age = 0;
     try { age = (character as dynamic).getAge() as int? ?? 0; } catch (_) {}
@@ -264,8 +261,23 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
                   }),
                 const SizedBox(height: 4),
                 Row(children: [
-                  Expanded(child: _editRow('Gender', _genderController,
-                    onDone: (v) { try { (character as dynamic).setGender(v); } catch (_) {} })),
+                  // FP-164: Java's gender combo box: every Gender
+                  // (GenderCompat.getAvailableGenders), not free text.
+                  Expanded(child: Row(children: [
+                    const SizedBox(width: 80,
+                        child: Text('Gender:', style: TextStyle(fontWeight: FontWeight.bold))),
+                    DropdownButton<String>(
+                      key: const ValueKey('summary_gender'),
+                      value: Gender.byJavaName(gender)?.javaName,
+                      isDense: true,
+                      items: [for (final g in Gender.values) DropdownMenuItem(value: g.javaName, child: Text(g.javaName))],
+                      onChanged: (v) {
+                        if (v == null) return;
+                        try { (character as dynamic).setGender(v); } catch (_) {}
+                        setState(() {});
+                      },
+                    ),
+                  ])),
                   const SizedBox(width: 8),
                   Expanded(child: _editRow('Age', _ageController,
                     keyboardType: TextInputType.number,

@@ -49,6 +49,7 @@ import 'package:flutter_pcgen/src/rules/context/load_context.dart' hide Campaign
 import 'package:flutter_pcgen/src/rules/context/runtime_load_context.dart';
 import 'package:flutter_pcgen/src/system/p_c_gen_task.dart';
 import 'package:flutter_pcgen/src/system/language_bundle.dart';
+import 'package:flutter_pcgen/src/persistence/lst/bio_set_loader.dart';
 import 'package:flutter_pcgen/src/persistence/persistence_layer_exception.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/persistence/lst/ability_category_loader.dart';
@@ -89,6 +90,7 @@ class SourceFileLoader extends PCGenTask {
   final List<Campaign> _selectedCampaigns;
   final GameMode _selectedGame;
   DataSet? _dataset;
+  late final BioSetLoader _bioLoader;
 
   final UIDelegate _uiDelegate;
 
@@ -98,7 +100,11 @@ class SourceFileLoader extends PCGenTask {
         _selectedCampaigns = campaigns.toList(),
         _selectedGame = SystemCollections.getGameModeNamed(gameModeNamed) ??
             GameMode(gameModeNamed) {
+    // FP-128: the data's BIOSET files, merged as Java's BioSetLoader into
+    // the game mode's bio set; here into a copy, kept on the DataSet.
+    _bioLoader = BioSetLoader(_selectedGame.getBioSet().copy());
     _loaders = {
+      'FILE_BIO_SET':          _bioLoader,
       'FILE_CLASS':            PCClassLoader(),
       'FILE_ABILITY':          AbilityLoader(),
       'FILE_FEAT':             FeatLoader(),
@@ -230,6 +236,7 @@ class SourceFileLoader extends PCGenTask {
     _dataset = DataSet()
       ..gameModeStr = _selectedGame.getName()
       ..gameModeKey = _selectedGame.getGameModeKey()
+      ..bioSet = _bioLoader.bioSet
       ..campaigns.addAll(_selectedCampaigns);
     // FP-158: the game mode's categories, then the data's (Java
     // gameMode.getAllAbilityCategories).
