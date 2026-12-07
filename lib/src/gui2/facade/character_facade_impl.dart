@@ -259,7 +259,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// rule: at spell level L ≥ 1, one more when the modifier is at least L,
   /// and one more per 4 over that). Moved here from the spell tab (review
   /// N3). Empty for a class not taken or with no CAST row.
-  List<int> getSpellsPerDay(String classKeyOrName) {
+  /// FP-129: [limitByStat] as Java's getCastForLevel: the export's count
+  /// (SPELLLISTCAST, [getCastString]) passes false, so the MAXLEVELSTAT
+  /// limit does not apply there (a Cleric 1 with WIS 10 shows 1 first-level
+  /// slot); the "+1" and the Spells tab keep it.
+  List<int> getSpellsPerDay(String classKeyOrName, {bool limitByStat = true}) {
     final ds = _dataset;
     if (ds is! DataSet) return const [];
     PCClass? cls;
@@ -313,7 +317,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         ownLevel, 'CLASS.ANY;LEVEL.$sl', 'CLASS.$key;LEVEL.ALL', 'CLASS.ANY;LEVEL.ALL',
         if (type.isNotEmpty) ...['TYPE.$type;LEVEL.$sl', 'TYPE.$type;LEVEL.ALL'],
       });
-      if (maxLevelStat != null && maxLevelStat + bonusStat < sl) {
+      if (limitByStat && maxLevelStat != null && maxLevelStat + bonusStat < sl) {
         out.add(cast);
         continue;
       }
@@ -356,18 +360,148 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return null;
   }
 
+  /// FP-129: [value] split at the bars outside brackets (as
+  /// PCGCharacterIO.splitTopLevel): `ADD:[SPELLCASTER:a|CHOICE:a]` stays one.
+  static List<String> _splitTopLevel(String value) {
+    final out = <String>[];
+    var depth = 0, start = 0;
+    for (var i = 0; i < value.length; i++) {
+      final c = value[i];
+      if (c == '[') depth++;
+      if (c == ']' && depth > 0) depth--;
+      if (c == '|' && depth == 0) {
+        out.add(value.substring(start, i));
+        start = i + 1;
+      }
+    }
+    out.add(value.substring(start));
+    return out;
+  }
+
+  /// FP-129: the levels (`<class>|<level>`) whose ADD:SPELLCASTER choice or
+  /// saved bonuses the file has; the guess in _applySpellcasterAdvancements
+  /// skips them.
+  final Set<String> _savedSpellcasterLevels = {};
+
+  /// FP-129: the classes a saved ADD:SPELLCASTER chose that the character
+  /// has no level in: Java adds them at level 0 (SpellCasterToken.
+  /// applyChoice, incrementClassLevel(0, ...)), so they have a spell block.
+  /// The race's first (Java restores the race before the classes).
+  final List<String> spellcasterZeroLevelClasses = [];
+
+  /// FP-129: the bonuses Java's PCGVer2Parser restores for saved choices:
+  /// - `RACE:<race>|ADD:[SPELLCASTER:<list>|CHOICE:<class>]`: BONUS:PCLEVEL
+  ///   `|<class>|1` per choice (SpellCasterToken.applyChoice), when the race
+  ///   has that ADD (parseAddTokenInfo matches the data's list);
+  /// - a CLASSABILITIESLEVEL line: each saved `SAVES:[SAVE:BONUS|...]`
+  ///   bonus, one of equal ones (SaveableBonusFacet). Its ADD choice adds
+  ///   nothing (restoreChoice returns for a class level, review N1); it only
+  ///   stops the guess on that level.
+  /// Before, the race's choice was not read and a class level's was guessed
+  /// (the caster class with most levels; none at level 0).
+  List<ParsedBonus> _savedSpellcasterGrants(dynamic dataset) {
+    _savedSpellcasterLevels.clear();
+    spellcasterZeroLevelClasses.clear();
+    final out = <ParsedBonus>[];
+    if (dataset is! DataSet) return out;
+    final taken = <String>{
+      for (final l in (_data['classLevels'] as List? ?? const []))
+        if (l is Map) l['classKey'].toString(),
+    };
+    String norm(String v) {
+      // `1|Sorcerer` -> `Sorcerer` (the count is not part of the list)
+      final bar = v.indexOf('|');
+      return bar > 0 && int.tryParse(v.substring(0, bar).trim()) != null ? v.substring(bar + 1).trim() : v.trim();
+    }
+    // The choices of each ADD:[SPELLCASTER:<list>|CHOICE:..] in [parts]
+    // whose list is one of [lists].
+    List<String> choices(List<String> parts, List<String> lists) {
+      final want = {for (final l in lists) norm(l)};
+      final found = <String>[];
+      for (final p in parts) {
+        if (!p.toUpperCase().startsWith('ADD:[') || !p.endsWith(']')) continue;
+        final inner = _splitTopLevel(p.substring(5, p.length - 1));
+        if (inner.isEmpty || !inner.first.toUpperCase().startsWith('SPELLCASTER:')) continue;
+        if (!want.contains(inner.first.substring(12).trim())) continue;
+        for (final c in inner.skip(1)) {
+          if (c.toUpperCase().startsWith('CHOICE:')) found.add(c.substring(7).trim());
+        }
+      }
+      return found;
+    }
+    void choose(String cls) {
+      if (!taken.contains(cls) && !spellcasterZeroLevelClasses.contains(cls)) {
+        spellcasterZeroLevelClasses.add(cls);
+      }
+    }
+    // The race line.
+    final race = _raceRef.get();
+    final rest = _data['raceLineRest'];
+    if (race is Race && rest is String && rest.isNotEmpty) {
+      final lists = race.getSafeListFor(ListKey.getConstant<String>('SPELLCASTER_TYPE'));
+      final seen = <String>{};
+      for (final c in choices(_splitTopLevel(rest.substring(1)), lists)) {
+        if (!seen.add(c.toUpperCase())) continue;
+        final b = ParsedBonus.parse('PCLEVEL|$c|1');
+        if (b != null) out.add(b);
+        choose(c);
+      }
+    }
+    // The class levels.
+    final classByKey = {for (final c in dataset.classes) c.getKeyName(): c};
+    final levelOf = <String, int>{};
+    for (final l in (_data['classLevels'] as List? ?? const [])) {
+      if (l is! Map) continue;
+      final key = l['classKey'].toString();
+      final lv = levelOf[key] = (levelOf[key] ?? 0) + 1;
+      final parts = (l['extraParts'] as List?)?.map((e) => e.toString()).toList() ?? const <String>[];
+      if (parts.isEmpty) continue;
+      final cls = classByKey[key];
+      final bonuses = <String>{}; // one of equal bonuses (upper case)
+      // FP-129 N1: Java's SpellCasterToken.restoreChoice returns at once for
+      // a class level (PCClassLevel owner): the level's ADD choice adds no
+      // bonus and no level-0 class; its saved SAVE:BONUS is what counts. The
+      // choice still marks the level as saved, so the guess skips it.
+      final picked = cls == null ? const <String>[] : choices(parts, cls.spellcasterAdvancementsAt(lv));
+      for (final p in parts) {
+        if (!p.toUpperCase().startsWith('SAVES:[') || !p.endsWith(']')) continue;
+        for (final sv in _splitTopLevel(p.substring(7, p.length - 1))) {
+          final text = sv.replaceAll('&pipe;', '|');
+          if (!text.toUpperCase().startsWith('SAVE:BONUS|')) continue;
+          var b = text.substring(11);
+          // Java: a level number may come first (BONUS|<level>|...).
+          final bar = b.indexOf('|');
+          if (bar > 0 && int.tryParse(b.substring(0, bar)) != null) b = b.substring(bar + 1);
+          bonuses.add(b.toUpperCase());
+        }
+      }
+      if (picked.isNotEmpty || bonuses.any((b) => b.startsWith('PCLEVEL|'))) {
+        _savedSpellcasterLevels.add('$key|$lv');
+      }
+      for (final b in bonuses) {
+        final pb = ParsedBonus.parse(b);
+        if (pb != null) out.add(pb);
+      }
+    }
+    return out;
+  }
+
   /// The level [cls]'s CAST and KNOWN tables are read at, as Java's
   /// SpellSupportForPCClass (getCastForLevel, getKnownForLevel): the class
   /// level plus BONUS:PCLEVEL to the class and to `TYPE.<spell type>` (a
   /// prestige class's "+1 spellcasting level"). Not the caster level
   /// (FP-86: the export read the table at the caster level, so a Sorcerer 19
   /// with caster level 38 got the level-20 row). 0 when not taken.
+  ///
+  /// FP-129: a class at level 0 that a saved ADD:SPELLCASTER chose (Java's
+  /// SpellCasterToken.applyChoice adds it at level 0) reads the table at its
+  /// PCLEVEL bonuses alone: an Aranea's Sorcerer. Before, 0: no block.
   int spellTableLevel(PCClass cls) {
     var lvl = 0;
     for (final l in (_data['classLevels'] as List? ?? const [])) {
       if (l is Map && l['classKey'] == cls.getKeyName()) lvl++;
     }
-    if (lvl == 0) return 0;
+    if (lvl == 0 && !spellcasterZeroLevelClasses.contains(cls.getKeyName())) return 0;
     lvl += _bonusAcc.totalInt('PCLEVEL', cls.getKeyName());
     final type = cls.getSpellType().trim();
     if (type.isNotEmpty && type.toUpperCase() != 'NONE') {
@@ -4275,7 +4409,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// FP-89: Java's SPELLLISTCAST: the spells per day at [level] (0 when the
   /// class has none there) followed by [getBonusCastString], e.g. "3+1".
   String getCastString(String classKey, int level) {
-    final slots = getSpellsPerDay(classKey);
+    final slots = getSpellsPerDay(classKey, limitByStat: false);
     final n = level >= 0 && level < slots.length && slots[level] > 0 ? slots[level] : 0;
     return '$n${getBonusCastString(classKey, level)}';
   }
@@ -8259,6 +8393,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
     } catch (_) {}
 
+    // FP-129: the saved ADD:SPELLCASTER choices (race, class levels) and the
+    // class levels' saved bonuses, as Java's PCGVer2Parser restores them.
+    allBonuses.addAll(_savedSpellcasterGrants(dataset));
+
     // Active temporary bonuses (manually added or from abilities)
     final tempStart = allBonuses.length; // FP-75
     try {
@@ -9062,8 +9200,18 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         if (charLvl == 0) continue;
         if (!(cls as dynamic).hasSpellcasterAdvancements) continue;
 
-        // Tally advancements for levels 1..charLvl
-        final totals = (cls as dynamic).spellcasterAdvancementTotals(charLvl) as Map<String, int>;
+        // Tally advancements for levels 1..charLvl. FP-129: not a level whose
+        // choice the file saved (ADD:[SPELLCASTER:..|CHOICE:..] or SAVES):
+        // that choice counts instead (_savedSpellcasterGrants), as Java.
+        final totals = <String, int>{};
+        if (cls is PCClass) {
+          for (var lv = 1; lv <= charLvl; lv++) {
+            if (_savedSpellcasterLevels.contains('$clsKey|$lv')) continue;
+            for (final t in cls.spellcasterAdvancementsAt(lv)) {
+              totals[t] = (totals[t] ?? 0) + 1;
+            }
+          }
+        }
         if (totals.isEmpty) continue;
 
         for (final advEntry in totals.entries) {
