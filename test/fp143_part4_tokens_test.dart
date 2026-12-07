@@ -317,7 +317,7 @@ void main() {
         'CLASS|Wizard=3|Bless|Cleric=x|Aid', 'CLASS|Wizard=3|Bless|Cleric|Aid', 'CLASS|Wizard=3|Bless|Cleric=1', 'CLASS|Wizard=3',
         'SPELL|Wizard=3|Bless', 'Wizard=3|Sorcerer=3', 'CLASS|Wizard=3|Bless,', 'CLASS|Wizard,,Cleric=3|Bless', 'CLASS|=3|Bless',
         'CLASS||Wizard=3|Bless', 'CLASS|Wizard=3|Bless|', 'CLASS|Wizard=3.0|Bless', 'CLASS|Wizard=99999999999|Bless',
-        'CLASS|PRECLASS:1,Fighter=2',
+        'CLASS|PRECLASS:1,Fighter=2', 'CLASS|Wizard=3||Cleric=2|Aid',
       ]) {
         expect(sl(['SPELLLEVEL:$bad']), isEmpty, reason: bad);
       }
