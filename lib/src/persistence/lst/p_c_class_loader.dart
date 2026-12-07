@@ -423,11 +423,14 @@ class PCClassLoader extends GenericLoader<PCClass> {
           break;
         case 'DONOTADD':
           // FP-170a: Java DonotaddToken (pcclass/level): HITDIE and
-          // SKILLPOINTS, comma separated, put DONTADD_HITDIE /
-          // DONTADD_SKILLPOINTS on the level object; any other value fails
-          // the token. Before, dropped.
+          // SKILLPOINTS, separated by '|' (its separator(); case as written),
+          // put DONTADD_HITDIE / DONTADD_SKILLPOINTS on the level object. Any
+          // other value, or a leading, trailing or doubled '|'
+          // (AbstractTokenWithSeparator), fails the whole token. Before,
+          // dropped.
           {
-            final parts = value.split(',').map((s) => s.trim().toUpperCase()).toList();
+            if (value.isEmpty || value.startsWith('|') || value.endsWith('|') || value.contains('||')) break;
+            final parts = value.split('|');
             if (parts.any((s) => s != 'HITDIE' && s != 'SKILLPOINTS')) break;
             for (final s in parts) {
               levelObj.putObject(CDOMObjectKey.getConstant<dynamic>(s == 'HITDIE' ? 'DONTADD_HITDIE' : 'DONTADD_SKILLPOINTS'), true);

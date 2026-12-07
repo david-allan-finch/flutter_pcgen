@@ -64,9 +64,17 @@ SUBSTITUTIONLEVEL:1\tAUTO:WEAPONPROF|Sun Blade\tABILITY:FEAT|AUTOMATIC|Sun Feat\
 SUBSTITUTIONCLASS:Keeper (Gated)
 SUBSTITUTIONLEVEL:1\tAUTO:WEAPONPROF|Gate Blade\tPREVARGTEQ:KeepVar,5
 SUBSTITUTIONCLASS:Keeper (Lazy)
-SUBSTITUTIONLEVEL:2\tDONOTADD:HITDIE,SKILLPOINTS\tSAB:Lazy Gift
+SUBSTITUTIONLEVEL:2\tDONOTADD:HITDIE|SKILLPOINTS\tSAB:Lazy Gift
 SUBSTITUTIONCLASS:Keeper (Odd)
-SUBSTITUTIONLEVEL:2\tDONOTADD:HITDIE,FOO\tSAB:Odd Gift
+SUBSTITUTIONLEVEL:2\tDONOTADD:HITDIE|FOO\tSAB:Odd Gift
+SUBSTITUTIONCLASS:Keeper (Comma)
+SUBSTITUTIONLEVEL:2\tDONOTADD:HITDIE,SKILLPOINTS
+SUBSTITUTIONCLASS:Keeper (Low)
+SUBSTITUTIONLEVEL:2\tDONOTADD:hitdie
+SUBSTITUTIONCLASS:Keeper (Lone)
+SUBSTITUTIONLEVEL:2\tDONOTADD:SKILLPOINTS
+SUBSTITUTIONCLASS:Keeper (Pipe)
+SUBSTITUTIONLEVEL:2\tDONOTADD:HITDIE|
 CLASS:Mage\tHD:4\tTYPE:Base.PC\tFACT:SpellType|Arcane\tSPELLSTAT:INT
 1\tCAST:3,1
 2\tCAST:4,2
@@ -210,6 +218,21 @@ void main() {
     expect(odd.getSpecialAbilityTimesList(), contains('Odd Gift'));
     expect(odd.levelHitDie(ds, keeper(), 2), 6);
     expect(odd.skillPointsForNewLevel('Keeper', 2, 2), pc(2).skillPointsForNewLevel('Keeper', 2, 2));
+    // R1: the separator is '|' and the values are compared as written
+    // (DonotaddToken.separator(), "HITDIE".equals): a comma list, a lower
+    // case value and a trailing '|' each fail the whole token.
+    final sp = pc(2).skillPointsForNewLevel('Keeper', 2, 2);
+    for (final k in ['Keeper (Comma)', 'Keeper (Low)', 'Keeper (Pipe)']) {
+      final c = pc(2, {2: k});
+      expect(c.levelHitDie(ds, keeper(), 2), 6, reason: k);
+      expect(c.skillPointsForNewLevel('Keeper', 2, 2), sp, reason: k);
+    }
+  });
+
+  test('DONOTADD with one value: only that one (Java DonotaddToken)', () {
+    final lone = pc(2, {2: 'Keeper (Lone)'});
+    expect(lone.levelHitDie(ds, keeper(), 2), 6, reason: 'SKILLPOINTS alone keeps the hit die');
+    expect(lone.skillPointsForNewLevel('Keeper', 2, 2), 0);
   });
 
   test('the SUBSTITUTIONLEVEL is written back on its level', () {
