@@ -8,12 +8,21 @@ import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
+import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/core/pc_template.dart';
+import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/lst/generic_loader.dart';
+import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
 import 'package:flutter_pcgen/src/rules/context/runtime_load_context.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+
+class _QuietDelegate implements UIDelegate {
+  @override
+  dynamic noSuchMethod(Invocation i) => null;
+}
 
 void main() {
   late Directory tmp;
@@ -31,6 +40,19 @@ void main() {
       GenericLoader<CDOMObject>(() => obj).processToken(RuntimeLoadContext(), obj, src, t);
     }
     return obj;
+  }
+
+  var loads = 0;
+  Future<DataSet> loadFiles(Map<String, List<String>> files) async {
+    final n = ++loads;
+    final c = Campaign()..setName('FP143P4T $n');
+    for (final e in files.entries) {
+      final f = File(p.join(tmp.path, '$n-${e.key}.lst'))..writeAsStringSync(e.value.join('\n'));
+      c.addToListFor(ListKey.getConstant<CampaignSourceEntry>(e.key), CampaignSourceEntry(c, f.uri.toString()));
+    }
+    final loader = SourceFileLoader(_QuietDelegate(), [c], 'FP143P4T');
+    await loader.run();
+    return loader.getDataSetFacade() as DataSet;
   }
 
   List<String> list(CDOMObject o, String key) => [...o.getSafeListFor(ListKey.getConstant<String>(key))];
@@ -67,6 +89,14 @@ void main() {
       final c = load(PCClass()..setName('Monk'), ['UDAM:1d6,1d8'])
         ..addToListFor(ListKey.getConstant<String>('UDAM_TABLE'), '1d8,1d10');
       load(c, ['UDAM:.CLEAR']);
+      expect(c.getString(StringKey.damage), isNull);
+      expect(list(c, 'UDAM_TABLE'), isEmpty);
+    });
+    test('.CLEAR on a level line removes the class line\'s damage too', () async {
+      final ds = await loadFiles({
+        'FILE_CLASS': ['CLASS:Monk\tTYPE:Base.PC\tUDAM:1d6,1d8', '1\tUDAM:1d8,1d10', '2\tUDAM:.CLEAR'],
+      });
+      final c = ds.findClass('Monk')!;
       expect(c.getString(StringKey.damage), isNull);
       expect(list(c, 'UDAM_TABLE'), isEmpty);
     });
