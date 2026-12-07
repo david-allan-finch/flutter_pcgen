@@ -126,17 +126,30 @@ Who: a reviewer who did not write the change. Read-only on code.
 
 1. Review the diff against its base (for a fix round, only the new commits).
 2. For every behaviour, compare with the Java class it claims to follow. Read the Java
-   source; do not trust the description.
-3. Check: correctness against Java, tests that can fail, no rules in widgets, no unrelated
-   changes, no changed line endings, clean merge with current `master`, and nothing private.
-4. For a merge commit, check the resolution: both sides' behaviour kept, nothing lost.
-   An empty remerge-diff is good evidence.
+   source; do not trust the description. Where the port differs from Java on purpose, the
+   Java bug must be in the bug list (section 8) and a test must pin the correct result;
+   otherwise it is an F.
+3. Check: correctness against Java, tests that can fail, no rules in widgets, and nothing
+   private. Also:
+   - **No unrelated changes.** The diff holds none of the files the Flutter tool rewrites
+     (`analysis_options.yaml`, the generated plugin files) unless the ticket is about them.
+   - **No changed line endings.** Compare `git diff --stat` with
+     `git diff --stat -w --ignore-cr-at-eol`; any gap is a line-ending or whitespace
+     change. Count CRs with `tr -cd '\r' | wc -c`, not grep (Git for Windows' grep does
+     not see CR).
+   - **Clean merge.** `git merge-tree --write-tree --name-only <head> <newest master>`, and
+     the same against the other open branches, which gives the M findings.
+4. For a merge commit, read `git show --remerge-diff <merge>`. An empty remerge-diff only
+   means git's own merge was kept; for a conflicted merge, the remerge-diff is the
+   resolution, and it must keep both sides' behaviour. Also look for meaning clashes in
+   files that merged cleanly (for example the same key read as two different types).
 5. Label each finding:
    - **F** (blocking): must be fixed before merge. Say how it fails (file, line, input).
-   - **N** (note): small fix now, or a follow-up ticket; the leader decides.
+   - **N** (note): small fix now, or a follow-up ticket; the leader decides. Rules in
+     widgets in older code the change did not touch are an N, never an F.
    - **M** (merge trap): a conflict waiting with another open branch.
-6. Verdict: **pass** (no F) or **not yet** (one or more F). A re-review checks only the fix
-   and the F it answers.
+6. Verdict: **pass** (no F) or **not yet** (one or more F). A re-review checks the new
+   commits and the F they answer; a new defect in them is a new F.
 7. Write the review in the review report and send the leader the verdict, the F findings
    and the most important N, in a few lines.
 
@@ -271,9 +284,14 @@ Who: the leader.
 3. Run `git merge --no-ff --no-commit <head>` **on its own**, and check its output for
    `CONFLICT` before anything else.
 4. On a conflict: `git merge --abort`. The worker merges `master` into the branch and
-   resolves it, and the reviewer checks the resolution. Then try again.
-5. Otherwise commit, with a message that names the ticket, what it does, and the check
-   results. Run the suite, restore the tool files, and tell the team the new `master`.
+   resolves it, and the reviewer checks the resolution against the newest `master` (if
+   `master` moved since, the reviewer runs merge-tree again). Then try again. A generated
+   change (such as a tool that writes headers) is not resolved by hand: re-run the tool on
+   the newest `master`, then its proof.
+5. Otherwise, before committing, run the suite and the analyzer on the merged tree
+   (`--no-commit` allows it); abort if they fail. Then restore the tool files and commit,
+   with a message that names the ticket, what it does, and the check results. Tell the
+   team the new `master`.
 6. Never rebase a branch, and never push or delete without the owner's word for that one
    action.
 
