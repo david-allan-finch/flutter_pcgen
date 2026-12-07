@@ -3827,6 +3827,14 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         if ((sp == key || sp == name) && e.qualifies(spellEntryQualifies)) return e.level;
       }
     }
+    // FP-165b: a SPELLLEVEL:DOMAIN on any other object the character has
+    // (a class or class level, an ability, ...) adds to that domain's list
+    // too (Java SpelllevelLst on any CDOMObject).
+    for (final e in objectSpellEntries('SPELLLEVEL_DOMAIN')) {
+      if (e.owner.toUpperCase() != want) continue;
+      final sp = e.spell.toUpperCase();
+      if (sp == key || sp == name) return e.level;
+    }
     return null;
   }
 
@@ -4159,7 +4167,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final ds = _dataset;
     if (ds is DataSet) {
       final seen = <Object>{};
-      for (final o in [..._grantRoots(ds), ...getShownGrantedAbilities()]) {
+      // FP-165b: and each class's level objects up to the character's level
+      // in it (Java: the PCClassLevels 1..n; a level line's SPELLLEVEL counts
+      // from that level on). A class line's tokens are on the class itself.
+      final levels = [
+        for (final e in _saClassLevels(ds).entries) ...e.key.levelsUpTo(e.value),
+      ];
+      for (final o in [..._grantRoots(ds), ...getShownGrantedAbilities(), ...levels]) {
         if (o is! CDOMObject || !seen.add(o)) continue;
         for (final s in o.getSafeListFor(ListKey.getConstant<String>(listKey))) {
           // FP-165: an entry whose PREs fail is not on the list (Java
