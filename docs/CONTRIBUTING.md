@@ -39,6 +39,9 @@ The work is split into roles. One person or session can hold more than one, but 
 
 ## A ticket
 
+For now the ticket list and the Java-bug list are kept by the project owner, who gives
+out tickets on request; there is no public tracker yet.
+
 Each ticket is one file, `FP-<n>`, with:
 
 - what is wrong or wanted, with the Java class that defines the right behaviour;
