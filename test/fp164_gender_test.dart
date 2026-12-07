@@ -67,6 +67,18 @@ void main() {
     expect(PCGCharacterIO.read('NAME:R\n').getGender(), 'Male', reason: 'no GENDER line');
   });
 
+  test("the short forms: parseGenderLine reads M as Male and F as Female, with no warning", () {
+    // Male is also the default for text Java cannot read, so M must be found
+    // as a short form, not fall through to the default (Java warns then).
+    expect(Gender.tryFromPcg('M'), Gender.male);
+    expect(Gender.tryFromPcg('F'), Gender.female);
+    expect(Gender.fromPcg('F'), Gender.female);
+    for (final notShort in ['m', 'f', 'N', 'H', 'U', 'Ma', '']) {
+      expect(Gender.tryFromPcg(notShort), isNull, reason: 'Java maps only "M" and "F": "$notShort" warns');
+    }
+    expect(Gender.tryFromPcg('Neuter'), Gender.neuter);
+  });
+
   test("a template's GENDERLOCK is the gender (the last valid one); an invalid lock fails", () async {
     final f = File(p.join(tmp.path, 'templates.lst'))
       ..writeAsStringSync([

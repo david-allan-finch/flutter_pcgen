@@ -43,10 +43,15 @@ enum Gender {
   /// FP-164: Java's PCGVer2Parser.parseGenderLine: "M", "F", or a name for
   /// getGenderByName; anything else (an empty value too) is
   /// getDefaultValue() (Male), and Java warns "Gender could not be found".
-  static Gender fromPcg(String text) => switch (text) {
+  static Gender fromPcg(String text) => tryFromPcg(text) ?? getDefaultValue();
+
+  /// The gender parseGenderLine finds for [text]: the short forms "M" and
+  /// "F", else a gender's name; null where Java warns "Gender could not be
+  /// found" and takes the default.
+  static Gender? tryFromPcg(String text) => switch (text) {
         'M' => Gender.male,
         'F' => Gender.female,
-        _ => byJavaName(text) ?? getDefaultValue(),
+        _ => byJavaName(text),
       };
 
   /// Java's name() (and its English toString): "Male", "Female", ...
