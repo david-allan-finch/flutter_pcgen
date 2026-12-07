@@ -28,6 +28,7 @@ import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/gear_buy_sell_scheme.dart';
+import 'package:flutter_pcgen/src/core/analysis/item_cost.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/ability_category.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
@@ -2854,8 +2855,29 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return total;
   }
 
-  /// The price of one [item]: its COST.
-  double itemCost(Equipment item) => double.tryParse(item.getString(StringKey.cost) ?? '') ?? 0;
+  /// The price of one [item], as Java's Equipment.getCost: its COST with
+  /// its EQMODs' costs (FP-96 part 2).
+  double itemCost(Equipment item) => _itemCostCalc()?.getCost(item) ??
+      double.tryParse(item.getString(StringKey.cost) ?? '') ?? 0;
+
+  ItemCost? _itemCost;
+  Object? _itemCostFor;
+
+  /// The price calculator for the data set (its modifiers and the game
+  /// mode's PLUSCOST), made again when the data set changes.
+  ItemCost? _itemCostCalc() {
+    final ds = _dataset;
+    if (ds is! DataSet) return null;
+    if (!identical(_itemCostFor, ds)) {
+      _itemCostFor = ds;
+      final gm = SystemCollections.getGameModeNamed(getGameMode());
+      _itemCost = ItemCost.of(ds, plusCosts: gm?.getAllPlusCosts() ?? const {});
+    }
+    return _itemCost;
+  }
+
+  /// Java's message for an item with MODS:REQUIRED bought as it is.
+  static const mustCustomizeMessage = "You cannot buy this item as is, you must 'customize' it first.";
 
   /// Java calcItemCost: [qty] (negative for a sale) times the buy or sell
   /// rate (the cash-sell rate for a coin, gem or trade good) times the
@@ -2875,6 +2897,14 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// (by name, case ignored, as getEquipmentNamed) gains the quantity.
   String? buyEquipment(Equipment item, int quantity, {bool free = false}) {
     if (quantity <= 0) return null;
+    // Java: an item with MODS:REQUIRED is bought only once customised (a
+    // modifier other than its material).
+    final calc = _itemCostCalc();
+    if (item.getSafeObject(CDOMObjectKey.getConstant<String>('MOD_CONTROL')) == 'REQUIRED' &&
+        calc != null &&
+        !calc.hasBeenAdjusted(item)) {
+      return mustCustomizeMessage;
+    }
     final unit = itemCost(item);
     final cost = calcItemCost(unit, quantity.toDouble());
     // Java compares BigDecimals, which are exact: here whole cents (review
@@ -2883,7 +2913,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       return 'Insufficient funds for purchase of $quantity ${item.getName()}';
     }
     final gear = (_data['gear'] ??= <Map<String, dynamic>>[]) as List;
-    final name = item.getDisplayName();
+    // FP-96 app check P1: the item's own name, as Java's gear (getName),
+    // not its OUTPUTNAME as written.
+    final name = item.getPlainName();
     final existing = gear.whereType<Map>().where((g) => '${g['name']}'.toLowerCase() == name.toLowerCase()).firstOrNull;
     if (existing != null) {
       existing['qty'] = ((existing['qty'] as num?)?.toInt() ?? 0) + quantity;
@@ -2892,6 +2924,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       gear.add(<String, dynamic>{
         'name': name,
         'key': item.getKeyName(),
+        'dsKey': item.getKeyName(),
         'qty': quantity,
         'cost': unit,
         'weight': item.getSafeObject(CDOMObjectKey.getConstant<double>('WEIGHT')) ?? 0.0,
@@ -2904,6 +2937,124 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   /// An amount of gold in whole cents (MONEY is saved to 2 places).
   static int _cents(double gp) => (gp * 100).round();
+
+  // ---- The composite bow's strength rating (FP-96 part 2 review N1) ------
+  //
+  // David's choice, brought forward from FP-159 (the customiser): a
+  // composite bow (MODS:REQUIRED) is bought with its strength rating, the
+  // one choice Java's customiser asks for it (the EQMOD BOWSTR, CHOOSE:
+  // NUMBER). Every other MODS:REQUIRED item stays refused until FP-159.
+
+  /// The data's strength rating modifier for [item]: BOWSTR with a
+  /// CHOOSE:NUMBER, when [item] is a Composite item that must be
+  /// customised and has not been. Null otherwise.
+  EqModEquipment? strengthRatingModFor(Equipment item) {
+    final ds = _dataset;
+    final calc = _itemCostCalc();
+    if (ds is! DataSet || calc == null) return null;
+    if (item.getSafeObject(CDOMObjectKey.getConstant<String>('MOD_CONTROL')) != 'REQUIRED') return null;
+    if (calc.hasBeenAdjusted(item) || !item.isType('Composite')) return null;
+    final mod = calc.eqMods['BOWSTR'];
+    if (mod is! EqModEquipment) return null;
+    final choose = mod.getSafeObject(CDOMObjectKey.getConstant<ParsedChoose>('PARSED_CHOOSE'));
+    return choose?.type == ChooseType.number ? mod : null;
+  }
+
+  /// The strength ratings [item] can be bought with, as Java's number
+  /// choice lists them (EquipmentChoice with SignedInteger): MIN to MAX,
+  /// "+4", "0", "-1". Empty when [item] has no such choice.
+  List<String> strengthRatingChoices(Equipment item) {
+    final mod = strengthRatingModFor(item);
+    final c = mod?.getSafeObject(CDOMObjectKey.getConstant<ParsedChoose>('PARSED_CHOOSE'));
+    if (c == null) return const [];
+    return [for (var j = c.numberMin; j <= c.numberMax; j++) j > 0 ? '+$j' : '$j'];
+  }
+
+  /// Java Equipment.getItemNameFromModifiers for a base item with one
+  /// modifier choice in the parentheses (BOWSTR is NAMEOPT:NONAME, so its
+  /// part is just the choice): "Longbow (Composite)" with "+4" is
+  /// "Longbow (Composite/+4)", "Club" with "+4" would be "Club (+4)".
+  static String strengthRatedName(String baseName, String rating) {
+    final b = baseName.trim();
+    final i = b.indexOf('(');
+    var name = i >= 0 ? '${b.substring(0, i).trim()} ${b.substring(i)}' : b;
+    final close = name.lastIndexOf(')');
+    name = close >= 0 ? '${name.substring(0, close)}/' : '$name (';
+    return '$name$rating)';
+  }
+
+  /// Java PCGVer2Creator's CUSTOMIZATION part with EntityEncoder: the
+  /// base item's key, then NAME and EQMOD (Java's getEqModifierString:
+  /// the modifiers in the order added, "KEY|choice" each, joined by ".").
+  static String _customization(String baseKey, String name, List<String> eqModInfo) {
+    String enc(String s) {
+      final b = StringBuffer();
+      for (final ch in s.split('')) {
+        b.write(switch (ch) {
+          '\n' => '&nl;',
+          '\r' => '&cr;',
+          '\f' => '&lf;',
+          ':' => '&colon;',
+          '|' => '&pipe;',
+          '[' => '&lbracket;',
+          ']' => '&rbracket;',
+          '&' => '&amp;',
+          _ => ch,
+        });
+      }
+      return b.toString();
+    }
+
+    return 'BASEITEM:${enc(baseKey)}|DATA:${enc('NAME=$name\$EQMOD=${eqModInfo.join('.')}')}';
+  }
+
+  /// Buy [quantity] of composite bow [item] with strength rating [rating]
+  /// (one of [strengthRatingChoices]), as Java's customiser then
+  /// addPurchasedEquipment: the item gains BOWSTR|rating after its own
+  /// modifiers, is named from them ("Longbow (Composite/+4)"), and costs
+  /// Java's getCost with them (100 + 100 x 4 = 500 gp). It is kept as a
+  /// customised item (base item, EQMOD with the choice), so it saves as
+  /// Java's CUSTOMIZATION and its modifiers' bonuses apply. Null when
+  /// bought, else why not (the funds, or no such rating).
+  String? buyWithStrengthRating(Equipment item, String rating, int quantity, {bool free = false}) {
+    if (quantity <= 0) return null;
+    final mod = strengthRatingModFor(item);
+    final calc = _itemCostCalc();
+    if (mod == null || calc == null) return mustCustomizeMessage;
+    if (!strengthRatingChoices(item).contains(rating)) return 'No strength rating $rating for ${item.getDisplayName()}';
+    final own = [for (final s in item.getSafeListFor<String>(ListKey.getConstant<String>('EQMOD_INFO'))) s];
+    final info = [...own, '${mod.getKeyName()}|$rating'];
+    final unit = calc.getCost(item, eqModInfo: info);
+    final cost = calcItemCost(unit, quantity.toDouble());
+    final name = strengthRatedName(item.getName(), rating);
+    if (!free && !isAllowDebt() && _cents(cost) > _cents(getFunds())) {
+      return 'Insufficient funds for purchase of $quantity $name';
+    }
+    final gear = (_data['gear'] ??= <Map<String, dynamic>>[]) as List;
+    final existing = gear.whereType<Map>().where((g) => '${g['name']}'.toLowerCase() == name.toLowerCase()).firstOrNull;
+    if (existing != null) {
+      existing['qty'] = ((existing['qty'] as num?)?.toInt() ?? 0) + quantity;
+      existing.remove('qtyText');
+    } else {
+      final keys = [for (final s in info) s.split('|').first];
+      gear.add(<String, dynamic>{
+        'name': name,
+        'key': name,
+        'dsKey': item.getKeyName(),
+        'qty': quantity,
+        'cost': unit,
+        'weight': item.getSafeObject(CDOMObjectKey.getConstant<double>('WEIGHT')) ?? 0.0,
+        'baseItem': item.getKeyName(),
+        'customName': name,
+        'eqmods': keys,
+        'eqmodArgs': {mod.getKeyName().toUpperCase(): rating},
+        'customization': _customization(item.getKeyName(), name, info),
+      });
+    }
+    if (!free) _data['funds'] = (_cents(getFunds()) - _cents(cost)) / 100;
+    equipmentChanged();
+    return null;
+  }
 
   /// Java removePurchasedEquipment: [quantity] (at most what is carried) of
   /// the gear entry at [index] leave; unless [free] (Remove), the funds

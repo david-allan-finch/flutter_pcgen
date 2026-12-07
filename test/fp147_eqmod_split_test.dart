@@ -51,6 +51,8 @@ Flail +1\tTYPE:Magic.Weapon.Melee.Martial\tCOST:2308\tWT:5\tDAMAGE:1d8\tCRITRANG
 Chainmail\tTYPE:Armor.Medium.Suit\tCOST:150\tWT:40\tACCHECK:-5\tMAXDEX:2\tEQMOD:STEEL\tBONUS:COMBAT|AC|5|TYPE=Armor
 Chainmail +1\tTYPE:Magic.Armor.Medium.Suit\tCOST:1300\tWT:40\tACCHECK:-5\tMAXDEX:2\tEQMOD:STEEL.PLUS1A\tBONUS:COMBAT|AC|5|TYPE=Armor
 Circlet of Charisma\tTYPE:Headgear.Magic\tCOST:4000\tWT:1\tEQMOD:BNS_ENHC_AB|CHA=+2
+Flail +1 lc\tTYPE:Magic.Weapon.Melee.Martial\tCOST:8\tWT:5\tDAMAGE:1d8\tCRITRANGE:1\tCRITMULT:x2\tEQMOD:steel.plus1w\tWIELD:OneHanded
+Circlet Spaced\tTYPE:Headgear.Magic\tCOST:4000\tWT:1\tEQMOD:BNS_ENHC_AB||CHA=+2|
 ''',
   'FILE_EQUIP_MOD': '''
 Steel\tKEY:STEEL\tTYPE:Weapon.Armor
@@ -114,6 +116,17 @@ void main() {
     expect(list(item('Flail +1'), 'EQMOD_INFO'), ['STEEL', 'PLUS1W']);
     expect(list(item('Circlet of Charisma'), 'EQMOD_KEYS'), ['BNS_ENHC_AB']); // was [BNS_ENHC_AB, CHA=+2]
     expect(list(item('Circlet of Charisma'), 'EQMOD_INFO'), ['BNS_ENHC_AB|CHA=+2']);
+  });
+
+  // FP-147 ac-check breakages 10 and 13: Java finds a modifier by its key
+  // with the case ignored ("plus1w" is PLUS1W), and its StringTokenizer
+  // drops empty arguments ("BNS_ENHC_AB||CHA=+2|").
+  test('a modifier written in lower case is found; empty arguments are dropped', () {
+    List<String> list(dynamic o, String k) => [for (final s in o.getSafeListFor(ListKey.getConstant<String>(k)) as List) '$s'];
+    expect(list(item('Circlet Spaced'), 'EQMOD_INFO'), ['BNS_ENHC_AB|CHA=+2']);
+    final c = load(worn('Flail +1 lc', 'Chainmail'));
+    expect(c.getItemWeaponBonus('Flail +1 lc', 'TOHIT'), 1);
+    expect(c.getItemWeaponBonus('Flail +1 lc', 'DAMAGE'), 1);
   });
 
   // Java: Flail +1 (EQMOD STEEL.PLUS1W) hits and deals +1 (PLUS1W's
