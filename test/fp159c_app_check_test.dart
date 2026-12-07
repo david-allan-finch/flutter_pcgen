@@ -7,6 +7,12 @@
 //   build, so the picked one was not among the items.
 // - S3: Java's gear list names a wand with its charges left, "(25)"
 //   (Equipment.toString(true)).
+// Second app check (6a434385):
+// - S5: after the spell the dialog forced Intelligent Item (TYPE:Magic,
+//   unlocked by the spell's ITYPE Magic). Leader's decision B: the steps up
+//   to the first pick with a choice are needed, the later ones optional.
+// - S6: Java names a scroll "Scroll (Alarm/Wizard/1st/Arcane/Minor)": the
+//   modifiers sorted by KEY (A_1USEMI first), the ASSIGNTOALL ones last.
 // Data shaped as the 3.5e RSRD (rsrd_equipmods.lst). Tiny data in a temp
 // folder, nothing saved.
 import 'dart:io';
@@ -52,11 +58,15 @@ Arcane\tKEY:SCROLL_ARCANE\tTYPE:Scroll\tVISIBLE:QUALIFY\tITYPE:Arcane\t!PRETYPE:
 Minor\tKEY:SCROLL_MINOR\tTYPE:Scroll\tVISIBLE:QUALIFY\tITYPE:Minor\tPRETYPE:1,Arcane,Divine\t!PRETYPE:1,Minor,Medium,Major
 |Spell Effect (Single Use/Completion)\tKEY:A_1USEMI\tNAMEOPT:SPELL\tTYPE:Scroll.Arcane.Minor\tCOST:(25*(max((%SPELLLEVEL),(1/2)))*%CASTERLEVEL)\tVISIBLE:QUALIFY\tITYPE:Enhancement.Magic.Consumable\tPRETYPE:3,Scroll,Arcane,Minor\tCHOOSE:EQBUILDER.SPELL|Arcane|0|3
 |Spell Effect (Single Use/Completion)\tKEY:D_1USEMI\tNAMEOPT:SPELL\tTYPE:Scroll.Divine.Minor\tCOST:(25*(max((%SPELLLEVEL),(1/2)))*%CASTERLEVEL)\tVISIBLE:QUALIFY\tITYPE:Enhancement.Magic.Consumable\tPRETYPE:3,Scroll,Divine,Minor\tCHOOSE:EQBUILDER.SPELL|Divine|0|3
+Intelligent Item\tKEY:INT_ITEM\tNAMEOPT:TEXT=Intelligent\tTYPE:Magic\tCOST:0\tVISIBLE:QUALIFY\tITYPE:IntItem\t!PRETYPE:1,IntItem
+Common\tKEY:AA_COMMON\tTYPE:Hat\tNAMEOPT:TEXT=Common\tASSIGNTOALL:YES
+Own\tKEY:ZZ_OWN\tTYPE:Hat\tNAMEOPT:TEXT=Own
 |Spell Effect (Charged)\tKEY:SPL_CHRG\tNAMEOPT:SPELL\tTYPE:Wand\tCOST:(15*%SPELLLEVEL*%CASTERLEVEL*%CHARGES)\tCHOOSE:EQBUILDER.SPELL\tCHARGES:1|50
 ''',
   'FILE_EQUIP': '''
 Scroll\tTYPE:Scroll.Consumable\tCOST:0\tWT:0\tMODS:REQUIRED
 Wand\tTYPE:Wand\tCOST:0\tWT:0\tMODS:REQUIRED
+Hat\tTYPE:Hat\tCOST:1\tWT:0\tMODS:REQUIRED
 ''',
 };
 
@@ -102,14 +112,14 @@ void main() {
   final mm = assoc('Magic Missile', 'Wizard', 'Arcane', 1, 1);
 
   group('S1: a scroll asks for its modifiers in turn', () {
-    test('Arcane or Divine, then Minor, then the spell effect of that kind; then nothing', () {
+    test('Arcane or Divine, then Minor, then the spell effect of that kind; then Intelligent Item', () {
       final c = character(), s = item('Scroll');
       expect(keys(c.customStepMods(s, [])), ['SCROLL_ARCANE', 'SCROLL_DIVINE']);
       expect(keys(c.customStepMods(s, [(mod('SCROLL_ARCANE'), '')])), ['SCROLL_MINOR']);
       expect(keys(c.customStepMods(s, [(mod('SCROLL_ARCANE'), ''), (mod('SCROLL_MINOR'), '')])), ['A_1USEMI']);
       expect(keys(c.customStepMods(s, [(mod('SCROLL_DIVINE'), ''), (mod('SCROLL_MINOR'), '')])), ['D_1USEMI']);
-      expect(c.customStepMods(s, [(mod('SCROLL_ARCANE'), ''), (mod('SCROLL_MINOR'), ''), (mod('A_1USEMI'), mm)]),
-          isEmpty);
+      expect(keys(c.customStepMods(s, [(mod('SCROLL_ARCANE'), ''), (mod('SCROLL_MINOR'), ''), (mod('A_1USEMI'), mm)])),
+          ['INT_ITEM'], reason: 'the spell makes the scroll Magic');
     });
 
     test('bought with all three: its modifiers, the spell, the cost; read back after a save', () {
@@ -141,6 +151,51 @@ void main() {
             reason: keys([for (final (m, _) in picks) m]).join(','));
       }
       expect(c.toJson()['gear'] ?? const [], isEmpty);
+    });
+
+    test('S5: no OK before the spell (Java buys a 0 gp "Scroll (Arcane)", JB)', () {
+      final c = character(), s = item('Scroll');
+      expect(c.customCanFinish(s, []), isFalse);
+      expect(c.customCanFinish(s, [(mod('SCROLL_ARCANE'), '')]), isFalse);
+      expect(c.customCanFinish(s, [(mod('SCROLL_ARCANE'), ''), (mod('SCROLL_MINOR'), '')]), isFalse);
+      expect(c.customCanFinish(s, [(mod('SCROLL_ARCANE'), ''), (mod('SCROLL_MINOR'), ''), (mod('A_1USEMI'), mm)]),
+          isTrue);
+    });
+
+    test('S5: Intelligent Item is optional after the spell: bought with it and without it', () {
+      final c = character(), s = item('Scroll');
+      final picks = [(mod('SCROLL_ARCANE'), ''), (mod('SCROLL_MINOR'), ''), (mod('A_1USEMI'), mm)];
+      final withInt = [...picks, (mod('INT_ITEM'), '')];
+      expect(c.customCanFinish(s, withInt), isTrue);
+      expect(c.buyCustomisedAll(s, picks, 1), isNull);
+      expect(c.buyCustomisedAll(s, withInt, 1), isNull);
+      final gear = (c.toJson()['gear'] as List).cast<Map>();
+      expect([for (final g in gear) g['eqmods']], [
+        ['SCROLL_ARCANE', 'SCROLL_MINOR', 'A_1USEMI'],
+        ['SCROLL_ARCANE', 'SCROLL_MINOR', 'A_1USEMI', 'INT_ITEM'],
+      ]);
+    });
+
+    test('S5: an item with no choice ahead keeps Java rule: one modifier, then OK', () {
+      final c = character(), h = item('Hat');
+      expect(c.customCanFinish(h, []), isFalse);
+      expect(c.customCanFinish(h, [(mod('ZZ_OWN'), '')]), isTrue);
+      expect(c.buyCustomisedAll(h, [(mod('ZZ_OWN'), '')], 1), isNull);
+    });
+
+    test('S6: named as Java: the spell part first (KEY order), "Scroll (Magic Missile/Wizard/1st/Arcane/Minor)"', () {
+      final c = character(), s = item('Scroll');
+      final picks = [(mod('SCROLL_ARCANE'), ''), (mod('SCROLL_MINOR'), ''), (mod('A_1USEMI'), mm)];
+      expect(c.customisedNameAll(s, picks), 'Scroll (Magic Missile/Wizard/1st/Arcane/Minor)');
+      expect(c.customisedNameAll(s, [...picks, (mod('INT_ITEM'), '')]),
+          'Scroll (Magic Missile/Wizard/1st/Intelligent/Arcane/Minor)', reason: 'INT_ITEM between A_1USEMI and SCROLL_');
+    });
+
+    test('S6: the ASSIGNTOALL modifiers come after the others, whatever their KEY', () {
+      expect(
+          CharacterFacadeImpl.customisedNameFor('Hat', [(mod('AA_COMMON'), const []), (mod('ZZ_OWN'), const [])]),
+          'Hat (Own/Common)');
+      expect(CharacterFacadeImpl.customisedNameFor('Hat', [(mod('AA_COMMON'), const [])]), 'Hat (Common)');
     });
 
     test('a one-step item (a wand) is bought as before', () {
@@ -197,7 +252,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('1').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('OK'));
+    // S5: OK after the spell, with Next for the optional Intelligent Item.
+    expect(find.byKey(const ValueKey('customNext')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('customOk')));
     await tester.pumpAndSettle();
     final g = (c.toJson()['gear'] as List).single as Map;
     expect([g['eqmods'], g['eqmodArgs']], [

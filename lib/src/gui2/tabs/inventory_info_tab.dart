@@ -524,7 +524,9 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
   /// stat or skill bonus a number). 2b app check S1: while the pick makes
   /// more modifiers available ([CharacterFacadeImpl.customStepMods]: a
   /// scroll's Arcane, then Minor, then its spell), Next takes it and asks
-  /// the next step; OK only when nothing more is needed. The name and cost
+  /// the next step; S5: OK once the item can be bought as it is
+  /// ([CharacterFacadeImpl.customCanFinish]: after a scroll's spell, with
+  /// Next still there for its optional Intelligent Item). The name and cost
   /// come from the facade. Null when cancelled.
   Future<List<(EqModEquipment, String)>?> _askCustomChoice(CharacterFacadeImpl character, Equipment item) {
     final picks = <(EqModEquipment, String)>[];
@@ -580,8 +582,11 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
                 : choice.association(option!, number);
         final ok = character.customChoiceAccepts(item, mod, assoc);
         final withThis = [...picks, (mod, assoc)];
-        // S1: more to add after this pick (Next), or done (OK).
+        // S1: more to add after this pick (Next); S5: OK once the item can
+        // be bought as it is (both can be offered: a scroll's Intelligent
+        // Item after the spell is optional).
         final more = ok && character.customStepMods(item, withThis).isNotEmpty;
+        final canFinish = ok && character.customCanFinish(item, withThis);
         Widget pick<T>(String key, String label, T? value, List<T> values, String Function(T) text, void Function(T) set) =>
             Row(children: [
               SizedBox(width: 90, child: Text(label)),
@@ -665,9 +670,12 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
                   reset();
                 }),
                 child: const Text('Next'),
-              )
-            else
-              TextButton(onPressed: ok ? () => Navigator.of(ctx).pop(withThis) : null, child: const Text('OK')),
+              ),
+            if (canFinish || !more)
+              TextButton(
+                  key: const ValueKey('customOk'),
+                  onPressed: canFinish ? () => Navigator.of(ctx).pop(withThis) : null,
+                  child: const Text('OK')),
           ],
         );
       }),

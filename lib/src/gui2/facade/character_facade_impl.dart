@@ -3091,6 +3091,33 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return mods;
   }
 
+  /// FP-159 2b app check S5 (leader's decision B, 2026-12-07): whether
+  /// [item] can be bought with [picks] as they are (the customiser's OK).
+  /// Java's OK is always on (EquipCustomizerDialog.doOK) and
+  /// addPurchasedEquipment (~3005) asks only for one modifier that is not a
+  /// base material, so Java buys a scroll with no spell ("Scroll (Arcane)",
+  /// 0 gp; JB entry in pcgen-bugs.md). Here: once a pick with a choice (a
+  /// spell, a bonus) is on the item, every later step is optional (a
+  /// scroll's Intelligent Item); before that, OK only when no later step
+  /// leads to a modifier with a choice (Java's rule for the other
+  /// MODS:REQUIRED items: any one modifier, then OK).
+  bool customCanFinish(Equipment item, List<(EqModEquipment, String)> picks) {
+    if (picks.isEmpty) return false;
+    if (picks.any((p) => _choiceString(p.$1).isNotEmpty)) return true;
+    return !_choiceAhead(item, picks, 4);
+  }
+
+  /// A modifier with a choice among the steps after [picks] (up to [depth]
+  /// steps on).
+  bool _choiceAhead(Equipment item, List<(EqModEquipment, String)> picks, int depth) {
+    if (depth == 0) return false;
+    for (final m in customStepMods(item, picks)) {
+      if (_choiceString(m).isNotEmpty) return true;
+      if (_choiceAhead(item, [...picks, (m, '')], depth - 1)) return true;
+    }
+    return false;
+  }
+
   /// FP-159 2b app check S3: [g]'s name in the gear list, as Java's
   /// Equipment.toString(true): with "(n)" for the charges left when there
   /// are some but fewer than the most (getRemainingCharges: CHARGES[n] in
@@ -3229,22 +3256,38 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// associations): the FRONT parts, the name less its parentheses, the
   /// MIDDLE parts, its parentheses, then the PARENS parts after a '/'
   /// (FORMATCAT, PARENS when not given). Modifiers with VISIBLE:NO are
-  /// left out; each part's modifiers are sorted by name and joined by '/'.
+  /// left out. FP-159 2b app check S6: as Java's buildEqModDesc for a
+  /// one-headed item, each part is the head's own modifiers, then '/', then
+  /// the ASSIGNTOALL ones (extractListFromCommon); each list is sorted by
+  /// KEY, case ignored (getNameFromModifiers: Globals.sortPObjectList,
+  /// CDOMObject.P_OBJECT_COMP), and joined by '/'. A scroll's spell
+  /// (A_1USEMI) comes before Arcane (SCROLL_ARCANE) and Minor
+  /// (SCROLL_MINOR): "Scroll (Alarm/Wizard/1st/Arcane/Minor)".
   static String customisedNameFor(String baseName, List<(Equipment, List<String>)> mods) {
+    String names(List<(Equipment, List<String>)> list) {
+      list.sort((a, b) => a.$1.getKeyName().toLowerCase().compareTo(b.$1.getKeyName().toLowerCase()));
+      final b = StringBuffer();
+      for (final (mod, assocs) in list) {
+        final part = _modNamePart(mod, assocs);
+        if (b.isNotEmpty && part.isNotEmpty) b.write('/');
+        b.write(part);
+      }
+      return b.toString();
+    }
+
+    bool toAll(Equipment m) => m.getSafeObject(CDOMObjectKey.assignToAll) == true;
+
     String desc(String cat) {
       final these = [
         for (final m in mods)
           if (m.$1.getSafeObject(CDOMObjectKey.getConstant<String>('VISIBLE')) != 'NO' &&
               (m.$1.getSafeObject(CDOMObjectKey.getConstant<String>('FORMAT')) ?? 'PARENS') == cat)
             m,
-      ]..sort((a, b) => a.$1.getDisplayName().compareTo(b.$1.getDisplayName()));
-      final b = StringBuffer();
-      for (final (mod, assocs) in these) {
-        final part = _modNamePart(mod, assocs);
-        if (b.isNotEmpty && part.isNotEmpty) b.write('/');
-        b.write(part);
-      }
-      return b.toString();
+      ];
+      final own = [for (final m in these) if (!toAll(m.$1)) m];
+      final common = [for (final m in these) if (toAll(m.$1)) m];
+      if (own.isEmpty) return names(common);
+      return '${names(own)}${common.isEmpty ? '' : '/'}${names(common)}';
     }
 
     final name = StringBuffer(desc('FRONT'));
@@ -3310,8 +3353,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       buyCustomisedAll(item, [(mod, association)], quantity, free: free);
 
   /// FP-159 2b app check S1: buy [item] with every one of [picks], each
-  /// offered at its step ([customStepMods]) with a choice it accepts, and
-  /// nothing more to add (a scroll: Arcane, Minor, then its spell).
+  /// offered at its step ([customStepMods]) with a choice it accepts, once
+  /// [customCanFinish] (a scroll: Arcane, Minor, then its spell; Intelligent
+  /// Item after it is optional).
   String? buyCustomisedAll(Equipment item, List<(EqModEquipment, String)> picks, int quantity, {bool free = false}) {
     if (quantity <= 0) return null;
     final calc = _itemCostCalc();
@@ -3323,7 +3367,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         return 'No choice $association for ${mod.getDisplayName()}';
       }
     }
-    if (customStepMods(item, picks).isNotEmpty) return mustCustomizeMessage;
+    if (!customCanFinish(item, picks)) return mustCustomizeMessage;
     final info = _customInfoAll(item, picks);
     final unit = customisedCostAll(item, picks);
     final cost = calcItemCost(unit, quantity.toDouble());
