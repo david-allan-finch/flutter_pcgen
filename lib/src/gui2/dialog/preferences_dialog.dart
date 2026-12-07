@@ -158,9 +158,8 @@ class _PreferencesDialogState extends State<PreferencesDialog> {
           ],
         ),
       ),
+      // Java's button bar (AbstractDialog, JavaFX ButtonBar): OK, Cancel, Apply.
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: Text(buttonText('in_cancel'))),
-        TextButton(onPressed: _apply, child: Text(buttonText('in_apply'))),
         ElevatedButton(
           onPressed: () async {
             await _apply();
@@ -168,6 +167,8 @@ class _PreferencesDialogState extends State<PreferencesDialog> {
           },
           child: Text(buttonText('in_ok')),
         ),
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(buttonText('in_cancel'))),
+        TextButton(onPressed: _apply, child: Text(buttonText('in_apply'))),
       ],
     );
   }

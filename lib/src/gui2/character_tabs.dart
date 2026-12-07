@@ -22,9 +22,15 @@ import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/facade/core/character_facade.dart';
 import 'package:flutter_pcgen/src/facade/util/list_facade.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
+import 'package:flutter_pcgen/src/gui2/tools/common_menu_text.dart';
 import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/system/character_manager.dart';
 import 'package:flutter_pcgen/src/gui2/tabs/info_tabbed_pane.dart';
+
+/// The hint on the empty window: Select Sources is in the Sources menu,
+/// both named as the menu names them.
+String noSourcesHint() => tr('fp_noSourcesHint',
+    [CommonMenuText.getName('mnuSources'), CommonMenuText.getName('mnuSourcesLoadSelect')]);
 
 /// Tabbed pane for PCGen characters. Manages the set of open characters
 /// and notifies the frame and InfoTabbedPane when selection changes.
@@ -160,7 +166,7 @@ class CharacterTabsState extends State<CharacterTabs>
       builder: (context, dataset, _) {
         if (dataset == null) {
           return Center(
-            child: Text(tr('fp_noSourcesHint')),
+            child: Text(noSourcesHint()),
           );
         }
         return Center(

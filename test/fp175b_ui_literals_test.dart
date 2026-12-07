@@ -11,6 +11,8 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_pcgen/src/gui2/character_tabs.dart' show noSourcesHint;
+import 'package:flutter_pcgen/src/gui2/dialog/preferences_dialog.dart';
 import 'package:flutter_pcgen/src/gui2/pc_gen_action_map.dart';
 import 'package:flutter_pcgen/src/gui2/pc_gen_menu_bar.dart';
 import 'package:flutter_pcgen/src/gui2/tools/common_menu_text.dart';
@@ -333,6 +335,28 @@ Widget a() => Column(children: [
       await tester.pumpAndSettle();
       expect(find.text('Nouveau'), findsOneWidget);
       expect(find.text('Save New Version…'), findsOneWidget); // a port text, English only
+    });
+  });
+
+  group('app check fixes', () {
+    test('the empty window sends the user to Select Sources in the Sources menu (F5a)', () {
+      expect(noSourcesHint(), 'Use Sources → Select Sources to load a game system, then create a character.');
+      expect(noSourcesHint(), contains(CommonMenuText.getName('mnuSources')));
+      expect(noSourcesHint(), isNot(contains('File')));
+    });
+
+    testWidgets("Preferences buttons in Java's order: OK, Cancel, Apply (F5c)", (tester) async {
+      tester.view.physicalSize = const Size(1400, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(builder: (ctx) => TextButton(onPressed: () => PreferencesDialog.show(ctx), child: const Text('open'))),
+      ));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      double x(String t) => tester.getTopLeft(find.text(t)).dx;
+      expect(x('OK'), lessThan(x('Cancel')));
+      expect(x('Cancel'), lessThan(x('Apply')));
     });
   });
 }

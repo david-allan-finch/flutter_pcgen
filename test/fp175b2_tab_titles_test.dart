@@ -71,6 +71,10 @@ void main() {
     await _choose('ger');
     expect(gm.getTabTitle(Tab.summary), 'Übersicht');
     expect(gm.getTabTitle(Tab.classes), 'Klasse');
+    await _choose('es');
+    expect(gm.getTabTitle(Tab.summary), 'Sumario', reason: 'app check F2: the titles were English in Spanish');
+    expect(gm.getTabTitle(Tab.classes), 'Clase');
+    expect(gm.getTabTitle(Tab.templates), 'Plantillas');
     await _choose('fre');
     expect(gm.getTabTitle(Tab.summary), 'Résumé');
     expect(gm.getTabTitle(Tab.abilities), 'Dons & capacités');

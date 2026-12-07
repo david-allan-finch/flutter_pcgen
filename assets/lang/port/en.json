@@ -82,7 +82,7 @@
   "fp_noSavedCharacters": "No saved characters found.",
   "fp_noMatches": "No matches.",
   "fp_startSkip": "Skip",
-  "fp_noSourcesHint": "Use File → Select Sources to load a game system, then create a character.",
+  "fp_noSourcesHint": "Use {0} → {1} to load a game system, then create a character.",
   "fp_dataSetLoaded": "{0} loaded  •  {1} races  •  {2} classes  •  {3} skills  •  {4} spells",
   "fp_newCharacter": "New Character",
   "fp_guideTip": "Load a source book to get started.",
