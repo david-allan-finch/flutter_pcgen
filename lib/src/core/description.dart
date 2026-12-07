@@ -119,6 +119,37 @@ class Description extends ConcretePrereqObject {
 
   static bool _looksLikePre(String t) => t.startsWith('PRE') || t.startsWith('!PRE');
 
+  /// The PRE kinds Java 798 has a parser for (plugin/pretokens/parser,
+  /// each kindsHandled()).
+  static const _javaPreKinds = {
+    'ABILITY', 'AGESET', 'AGESETEQ', 'AGESETGT', 'AGESETGTEQ', 'AGESETLT', 'AGESETLTEQ', 'AGESETNEQ', //
+    'ALIGN', 'ARMORTYPE', 'ATT', 'BASESIZE', 'BASESIZEEQ', 'BASESIZEGT', 'BASESIZEGTEQ', 'BASESIZELT', //
+    'BASESIZELTEQ', 'BASESIZENEQ', 'BIRTHPLACE', 'CAMPAIGN', 'CHARACTERTYPE', 'CHECK', 'CHECKBASE', 'CITY', //
+    'CLASS', 'CLASSLEVELMAX', 'CSKILL', 'DEITY', 'DEITYALIGN', 'DEITYDOMAIN', 'DOMAIN', 'DR', 'EQUIP', //
+    'EQUIPBOTH', 'EQUIPPRIMARY', 'EQUIPSECONDARY', 'EQUIPTWOWEAPON', 'FACT', 'FACTSET', 'FEAT', 'GENDER', //
+    'HANDS', 'HANDSEQ', 'HANDSGT', 'HANDSGTEQ', 'HANDSLT', 'HANDSLTEQ', 'HANDSNEQ', 'HD', 'HDSILENT', 'HP', //
+    'ITEM', 'KIT', 'LANG', 'LANGUAGE', 'LEGS', 'LEGSEQ', 'LEGSGT', 'LEGSGTEQ', 'LEGSLT', 'LEGSLTEQ', //
+    'LEGSNEQ', 'LEVEL', 'LEVELMAX', 'MOVE', 'MULT', 'PCLEVEL', 'POINTBUYMETHOD', 'PRE', 'PROFWITHARMOR', //
+    'PROFWITHSHIELD', 'RACE', 'REACH', 'REACHEQ', 'REACHGT', 'REACHGTEQ', 'REACHLT', 'REACHLTEQ', 'REACHNEQ', //
+    'REGION', 'RULE', 'SA', 'SIZE', 'SIZEEQ', 'SIZEGT', 'SIZEGTEQ', 'SIZELT', 'SIZELTEQ', 'SIZENEQ', 'SKILL', //
+    'SKILLMULT', 'SKILLSIT', 'SKILLTOT', 'SPELL', 'SPELLBOOK', 'SPELLCAST', 'SPELLDESCRIPTOR', 'SPELLSCHOOL', //
+    'SPELLSCHOOLSUB', 'SPELLTYPE', 'SR', 'SREQ', 'SRGT', 'SRGTEQ', 'SRLT', 'SRLTEQ', 'SRNEQ', 'STAT', //
+    'STATEQ', 'STATGT', 'STATGTEQ', 'STATLT', 'STATLTEQ', 'STATNEQ', 'SUBCLASS', 'TEMPLATE', 'TEXT', //
+    'TOTALAB', 'TYPE', 'UATT', 'VAR', 'VAREQ', 'VARGT', 'VARGTEQ', 'VARLT', 'VARLTEQ', 'VARNEQ', 'VISION', //
+    'WEAPONPROF', 'WIELD',
+  };
+
+  /// Whether Java's PreParserFactory.parse (798: 117) gets past its own
+  /// checks for [pre]: a ':' (128) and a kind with a parser (151); an empty
+  /// value is refused too (the kind parsers fail on it). The kind parsers'
+  /// other syntax checks are not ported.
+  static bool parsablePre(String pre) {
+    final t = pre.startsWith('!') ? pre.substring(1) : pre;
+    final colon = t.indexOf(':');
+    if (!t.startsWith('PRE') || colon < 3 || colon == t.length - 1) return false;
+    return _javaPreKinds.contains(t.substring(3, colon).toUpperCase());
+  }
+
   /// Java DescLst.parseTokenWithSeparator for `DESC:[value]` on [obj].
   /// `.CLEAR` removes every entry; `.CLEAR.x` removes those whose LST text
   /// matches the pattern x; otherwise the text (decoded), then the `|` parts
@@ -160,7 +191,10 @@ class Description extends ConcretePrereqObject {
       d.addVariable(toks[i]);
     }
     for (; i < toks.length; i++) {
-      if (!_looksLikePre(toks[i])) return false;
+      // FP-180 R1 (review N3): a PRE Java cannot parse fails the whole DESC
+      // (DescLst 118: getPrerequisite null, "Did you put Abilities after
+      // the PRExxx").
+      if (!_looksLikePre(toks[i]) || !parsablePre(toks[i])) return false;
       d.addPrereqText(toks[i]);
     }
     obj.addToListFor<dynamic>(listKey, d);

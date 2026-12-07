@@ -21,6 +21,8 @@ import 'package:flutter_pcgen/src/core/qualified_object.dart';
 import 'package:flutter_pcgen/src/core/qualified_domain.dart';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_pcgen/src/core/analysis/output_name_formatting.dart';
+import 'package:flutter_pcgen/src/core/globals.dart';
 import 'package:flutter_pcgen/src/core/settings_handler.dart';
 import 'package:flutter_pcgen/src/core/spell/prepared_spells.dart' as prep;
 import 'package:flutter_pcgen/src/io/equip_sets.dart';
@@ -618,18 +620,14 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   // ---- Carried load, FP-105 (Java LoadFacet) ------------------------------
 
-  /// Java Globals.checkRule: false when the game mode's rules.lst does not
-  /// define [key]; else the setting, its default unless changed. (The port
-  /// keeps one setting per key for every game mode.)
+  /// Java Globals.checkRule for this character's game mode (FP-180 R1:
+  /// the mode's own default unless the user chose otherwise).
   bool checkRule(String key) {
-    dynamic gm;
+    GameMode? gm;
     try {
       gm = SystemCollections.getGameModeNamed(getGameMode());
     } catch (_) {}
-    if (gm == null) return SettingsHandler.getRuleCheck(key);
-    final d = (gm.ruleDefaults as Map<String, bool>)[key];
-    if (d == null) return false;
-    return SettingsHandler.hasRuleCheck(key) ? SettingsHandler.getRuleCheck(key) : d;
+    return Globals.checkRule(key, gm);
   }
 
   /// The data set's items by key and by name, lower-cased (FP-105).
@@ -6654,7 +6652,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final gm = SystemCollections.getGameModeNamed(getGameMode());
     final texts = gm?.getEqSizePenaltyBonuses() ?? const <String>[];
     if (state == null || texts.isEmpty) return 0;
-    if (SettingsHandler.hasRuleCheck('SYS_35WP') && !SettingsHandler.getRuleCheck('SYS_35WP')) return 0;
+    if (!checkRule('SYS_35WP')) return 0; // Java Equipment 2537
     String letter(String s) => s.isEmpty ? 'M' : s.substring(0, 1).toUpperCase();
     final eq = sizeLetters.indexOf(letter(eqSize));
     final pc = sizeLetters.indexOf(letter(getRaceSize()));
@@ -7629,7 +7627,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // item's size and PC.SIZE.INT the character's (a Medium flask of oil
     // thrown by a Small rogue: -2).
     final sizePenalty = SystemCollections.getGameModeNamed(getGameMode())?.getEqSizePenaltyBonuses() ?? const <String>[];
-    final sizePenaltyOn = !SettingsHandler.hasRuleCheck('SYS_35WP') || SettingsHandler.getRuleCheck('SYS_35WP');
+    final sizePenaltyOn = checkRule('SYS_35WP'); // Java Equipment 2537
     List<ParsedBonus> sizePenaltyFor(Map? g, dynamic item) {
       if (sizePenalty.isEmpty || !sizePenaltyOn) return const [];
       String letter(Object? s) => s is String && s.isNotEmpty ? s.substring(0, 1).toUpperCase() : 'M';
@@ -9069,17 +9067,19 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// FP-180: Java PlayerCharacter.getDescription(List) (8081) for [obj]:
   /// each of its DESC entries (Description.of) whose PREs pass, filled
   /// (Description.getDescription, 165), the non-empty ones joined by one
-  /// space. [outputName] is %NAME (default: the display name); [assocs] are
+  /// space. [outputName] is %NAME (default: the output name); [assocs] are
   /// the choices for %CHOICE and %LIST. Java first looks for an INFO named
   /// DESC (8090); no data has one, so the port does not. An object with no
-  /// DESC entry gives its plain description string (e.g. a class's
-  /// "Role: ..." from ROLE), or ''.
+  /// DESC entry gives '', as Java.
   String descriptionOf(CDOMObject obj, {String? outputName, List<String> assocs = const []}) {
+    // FP-180 R1 (review N2): no entry gives '', as Java (no fall back to
+    // the plain string). N1: %NAME is the output name (Java Description
+    // 204, getOutputName), unless the caller gives it.
     final descs = Description.of(obj);
-    if (descs.isEmpty) return obj.getString(StringKey.description) ?? '';
+    if (descs.isEmpty) return '';
     final ds = _dataset;
     final ctx = _FacadeDescCtx(this, ds is DataSet ? _grantPrereqCtx(ds) : null,
-        outputName ?? obj.getDisplayName(), assocs);
+        outputName ?? OutputNameFormatting.getOutputName(obj), assocs);
     return [
       for (final d in descs) d.getDescription(ctx),
     ].where((t) => t.isNotEmpty).join(' ');
@@ -10748,7 +10748,7 @@ class _SimplePrereqCtxFacade implements PrereqContext, ProfGrantsContext {
   final bool Function(String key)? rules;
 
   @override
-  bool ruleCheck(String key) => rules?.call(key) ?? SettingsHandler.getRuleCheck(key);
+  bool ruleCheck(String key) => rules?.call(key) ?? Globals.checkRule(key);
 
   /// FP-151 review N1: the monster class levels, for PREPCLEVEL.
   final int hd;
@@ -10895,8 +10895,10 @@ class _FacadeDescCtx implements DescriptionContext {
 
   @override
   bool passesPre(String preText) {
+    // FP-180 R1 (review N3): DescLst refuses a DESC whose PRE does not
+    // parse, so none reaches here; one that still fails to parse fails.
     final pre = ParsedPrereq.parse(preText);
-    if (pre == null) return true;
+    if (pre == null) return false;
     final ctx = _pre;
     return ctx != null && CharacterFacadeImpl.judgePre(pre, ctx, _f._operand());
   }

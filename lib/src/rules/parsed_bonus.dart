@@ -10,7 +10,7 @@ library;
 
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_pcgen/src/rules/formula_evaluator.dart';
-import 'package:flutter_pcgen/src/core/settings_handler.dart';
+import 'package:flutter_pcgen/src/core/globals.dart';
 
 // ---------------------------------------------------------------------------
 // ParsedPrereq
@@ -899,7 +899,7 @@ class ParsedPrereq {
 
   bool _evalPreRule(PrereqContext ctx) {
     // PRERULE:N,RuleKey1,RuleKey2 — passes if N of the listed rules are enabled.
-    // Rules are registered from rules.lst DEFAULT values via SettingsHandler.
+    // Java PreRuleTester: Globals.checkRule (the mode default, or the user choice).
     final parts = raw.split(',');
     if (parts.isEmpty) return true;
     final needed = int.tryParse(parts[0].trim()) ?? 1;
@@ -1123,8 +1123,8 @@ abstract class PrereqContext {
   int? moveOf(String kind) => null;
 
   /// FP-151 G3: whether rule [key] is on for PRERULE, in the character's own
-  /// game mode (Java Globals.checkRule). The default is the shared setting.
-  bool ruleCheck(String key) => SettingsHandler.getRuleCheck(key);
+  /// game mode (Java Globals.checkRule). With no mode here: see Globals.checkRule.
+  bool ruleCheck(String key) => Globals.checkRule(key);
 
   /// FP-151 review N1: the monster class levels (Java's HD), for PREPCLEVEL's
   /// non-monster levels. 0 where not known.

@@ -15,6 +15,10 @@ import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/ability_category.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/game_mode.dart';
+import 'package:flutter_pcgen/src/core/globals.dart';
+import 'package:flutter_pcgen/src/core/settings_handler.dart';
+import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/core/description.dart';
 import 'package:flutter_pcgen/src/core/pc_alignment.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
@@ -22,6 +26,7 @@ import 'package:flutter_pcgen/src/core/race.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
+import 'package:flutter_pcgen/src/persistence/game_mode_file_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/lst/generic_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/p_c_class_loader.dart';
@@ -133,11 +138,14 @@ void main() {
       expect(Description.of(p).map((d) => d.toString()), ['Keep.']);
     });
 
-    test('rejected as Java: only a PRE, a non-PRE after a PRE, unbalanced parentheses', () {
+    test('rejected as Java: only a PRE, a non-PRE after a PRE, unbalanced parentheses, a PRE with no parser', () {
       final o = withTokens(Race()..setName('R'), [
         'DESC:PRELEVEL:MIN=1',
         'DESC:Text|PRELEVEL:MIN=1|Var',
         'DESC:Open (paren.',
+        'DESC:No such kind.|PRENOSUCHKIND:1,X',
+        'DESC:No colon.|PRELEVEL',
+        'DESC:No value.|!PREVARGT:',
       ]);
       expect(Description.of(o), isEmpty);
     });
@@ -206,12 +214,50 @@ void main() {
       expect(c.descriptionOf(focus, outputName: 'Focus', assocs: ['Sword', 'Axe']), 'You chose Axe and Sword (first Sword).');
     });
 
-    test('an object with no DESC entry gives its plain description string', () async {
+    test('R1 N2: an object with no DESC entry gives an empty text, also with a plain string (Java)', () async {
       final (c, _, _, _, _) = await cleric(1);
       final o = Race()..setName('Bare');
       expect(c.descriptionOf(o), '');
       o.putString(StringKey.description, 'Role: Healer');
-      expect(c.descriptionOf(o), 'Role: Healer');
+      expect(c.descriptionOf(o), '');
+    });
+
+    test('R1 N1: %NAME is the OUTPUTNAME (Java getOutputName)', () async {
+      final (c, _, _, _, _) = await cleric(1);
+      final a = withTokens(Ability()..setName('Crush'), ['CATEGORY:FEAT', 'OUTPUTNAME:Crushing Blow', 'DESC:%1 hits.|%NAME']);
+      expect(c.descriptionOf(a), 'Crushing Blow hits.');
+      expect(c.descriptionOf(a, outputName: 'Given'), 'Given hits.');
+    });
+  });
+
+  group('R1 F1: rule defaults stay with their game mode (Java Globals.checkRule)', () {
+    test('two modes with opposite defaults; only a user choice overrides', () {
+      final first = GameMode('FP180First'), second = GameMode('FP180Second');
+      GameModeFileLoader.parseRuleCheckLine('NAME:Full	VAR:FP180Full	DEFAULT:No', first);
+      GameModeFileLoader.parseRuleCheckLine('NAME:Full	VAR:FP180Full	DEFAULT:Yes', second);
+      expect(SettingsHandler.hasRuleCheck('FP180Full'), isFalse, reason: 'a default is no user choice');
+      expect([Globals.checkRule('FP180Full', first), Globals.checkRule('FP180Full', second)], [false, true]);
+      expect(Globals.checkRule('FP180NoSuchRule', second), isFalse);
+      GameModeFileLoader.parseRuleCheckLine('NAME:User	VAR:FP180User	DEFAULT:No', first);
+      GameModeFileLoader.parseRuleCheckLine('NAME:User	VAR:FP180User	DEFAULT:Yes', second);
+      SettingsHandler.setRuleCheck('FP180User', false);
+      expect([Globals.checkRule('FP180User', first), Globals.checkRule('FP180User', second)], [false, false]);
+    });
+
+    test('a PRERULE DESC follows the character mode, not the first mode loaded', () async {
+      final first = GameMode('FP180Other'), mine = GameMode('FP180Desc');
+      GameModeFileLoader.parseRuleCheckLine('NAME:Full	VAR:DisplayFullAbility	DEFAULT:No', first);
+      GameModeFileLoader.parseRuleCheckLine('NAME:Full	VAR:DisplayFullAbility	DEFAULT:Yes', mine);
+      SystemCollections.addToGameModeList(first);
+      SystemCollections.addToGameModeList(mine);
+      final (c, _, _, _, _) = await cleric(1);
+      final crush = withTokens(Ability()..setName('Crush'), [
+        'CATEGORY:FEAT',
+        'DESC:A crush attack deals %1.|"4d8"|PRERULE:1,DisplayFullAbility',
+        'DESC:Crush.|!PRERULE:1,DisplayFullAbility',
+      ]);
+      expect(c.descriptionOf(crush), 'A crush attack deals 4d8.');
+      SystemCollections.clearGameModeList();
     });
   });
 }

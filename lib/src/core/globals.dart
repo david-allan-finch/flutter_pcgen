@@ -21,6 +21,7 @@ import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/game_mode.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/core/player_character.dart';
+import 'package:flutter_pcgen/src/core/settings_handler.dart';
 
 // Global singleton state for PCGen - mirrors pcgen.core.Globals.
 class Globals {
@@ -32,6 +33,22 @@ class Globals {
   static int _currentPCIndex = 0;
 
   static GameMode? get gameMode => _gameMode;
+
+  /// Java Globals.checkRule (798: 531): false when [mode]'s rules.lst has
+  /// no rule [key]; else the user's house-rule choice if there is one
+  /// (SettingsHandler, set only by the House Rules panel, HouseRulesPanel
+  /// 146), else the mode's DEFAULT. FP-180 R1: the defaults stay with their
+  /// mode; before, every mode's rules.lst wrote its defaults into
+  /// SettingsHandler and the first mode loaded won for all (35e's
+  /// DisplayFullAbility No hid Pathfinder's full descriptions). With no mode
+  /// known: the user's choice, else false.
+  static bool checkRule(String key, [GameMode? mode]) {
+    final gm = mode ?? _gameMode;
+    if (gm == null) return SettingsHandler.hasRuleCheck(key) && SettingsHandler.getRuleCheck(key);
+    final d = gm.ruleDefaults[key];
+    if (d == null) return false;
+    return SettingsHandler.hasRuleCheck(key) ? SettingsHandler.getRuleCheck(key) : d;
+  }
   static void setGameMode(GameMode mode) { _gameMode = mode; }
 
   static DataSet? get currentDataSet => _currentDataSet;

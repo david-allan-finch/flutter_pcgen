@@ -19,6 +19,8 @@
 
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import 'package:flutter_pcgen/src/core/game_mode.dart';
 import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/system/p_c_gen_task.dart';
@@ -38,7 +40,6 @@ import 'package:flutter_pcgen/src/persistence/lst/trait_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/location_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/equip_slot_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/migration_loader.dart';
-import 'package:flutter_pcgen/src/core/settings_handler.dart';
 
 /// Loads game mode data files (miscinfo.lst, statsandchecks.lst, level.lst,
 /// sizeAdjustment.lst, etc.) from the system/gameModes directory tree.
@@ -164,16 +165,16 @@ class GameModeFileLoader extends PCGenTask {
       if (type == 'level') {
         xpTable = LevelLoader.parseLine(gameMode, line, i + 1, uri, xpTable);
       } else if (type == 'rules') {
-        _parseRuleCheckLine(line, gameMode);
+        parseRuleCheckLine(line, gameMode);
       }
     }
   }
 
-  /// Parses one line from rules.lst and registers the rule default in
-  /// SettingsHandler unless the user has already overridden it.
+  /// Parses one line from rules.lst: the rule's default, kept on its mode.
   ///
   /// Format: NAME:displayName  VAR:key  DEFAULT:Yes/No  [EXCLUDE:key]  [DESC:...]
-  static void _parseRuleCheckLine(String line, [GameMode? gameMode]) {
+  @visibleForTesting
+  static void parseRuleCheckLine(String line, [GameMode? gameMode]) {
     String? varKey;
     bool? defaultOn;
     for (final tok in line.split('\t')) {
@@ -191,11 +192,10 @@ class GameModeFileLoader extends PCGenTask {
       }
     }
     if (varKey != null && defaultOn != null) {
-      gameMode?.ruleDefaults[varKey] = defaultOn; // FP-105
-      // Only set if the user hasn't already configured this rule
-      if (!SettingsHandler.hasRuleCheck(varKey)) {
-        SettingsHandler.setRuleCheck(varKey, defaultOn);
-      }
+      // FP-105; FP-180 R1: the default stays with its mode (Java
+      // RuleCheck.getDefault). SettingsHandler holds only the user's choices
+      // (Java Globals.checkRule); see Globals.checkRule.
+      gameMode?.ruleDefaults[varKey] = defaultOn;
     }
   }
 
