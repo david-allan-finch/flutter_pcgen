@@ -571,7 +571,22 @@ class PCClassLoader extends GenericLoader<PCClass> {
         try { pcClass.putString(StringKey.sourcePage, value); } catch (_) {}
         return true;
       case 'STARTSKILLPTS':
-        try { pcClass.putObject(CDOMObjectKey.getConstant<int>('START_SKILL_PTS'), int.tryParse(value) ?? 2); } catch (_) {}
+        GenericLoader.applyStartSkillPts(pcClass, value); // FP-143 part 4: Java StartskillptsToken
+        return true;
+      case 'MONSKILL':
+      case 'MONNONSKILLHD':
+        // FP-143 part 4: Java pcclass MonskillToken / MonnonskillhdToken: a
+        // BONUS:MONSKILLPTS|NUMBER|x (with PRELEVELMAX:1) or
+        // BONUS:MONNONSKILLHD|NUMBER|x added to the class's bonuses; each
+        // token adds one, so they stack. A value that makes no bonus fails
+        // the token. Before, both were kept unread.
+        {
+          final text = tag.toUpperCase() == 'MONSKILL' ? 'MONSKILLPTS|NUMBER|$value|PRELEVELMAX:1' : 'MONNONSKILLHD|NUMBER|$value';
+          final parsed = value.isEmpty ? null : ParsedBonus.parse(text);
+          if (parsed != null) {
+            pcClass.addToListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'), parsed);
+          }
+        }
         return true;
       case 'CSKILL':
         GenericLoader.applySkillCostToken(pcClass, 'CSKILL', 'CLASS_SKILLS', value); // FP-143: Java CskillLst

@@ -1089,7 +1089,7 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           try { obj.putString(StringKey.hdFormula, value.trim()); } catch (_) {}
           return;
         case 'STARTSKILLPTS':
-          try { obj.putObject(CDOMObjectKey.getConstant<int>('START_SKILL_PTS'), int.tryParse(value.trim()) ?? 2); } catch (_) {}
+          applyStartSkillPts(obj, value);
           return;
         case 'LEVELSPERFEAT':
           // Java LevelsperfeatToken: LEVELSPERFEAT:<n>[|LEVELTYPE=<type>]
@@ -1802,6 +1802,17 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
   /// trailing or doubled [sep] (and not empty).
   static bool separatorsOk(String value, String sep) =>
       value.isNotEmpty && !value.startsWith(sep) && !value.endsWith(sep) && !value.contains('$sep$sep');
+
+  /// FP-143 part 4: Java pcclass StartskillptsToken: FormulaKey
+  /// START_SKILL_POINTS, a formula (the last wins), kept as its text in
+  /// START_SKILL_PTS_FORMULA and worked out for the character by the facade.
+  /// An empty value fails the token. The whole number START_SKILL_PTS (2
+  /// for a formula) stays for the readers that show it.
+  static void applyStartSkillPts(CDOMObject obj, String value) {
+    if (value.isEmpty) return;
+    obj.putObject(CDOMObjectKey.getConstant<String>('START_SKILL_PTS_FORMULA'), value);
+    try { obj.putObject(CDOMObjectKey.getConstant<int>('START_SKILL_PTS'), int.tryParse(value.trim()) ?? 2); } catch (_) {}
+  }
 
   static bool? yesNoToken(String value) {
     final u = value.toUpperCase();

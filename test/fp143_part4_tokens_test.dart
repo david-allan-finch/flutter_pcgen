@@ -16,11 +16,13 @@ import 'package:flutter_pcgen/src/core/equipment.dart';
 import 'package:flutter_pcgen/src/core/equipment_modifier.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/core/pc_template.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/lst/generic_loader.dart';
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
 import 'package:flutter_pcgen/src/rules/context/runtime_load_context.dart';
+import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -167,6 +169,33 @@ void main() {
         final b = eq(['PROFICIENCY:SHIELD|Buckler', 'PROFICIENCY:$bad']);
         expect([prof(b, 'WEAPON'), prof(b, 'SHIELD'), b.getString(StringKey.targetArea)], [null, 'Buckler', 'Buckler'], reason: bad);
       }
+    });
+  });
+
+  group('STARTSKILLPTS, MONSKILL, MONNONSKILLHD (pcclass tokens)', () {
+    test("a STARTSKILLPTS formula is worked out for the character (was 2)", () async {
+      final ds = await loadFiles({
+        'FILE_CLASS': [
+          'CLASS:Sum\tTYPE:Base.PC\tSTARTSKILLPTS:3+3',
+          'CLASS:Six\tTYPE:Base.PC\tSTARTSKILLPTS:6',
+          'CLASS:Two\tTYPE:Base.PC\tSTARTSKILLPTS:2',
+        ],
+      });
+      int sp(String cls) => (CharacterFacadeImpl({'name': 'P', 'classLevels': <dynamic>[]})..restoreFromDataset(ds))
+          .skillPointsForNewLevel(cls, 1, 1);
+      expect(ds.findClass('Sum')!.getSafeObject(CDOMObjectKey.getConstant<String>('START_SKILL_PTS_FORMULA')), '3+3');
+      expect(sp('Sum'), sp('Six'));
+      expect(sp('Sum'), isNot(sp('Two')));
+    });
+    test('MONSKILL and MONNONSKILLHD add stacking bonuses with their prerequisites', () async {
+      final ds = await loadFiles({
+        'FILE_CLASS': ['CLASS:Beast\tTYPE:Monster\tMONSKILL:2*INTSCORE\tMONNONSKILLHD:4|PRESIZEEQ:H\tMONNONSKILLHD:2'],
+      });
+      final b = [
+        for (final x in ds.findClass('Beast')!.getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS')))
+          if (x.category.startsWith('MON')) '${x.category}|${x.formula}|${[for (final p in x.prereqs) '${p.type}:${p.raw}'].join(',')}'
+      ];
+      expect(b, ['MONSKILLPTS|2*INTSCORE|PRELEVELMAX:1', 'MONNONSKILLHD|4|PRESIZEEQ:H', 'MONNONSKILLHD|2|']);
     });
   });
 }

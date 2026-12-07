@@ -2362,13 +2362,28 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   ///   LEVEL.n. Not done: a class's own SKILLPOOL by level and the point-buy
   ///   method's.
   /// A 3.5e Human Fighter 1 with INT 10: (2 + 0 + 1) x 4 = 12.
+  /// FP-143 part 4: Java's class FormulaKey.START_SKILL_POINTS resolved for
+  /// the character (STARTSKILLPTS may be a formula, as Pathfinder's
+  /// FighterSkillPoints). Before, a formula counted as 2.
+  int _startSkillPoints(PCClass cls) {
+    final text = cls.getSafeObject(CDOMObjectKey.getConstant<String>('START_SKILL_PTS_FORMULA'));
+    if (text is! String) return cls.getSkillPtsPerLevel();
+    final n = int.tryParse(text.trim());
+    if (n != null) return n;
+    try {
+      return FormulaEvaluator.evaluate(text, _buildFormulaCtx()).toInt();
+    } catch (_) {
+      return cls.getSkillPtsPerLevel();
+    }
+  }
+
   int skillPointsForNewLevel(String classKey, int characterLevel, int classLevel) {
     final ds = _dataset;
     final gm = SystemCollections.getGameModeNamed(_str('gameMode'));
     PCClass? cls;
     if (ds is DataSet) cls = ds.classes.where((c) => c.getKeyName() == classKey).firstOrNull;
     int bonus(String cat, String target) => _bonusAcc.totalInt(cat, target);
-    var sp = cls?.getSkillPtsPerLevel() ?? 0;
+    var sp = cls == null ? 0 : _startSkillPoints(cls);
     final classSp = sp;
     sp += bonus('SKILLPOINTS', 'NUMBER');
     final raceSp = sp - classSp;
