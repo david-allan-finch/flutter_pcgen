@@ -1609,9 +1609,14 @@ class PCGCharacterIO {
       // Equipment.load: setName and OUTPUT_NAME). FP-70.
       final nm = RegExp(r'(?:DATA:|\$)NAME=([^$\]|]*)').firstMatch(custContent);
       if (nm != null) customName = nm.group(1)!.trim();
-      final sz = RegExp(r'\$SIZE=([A-Za-z]+)').firstMatch(custContent);
+      // FP-155 / FP-151 G2: DATA holds key=value pairs separated by '$'
+      // (Java Equipment.load); the first follows DATA: with no '$', so
+      // DATA:EQMOD=... (Java's own saves, e.g. `DATA:EQMOD=DP&pipe;-1`,
+      // Fantasy Craft armour) was missed and the item kept no modifier.
+      // SIZE and EQMOD are found in either place, as NAME above.
+      final sz = RegExp(r'(?:DATA:|\$)SIZE=([A-Za-z]+)').firstMatch(custContent);
       if (sz != null) customSize = sz.group(1)!;
-      final em = RegExp(r'\$EQMOD=([^\$\]]+)').firstMatch(custContent);
+      final em = RegExp(r'(?:DATA:|\$)EQMOD=([^\$\]]+)').firstMatch(custContent);
       if (em != null) {
         final raw = em.group(1)!.replaceAll('&pipe;', '|');
         // Each segment is KEY or KEY|ARG. Preserve the arg for numeric EQMODs.
