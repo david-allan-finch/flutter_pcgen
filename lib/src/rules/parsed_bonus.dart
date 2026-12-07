@@ -1115,6 +1115,47 @@ class ParsedBonus {
     this.prereqs = const [],
   });
 
+  /// FP-126: the categories whose `TYPE=x` targets Java stores as `TYPE.x`
+  /// (every '=' made '.'): each MultiTagBonusObj token (MultiTagBonusObj.
+  /// parseToken) and the BonusObj tokens that do it themselves (CasterLevel,
+  /// Concentration, ItemCapacity, ItemCost, ItemWeight, MoveAdd, MoveMult,
+  /// PCLevel, PostMoveAdd, Skill, SkillRank). The others (VAR, STAT, SAVE,
+  /// DC, ...) keep the target as written.
+  static const Set<String> typeDotCategories = {
+    'COMBAT', 'DOMAIN', 'EQM', 'EQMARMOR', 'EQMWEAPON', 'HD', 'HP', 'LANG',
+    'LANGUAGES', 'LOADMULT', 'MINCLASSSKILLPOINTS', 'MISC', 'MODSKILLPOINTS',
+    'MONNONSKILLHD', 'MONSKILLPTS', 'POSTRANGEADD', 'RANGEADD', 'RANGEMULT',
+    'SIZEMOD', 'SKILLPOINTS', 'SLOTS', 'SPELL', 'VISION', 'WEAPON',
+    'WIELDCATEGORY',
+    'CASTERLEVEL', 'CONCENTRATION', 'ITEMCAPACITY', 'ITEMCOST', 'ITEMWEIGHT',
+    'MOVEADD', 'MOVEMULT', 'PCLEVEL', 'POSTMOVEADD', 'SKILLRANK',
+  };
+
+  /// FP-126: [target] of a [category] bonus as Java stores it (the
+  /// lookups ask for that form: SKILL|TYPE.Craft, SKILLRANK|TYPE.x,
+  /// PCLEVEL|TYPE.Arcane, ...). Before, `TYPE=x` was kept as written and
+  /// never found: the hill dwarf's BONUS:SKILL|TYPE=Craft... As Java:
+  /// - a `TYPE=` target in [typeDotCategories] and WEAPONPROF=x (a MultiTag
+  ///   token);
+  /// - SKILLPOOL's targets starting CLASS or LEVEL (SkillPool.parseToken);
+  /// - not LOADMULT's own tags TYPE.SIZE and TYPE=SIZE (MultiTagBonusObj
+  ///   keeps a tag as the tag).
+  /// Java (Bonus.newBonus) upper-cases the target first, so Pathfinder's
+  /// LOADMULT|TYPE=Size is the tag. SKILL is FP-149's (in [parse]).
+  static String javaTarget(String category, String target) {
+    final t = target.toUpperCase();
+    if (category == 'LOADMULT' && (t == 'TYPE.SIZE' || t == 'TYPE=SIZE')) return target;
+    if (typeDotCategories.contains(category) || category.startsWith('WEAPONPROF=')) {
+      if (t.startsWith('TYPE=')) {
+        return target.replaceAll('=', '.');
+      }
+    }
+    if (category == 'SKILLPOOL' && (t.startsWith('CLASS') || t.startsWith('LEVEL'))) {
+      return target.replaceAll('=', '.');
+    }
+    return target;
+  }
+
   /// Parse a BONUS: token value (everything after 'BONUS:').
   ///
   /// Format: category|targets|formula[|TYPE=bonusType][|PRExxx:...]
@@ -1140,11 +1181,22 @@ class ParsedBonus {
     // TYPE= or STAT= target with '.' for '=' (TYPE.Knowledge), the form
     // every skill bonus lookup asks for. Kept as written, Pathfinder's
     // Bardic Knowledge (SKILL|TYPE=Knowledge) reached no skill.
+    // FP-157 / FP-126: the other plugin.bonustokens that do the same (the
+    // MultiTag tokens, CasterLevel ... SkillRank, SkillPool's CLASS and
+    // LEVEL: CLASS=Animal;LEVEL=1 is CLASS.Animal;LEVEL.1, the form
+    // PCLevelInfo asks for). Before, a monster race's SKILLPOOL bonus
+    // reached no level, and MOVEADD|TYPE=Walk no getMovementBonuses.
     if (category == 'SKILL') {
+      // FP-157: exact case, as Java (Skill.requiresRealCaseTarget: the
+      // target is not upper-cased, and startsWith is case-sensitive).
       targets = [
         for (final t in targets)
-          t.toUpperCase().startsWith('TYPE=') || t.toUpperCase().startsWith('STAT=') ? t.replaceAll('=', '.') : t,
+          t.startsWith('TYPE=') || t.startsWith('STAT=') ? t.replaceAll('=', '.') : t,
       ];
+    } else {
+      // FP-126: every other category as Java (see [javaTarget]): upper-cased
+      // first (Bonus.newBonus), so any case converts.
+      targets = [for (final t in targets) javaTarget(category, t)];
     }
     final formula  = parts[baseOffset + 2].trim();
 
