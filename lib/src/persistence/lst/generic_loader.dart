@@ -343,12 +343,19 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           return;
         case 'PROFICIENCY':
           // PROFICIENCY:WEAPON|SwordLong — store weapon proficiency name
-          try {
+          // FP-143 part 4: Java equipment ProficiencyToken: SubToken|Name with
+          // one '|', a name, and WEAPON, ARMOR or SHIELD, else the token
+          // fails; ObjectKey.WEAPON_PROF, ARMOR_PROF or SHIELD_PROF, one per
+          // kind, the last of a kind wins. The readers still use the one
+          // text (the last good token), as before.
+          {
             final idx = value.indexOf('|');
-            if (idx > 0) {
-              obj.putString(StringKey.targetArea, value.substring(idx + 1));
-            }
-          } catch (_) {}
+            if (idx < 0 || idx != value.lastIndexOf('|')) return;
+            final kind = value.substring(0, idx), prof = value.substring(idx + 1);
+            if (prof.isEmpty || !const {'WEAPON', 'ARMOR', 'SHIELD'}.contains(kind)) return;
+            obj.putObject(CDOMObjectKey.getConstant<String>('${kind}_PROF'), prof);
+            try { obj.putString(StringKey.targetArea, prof); } catch (_) {}
+          }
           return;
         case 'WIELD':
           // WIELD:TwoHanded|OneHanded|Light etc.
@@ -1411,7 +1418,16 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
         // ---- Container capacity ----
         case 'CONTAINS':
           // CONTAINS:Weight|AMOUNT=N — how much a container holds
-          try { obj.addToListFor(ListKey.getConstant<String>('CONTAINS_LIST'), value); } catch (_) {}
+          // FP-143 part 4: Java equipment ContainsToken: each token removes
+          // the capacity and sets it again, so the last token wins; a value
+          // Java refuses ([containsValid]) changes nothing. Before, each
+          // token was appended (the reader took the last one).
+          if (!containsValid(value)) return;
+          {
+            final key = ListKey.getConstant<String>('CONTAINS_LIST');
+            obj.removeListFor(key);
+            try { obj.addToListFor(key, value); } catch (_) {}
+          }
           return;
 
         // ---- Effective caster level addition ----
@@ -2316,6 +2332,36 @@ String? followersToken(dynamic obj, String value) {
     ..addResolution(list);
   obj.addToListFor(ListKey.getConstant<FollowerLimit>('FOLLOWERS'), FollowerLimit(ref, num));
   return null;
+}
+
+/// FP-143 part 4: whether Java's equipment ContainsToken accepts [value]:
+/// `[*|r%]weight|type[=n]|...`. Refused: an empty part; two '%'; '*' with
+/// '%'; a reduction that is no whole number; a weight that is not UNLIM or
+/// a number of 0 or more; a type with two '='; a type amount that is not
+/// UNLIM or a number above 0.
+bool containsValid(String value) {
+  if (!GenericLoader.separatorsOk(value, '|')) return false;
+  final decimal = RegExp(r'^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$'); // new BigDecimal(x)
+  final parts = value.split('|');
+  var weight = parts.first;
+  final asterisk = weight.startsWith('*');
+  if (asterisk) weight = weight.substring(1);
+  final percent = weight.indexOf('%');
+  if (percent != weight.lastIndexOf('%')) return false;
+  if (percent >= 0) {
+    if (asterisk) return false;
+    if (!RegExp(r'^[+-]?[0-9]+$').hasMatch(weight.substring(0, percent))) return false; // Integer.valueOf
+    weight = weight.substring(percent + 1);
+  }
+  if (weight != 'UNLIM' && !(decimal.hasMatch(weight) && double.parse(weight) >= 0)) return false;
+  for (final t in parts.skip(1)) {
+    final eq = t.indexOf('=');
+    if (eq != t.lastIndexOf('=')) return false;
+    if (eq < 0) continue;
+    final n = t.substring(eq + 1);
+    if (n != 'UNLIM' && !(decimal.hasMatch(n) && double.parse(n) > 0)) return false;
+  }
+  return true;
 }
 
 /// FP-143 part 4 (review N5): Java pcclass PreracetypeToken.process, after

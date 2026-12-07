@@ -12,6 +12,7 @@ import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
+import 'package:flutter_pcgen/src/core/equipment.dart';
 import 'package:flutter_pcgen/src/core/equipment_modifier.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/core/pc_template.dart';
@@ -142,6 +143,29 @@ void main() {
       expect(charges(['CHARGES:1|50', 'CHARGES:0|10']), '0|10');
       for (final bad in ['5', '1|2|3', '-1|5', '6|5', 'x|5', '1|y', ' 1|5', '1.5|5']) {
         expect(charges(['CHARGES:1|50', 'CHARGES:$bad']), '1|50', reason: bad);
+      }
+    });
+  });
+
+  group('CONTAINS and PROFICIENCY (equipment ContainsToken, ProficiencyToken)', () {
+    Equipment eq(List<String> t) => load(Equipment()..setName('E'), t);
+    test("CONTAINS: the last token wins; Java's refused values change nothing", () {
+      expect(list(eq(['CONTAINS:50|Cookies', 'CONTAINS:*15|Any=2']), 'CONTAINS_LIST'), ['*15|Any=2']);
+      for (final ok in ['UNLIM', '50%30|Any=25', '2.5|Scroll=UNLIM', '0|Paper']) {
+        expect(containsValid(ok), isTrue, reason: ok);
+      }
+      for (final bad in ['|5', '5|', '5||A', '5%5%5', '*50%5', 'x%5', '-1', 'ten', '5|A==1', '5|A=0', '5|A=x', '5|A=-2']) {
+        expect(list(eq(['CONTAINS:50|Cookies', 'CONTAINS:$bad']), 'CONTAINS_LIST'), ['50|Cookies'], reason: bad);
+      }
+    });
+    test('PROFICIENCY: one name per kind, the last of a kind wins; a bad token changes nothing', () {
+      String? prof(Equipment e, String kind) => e.getSafeObject(CDOMObjectKey.getConstant<String>('${kind}_PROF'));
+      final e = eq(['PROFICIENCY:WEAPON|Dagger', 'PROFICIENCY:ARMOR|Light', 'PROFICIENCY:WEAPON|Club']);
+      expect([prof(e, 'WEAPON'), prof(e, 'ARMOR'), prof(e, 'SHIELD')], ['Club', 'Light', null]);
+      expect(e.getString(StringKey.targetArea), 'Club', reason: "the readers' one text: the last good token");
+      for (final bad in ['Dagger', 'WEAPON|A|B', 'WEAPON|', 'TOOL|Hammer', 'weapon|Club']) {
+        final b = eq(['PROFICIENCY:SHIELD|Buckler', 'PROFICIENCY:$bad']);
+        expect([prof(b, 'WEAPON'), prof(b, 'SHIELD'), b.getString(StringKey.targetArea)], [null, 'Buckler', 'Buckler'], reason: bad);
       }
     });
   });
