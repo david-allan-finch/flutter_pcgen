@@ -73,6 +73,7 @@ void main() {
         'Lady\tGENDERLOCK:Female',
         'Bad\tGENDERLOCK:female',
         'Twice\tGENDERLOCK:Neuter\tGENDERLOCK:Host',
+        'Kept\tGENDERLOCK:Female\tGENDERLOCK:female',
       ].join('\n'));
     final camp = Campaign()..setName('FP164');
     camp.addToListFor(ListKey.getConstant<CampaignSourceEntry>('FILE_TEMPLATE'), CampaignSourceEntry(camp, f.uri.toString()));
@@ -87,6 +88,9 @@ void main() {
     expect(genderLine(lady), 'GENDER:Female');
     expect(pc(['Bad']).getGender(), 'Male', reason: 'GENDERLOCK:female fails (Gender.valueOf)');
     expect(pc(['Twice']).getGender(), 'Host', reason: 'the last GENDERLOCK token');
+    expect(pc(['Kept']).getGender(), 'Female', reason: 'a failed token leaves the earlier lock');
+    expect(pc(['Lady', 'Twice']).getGender(), 'Host', reason: 'the last template with a lock (GenderFacet)');
+    expect(pc(['Twice', 'Lady']).getGender(), 'Female');
   });
 
   testWidgets("the Summary tab offers Java's genders in a list; a new character shows Male", (tester) async {

@@ -483,13 +483,21 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   }
 
   /// The GENDERLOCK of the character's templates, the last one (Java
-  /// GenderFacet.findTemplateGender), or null.
+  /// GenderFacet.findTemplateGender, in TemplateFacet's order: the order
+  /// the templates were added), or null. Here: the applied templates in the
+  /// character's order, then the granted ones.
   Gender? genderLock() {
     final ds = _dataset;
     if (ds is! DataSet) return null;
+    String bare(String k) => (k.contains('|') ? k.substring(0, k.indexOf('|')) : k).trim().toLowerCase();
+    final byKey = {for (final t in ds.templates) t.getKeyName().toLowerCase(): t};
+    final ordered = [
+      for (final k in getAppliedTemplateKeys())
+        if (byKey[bare(k)] != null) byKey[bare(k)]!,
+      ...getGrantedTemplates(),
+    ];
     Gender? g;
-    for (final o in _saSources(ds)) {
-      if (o is! PCTemplate) continue;
+    for (final o in ordered) {
       final lock = o.getSafeObject(CDOMObjectKey.getConstant<String>('GENDER_LOCK'));
       if (lock is String) g = Gender.byJavaName(lock) ?? g;
     }
