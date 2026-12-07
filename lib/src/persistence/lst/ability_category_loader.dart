@@ -14,6 +14,10 @@ import 'package:flutter_pcgen/src/persistence/lst/lst_line_file_loader.dart';
 /// Uses AbilityCategory's factory constructor which does get-or-create, so
 /// duplicate definitions extend rather than replace existing categories.
 class AbilityCategoryLoader extends LstLineFileLoader {
+  /// FP-158: the categories this loader has read, in file order (the game
+  /// mode's, or the data's: Java's per-game-mode category list).
+  final List<AbilityCategory> loaded = [];
+
   @override
   void parseLine(dynamic context, String lstLine, Uri sourceUri) {
     final colonLoc = lstLine.indexOf(':');
@@ -28,6 +32,7 @@ class AbilityCategoryLoader extends LstLineFileLoader {
 
     final name = tokens[0].trim();
     final cat = AbilityCategory(name);
+    if (!loaded.contains(cat)) loaded.add(cat);
 
     for (int i = 1; i < tokens.length; i++) {
       _applyToken(cat, tokens[i].trim());
@@ -55,7 +60,7 @@ class AbilityCategoryLoader extends LstLineFileLoader {
         cat.setFractionalPool(value == 'YES');
         break;
       case 'VISIBLE':
-        cat.setVisible(value != 'NO');
+        cat.setVisibility(value); // FP-158: YES, QUALIFY, NO
         break;
       case 'TYPE':
         // Java abilitycategory TypeToken: TYPE:* is every type.

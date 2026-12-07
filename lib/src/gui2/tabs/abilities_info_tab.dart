@@ -1,8 +1,10 @@
 // Translation of pcgen.gui2.tabs.AbilitiesInfoTab
 
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/source_format.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/core/ability_category.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
@@ -25,6 +27,10 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
   bool _qualifiesOnly = false;
   Ability? _focusedAbility;
 
+  /// FP-158: the category chosen in each tab's pool table, by display
+  /// location (Java AbilitiesInfoTab's TabInfo selection).
+  final Map<String, String> _selectedCat = {};
+
   void setCharacter(dynamic character) => setState(() => _character = character);
 
   @override
@@ -33,24 +39,18 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
     super.dispose();
   }
 
-  /// Returns visible categories that have at least one ability loaded.
-  /// FEAT is always listed first; others sorted alphabetically.
-  /// Falls back to a minimal set when no dataset is loaded.
-  List<AbilityCategory> _visibleCategories(DataSet? dataset) {
-    if (dataset == null || dataset.abilities.isEmpty) return const [];
-    const kPriority = {'FEAT': 0};
-    final cats = dataset.abilities.entries
-        .where((e) => e.key.isVisible() && e.value.isNotEmpty)
-        .map((e) => e.key)
-        .toList()
-      ..sort((a, b) {
-        final pa = kPriority[a.getKeyName().toUpperCase()] ?? 99;
-        final pb = kPriority[b.getKeyName().toUpperCase()] ?? 99;
-        if (pa != pb) return pa.compareTo(pb);
-        return a.getDisplayName().compareTo(b.getDisplayName());
-      });
-    return cats;
+  /// FP-158: with no character, the data set's categories that need no
+  /// pool (Java DataSet's ability map, VISIBLE:YES). With one, the facade's
+  /// active categories (CharacterAbilities.getActiveAbilityCategories).
+  /// Before, the categories that had abilities made in them, FEAT first.
+  List<AbilityCategory> _visibleCategories(DataSet? dataset, CharacterFacadeImpl? c) {
+    if (c != null) return c.activeAbilityCategories();
+    if (dataset == null) return const [];
+    return [for (final cat in dataset.displayAbilityCategories()) if (!cat.isQualifyVisible()) cat];
   }
+
+  /// A category's tab: its DISPLAYLOCATION (Java AbilityCategory.getType).
+  static String _location(AbilityCategory c) => c.getDisplayLocation();
 
   @override
   Widget build(BuildContext context) {
@@ -60,7 +60,8 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
         return ValueListenableBuilder(
           valueListenable: currentCharacter,
           builder: (context, character, _) {
-            final cats = _visibleCategories(dataset);
+            final c = character is CharacterFacadeImpl ? character : null;
+            final cats = _visibleCategories(dataset, c);
 
             if (cats.isEmpty) {
               return const Center(
@@ -69,92 +70,25 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
               );
             }
 
-            // FP-153 point 3: the feat pool from the facade, as Java's
-            // CharacterAbilities getTotalSelections / getRemainingSelections.
-            final c = character is CharacterFacadeImpl ? character : null;
-            final featBudget = c?.totalFeatSelections() ?? 0;
-            final featUsed = c?.featPoolSpent() ?? 0;
-            final featRemaining = c?.remainingFeatSelections() ?? 0;
+            // FP-158: one tab per display location, in the categories'
+            // order (Java AbilityTabsModel), each with its categories.
+            final locs = <String, List<AbilityCategory>>{};
+            for (final cat in cats) {
+              (locs[_location(cat)] ??= []).add(cat);
+            }
 
             // ValueKey causes DefaultTabController to reset whenever the
-            // category set changes (e.g. when a dataset is first loaded).
+            // tab set changes (e.g. when a dataset is first loaded).
             return DefaultTabController(
-              key: ValueKey(cats.map((c) => c.getKeyName()).join('|')),
-              length: cats.length,
+              key: ValueKey(locs.keys.join('|')),
+              length: locs.length,
               child: Builder(
                 builder: (tabContext) {
-                  final ctrl = DefaultTabController.of(tabContext);
                   return Column(
                     children: [
                       TabBar(
                         isScrollable: true,
-                        tabs: cats.map((c) => Tab(text: c.getDisplayName())).toList(),
-                      ),
-                      // Feat budget bar — only show when FEAT tab is active
-                      AnimatedBuilder(
-                        animation: ctrl,
-                        builder: (context, _) {
-                          final idx = ctrl.index.clamp(0, cats.length - 1);
-                          final isFeat = cats[idx].getKeyName().toUpperCase() == 'FEAT';
-                          if (!isFeat) return const SizedBox.shrink();
-                          final remaining = featRemaining;
-                          final over = remaining < 0;
-                          return Container(
-                            color: over
-                                ? Colors.red.shade50
-                                : remaining == 0
-                                    ? Colors.green.shade50
-                                    : null,
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 4),
-                            child: Row(children: [
-                              Text(
-                                'Feats: $featUsed / $featBudget used',
-                                style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.bold,
-                                    color: over
-                                        ? Colors.red.shade700
-                                        : remaining == 0
-                                            ? Colors.green.shade700
-                                            : Colors.grey.shade700),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: LinearProgressIndicator(
-                                  value: featBudget > 0
-                                      ? (featUsed / featBudget).clamp(0.0, 1.0)
-                                      : 0,
-                                  backgroundColor: Colors.grey.shade200,
-                                  color: over
-                                      ? Colors.red
-                                      : remaining == 0
-                                          ? Colors.green
-                                          : Theme.of(context).colorScheme.primary,
-                                ),
-                              ),
-                              if (over)
-                                Padding(
-                                  padding: const EdgeInsets.only(left: 8),
-                                  child: Text(
-                                    '${-remaining} over budget',
-                                    style: TextStyle(
-                                        fontSize: 11, color: Colors.red.shade700),
-                                  ),
-                                )
-                              else if (remaining > 0)
-                                Padding(
-                                  padding: const EdgeInsets.only(left: 8),
-                                  child: Text(
-                                    '$remaining remaining',
-                                    style: TextStyle(
-                                        fontSize: 11,
-                                        color: Colors.grey.shade600),
-                                  ),
-                                ),
-                            ]),
-                          );
-                        },
+                        tabs: [for (final l in locs.keys) Tab(text: l)],
                       ),
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -183,13 +117,9 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
                       ),
                       Expanded(
                         child: TabBarView(
-                          children: cats.map((cat) {
-                            final available =
-                                dataset?.getAbilitiesByCategoryName(cat.getKeyName())
-                                ?? const <Ability>[];
-                            return _buildCategoryView(
-                                character, available, cat.getKeyName());
-                          }).toList(),
+                          children: [
+                            for (final e in locs.entries) _buildLocationView(character, c, dataset, e.key, e.value),
+                          ],
                         ),
                       ),
                     ],
@@ -201,6 +131,54 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
         );
       },
     );
+  }
+
+  /// FP-158: a tab: the pool table (Java CategoryTableModel: Category,
+  /// Total, Remaining) and the chosen category's abilities.
+  Widget _buildLocationView(dynamic character, CharacterFacadeImpl? c, DataSet? dataset, String loc,
+      List<AbilityCategory> cats) {
+    final chosen = cats.firstWhere((x) => x.getKeyName() == _selectedCat[loc], orElse: () => cats.first);
+    final available = c != null
+        ? c.abilitiesForCategory(chosen)
+        : (List.of(dataset?.abilitiesInCategory(chosen) ?? const <Ability>[])..sort(CDOMObject.pObjectNameComp));
+    return Column(children: [
+      if (c != null)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          child: Table(
+            key: ValueKey('pools:$loc'),
+            columnWidths: const {0: FlexColumnWidth(4), 1: FlexColumnWidth(1), 2: FlexColumnWidth(1)},
+            children: [
+              const TableRow(children: [
+                Text('Category', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                Text('Total', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                Text('Remaining', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+              ]),
+              for (final cat in cats)
+                TableRow(
+                  decoration: identical(cat, chosen)
+                      ? BoxDecoration(color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12))
+                      : null,
+                  children: [
+                    for (final t in [
+                      cat.getDisplayName(),
+                      '${c.totalAbilitySelections(cat)}',
+                      '${c.remainingAbilitySelections(cat)}',
+                    ])
+                      InkWell(
+                        onTap: () => setState(() => _selectedCat[loc] = cat.getKeyName()),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 2),
+                          child: Text(t, style: const TextStyle(fontSize: 12)),
+                        ),
+                      ),
+                  ],
+                ),
+            ],
+          ),
+        ),
+      Expanded(child: _buildCategoryView(character, available, chosen.getKeyName())),
+    ]);
   }
 
   Widget _buildCategoryView(
@@ -215,7 +193,7 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
     var granted = const <Ability>[];
     if (character is CharacterFacadeImpl) {
       granted = [
-        for (final a in character.getShownGrantedByCategory(forOutput: false)[category] ?? const <Ability>[])
+        for (final a in _grantedFor(character, category))
           if (!chosenBase.contains(a.getKeyName())) a
       ];
     }
@@ -411,7 +389,9 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
       prereqs = (ability.getSafeListFor(ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ')) as List?) ?? [];
     } catch (_) {}
     String? source;
-    try { source = ability.getSourceURI()?.toString(); } catch (_) {}
+    // FP-158 (app check): Java's "Source:" line, PObject.getSource
+    // (SourceFormat LONG with the page), not the data file's path.
+    try { source = SourceFormat.getFormattedString(ability, SourceFormat.long_, true); } catch (_) {}
 
     final isSelected = selectedKeys.contains(ability.getKeyName());
     final prereqResult = character != null ? _checkPrereqs(character, ability) : (true, '');
@@ -490,19 +470,36 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
             Text('Prerequisites',
                 style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey.shade700)),
             const SizedBox(height: 3),
-            Text(prereqs.map((p) => p is ParsedPrereq ? p.raw : p.toString()).join(', '),
+            Text(prereqs.map((p) => p is ParsedPrereq ? p.displayText() : p.toString()).join(', '),
                 style: const TextStyle(fontSize: 11, fontStyle: FontStyle.italic)),
           ],
           if (source != null && source.isNotEmpty) ...[
             const SizedBox(height: 10),
-            Text(source, style: const TextStyle(fontSize: 10, color: Colors.grey)),
+            Text('Source: $source', style: const TextStyle(fontSize: 10, color: Colors.grey)),
           ],
         ],
       ),
     );
   }
 
+  /// FP-158: the abilities granted into the pool (the ABILITY token's
+  /// category); by the ability's own category when the pool is not known.
+  List<Ability> _grantedFor(CharacterFacadeImpl character, String category) {
+    final pool = _poolNamed(category);
+    if (pool != null) return character.grantedInPool(pool);
+    return character.getShownGrantedByCategory(forOutput: false)[category] ?? const <Ability>[];
+  }
+
+  /// FP-158: the category a tab's pool table names ([category] is its key).
+  AbilityCategory? _poolNamed(String category) => AbilityCategory.get(category);
+
   List<String> _getSelectedKeys(dynamic character, String category) {
+    // FP-158: the abilities taken in this pool, whatever their own
+    // category (a Fighter Feat is a FEAT).
+    final pool = _poolNamed(category);
+    if (character is CharacterFacadeImpl && pool != null) {
+      return [for (final (_, s) in character.selectedInPool(pool)) s];
+    }
     try {
       final result =
           (character as dynamic).getSelectedAbilityKeys(category);
@@ -517,7 +514,7 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
     final dataset = loadedDataSet.value;
     Ability? ability;
     try {
-      ability = dataset?.findAbility(category, key);
+      ability = dataset?.findAbility(_poolNamed(category)?.getParentCategory().getKeyName() ?? category, key);
     } catch (_) {}
 
     ParsedChoose? choose;
@@ -535,7 +532,7 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
       _showChoiceDialog(character, category, key, choose, multOk, dataset);
     } else {
       try {
-        (character as dynamic).addSelectedAbility(category, key);
+        _addInPool(character, category, key);
         currentCharacter.notifyListeners();
         setState(() {});
       } catch (_) {}
@@ -564,7 +561,7 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
     // multiple times with different choices (MULT:YES).
     final storedKey = multOk ? '$abilityKey|$selection' : abilityKey;
     try {
-      (character as dynamic).addSelectedAbility(category, storedKey);
+      _addInPool(character, category, storedKey);
       // Store the choice mapping for BONUS:%LIST resolution
       try {
         final data = (character as dynamic).toJson() as Map<String, dynamic>;
@@ -576,7 +573,29 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
     } catch (_) {}
   }
 
+  /// FP-158: an ability taken in [category]'s pool, kept in its own
+  /// category (Java's CNAbility); the old call without a known pool.
+  void _addInPool(dynamic character, String category, String key) {
+    final pool = _poolNamed(category);
+    if (character is CharacterFacadeImpl && pool != null) {
+      character.addAbilityInPool(pool, key);
+    } else {
+      (character as dynamic).addSelectedAbility(category, key);
+    }
+  }
+
   void _removeAbility(dynamic character, String category, String key) {
+    final pool = _poolNamed(category);
+    if (character is CharacterFacadeImpl && pool != null) {
+      for (final (own, s) in character.selectedInPool(pool)) {
+        if (s == key) {
+          character.removeSelectedAbility(own, key);
+          break;
+        }
+      }
+      setState(() {});
+      return;
+    }
     try {
       (character as dynamic).removeSelectedAbility(category, key);
       currentCharacter.notifyListeners();

@@ -235,6 +235,17 @@ class SourceFileLoader extends PCGenTask {
       ..gameModeStr = _selectedGame.getName()
       ..gameModeKey = _selectedGame.getGameModeKey()
       ..campaigns.addAll(_selectedCampaigns);
+    // FP-158: the game mode's categories, then the data's (Java
+    // gameMode.getAllAbilityCategories).
+    for (final k in _selectedGame.abilityCategoryKeys) {
+      final c = AbilityCategory.get(k);
+      if (c != null && !_dataset!.abilityCategories.contains(c)) _dataset!.abilityCategories.add(c);
+    }
+    for (final k in ['FILE_ABILITYCATEGORY', 'FILE_ABILITY_CATEGORY']) {
+      for (final c in (_loaders[k] as AbilityCategoryLoader).loaded) {
+        if (!_dataset!.abilityCategories.contains(c)) _dataset!.abilityCategories.add(c);
+      }
+    }
     // FP-156 D3: the DEITY channel's default (DEFAULTVARIABLEVALUE:DEITY|x
     // in the data controls; "None" in 3.5e and Pathfinder). The rest of the
     // data control files is not ported (no FILE_DATACTRL loader).
@@ -276,6 +287,12 @@ class SourceFileLoader extends PCGenTask {
     // once, above, so each is in the list once.
     for (final ability in ref.getAllConstructed<Ability>(Ability)) {
       _dataset!.addAbilityFlat(ability);
+    }
+    // FP-158: a category abilities were made in but neither the game mode
+    // nor the data declared (a game mode made in a test, the built-in FEAT)
+    // is listed too, after the declared ones.
+    for (final c in _dataset!.abilities.keys) {
+      if (!_dataset!.abilityCategories.contains(c)) _dataset!.abilityCategories.add(c);
     }
 
     final allAbilities = _dataset!.getAllAbilities();

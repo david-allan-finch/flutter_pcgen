@@ -61,6 +61,34 @@ class DataSet {
   final List<SizeAdjustment> sizeAdjustments = [];
   final List<Spell> spells = [];
   final Map<AbilityCategory, List<Ability>> abilities = {};
+
+  /// FP-158: the game mode's ability categories, then the data's (Java
+  /// gameMode.getAllAbilityCategories). Before, the Feats tab took the
+  /// categories that had abilities made in them, so a child category such as
+  /// 3.5e's Fighter Feat (CATEGORY:FEAT, TYPE:Fighter) never showed.
+  final List<AbilityCategory> abilityCategories = [];
+
+  /// FP-158: Java DataSet's ability map keys: the categories visible to
+  /// display (YES or QUALIFY), in Java's AbilityCategoryComparator order:
+  /// display location FEATS, RACIAL ABILITIES, TRAITS, CLASS ABILITIES
+  /// first, then the other locations by name; within one, by key.
+  List<AbilityCategory> displayAbilityCategories() {
+    const order = ['FEATS', 'RACIAL ABILITIES', 'TRAITS', 'CLASS ABILITIES'];
+    int rank(String loc) {
+      final i = order.indexOf(loc);
+      return i < 0 ? order.length : i;
+    }
+    final out = [for (final c in abilityCategories) if (c.isVisible()) c];
+    out.sort((a, b) {
+      final la = a.getDisplayLocation().toUpperCase(), lb = b.getDisplayLocation().toUpperCase();
+      if (la != lb) {
+        final r = rank(la).compareTo(rank(lb));
+        return r != 0 ? r : la.compareTo(lb);
+      }
+      return a.getKeyName().compareTo(b.getKeyName());
+    });
+    return out;
+  }
   final List<String> xpTableNames = [];
   final List<String> characterTypes = [];
 
