@@ -542,6 +542,11 @@ final class GameMode implements Comparable<Object> {
   /// Java Constants.CHARACTER_STAT_METHOD_*.
   static const statMethodUser = 0, statMethodAllTheSame = 1, statMethodPurchase = 2, statMethodRolled = 3;
 
+  /// FP-158: the keys of the ability categories in this game mode's
+  /// miscinfo.lst, in order (Java GameMode.getAllAbilityCategories, with the
+  /// data's added in DataSet.abilityCategories).
+  final List<String> abilityCategoryKeys = [];
+
   final List<({String name, String points})> _purchaseMethods = [];
   RollMethod? _activeRollMethod;
   int _allStatsValue = 10;
