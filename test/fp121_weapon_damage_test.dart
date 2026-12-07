@@ -82,7 +82,10 @@ Future<CharacterFacadeImpl> character({List<String> feats = const [], int str = 
     ..setCDOMCategory(AbilityCategory.feat), ['AUTO:SHIELDPROF|SHIELDTYPE=Buckler']));
   // FP-150 (N1): a template's grant, in the dot form Java's
   // ShieldProfToken takes too.
-  ds.addTemplate(withTokens(PCTemplate()..setName('Shield Born'), ['AUTO:SHIELDPROF|SHIELDTYPE.Buckler']));
+  // FP-150 fix round (ac-check N8): and an armour grant, which the armour
+  // proficiencies read from the templates too.
+  ds.addTemplate(withTokens(PCTemplate()..setName('Shield Born'),
+      ['AUTO:SHIELDPROF|SHIELDTYPE.Buckler', 'AUTO:ARMORPROF|ARMORTYPE.Heavy']));
   ds.addEquipment(withTokens(Equipment()..setName('Buckler'),
       ['TYPE:Shield.Light.Buckler', 'PROFICIENCY:SHIELD|Buckler', 'ACCHECK:-1']));
   for (final (name, toks) in [
@@ -230,6 +233,13 @@ void main() {
     // now reads the templates and SHIELDTYPE. as FP-121's own walk did.
     final born = await character(buckler: true, shieldBorn: true);
     expect(born.armorNonProficiencyToHit(), 0, reason: 'template AUTO:SHIELDPROF|SHIELDTYPE.Buckler');
+  });
+
+  // FP-150 fix round (ac-check N8): the armour proficiencies walk the
+  // applied templates too (Java's ArmorProfProvider on any object).
+  test("a template's AUTO:ARMORPROF is one of the armour proficiencies", () async {
+    expect((await character()).getArmorProficiencies(), isNot(contains('ARMORTYPE.Heavy')));
+    expect((await character(shieldBorn: true)).getArmorProficiencies(), contains('ARMORTYPE.Heavy'));
   });
 
   test('the common fields: ATTACKS, HEFT, ISLIGHT, SIZEMOD, MISC and the damage bonus tokens', () async {

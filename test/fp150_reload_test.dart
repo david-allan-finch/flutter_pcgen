@@ -62,4 +62,34 @@ void main() {
     expect(out.where((l) => l.startsWith('SKILL:Speak Language|')).single,
         endsWith('|ASSOCIATEDDATA:Elven|ASSOCIATEDDATA:Dwarven'));
   });
+
+  // FP-150 fix round (ac-check N6): Java's PCGVer2Parser decodes each
+  // ASSOCIATEDDATA (EntityEncoder): a choice holding '|' or ':' is read as
+  // the text, and written encoded again.
+  test("a skill's ASSOCIATEDDATA is decoded when read", () {
+    final c = PCGCharacterIO.read(const [
+      'PCGVERSION:2.0',
+      'CHARACTERNAME:Assoc Test',
+      'SKILL:Profession|OUTPUTORDER:1|ASSOCIATEDDATA:Sailor&colon; Deck&pipe;Rigging',
+    ].join('\n'));
+    expect((c.toJson()['skillAssociations'] as Map)['Profession'], ['Sailor: Deck|Rigging']);
+    expect(PCGCharacterIO.write(c).split(RegExp(r'\r?\n')).where((l) => l.startsWith('SKILL:Profession|')).single,
+        endsWith('|ASSOCIATEDDATA:Sailor&colon; Deck&pipe;Rigging'));
+  });
+
+  // FP-150 fix round (ac-check N9): the same bonus on two targets is two
+  // bonuses (Java keeps a TempBonusInfo per target), each written back.
+  test('the same temporary bonus on two targets stays two', () {
+    const bonus = '|TBBONUS:WEAPON&pipe;TOHIT&pipe;1&pipe;TYPE=TEMPORARY';
+    final out = _written(const [
+      'PCGVERSION:2.0',
+      'CHARACTERNAME:Two Targets',
+      'TEMPBONUS:SPELL=Magic Weapon|TBTARGET:Longsword$bonus',
+      'TEMPBONUS:SPELL=Magic Weapon|TBTARGET:Dagger$bonus',
+    ]);
+    expect(out.where((l) => l.startsWith('TEMPBONUS:')).toList(), [
+      'TEMPBONUS:SPELL=Magic Weapon|TBTARGET:Longsword$bonus',
+      'TEMPBONUS:SPELL=Magic Weapon|TBTARGET:Dagger$bonus',
+    ]);
+  });
 }
