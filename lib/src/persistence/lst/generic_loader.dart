@@ -2346,8 +2346,7 @@ bool containsValid(String value) {
   var weight = parts.first;
   final asterisk = weight.startsWith('*');
   if (asterisk) weight = weight.substring(1);
-  final percent = weight.indexOf('%');
-  if (percent != weight.lastIndexOf('%')) return false;
+  final percent = weight.indexOf('%'); // a second '%' leaves no number after the first
   if (percent >= 0) {
     if (asterisk) return false;
     if (!RegExp(r'^[+-]?[0-9]+$').hasMatch(weight.substring(0, percent))) return false; // Integer.valueOf
@@ -2355,8 +2354,7 @@ bool containsValid(String value) {
   }
   if (weight != 'UNLIM' && !(decimal.hasMatch(weight) && double.parse(weight) >= 0)) return false;
   for (final t in parts.skip(1)) {
-    final eq = t.indexOf('=');
-    if (eq != t.lastIndexOf('=')) return false;
+    final eq = t.indexOf('='); // a second '=' leaves no number after the first
     if (eq < 0) continue;
     final n = t.substring(eq + 1);
     if (n != 'UNLIM' && !(decimal.hasMatch(n) && double.parse(n) > 0)) return false;
