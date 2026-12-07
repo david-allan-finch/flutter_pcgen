@@ -4,11 +4,14 @@
 import 'dart:io';
 
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
 import 'package:flutter_pcgen/src/core/equipment_modifier.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/core/pc_template.dart';
@@ -117,6 +120,28 @@ void main() {
       expect(list(mod(['REPLACES:STEEL', 'REPLACES:MWORKA,MWORKW']), 'REPLACES_LIST'), ['MWORKA', 'MWORKW']);
       for (final bad in [',A', 'A,', 'A,,B']) {
         expect(list(mod(['REPLACES:STEEL', 'REPLACES:$bad']), 'REPLACES_LIST'), ['STEEL'], reason: bad);
+      }
+    });
+  });
+
+  group('ARMORTYPE and CHARGES (eqmod ArmortypeToken, ChargesToken)', () {
+    EqModEquipment mod(List<String> t) => load(EqModEquipment()..setName('M'), t);
+    test('ARMORTYPE: each old|new added; not exactly one | (or an empty side) fails the token', () {
+      final m = mod(['ARMORTYPE:Medium|Light', 'ARMORTYPE:Heavy|Medium']);
+      expect(list(m, 'ARMORTYPE_CHANGES'), ['Medium|Light', 'Heavy|Medium']);
+      for (final bad in ['Light', 'A|B|C', '|Light', 'Light|']) {
+        expect(list(mod(['ARMORTYPE:$bad']), 'ARMORTYPE_CHANGES'), isEmpty, reason: bad);
+      }
+      expect(m.getSafeObject(CDOMObjectKey.getConstant<dynamic>('ARMOR_TYPE')), isNull, reason: 'an EQMOD token only');
+    });
+    test('CHARGES: min|max whole numbers, 0 <= min <= max, else the token fails; the last wins', () {
+      String charges(List<String> t) {
+        final m = mod(t);
+        return '${m.getInt(IntegerKey.minCharges)}|${m.getInt(IntegerKey.maxCharges)}';
+      }
+      expect(charges(['CHARGES:1|50', 'CHARGES:0|10']), '0|10');
+      for (final bad in ['5', '1|2|3', '-1|5', '6|5', 'x|5', '1|y', ' 1|5', '1.5|5']) {
+        expect(charges(['CHARGES:1|50', 'CHARGES:$bad']), '1|50', reason: bad);
       }
     });
   });

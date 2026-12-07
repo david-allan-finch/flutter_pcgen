@@ -20,6 +20,7 @@
 import 'package:flutter_pcgen/src/io/entity_encoder.dart';
 import 'package:flutter_pcgen/src/core/description.dart';
 import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
+import 'package:flutter_pcgen/src/core/equipment_modifier.dart';
 import 'package:flutter_pcgen/src/core/qualified_domain.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_pcgen/src/core/size_adjustment.dart';
@@ -892,14 +893,19 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           try { obj.putObject(CDOMObjectKey.getConstant<int>('PLUS'), int.tryParse(value.trim()) ?? 0); } catch (_) {}
           return;
         case 'ARMORTYPE':
-          // ARMORTYPE:LIGHT/MEDIUM/HEAVY — armour category for proficiency checks.
-          try { obj.putObject(CDOMObjectKey.getConstant<dynamic>('ARMOR_TYPE'), value.trim().toUpperCase()); } catch (_) {}
           // FP-136: on an EQMOD, `ARMORTYPE:<from>|<to>` changes the item's
           // armour type (Java ChangeArmorType, ListKey.ARMORTYPE; the 3.5e
           // mithral mods: Medium|Light, Heavy|Medium). Every token is kept.
-          if (value.contains('|')) {
-            obj.addToListFor(ListKey.getConstant<String>('ARMORTYPE_CHANGES'), value.trim());
+          // FP-143 part 4: Java eqmod ArmortypeToken: exactly one '|' with a
+          // type on each side, else the token fails; it is an EQMOD token
+          // only, so an EQMOD no longer also sets the one ARMOR_TYPE text.
+          if (obj is EqModEquipment || obj is EquipmentModifier) {
+            if (!separatorsOk(value, '|') || value.indexOf('|') != value.lastIndexOf('|') || !value.contains('|')) return;
+            obj.addToListFor(ListKey.getConstant<String>('ARMORTYPE_CHANGES'), value);
+            return;
           }
+          // ARMORTYPE:LIGHT/MEDIUM/HEAVY — armour category for proficiency checks.
+          try { obj.putObject(CDOMObjectKey.getConstant<dynamic>('ARMOR_TYPE'), value.trim().toUpperCase()); } catch (_) {}
           return;
         case 'QUALITY':
           // FP-147: as Java's QualityToken, QUALITY:name|value puts name to
@@ -913,10 +919,20 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           return;
         case 'CHARGES':
           // CHARGES:min|max — item charge limits (e.g. a wand)
+          // FP-143 part 4: Java eqmod ChargesToken: exactly one '|', two
+          // whole numbers (Integer.parseInt), min not below 0, max not below
+          // min, else the token fails; IntegerKey.MIN_CHARGES and MAX_CHARGES,
+          // the last wins. Before, only the max was kept (unread).
           {
-            final parts2 = value.split('|');
-            final max = int.tryParse(parts2.last.trim()) ?? 0;
-            try { obj.putObject(CDOMObjectKey.getConstant<int>('CHARGES'), max); } catch (_) {}
+            final pipe = value.indexOf('|');
+            if (pipe < 0 || pipe != value.lastIndexOf('|')) return;
+            final whole = RegExp(r'^[+-]?[0-9]+$');
+            final minS = value.substring(0, pipe), maxS = value.substring(pipe + 1);
+            if (!whole.hasMatch(minS) || !whole.hasMatch(maxS)) return;
+            final min = int.tryParse(minS), max = int.tryParse(maxS);
+            if (min == null || max == null || min < 0 || min > max) return;
+            obj.putInt(IntegerKey.minCharges, min);
+            obj.putInt(IntegerKey.maxCharges, max);
           }
           return;
         case 'ITYPE':
