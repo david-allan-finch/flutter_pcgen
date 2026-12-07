@@ -1056,11 +1056,29 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
         case 'SPELLKNOWN':
           // FP-89 5c: SPELLKNOWN:CLASS|Wizard=1|Spell,Spell|... (Java's
           // global SpellknownLst): the spells are known in that class while
-          // the character has the object. Other forms stay as before.
-          if (value.toUpperCase().startsWith('CLASS|')) {
-            _addObjectSpellEntries(obj, 'SPELLKNOWN_CLASS', value.split('|').sublist(1));
+          // the character has the object.
+          // FP-166: parsed as Java's SpellknownLst (plugin/lsttokens/
+          // SpellknownLst.java 65-125, subParse 143-205): the same parse as
+          // SpelllevelLst (PREs off the end, names=level|spells pairs,
+          // Integer.decode, comma checks, any error fails the whole token),
+          // but CLASS only; every entry keeps the token's PREs
+          // (tpr.addAllPrerequisites), which the facade judges. Before, a
+          // PRE ended the parse and was dropped.
+          {
+            final bar = value.indexOf('|');
+            final entries = bar > 0 && value.substring(0, bar).toUpperCase() == 'CLASS'
+                ? spellLevelEntries(value)
+                : null;
+            if (entries == null) return;
+            final pres = spellLevelPrereqs(value);
+            for (final (name, level, spell) in entries) {
+              try {
+                obj.addToListFor(ListKey.getConstant<String>('SPELLKNOWN_CLASS'),
+                    SpellLevelEntry(name, level, spell, pres).format());
+              } catch (_) {}
+            }
           }
-          return; // handled by class loader; ignore extra entries
+          return;
         case 'SPELLLIST':
         case 'SKILLLIST':
           // FP-143 part 3: Java SpelllistToken / SkilllistToken on a class
@@ -1758,9 +1776,6 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           ..putInt(IntegerKey.hdMax, max));
   }
 
-  /// FP-89 5c: `Name=level|Spell,Spell|Name=level|...` pairs as
-  /// `Name|level|Spell` entries of [listKey]; a trailing PRE is left out.
-
   /// FP-143: Java AbilityLst `.CLEAR` / `.CLEAR.<item>`: drops the ABILITY
   /// entries of [category] and [nature] ([item] null: all of them) from
   /// [obj], and the grants they made: for AUTOMATIC AUTO_ABILITY_REFS,
@@ -1826,22 +1841,6 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
     if (u == 'N' || u == 'NO') return false;
     return null;
   }
-  void _addObjectSpellEntries(T obj, String listKey, List<String> parts) {
-    for (var i = 0; i + 1 < parts.length; i += 2) {
-      final lp = parts[i].trim();
-      final eq = lp.indexOf('=');
-      if (eq <= 0 || RegExp(r'^!?PRE[A-Z]+:').hasMatch(lp)) break;
-      final level = int.tryParse(lp.substring(eq + 1).trim());
-      if (level == null) continue;
-      for (final sp in parts[i + 1].split(',')) {
-        if (sp.trim().isEmpty) continue;
-        try {
-          obj.addToListFor(ListKey.getConstant<String>(listKey), '${lp.substring(0, eq).trim()}|$level|${sp.trim()}');
-        } catch (_) {}
-      }
-    }
-  }
-
   /// SPELLLEVEL as Java's SpelllevelLst: PRExxx parts come off the end,
   /// then CLASS or DOMAIN and pairs of `names=level|spells`; the names and
   /// the spells split at commas (a bad comma fails), the level is a whole

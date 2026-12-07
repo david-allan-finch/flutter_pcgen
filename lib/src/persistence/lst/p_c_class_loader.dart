@@ -450,11 +450,8 @@ class PCClassLoader extends GenericLoader<PCClass> {
         // object (above, through the generic token path); the facade reads it
         // from that level on. The raw class-wide copy SPELL_LEVEL_ADDS was
         // read nowhere and is gone.
-        case 'SPELLKNOWN':
-          // SPELLKNOWN:CLASS|ClassName=N|SpellName|...|PREDOMAIN:1,DomainName
-          // Spontaneous domain spell knowledge for clerics/druids. Store raw.
-          try { pcClass.addToListFor(ListKey.getConstant<String>('SPELL_KNOWN_ADDS'), value); } catch (_) {}
-          break;
+        // FP-166: SPELLKNOWN likewise (Java SpellknownLst on the level's
+        // object, above); the raw copy SPELL_KNOWN_ADDS was read nowhere.
         case 'SPELLLIST':
           // SPELLLIST:N|ClassName|DOMAIN.X — composite spell list references.
           try { pcClass.addToListFor(ListKey.getConstant<String>('SPELL_LIST_REFS'), value); } catch (_) {}
