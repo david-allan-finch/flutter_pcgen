@@ -20,11 +20,12 @@ List<String> _read(dynamic o) => [
 
 void main() {
   tearDownIt();
-  // Java: one (class or domain list, level, spell) edge per spell, with the prereqs.
+  // Java: one (class or domain list, level, spell) edge per spell, with the
+  // prereqs (FP-165: kept after a tab, SpellLevelEntry).
   const skips = <String, String>{}; // FP-143 part 4: all pass
   ownCases(ItKind.feat, 'SPELLLEVEL', _read, skips: skips, [
-    ('testRoundRobinSimple', ["CLASS|Wizard=3|Bless"], ["CLASS|Cleric=2|Fireball|PRECLASS:1,Fighter=2"], ["Wizard|3|Bless", "Cleric|2|Fireball"]),
-    ('testRoundRobinNoSet', null, ["CLASS|SPELLCASTER.Arcane=2|Fireball|PRECLASS:1,Fighter=2"], ["SPELLCASTER.Arcane|2|Fireball"]),
-    ('testRoundRobinNoReset', ["DOMAIN|Fire=2|Fireball,Lightning Bolt|PRECLASS:1,Fighter=2"], [], ["DOMAIN Fire|2|Fireball", "DOMAIN Fire|2|Lightning Bolt"]),
+    ('testRoundRobinSimple', ["CLASS|Wizard=3|Bless"], ["CLASS|Cleric=2|Fireball|PRECLASS:1,Fighter=2"], ["Wizard|3|Bless", "Cleric|2|Fireball\tPRECLASS:1,Fighter=2"]),
+    ('testRoundRobinNoSet', null, ["CLASS|SPELLCASTER.Arcane=2|Fireball|PRECLASS:1,Fighter=2"], ["SPELLCASTER.Arcane|2|Fireball\tPRECLASS:1,Fighter=2"]),
+    ('testRoundRobinNoReset', ["DOMAIN|Fire=2|Fireball,Lightning Bolt|PRECLASS:1,Fighter=2"], [], ["DOMAIN Fire|2|Fireball\tPRECLASS:1,Fighter=2", "DOMAIN Fire|2|Lightning Bolt\tPRECLASS:1,Fighter=2"]),
   ]);
 }

@@ -306,8 +306,10 @@ void main() {
     }
 
     test('names and spells split at commas, one entry each; PREs come off the end', () {
+      // FP-165: and every entry keeps them (after a tab, SpellLevelEntry).
+      const pres = '\tPRECLASS:1,Fighter=2\t!PRERACE:1,Elf';
       expect(sl(['SPELLLEVEL:CLASS|Wizard,Sorcerer=3|Bless,Haste|Cleric=0x2|Aid|PRECLASS:1,Fighter=2|!PRERACE:1,Elf']), [
-        'Wizard|3|Bless', 'Wizard|3|Haste', 'Sorcerer|3|Bless', 'Sorcerer|3|Haste', 'Cleric|2|Aid',
+        for (final e in ['Wizard|3|Bless', 'Wizard|3|Haste', 'Sorcerer|3|Bless', 'Sorcerer|3|Haste', 'Cleric|2|Aid']) '$e$pres',
       ]);
       expect(sl(['SPELLLEVEL:domain|Fire=2|Fireball,Lightning Bolt']),
           ['DOMAIN Fire|2|Fireball', 'DOMAIN Fire|2|Lightning Bolt', '2:Fireball', '2:Lightning Bolt']);
