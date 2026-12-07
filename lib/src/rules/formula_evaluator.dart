@@ -181,10 +181,115 @@ class FormulaEvaluator {
 
     try {
       final parser = _Parser(trimmed, context);
-      return parser.parseExpr();
+      final v = parser.parseExpr();
+      // FP-151 N2: a comma outside any function call is a syntax error in
+      // Java's JEP too; Java then takes VariableProcessor's legacy parser
+      // (processBrokenParser). XCrawl's Fame STATMOD
+      // `...-(max(floor((SCORE-91)/10)),0)+...` is 0 there for every score;
+      // before, the port kept the part before the comma (10).
+      if (parser._pos < trimmed.length && trimmed[parser._pos] == ',') {
+        return _legacy(trimmed, context);
+      }
+      return v;
     } catch (_) {
       return 0.0;
     }
+  }
+
+  /// Java getVariableValue for a part of a legacy formula: the parser
+  /// when it reads all of [s], else the legacy parser.
+  static double _javaValue(String s, FormulaContext context) {
+    final asDouble = double.tryParse(s.trim());
+    if (asDouble != null) return asDouble;
+    try {
+      final parser = _Parser(s.trim(), context, legacy: true);
+      final v = parser.parseExpr();
+      if (parser._pos >= s.trim().length) return v;
+    } catch (_) {}
+    return _legacy(s, context);
+  }
+
+  /// FP-151 N2: Java VariableProcessor.processBrokenParser (no `.IF.`
+  /// form): upper-cased; the last innermost bracket (CoreUtility
+  /// innerMostStringStart/End) is replaced by its value until none is
+  /// left, so a function's own brackets go too (FLOOR(5.9) becomes
+  /// FLOOR5.9, a name worth 0); then + - * / from left to right, no
+  /// precedence; a term is a variable's value or a number, else 0.
+  static double _legacy(String formula, FormulaContext context) {
+    var s = formula.toUpperCase();
+    while (s.contains('(')) {
+      var x = 0, y = 0, hi = 0, cur = 0;
+      for (var i = 0; i < s.length; i++) {
+        if (s[i] == '(') {
+          cur++;
+          if (cur >= hi) {
+            hi = cur;
+            x = i;
+          }
+        } else if (s[i] == ')') {
+          cur--;
+        }
+      }
+      hi = 0;
+      cur = 0;
+      for (var i = 0; i < s.length; i++) {
+        if (s[i] == '(') {
+          cur++;
+          if (cur > hi) hi = cur;
+        } else if (s[i] == ')') {
+          if (cur == hi) y = i;
+          cur--;
+        }
+      }
+      if (y < x) return 0; // Java: "Missing closing parenthesis"
+      final v = _javaValue(s.substring(x + 1, y), context);
+      s = s.substring(0, x) + _javaFloat(v) + s.substring(y + 1);
+    }
+    const delimiter = '+-/*';
+    var total = 0.0, val = '';
+    var mode = '+', next = '+';
+    for (var i = 0; i < s.length; i++) {
+      final c = s[i];
+      val += c;
+      final isDelim = delimiter.contains(c);
+      if (i != s.length - 1 && !isDelim) continue;
+      if (val.length == 1 && isDelim) continue;
+      if (isDelim) {
+        val = val.substring(0, val.length - 1);
+        next = c;
+      }
+      if (val.isNotEmpty) {
+        final f = double.tryParse(val) ?? _legacyTerm(val, context);
+        total = switch (mode) {
+          '-' => total - f,
+          '*' => total * f,
+          '/' => total / f,
+          _ => total + f,
+        };
+      }
+      mode = next;
+      next = '+';
+      val = '';
+    }
+    return total;
+  }
+
+  /// FP-151 review F1: a name in a legacy formula, as Java
+  /// VariableProcessor.lookupVariable: a variable (any case; the formula is
+  /// upper-cased), else an internal term (STR, CL, TL) or an export term.
+  /// Before, only a variable stored in upper case was found.
+  static double _legacyTerm(String name, FormulaContext context) {
+    for (final e in context.variables.entries) {
+      if (e.key.toUpperCase() == name) return e.value;
+    }
+    return context.termFn?.call(name) ?? context.resolve(name) ?? 0.0;
+  }
+
+  /// Java Float.toString for the values put back into a legacy formula
+  /// (always with a decimal point: 5 gives "5.0").
+  static String _javaFloat(double v) {
+    if (v.isNaN || v.isInfinite) return v.toString();
+    return v == v.truncateToDouble() && v.abs() < 1e7 ? '${v.toInt()}.0' : v.toString();
   }
 
   /// [formula]'s value, or null when the evaluator meets anything it does
@@ -221,15 +326,94 @@ class _Parser {
   /// (FormulaEvaluator.tryEvaluate).
   bool _unknown = false;
 
-  _Parser(this._src, this._ctx);
+  /// FP-151 review F1: a part of a legacy formula (upper-cased by Java's
+  /// processBrokenParser): its names are found as [FormulaEvaluator._legacyTerm]
+  /// finds them, a variable in any case first.
+  final bool legacy;
+
+  _Parser(this._src, this._ctx, {this.legacy = false});
 
   // ---- Entry ---------------------------------------------------------------
 
   double parseExpr() {
-    final v = _parseAdditive();
+    final v = _parseOr();
     _skipWs();
     return v;
   }
+
+  // ---- FP-151 G6: JEP's levels below additive (org.nfunk.jep Parser.jjt:
+  // OrExpression, AndExpression, EqualExpression, RelationalExpression).
+  // A comparison is 1 or 0. Before, a comparison was read only right after
+  // a bare variable (`CL>=4`), so `classlevel("...")==15` or `(a+b)>=c`
+  // stopped the formula there (Spycraft's base saves came out wrong).
+
+  double _parseOr() {
+    var left = _parseAnd();
+    while (true) {
+      _skipWs();
+      if (_at('||')) {
+        _pos += 2;
+        final right = _parseAnd();
+        left = (left != 0 || right != 0) ? 1.0 : 0.0;
+      } else {
+        return left;
+      }
+    }
+  }
+
+  double _parseAnd() {
+    var left = _parseEquality();
+    while (true) {
+      _skipWs();
+      if (_at('&&')) {
+        _pos += 2;
+        final right = _parseEquality();
+        left = (left != 0 && right != 0) ? 1.0 : 0.0;
+      } else {
+        return left;
+      }
+    }
+  }
+
+  double _parseEquality() {
+    var left = _parseRelational();
+    while (true) {
+      _skipWs();
+      if (_at('==')) {
+        _pos += 2;
+        left = left == _parseRelational() ? 1.0 : 0.0;
+      } else if (_at('!=')) {
+        _pos += 2;
+        left = left != _parseRelational() ? 1.0 : 0.0;
+      } else {
+        return left;
+      }
+    }
+  }
+
+  double _parseRelational() {
+    var left = _parseAdditive();
+    while (true) {
+      _skipWs();
+      if (_at('>=')) {
+        _pos += 2;
+        left = left >= _parseAdditive() ? 1.0 : 0.0;
+      } else if (_at('<=')) {
+        _pos += 2;
+        left = left <= _parseAdditive() ? 1.0 : 0.0;
+      } else if (_cur() == '>') {
+        _pos++;
+        left = left > _parseAdditive() ? 1.0 : 0.0;
+      } else if (_cur() == '<') {
+        _pos++;
+        left = left < _parseAdditive() ? 1.0 : 0.0;
+      } else {
+        return left;
+      }
+    }
+  }
+
+  bool _at(String op) => _src.startsWith(op, _pos);
 
   // ---- Additive: expr + expr  |  expr - expr --------------------------------
 
@@ -447,7 +631,16 @@ class _Parser {
             result = t ?? 0.0;
           } else {
             if (nameLower == 'mastervar') _unknown = true;
-            result = _ctx.resolve(str) ?? 0.0;
+            // FP-151 G7: a dotted name that is no variable is a Java term
+            // too (var("SKILL.Balance.MISC"), Spycraft's display skills).
+            // Before, only one with a space or a bracket reached termFn.
+            final term = nameLower == 'var' &&
+                    str.contains('.') &&
+                    !_ctx.variables.containsKey(str) &&
+                    !_ctx.variables.containsKey(str.toUpperCase())
+                ? _ctx.termFn?.call(str)
+                : null;
+            result = term ?? _ctx.resolve(str) ?? 0.0;
           }
         } else if (_cur() != ')') {
           result = parseExpr();
@@ -475,23 +668,9 @@ class _Parser {
       return _callFunction(nameLower, args);
     }
 
-    // Variable resolved from context, possibly followed by comparison
-    final value = _resolveVariable(name);
-
-    _skipWs();
-
-    // Comparison operators return 1.0 or 0.0 (used as boolean in formulas)
-    if (_pos + 1 < _src.length) {
-      final two = _src.substring(_pos, _pos + 2);
-      if (two == '>=') { _pos += 2; return (value >= _parseUnary()) ? 1.0 : 0.0; }
-      if (two == '<=') { _pos += 2; return (value <= _parseUnary()) ? 1.0 : 0.0; }
-      if (two == '!=') { _pos += 2; return (value != _parseUnary()) ? 1.0 : 0.0; }
-      if (two == '==') { _pos += 2; return (value == _parseUnary()) ? 1.0 : 0.0; }
-    }
-    if (_cur() == '>') { _pos++; return (value > _parseUnary()) ? 1.0 : 0.0; }
-    if (_cur() == '<') { _pos++; return (value < _parseUnary()) ? 1.0 : 0.0; }
-
-    return value;
+    // Variable resolved from context. Comparisons are read by parseExpr's
+    // levels (FP-151 G6).
+    return _resolveVariable(name);
   }
 
   // ---- Built-in functions --------------------------------------------------
@@ -549,6 +728,7 @@ class _Parser {
       }
     }
 
+    if (legacy) return FormulaEvaluator._legacyTerm(base.toUpperCase(), _ctx);
     return _ctx.resolve(base) ?? 0.0;
   }
 
