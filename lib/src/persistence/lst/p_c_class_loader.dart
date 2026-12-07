@@ -422,7 +422,18 @@ class PCClassLoader extends GenericLoader<PCClass> {
           // it was also copied onto the class and counted from level 1.
           break;
         case 'DONOTADD':
-          break; // monster classes that skip HD/skill points — no effect needed
+          // FP-170a: Java DonotaddToken (pcclass/level): HITDIE and
+          // SKILLPOINTS, comma separated, put DONTADD_HITDIE /
+          // DONTADD_SKILLPOINTS on the level object; any other value fails
+          // the token. Before, dropped.
+          {
+            final parts = value.split(',').map((s) => s.trim().toUpperCase()).toList();
+            if (parts.any((s) => s != 'HITDIE' && s != 'SKILLPOINTS')) break;
+            for (final s in parts) {
+              levelObj.putObject(CDOMObjectKey.getConstant<dynamic>(s == 'HITDIE' ? 'DONTADD_HITDIE' : 'DONTADD_SKILLPOINTS'), true);
+            }
+          }
+          break;
         case 'SPELLLEVEL':
           // SPELLLEVEL:CLASS|ClassName=N|Spell1,Spell2|ClassName=M|...
           // Adds spells to a class's spell list at specific levels. Store raw

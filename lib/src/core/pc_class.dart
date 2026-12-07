@@ -166,6 +166,9 @@ class PCClass extends PObject {
 
   bool get hasSpellcasterAdvancements => _spellcasterAdvancements.isNotEmpty;
 
+  /// FP-170a: the ADD:SPELLCASTER types of exactly [level]'s line.
+  List<String> spellcasterAdvancementsAt(int level) => List.unmodifiable(_spellcasterAdvancements[level] ?? const []);
+
   /// Add an ability name granted at [level], in [category] (the category of
   /// its `ABILITY:<category>|AUTOMATIC|<key>` token).
   void addLevelAbility(int level, String abilityName, [String category = '']) {
