@@ -1,0 +1,74 @@
+// FP-143 part 4: token gaps from FP-123 A1, each as the Java token, beyond
+// what the ported integration cases (test/token_it) check. In memory and a
+// temp folder only.
+import 'dart:io';
+
+import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
+import 'package:flutter_pcgen/src/core/ability.dart';
+import 'package:flutter_pcgen/src/core/campaign.dart';
+import 'package:flutter_pcgen/src/core/pc_class.dart';
+import 'package:flutter_pcgen/src/core/pc_template.dart';
+import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
+import 'package:flutter_pcgen/src/persistence/lst/generic_loader.dart';
+import 'package:flutter_pcgen/src/rules/context/runtime_load_context.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  late Directory tmp;
+  setUpAll(() => tmp = Directory.systemTemp.createTempSync('fp143p4t_'));
+  tearDownAll(() {
+    try {
+      tmp.deleteSync(recursive: true);
+    } on FileSystemException {/* still held */}
+  });
+
+  T load<T extends CDOMObject>(T obj, List<String> toks) {
+    final f = File('${tmp.path}/s.lst')..writeAsStringSync('');
+    final src = CampaignSourceEntry(Campaign(), Uri.file(f.path).toString());
+    for (final t in toks) {
+      GenericLoader<CDOMObject>(() => obj).processToken(RuntimeLoadContext(), obj, src, t);
+    }
+    return obj;
+  }
+
+  List<String> list(CDOMObject o, String key) => [...o.getSafeListFor(ListKey.getConstant<String>(key))];
+
+  group('FACT (FactParser)', () {
+    test('one value per fact, the last wins; other facts stay', () {
+      final t = load(PCTemplate()..setName('T'), ['FACT:Property|A', 'FACT:Other|X', 'FACT:Property|B']);
+      expect(list(t, 'FACT_PAIRS'), ['OTHER|X', 'PROPERTY|B']);
+    });
+    test(".CLEAR removes the fact and its own store (BASESIZE's size formula)", () {
+      final t = load(PCTemplate()..setName('T'), ['FACT:BaseSize|L', 'FACT:Other|X', 'FACT:BaseSize|.CLEAR']);
+      expect(list(t, 'FACT_PAIRS'), ['OTHER|X']);
+      expect(t.getString(StringKey.sizeformula), isNull);
+    });
+  });
+
+  group('FACTSET (FactSetParser)', () {
+    test('a set: a repeat is not added again', () {
+      expect(list(load(PCTemplate()..setName('T'), ['FACTSET:P|A|B|A', 'FACTSET:P|B|C']), 'FACTSET_P'), ['A', 'B', 'C']);
+    });
+    test('.CLEARALL first empties the set; not first, the token fails', () {
+      expect(list(load(PCTemplate()..setName('T'), ['FACTSET:P|A', 'FACTSET:P|.CLEARALL|B']), 'FACTSET_P'), ['B']);
+      expect(list(load(PCTemplate()..setName('T'), ['FACTSET:P|A', 'FACTSET:P|B|.CLEARALL']), 'FACTSET_P'), ['A']);
+    });
+  });
+
+  group('UDAM (UdamLst)', () {
+    test('an empty part fails the token', () {
+      for (final bad in [',1d4', '1d4,', '1d4,,1d6']) {
+        expect(load(Ability()..setName('A'), ['UDAM:1d3', 'UDAM:$bad']).getString(StringKey.damage), '1d3', reason: bad);
+      }
+    });
+    test(".CLEAR on a class removes the class's and its levels' damage", () {
+      final c = load(PCClass()..setName('Monk'), ['UDAM:1d6,1d8'])
+        ..addToListFor(ListKey.getConstant<String>('UDAM_TABLE'), '1d8,1d10');
+      load(c, ['UDAM:.CLEAR']);
+      expect(c.getString(StringKey.damage), isNull);
+      expect(list(c, 'UDAM_TABLE'), isEmpty);
+    });
+  });
+}

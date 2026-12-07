@@ -485,6 +485,13 @@ class PCClassLoader extends GenericLoader<PCClass> {
           break;
         case 'UDAM':
           // UDAM:1d4,1d6,... — unarmed damage progression table by size category.
+          // FP-143 part 4: Java UdamLst on a PCClassLevel: .CLEAR removes the
+          // class's and every level's UNARMED_DAMAGE.
+          if (value == '.CLEAR') {
+            pcClass.removeString(StringKey.damage);
+            pcClass.removeListFor(ListKey.getConstant<String>('UDAM_TABLE'));
+            break;
+          }
           try { pcClass.addToListFor(ListKey.getConstant<String>('UDAM_TABLE'), value); } catch (_) {}
           break;
         case 'PROHIBITSPELL':

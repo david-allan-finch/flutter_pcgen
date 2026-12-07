@@ -626,9 +626,32 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
             if (pipeIdx > 0) {
               final factName = value.substring(0, pipeIdx).toUpperCase();
               final factVal  = value.substring(pipeIdx + 1).trim();
+              // FP-143 part 4: Java FactParser: a fact holds one value (put,
+              // the last wins) and .CLEAR removes it. Before, every value was
+              // kept and .CLEAR was kept as a value.
+              final pairsKey = ListKey.getConstant<String>('FACT_PAIRS');
+              final others = [
+                for (final f in obj.getSafeListFor(pairsKey))
+                  if (!f.startsWith('$factName|')) f
+              ];
+              obj.removeListFor(pairsKey);
+              for (final f in others) {
+                obj.addToListFor(pairsKey, f);
+              }
+              if (factVal == '.CLEAR') {
+                // The fact's own stores below go with it.
+                final StringKey? side = switch (factName) {
+                  'BASESIZE' => StringKey.sizeformula,
+                  'CLASSTYPE' => StringKey.classType,
+                  'ABB' => StringKey.abbKr,
+                  _ => null,
+                };
+                if (side != null) obj.removeString(side);
+                return;
+              }
               // FP-21: every FACT as "<FIELD>|<value>", for PREFACT.
               try {
-                obj.addToListFor(ListKey.getConstant<String>('FACT_PAIRS'), '$factName|$factVal');
+                obj.addToListFor(pairsKey, '$factName|$factVal');
               } catch (_) {}
               switch (factName) {
                 case 'BASESIZE':
@@ -835,6 +858,16 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           return;
         case 'UDAM':
           // UDAM:1d3 — unarmed damage (store in damage field if not already set)
+          // FP-143 part 4: Java UdamLst: .CLEAR removes the object's
+          // UNARMED_DAMAGE (on a class, also each level's); another UDAM
+          // redefines it; an empty part (a leading, trailing or double comma)
+          // fails the token. Before, .CLEAR was kept as the damage.
+          if (value == '.CLEAR') {
+            obj.removeString(StringKey.damage);
+            if (obj is PCClass) obj.removeListFor(ListKey.getConstant<String>('UDAM_TABLE'));
+            return;
+          }
+          if (value.startsWith(',') || value.endsWith(',') || value.contains(',,')) return;
           try { obj.putString(StringKey.damage, value); } catch (_) {}
           return;
 
@@ -1299,11 +1332,26 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
             final pipeIdx = value.indexOf('|');
             if (pipeIdx > 0) {
               final factName = value.substring(0, pipeIdx).trim().toUpperCase();
-              for (final fv in value.substring(pipeIdx + 1).split('|')) {
-                final fvt = fv.trim();
-                if (fvt.isNotEmpty) {
-                  try { obj.addToListFor(ListKey.getConstant<String>('FACTSET_$factName'), fvt); } catch (_) {}
+              // FP-143 part 4: Java FactSetParser: the values are a set (a
+              // repeat is not added again); .CLEARALL, first only, removes the
+              // set; anywhere else it fails the token. Java's own code has two
+              // slips this does not copy: after .CLEARALL it also adds
+              // ".CLEARALL" as a value (no continue), and its first-argument
+              // test never fails (firstToken is only cleared by .CLEARALL).
+              final setKey = ListKey.getConstant<String>('FACTSET_$factName');
+              final values = [for (final fv in value.substring(pipeIdx + 1).split('|')) fv.trim()];
+              if (values.skip(1).contains('.CLEARALL')) return;
+              final set = [...obj.getSafeListFor(setKey)];
+              for (final fvt in values) {
+                if (fvt == '.CLEARALL') {
+                  set.clear();
+                } else if (fvt.isNotEmpty && !set.contains(fvt)) {
+                  set.add(fvt);
                 }
+              }
+              obj.removeListFor(setKey);
+              for (final v in set) {
+                try { obj.addToListFor(setKey, v); } catch (_) {}
               }
             }
           }
