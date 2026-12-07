@@ -83,7 +83,7 @@ ticket -> worker (branch, tests, measure, report)
 
 - **Review findings** are labelled **F** (blocking: must be fixed before merge) or **N**
   (a note: fix now if small, otherwise a follow-up ticket).
-- **Blind acceptance check.** The checker gets the ticket, branch and head only. It must
+- **Blind acceptance check.** The checker gets the ticket, branch, head and base only. It must
   not read the worker's report, the review, or anything that repeats them, and the
   worker's results are never written into the ticket file. If blindness is lost, the
   report says so.

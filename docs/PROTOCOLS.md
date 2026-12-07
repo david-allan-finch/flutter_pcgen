@@ -58,9 +58,12 @@ Who: the leader (anyone may propose one; the leader writes it).
 - A ticket should be one branch of reviewable size. When a worker finds it is bigger
   than written, the worker stops before building and proposes a split (`FP-<n>a`,
   `FP-<n>b`, ...), each with its own done-when list. The leader decides and writes the
-  split into the ticket.
+  split into the ticket. The parts are built in order, each stacked on the one before
+  (`a`, then `b` on top), unless the leader says otherwise.
 - Stacking: a ticket that needs another unmerged ticket's change builds on that branch.
-  The ticket says so.
+  The ticket says so. The stacked branch's base is the parent branch's head. Fixes and
+  master merges on the parent are merged into the stacked branch (merge, never rebase).
+  The two go to review and merge together, or the parent first.
 
 **Merge traps**
 
@@ -81,26 +84,39 @@ Who: one worker per ticket.
    for the go. Do not build on a guess.
 3. **Follow Java.** Port the behaviour from the Java class, and cite the class and lines in
    the report. Rules go behind the facade, never in a widget. Where Java is clearly wrong,
-   do the right thing and record a Java bug (section 8).
+   do the right thing and record a Java bug (section 8). Anything the ticket covers that
+   is left unported (Java does not do it, or the churn is too large) is listed in the
+   report with the Java reason.
 4. **Tests.** Add tests for every new behaviour, through the facade or the real loader
-   where possible. Tests must be able to fail (step 6).
+   where possible. Tests must be able to fail (step 6). Tests and app runs use a test
+   home and temp folders only. They never read or write anyone's real character folder,
+   and never run a migrate step on real files.
 5. **Short checks while working:** own tests, the analyzer, and the comparison that the
    change affects.
 6. **Breakage checks.** For each behaviour added, undo or break that code on purpose and
    run the tests. Each break must fail a test. Add a test for any break that passes. List
-   the breaks and the result (for example "U1–U6 all fail a test") in the report.
+   the breaks and the result (for example "U1–U6 all fail a test") in the report. Run the
+   breaks on the committed head: restoring a break with `git checkout -- <file>` wipes
+   uncommitted work, so commit first (or restore from a copy).
 7. **Full measurement once,** when ready: the suite, the analyzer, export lines, the PCG
    round trip, and the character comparisons, all against the base commit (see BUILD.md).
-   Nothing may be lower without an explanation.
+   The base is the branch point; after a master merge, the master commit just merged; for
+   a stacked ticket, the parent's head. The report names it. Nothing may be lower without
+   an explanation. After a fix round, re-run only what the fix touches.
 8. **Clean commit.** Only this ticket's changes; none of the files the Flutter tool rewrites
-   by itself; no changed line endings; a clean `git status`.
+   by itself; no changed line endings; no probe or debug files; a clean `git status`.
+   Stage files by name (never `git add .` or `commit -a`, which pick up the rewritten tool
+   files). Messages read `FP-<n>: ...`, with no private data. Work-in-progress commits are
+   allowed on the branch; the head sent for review is the one that is checked.
 9. **Report** (section 11), then tell the leader: ticket, branch, head, the key numbers,
    what was not done.
 10. **Fix rounds.** Findings from review or checks are fixed on the same branch, with a new
-    head and a short note in the report. Each fix gets a test.
+    head and a note in the report (R1, R2, ...). Each fix gets a test.
 11. **Merging master in.** Only when the leader asks (normally just before the check), with
-    `git merge` (never rebase). Resolve conflicts keeping both sides' behaviour, and run the
-    short checks.
+    `git merge` (never rebase). On a conflict not covered by a merge trap in the ticket,
+    tell the leader before resolving. Resolve keeping both sides' behaviour, then run the
+    full suite and the comparison the ticket touches. Send the new head to the leader and
+    to the checker holding the branch.
 
 ---
 
@@ -130,19 +146,30 @@ The reviewer never fixes the code, and never merges.
 
 ## 4. Acceptance check (ac-check)
 
-Who: a checker who did not write or review the change.
+Who: a checker who did not write or review the change. Read-only on code: it never edits
+product code, commits or merges. It works in a scratch worktree of its own, left clean,
+and its test runs use a separate user folder, as app runs do (section 5).
 
 **Blindness**
 
-- The brief contains the ticket id, the branch and the head commit only.
+- The brief contains the ticket id, the branch, the head commit and the base commit only.
 - The checker must not read the worker's report, the review, or any message that repeats
-  them. If it happens, the check report says "not fully blind" and why.
+  them. If it happens, the check report says "not fully blind" and why, in its first lines.
+
+**The base**
+
+The base is the master that was merged into the head (section 2 step 11), taken from the
+checker's own filed master measurement (section 7). For a stacked ticket it is the
+parent's head. A new head that arrives before the check starts replaces the old one.
 
 **Steps**
 
-1. Measure the base (or reuse your own measurement of that exact commit).
-2. Measure the head: suite, analyzer, export lines, PCG round trip, character comparisons,
-   and the save-and-reload pass when the change touches reading or writing characters.
+1. Measure the base (or reuse your own measurement of that exact commit), with the same
+   version of the comparison tools as the head. If a tool's rule changed in between,
+   re-run the base or say which rows carry the tool's change.
+2. Measure the head: suite, tagged tests (the plain suite does not run them), analyzer,
+   export lines, PCG round trip, character comparisons, and the save-and-reload pass when
+   the change touches reading or writing characters.
 3. Judge each point of "done when" from the code, the tests and your own runs. One
    verdict per point:
    - **met**
@@ -150,21 +177,35 @@ Who: a checker who did not write or review the change.
    - **not met**
    - **no longer fits** (the code has moved on; say why)
    - **no test** (works, but nothing would catch a regression)
-4. **Breakage sample.** Break a sample of the change's behaviours on purpose (about two per
-   part, the riskiest) and run the tests. Each must fail a test. Report caught and not
-   caught, by behaviour. A break the checker could not apply is "not determined", not
-   "caught".
-5. **Nothing lower.** Every measured count is compared with the base. A lower count is a
-   finding unless the ticket accepts it.
-6. Verdict per ticket (a stacked block gets one report, with a verdict per ticket).
+   - **not checked** (belongs to another role, for example an app step, or lives in the
+     worker's report, which the checker does not read; "met in code" where the code shows
+     it)
+4. **Breakage sample.** Break the change's behaviours on purpose and run the tests:
+   - Write the breaks from the diff, not from the worker's list.
+   - Run the chosen tests unbroken first. A break that does not compile (fewer tests load
+     than in the clean run), or whose text is not found, is "not determined", not "caught".
+   - Restore the worktree after each break.
+   - A small ticket gets all its behaviours. A large one gets a sample (about two per part,
+     the riskiest), and the report says it was a sample and names the parts not sampled.
+   - Report caught and not caught, by behaviour, and say when a break is caught only by a
+     tagged test. A break no test catches does not fail the ticket by itself: the verdict
+     says "met, with N behaviours no test holds", and the leader decides between a fix
+     round and a follow-up ticket.
+5. **Nothing lower.** Compare with the base per file and per row, not totals only. A lower
+   count is a finding unless the ticket accepts it. Check a lower line count before
+   calling it a loss: it can fall because a wrong extra line went away.
+6. Verdict per ticket (a stacked block gets one report, with a verdict per ticket). The
+   verdict names the head it holds for.
 7. Report (section 11) and a short message to the leader.
 
 **Rules**
 
 - The checker does not repeat the worker's numbers; it makes its own.
-- A check keeps the same base once started. If the head changes, the checker is told, and
-  re-measures only what the change touches.
-- Interim results are allowed for a long check, marked as interim with no verdict.
+- A check keeps the same base once started. A fix head after the start means
+  re-measuring what the fix touches and re-running the breaks it answers.
+- Interim results are allowed for a long check. A numbers-only interim has no verdict. An
+  interim verdict (every done-when point judged, some breakage runs still open) says what
+  is open, and the leader decides whether to merge on it. Never merge on numbers alone.
 
 ---
 
@@ -242,10 +283,15 @@ Who: the leader.
 
 After merges, the acceptance checker measures `master` once and files the result
 (`master-<hash>`). Workers and other roles do not make their own "before" runs of `master`.
+When several merges land in a row, only the newest master is measured; the file names
+every ticket it covers and says the masters between were not measured apart.
 
-- The measurement covers the suite, the analyzer, export lines, the PCG round trip, the
-  character comparisons, and the save-and-reload pass. The export clock is pinned, or the
-  date and time lines are left out, so reload passes repeat exactly.
+- The measurement covers the suite, the tagged tests, the analyzer, export lines, the PCG
+  round trip and the character comparisons.
+- The save-and-reload pass runs only when a merged ticket touched reading or writing
+  characters. The export clock is pinned, or the date and time lines are left out, so
+  reload passes repeat exactly. The file says which rule the pass used; passes on
+  different rules are not compared.
 - Each count is compared with the previous master measurement. A lower count is traced to
   a merge, and either accepted (with the ticket that accepted it) or raised as a ticket.
 
@@ -285,12 +331,14 @@ After merges, the acceptance checker measures `master` once and files the result
 ## 10. Stopping and resuming
 
 **Stop:** finish the current step or reach its natural close. Commit finished work to the
-branch (no push). Leave unfinished work uncommitted, and write where it stands. Write the
-state and next step in the role's notes. Close every app, test run and script you
-started. Delete nothing. Then tell the leader "stopped", with branch heads and what is left.
+branch (no push). Leave unfinished work uncommitted, and write where it stands; a
+work-in-progress commit already made stays, and is named as such. Write the state and
+next step in the role's notes. Close every app, test run and script you started, and only
+those: never another session's processes. Delete nothing. Then tell the leader "stopped",
+with branch heads, any WIP commits, and what is left.
 
-**Resume:** read the notes, check `git status` and the branch heads, and carry on from the
-written next step. A session does not restart by itself after a pause or a usage limit;
+**Resume:** read the notes, check `git status` and the branch heads, re-run your own tests,
+and carry on from the written next step. A session does not restart by itself after a pause or a usage limit;
 the leader messages each one.
 
 ---
@@ -299,12 +347,15 @@ the leader messages each one.
 
 **Report files** (one per ticket and role, kept with the team's records):
 
-- **Worker:** the cause, the Java classes followed, the change, the tests, the breakage
-  checks, the commands run with their key numbers, and what was not done.
+- **Worker:** base and head commits, the masters merged in (with their merge commits), the
+  cause, the Java classes followed, the change, the tests, the breakage checks, the
+  commands run with their key numbers, Java runs by another role cited as evidence, what
+  was left unported and why, and what was not done. Fix rounds are appended as R1, R2, ...
 - **Review:** the verdict, then F, M and N findings, each with file, line, and how it
   fails. Re-reviews are appended as R1, R2, ...
-- **Acceptance check:** the base and head commits, a verdict per done-when point, the
-  measurements (base and head), the breakage sample, and blindness.
+- **Acceptance check:** blindness first, then the base and head commits, a verdict per
+  done-when point, the "not checked" list, the measurements (base and head), and the
+  breakage sample with the parts not sampled.
 - **App check:** the build commit, steps with port and Java results, the names of the
   screenshots, the files left in the test folder, the real-folder after-check, and what
   was not tried.
