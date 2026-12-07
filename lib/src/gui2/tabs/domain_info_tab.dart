@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/deity.dart';
 import 'package:flutter_pcgen/src/core/domain.dart';
+import 'package:flutter_pcgen/src/facade/core/character_facade.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
@@ -45,6 +46,11 @@ class DomainInfoTabState extends State<DomainInfoTab> {
     );
   }
 
+  static bool _hasDataDefault(List<Deity> deities) {
+    final def = (loadedDataSet.value?.defaultDeityKey ?? '').toUpperCase();
+    return def.isNotEmpty && deities.any((d) => d.getKeyName().toUpperCase() == def);
+  }
+
   Widget _buildContent(dynamic character, List<Deity> deities, List<Domain> domains) {
     final selectedDomainKeys = character != null ? _getDomainKeys(character) : const <String>[];
     final query = _search.text.trim().toLowerCase();
@@ -66,6 +72,12 @@ class DomainInfoTabState extends State<DomainInfoTab> {
     // Current deity key
     String deityKey = '';
     try { deityKey = (character as dynamic).getDeityKey() as String? ?? ''; } catch (_) {}
+    // FP-156 D3: the deity Java shows: the character's, else the DEITY
+    // channel's default (None), also for a file's deity not in the sources.
+    if (character is CharacterFacade) {
+      final eff = character.effectiveDeity();
+      if (eff != null) deityKey = eff.getKeyName();
+    }
 
     return Column(
       children: [
@@ -90,16 +102,34 @@ class DomainInfoTabState extends State<DomainInfoTab> {
                         ? Text(deityKey, overflow: TextOverflow.ellipsis)
                         : const Text('— Select Deity —'),
                     items: [
-                      const DropdownMenuItem(value: '', child: Text('(None)')),
+                      // FP-156 review N1: the port's own "(None)" only when
+                      // the data has no DEITY default (Java lists the data's
+                      // deities only; RSRD's default is the deity None).
+                      if (!_hasDataDefault(deities))
+                        const DropdownMenuItem(value: '', child: Text('(None)')),
+                      // FP-153 point 5: red when Java's LegalDeityFacet
+                      // would not allow it.
                       ...deities.map((d) => DropdownMenuItem(
                             value: d.getKeyName(),
-                            child: Text(d.getDisplayName()),
+                            child: Text(d.getDisplayName(),
+                                style: character is CharacterFacadeImpl && !character.canSelectDeity(d)
+                                    ? const TextStyle(color: Colors.red)
+                                    : null),
                           )),
                     ],
                     onChanged: character == null
                         ? null
                         : (v) {
-                            try { (character as dynamic).setDeityKey(v ?? ''); } catch (_) {}
+                            final d = deities.where((x) => x.getKeyName() == v).firstOrNull;
+                            if (character is CharacterFacadeImpl && d != null) {
+                              // Java setDeity: only a deity canSelectDeity allows.
+                              if (!character.selectDeity(d)) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text('${d.getDisplayName()} cannot be selected')));
+                              }
+                            } else {
+                              try { (character as dynamic).setDeityKey(v ?? ''); } catch (_) {}
+                            }
                             currentCharacter.notifyListeners();
                             setState(() {});
                           },
@@ -275,7 +305,8 @@ class DomainInfoTabState extends State<DomainInfoTab> {
   }
 
   void _removeDomain(dynamic character, String key) {
-    try { (character as dynamic).removeDomainKey(key); currentCharacter.notifyListeners(); setState(() {}); }
+    // FP-156 D2: Java removeDomain (the list keeps the domain, unticked).
+    try { (character as dynamic).removeChosenDomain(key); currentCharacter.notifyListeners(); setState(() {}); }
     catch (_) {}
   }
 }

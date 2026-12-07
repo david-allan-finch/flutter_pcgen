@@ -37,6 +37,18 @@ class ParsedPrereq {
     this.negated = false,
   });
 
+  /// FP-158 (app check F1): the text Java's info panes show for this PRE
+  /// (the tester's toHtmlString). Only PRETOTALAB is worded as Java's
+  /// ("Base Attack at least 8", PreTotalABTester: PreAttack.toHtml); any
+  /// other shows its token, `TYPE:value`, not the bare value.
+  String displayText() {
+    final t = switch (type) {
+      'PRETOTALAB' => 'Base Attack ${negated ? 'less than' : 'at least'} ${int.tryParse(raw.trim()) ?? 1}',
+      _ => '${negated ? '!' : ''}$type:$raw',
+    };
+    return t;
+  }
+
   /// Parse a single PRE token like 'PREVAREQ:SomeVar,0' or '!PRETYPE:1,Undead'.
   static ParsedPrereq? parse(String token) {
     var t = token.trim();
@@ -148,13 +160,13 @@ class ParsedPrereq {
       case 'PREEQUIPSECONDARY': result = _evalPreEquipAt(ctx, 'SECONDARY'); break;
       case 'PREEQUIPBOTH':      result = _evalPreEquipAt(ctx, 'BOTH'); break;
       case 'PREEQUIPTWOWEAPON': result = _evalPreEquipAt(ctx, 'TWO_HANDS'); break;
+      case 'PREEQUIP':          result = _evalPreEquipAt(ctx, 'ANY'); break; // FP-151 G11
+      case 'PREPROFWITHARMOR':  result = _evalPreProfWith(ctx, shield: false); break; // FP-158
+      case 'PREPROFWITHSHIELD': result = _evalPreProfWith(ctx, shield: true); break;
+      case 'PREWIELD':        result = _evalWield(ctx); break;
       case 'PREITEM':
       case 'PREARMORTYPE':
-      case 'PREPROFWITHARMOR':
-      case 'PREPROFWITHSHIELD':
-      case 'PREWIELD':
       case 'PRESREQ':
-      case 'PREEQUIP':
       case 'PREREGION':
       case 'PRESUBCLASS':
       case 'PRETEXT':         result = true; break;
@@ -164,6 +176,20 @@ class ParsedPrereq {
   }
 
   // ---- Evaluators ----------------------------------------------------------
+
+  /// FP-96: Java PreWieldTester, `n,wield,wield...`: at least n of the
+  /// names are the item's WIELD (case ignored). With no item, it passes.
+  bool _evalWield(PrereqContext ctx) {
+    if (ctx is! WieldSource) return true;
+    final wield = (ctx as WieldSource).wieldName;
+    final parts = raw.split(',');
+    final needed = int.tryParse(parts.first.trim()) ?? 1;
+    var matched = 0;
+    for (final w in parts.skip(1)) {
+      if (w.trim().toLowerCase() == wield.toLowerCase()) matched++;
+    }
+    return matched >= needed;
+  }
 
   /// FP-87: Java's PreEquippedTester.passesPreEquipHandleTokens for the
   /// weapons equipped at [location] (PRIMARY, SECONDARY, BOTH, TWO_HANDS).
@@ -180,18 +206,25 @@ class ParsedPrereq {
     for (final item in parts.skip(1)) {
       final it = item.trim();
       if (it.isEmpty) continue;
-      if (_equippedMatches(weapons, it)) count++;
+      if (_equippedMatches(weapons, it, anyItem: location == 'ANY')) count++;
     }
     return count >= need;
   }
 
-  static bool _equippedMatches(List<EquippedWeapon> weapons, String item) {
+  /// FP-151 G11: for PREEQUIP ('ANY', Java PreEquipTester) any equipped
+  /// item may match a TYPE; at a location (PreEquippedTester) the first
+  /// item decides.
+  static bool _equippedMatches(List<EquippedWeapon> weapons, String item, {bool anyItem = false}) {
     final up = item.toUpperCase();
     if (up.startsWith('WIELDCATEGORY')) return weapons.isNotEmpty; // not judged
     if (up.startsWith('TYPE=') || up.startsWith('TYPE.')) {
       if (weapons.isEmpty) return false;
-      final have = {for (final t in weapons.first.types) t.toUpperCase()};
-      return up.substring(5).split('.').where((t) => t.isNotEmpty).every(have.contains);
+      final want = up.substring(5).split('.').where((t) => t.isNotEmpty).toList();
+      bool all(EquippedWeapon w) {
+        final have = {for (final t in w.types) for (final p in t.split('.')) p.toUpperCase()};
+        return want.isNotEmpty && want.every(have.contains);
+      }
+      return anyItem ? weapons.any(all) : all(weapons.first);
     }
     final byBase = up.startsWith('BASEITEM=');
     final want = byBase ? up.substring(9) : up;
@@ -222,14 +255,27 @@ class ParsedPrereq {
     for (var i = 0; i + 1 < parts.length; i += 2) {
       // FP-65 C: a number on the left is that number, as Java's
       // getVariableValue (was read as a variable name, so 0).
-      final actual = double.tryParse(parts[i]) ?? ctx.getVariable(parts[i]);
-      final threshold = double.tryParse(parts[i + 1]) ?? ctx.getVariable(parts[i + 1]);
+      final actual = _varTerm(ctx, parts[i]);
+      final threshold = _varTerm(ctx, parts[i + 1]);
       if (!op(actual, threshold)) return false;
     }
     return true;
   }
 
   static final Set<String> _oddVarStubs = {};
+
+  /// One side of a PREVAR pair, as Java's VariableProcessor.getVariableValue:
+  /// a number; else a variable or term; else (FP-140) the export token of
+  /// that name (VariableProcessor ~553, getExportVariable), such as
+  /// `BONUS.COMBAT.AC.NaturalArmor` (BonusToken). The port's variables give
+  /// 0 for an unknown name, so a dotted name that gives 0 asks the token.
+  static double _varTerm(PrereqContext ctx, String term) {
+    final n = double.tryParse(term);
+    if (n != null) return n;
+    final v = ctx.getVariable(term);
+    if (v != 0 || !term.contains('.')) return v;
+    return ctx.exportVariable(term) ?? v;
+  }
 
   /// [raw] split at the commas outside () and [] (review F3, Java's
   /// ParsingSeparator), each part trimmed.
@@ -477,15 +523,16 @@ class ParsedPrereq {
     return isMax ? ctx.totalLevel <= n : ctx.totalLevel >= n;
   }
 
+  /// PRETOTALAB:n as Java's PreTotalABTester (FP-140): the base attack
+  /// bonus plus BONUS:COMBAT|EPICAB, at least n. The data writes only
+  /// `PRETOTALAB:n` (Java's parser makes n the operand). Before, a value
+  /// with no comma passed, so every PRETOTALAB in the data passed.
   bool _evalTotalAb(PrereqContext ctx) {
-    // PRETOTALAB:N,minBAB — raw = 'N,minBAB'
-    final comma = raw.indexOf(',');
-    if (comma < 0) return true;
-    final minBab = double.tryParse(raw.substring(comma + 1).trim()) ?? 0;
-    // Try BAB variable first, fall back to totalLevel as a proxy.
-    final bab = ctx.getVariable('BAB');
-    if (bab > 0) return bab >= minBab;
-    return ctx.totalLevel.toDouble() >= minBab - 1;
+    // Java PreTotalABParser: the whole value is the operand; a bad one
+    // (also "1,8": Integer.parseInt fails) is taken as 1 (FP-158 review).
+    final n = int.tryParse(raw.trim()) ?? 1;
+    final att = ctx.baseAttackTotal() ?? ctx.getVariable('BAB').truncate();
+    return att >= n;
   }
 
   bool _evalPreClass(PrereqContext ctx) {
@@ -612,23 +659,39 @@ class ParsedPrereq {
     return met >= needed;
   }
 
+  /// PREWEAPONPROF:n,x,... as Java's PreWeaponProfTester (FP-140): `TYPE.x`
+  /// (or `TYPE=x`) counts the character's proficiencies of that type
+  /// (`wp.isType`, or the item of that name), a name counts when the
+  /// character has it. One key: its count against n; more keys (Java's
+  /// PREMULT of one-each tests): the keys met against n. Before, every
+  /// TYPE part was met and an empty proficiency list passed.
   bool _evalPreWeaponProf(PrereqContext ctx) {
-    // If the context has no proficiency data, assume the character IS proficient
-    // (optimistic). This ensures !PREWEAPONPROF bonuses (for non-proficient users)
-    // are NOT incorrectly applied when proficiency data is unavailable.
-    if (ctx.weaponProficiencies.isEmpty) return true;
     final parts = raw.split(',');
     if (parts.length < 2) return true;
     final needed = int.tryParse(parts[0].trim()) ?? 1;
-    int met = 0;
-    final profs = ctx.weaponProficiencies.map((p) => p.toLowerCase()).toList();
-    for (int i = 1; i < parts.length; i++) {
-      final wp = parts[i].trim().toLowerCase();
-      if (wp.startsWith('type.')) {
-        met++; // TYPE.Simple etc — optimistic
-      } else if (profs.contains(wp)) {
-        met++;
+    final profs = ctx.weaponProficiencies;
+    final lower = {for (final p in profs) p.toLowerCase()};
+    int count(String key) {
+      final k = key.trim();
+      final u = k.toUpperCase();
+      // Review F1: DEITYWEAPON with a deity: 1 when the character has one
+      // of the deity's DEITYWEAPON proficiencies (Java ~85). Without a
+      // deity Java looks for a proficiency named DEITYWEAPON: none.
+      if (u == 'DEITYWEAPON') {
+        final dw = ctx.deityWeapons();
+        if (dw != null) return dw.any((w) => lower.contains(w.toLowerCase())) ? 1 : 0;
       }
+      if (u.startsWith('TYPE.') || u.startsWith('TYPE=')) {
+        final type = k.substring(5);
+        return profs.where((p) => ctx.weaponProfIsType(p, type)).length;
+      }
+      return lower.contains(k.toLowerCase()) ? 1 : 0;
+    }
+
+    if (parts.length == 2) return count(parts[1]) >= needed;
+    var met = 0;
+    for (var i = 1; i < parts.length; i++) {
+      if (count(parts[i]) >= 1) met++;
     }
     return met >= needed;
   }
@@ -670,22 +733,79 @@ class ParsedPrereq {
     return op(ctx.ageSetIndex, want);
   }
 
+  /// FP-153 app check A3: Java's class token PRERACETYPE:x (PreracetypeToken:
+  /// one key, operand 1) and PreRaceTypeTester: the key matches the race
+  /// type (RACETYPE, any case) or is one of the critter types (the race's
+  /// joined TYPE, "Humanoid" with no race, each template's; exact). Before,
+  /// a value with no count ("PRERACETYPE:Aberration", every monster class)
+  /// passed, so 28 monster classes counted as qualified.
   bool _evalPreRaceType(PrereqContext ctx) {
     final parts = raw.split(',');
-    if (parts.length < 2) return true;
-    final needed = int.tryParse(parts[0].trim()) ?? 1;
-    final raceTypes = ctx.objectTypes
-        .where((t) => t.startsWith('RACETYPE:'))
-        .map((t) => t.substring(9).toLowerCase())
-        .toList();
+    final counted = parts.length > 1 && int.tryParse(parts[0].trim()) != null;
+    final needed = counted ? int.parse(parts[0].trim()) : 1;
+    final keys = counted ? parts.sublist(1) : [raw];
+    final raceTypes = [
+      for (final t in ctx.objectTypes)
+        if (t.toUpperCase().startsWith('RACETYPE:')) t.substring(9).trim().toLowerCase()
+    ];
+    final critterTypes = [
+      for (final t in ctx.objectTypes)
+        if (!t.toUpperCase().startsWith('RACETYPE:')) t
+    ];
     int met = 0;
-    for (int i = 1; i < parts.length; i++) {
-      if (raceTypes.contains(parts[i].trim().toLowerCase())) met++;
+    for (final k in keys.map((k) => k.trim())) {
+      if (raceTypes.contains(k.toLowerCase()) || critterTypes.contains(k)) met++;
     }
     return met >= needed;
   }
 
   bool _evalPreCheck(PrereqContext ctx) => true; // optimistic
+
+  /// FP-158: Java PreArmorProfTester / PreShieldProfTester:
+  /// `PREPROFWITHARMOR:n,TYPE.Light` (or ARMORTYPE=x, or a proficiency
+  /// key): the character's proficiency grants that provide it (a TYPE grant
+  /// when all its types are the armour's, ProfProvider.providesEquipmentType;
+  /// a named grant by name), at least n. Several keys: n of them provided.
+  /// Before, it always passed, so 3.5e's Armor Proficiency (Medium) and
+  /// (Heavy) were offered to a character with no armour proficiency.
+  bool _evalPreProfWith(PrereqContext ctx, {required bool shield}) {
+    final grants = ctx is ProfGrantsContext ? (ctx as ProfGrantsContext).profGrants(shield: shield) : null;
+    if (grants == null) return true;
+    final parts = raw.split(',');
+    final counted = parts.length > 1 && int.tryParse(parts[0].trim()) != null;
+    final needed = counted ? int.parse(parts[0].trim()) : 1;
+    final keys = [for (final k in counted ? parts.sublist(1) : parts) if (k.trim().isNotEmpty) k.trim().toUpperCase()];
+    final base = shield ? 'SHIELD' : 'ARMOR';
+    final typeGrant = RegExp(r'^(?:ARMOR|SHIELD)?TYPE[=.](.*)$');
+    // Java PreArmorProfTester / PreShieldProfTester: for each grant, count
+    // it when the item keyed [key] exists and the grant provides its
+    // proficiency or its type (providesEquipmentType: every type of the
+    // grant is the item's), else when [key] is TYPE= / ARMORTYPE= and the
+    // grant provides that type. A grant merely named [key] counts only
+    // through an item of that key (FP-158 review N1).
+    int providers(String key) {
+      final m = RegExp(r'^(?:ARMOR|SHIELD)?TYPE[=.](.+)$').firstMatch(key);
+      final want = m == null ? null : {base, ...m.group(1)!.split('.').where((t) => t.isNotEmpty)};
+      final item = (ctx as ProfGrantsContext).equipmentForPre(key, shield: shield);
+      var n = 0;
+      for (final g in grants) {
+        final gm = typeGrant.firstMatch(g);
+        final types = gm == null
+            ? null
+            : {if (g.startsWith('$base' 'TYPE')) base, ...gm.group(1)!.split('.').where((t) => t.isNotEmpty)};
+        if (item != null && types == null && g == item.prof) {
+          n++;
+        } else if (item != null && types != null && item.types.containsAll(types)) {
+          n++;
+        } else if (want != null && types != null && want.containsAll(types)) {
+          n++;
+        }
+      }
+      return n;
+    }
+    if (keys.length == 1) return providers(keys.first) >= needed;
+    return keys.where((k) => providers(k) > 0).length >= needed;
+  }
 
   bool _evalPreHD(PrereqContext ctx) {
     // PREHD:N — character must have N or more total hit dice (approximated by total level)
@@ -902,6 +1022,46 @@ extension on String {
 /// FP-87: a weapon the character has equipped, for the PREEQUIP kinds.
 typedef EquippedWeapon = ({String name, String baseItem, List<String> types});
 
+/// FP-158: a [PrereqContext] that knows the character's armour (or, with
+/// shield, shield) proficiency grants, upper case, as AUTO:ARMORPROF holds
+/// them (`ARMORTYPE=LIGHT`, `TYPE=x`, a proficiency key): Java's
+/// getArmorProfList / getShieldProfList. A context without it, or a null
+/// answer, lets PREPROFWITHARMOR/SHIELD pass, as before.
+abstract interface class ProfGrantsContext {
+  Set<String>? profGrants({required bool shield});
+
+  /// FP-158 review N1: the item of equipment keyed [key] (Java
+  /// silentlyGetConstructedCDOMObject(Equipment, key)), as its armour or
+  /// shield proficiency's key and its types, upper case; null if none.
+  ({String prof, Set<String> types})? equipmentForPre(String key, {required bool shield});
+}
+
+/// FP-140: the character facts that some PRE kinds read through the facade,
+/// given to each rule context (grants, bonus pass, Abilities tab) so all
+/// judge the same: the weapon proficiencies (lazily: they come from the
+/// grants), their types, and the export-token fallback of PREVAR.
+class PrereqCharacterHooks {
+  final List<String> Function() weaponProfs;
+  final bool Function(String prof, String type) weaponProfIsType;
+  final double? Function(String term) exportVariable;
+  final int Function()? baseAttackTotal;
+  final List<String>? Function()? deityWeapons;
+  const PrereqCharacterHooks({
+    this.deityWeapons,
+    required this.weaponProfs,
+    required this.weaponProfIsType,
+    required this.exportVariable,
+    this.baseAttackTotal,
+  });
+}
+
+/// FP-96: a prerequisite context that judges an item's bonus: the item's
+/// WIELD, for PREWIELD (Java PreWieldTester). Any other context passes
+/// PREWIELD, as before.
+abstract interface class WieldSource {
+  String get wieldName;
+}
+
 abstract class PrereqContext {
   /// FP-87: the weapons equipped at [location] (PRIMARY, SECONDARY, BOTH,
   /// TWO_HANDS: Java's EquipmentLocation), for PREEQUIPPRIMARY and the
@@ -924,6 +1084,18 @@ abstract class PrereqContext {
   List<String> get visionTypes;
   List<String> get templateKeys;
   List<String> get weaponProficiencies;
+  /// FP-140: whether the proficiency [prof] is of [type] (Java
+  /// PreWeaponProfTester: `wp.isType`, or the item of that name).
+  bool weaponProfIsType(String prof, String type) => false;
+  /// FP-140: Java's export-token fallback for a PREVAR name that is no
+  /// variable (VariableProcessor ~553); null when not known.
+  double? exportVariable(String term) => null;
+  /// FP-140: Java's baseAttackBonus() plus BONUS:COMBAT|EPICAB, for
+  /// PRETOTALAB; null when not known (then the BAB variable).
+  int? baseAttackTotal() => null;
+  /// FP-140 review F1: the deity's DEITYWEAPON proficiencies, for
+  /// PREWEAPONPROF:n,DEITYWEAPON; null when the character has no deity.
+  List<String>? deityWeapons() => null;
   String get sizeKey; // e.g. 'M', 'S', 'L'
   /// The base size (the race's, before size bonuses), for PREBASESIZE*.
   String get baseSizeKey;
@@ -1014,6 +1186,47 @@ class ParsedBonus {
     this.prereqs = const [],
   });
 
+  /// FP-126: the categories whose `TYPE=x` targets Java stores as `TYPE.x`
+  /// (every '=' made '.'): each MultiTagBonusObj token (MultiTagBonusObj.
+  /// parseToken) and the BonusObj tokens that do it themselves (CasterLevel,
+  /// Concentration, ItemCapacity, ItemCost, ItemWeight, MoveAdd, MoveMult,
+  /// PCLevel, PostMoveAdd, Skill, SkillRank). The others (VAR, STAT, SAVE,
+  /// DC, ...) keep the target as written.
+  static const Set<String> typeDotCategories = {
+    'COMBAT', 'DOMAIN', 'EQM', 'EQMARMOR', 'EQMWEAPON', 'HD', 'HP', 'LANG',
+    'LANGUAGES', 'LOADMULT', 'MINCLASSSKILLPOINTS', 'MISC', 'MODSKILLPOINTS',
+    'MONNONSKILLHD', 'MONSKILLPTS', 'POSTRANGEADD', 'RANGEADD', 'RANGEMULT',
+    'SIZEMOD', 'SKILLPOINTS', 'SLOTS', 'SPELL', 'VISION', 'WEAPON',
+    'WIELDCATEGORY',
+    'CASTERLEVEL', 'CONCENTRATION', 'ITEMCAPACITY', 'ITEMCOST', 'ITEMWEIGHT',
+    'MOVEADD', 'MOVEMULT', 'PCLEVEL', 'POSTMOVEADD', 'SKILLRANK',
+  };
+
+  /// FP-126: [target] of a [category] bonus as Java stores it (the
+  /// lookups ask for that form: SKILL|TYPE.Craft, SKILLRANK|TYPE.x,
+  /// PCLEVEL|TYPE.Arcane, ...). Before, `TYPE=x` was kept as written and
+  /// never found: the hill dwarf's BONUS:SKILL|TYPE=Craft... As Java:
+  /// - a `TYPE=` target in [typeDotCategories] and WEAPONPROF=x (a MultiTag
+  ///   token);
+  /// - SKILLPOOL's targets starting CLASS or LEVEL (SkillPool.parseToken);
+  /// - not LOADMULT's own tags TYPE.SIZE and TYPE=SIZE (MultiTagBonusObj
+  ///   keeps a tag as the tag).
+  /// Java (Bonus.newBonus) upper-cases the target first, so Pathfinder's
+  /// LOADMULT|TYPE=Size is the tag. SKILL is FP-149's (in [parse]).
+  static String javaTarget(String category, String target) {
+    final t = target.toUpperCase();
+    if (category == 'LOADMULT' && (t == 'TYPE.SIZE' || t == 'TYPE=SIZE')) return target;
+    if (typeDotCategories.contains(category) || category.startsWith('WEAPONPROF=')) {
+      if (t.startsWith('TYPE=')) {
+        return target.replaceAll('=', '.');
+      }
+    }
+    if (category == 'SKILLPOOL' && (t.startsWith('CLASS') || t.startsWith('LEVEL'))) {
+      return target.replaceAll('=', '.');
+    }
+    return target;
+  }
+
   /// Parse a BONUS: token value (everything after 'BONUS:').
   ///
   /// Format: category|targets|formula[|TYPE=bonusType][|PRExxx:...]
@@ -1039,11 +1252,22 @@ class ParsedBonus {
     // TYPE= or STAT= target with '.' for '=' (TYPE.Knowledge), the form
     // every skill bonus lookup asks for. Kept as written, Pathfinder's
     // Bardic Knowledge (SKILL|TYPE=Knowledge) reached no skill.
+    // FP-157 / FP-126: the other plugin.bonustokens that do the same (the
+    // MultiTag tokens, CasterLevel ... SkillRank, SkillPool's CLASS and
+    // LEVEL: CLASS=Animal;LEVEL=1 is CLASS.Animal;LEVEL.1, the form
+    // PCLevelInfo asks for). Before, a monster race's SKILLPOOL bonus
+    // reached no level, and MOVEADD|TYPE=Walk no getMovementBonuses.
     if (category == 'SKILL') {
+      // FP-157: exact case, as Java (Skill.requiresRealCaseTarget: the
+      // target is not upper-cased, and startsWith is case-sensitive).
       targets = [
         for (final t in targets)
-          t.toUpperCase().startsWith('TYPE=') || t.toUpperCase().startsWith('STAT=') ? t.replaceAll('=', '.') : t,
+          t.startsWith('TYPE=') || t.startsWith('STAT=') ? t.replaceAll('=', '.') : t,
       ];
+    } else {
+      // FP-126: every other category as Java (see [javaTarget]): upper-cased
+      // first (Bonus.newBonus), so any case converts.
+      targets = [for (final t in targets) javaTarget(category, t)];
     }
     final formula  = parts[baseOffset + 2].trim();
 

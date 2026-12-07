@@ -17,13 +17,17 @@
 // Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 //
 // Translation of pcgen.persistence.lst.GenericLoader
+import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
 import 'package:flutter_pcgen/src/core/qualified_domain.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_pcgen/src/core/size_adjustment.dart';
 import 'package:flutter_pcgen/src/core/special_ability.dart';
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
+import 'package:flutter_pcgen/src/core/pc_stat.dart'; // FP-153
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/core/pc_class.dart';
+import 'package:flutter_pcgen/src/core/sub_class.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/map_key.dart';
 import 'package:flutter_pcgen/src/core/pc_template.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
@@ -132,6 +136,11 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
     if (tagUp == 'CHOOSE') {
       final choose = ParsedChoose.parse(value);
       try { obj.putObject(CDOMObjectKey.getConstant<ParsedChoose>('PARSED_CHOOSE'), choose); } catch (_) {}
+      // FP-159 phase 2: an equipment modifier keeps its CHOOSE as written
+      // (Java StringKey.CHOICE_STRING), for the customiser's choice.
+      if (obj is EqModEquipment) {
+        try { obj.putObject(CDOMObjectKey.getConstant<String>('CHOICE_STRING'), value); } catch (_) {}
+      }
       return;
     }
 
@@ -284,6 +293,13 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           return;
         case 'COST':
           try { obj.putString(StringKey.cost, value); } catch (_) {}
+          // FP-153: Java's subclass CostToken: IntegerKey.COST, the number
+          // of prohibited schools (SubClassApplication). Before, a string
+          // SubClass.getProhibitCost / COST never read.
+          if (obj is SubClass) {
+            final n = int.tryParse(value.trim());
+            if (n != null) obj.putInt(IntegerKey.cost, n);
+          }
           return;
         case 'WT':
           try {
@@ -437,8 +453,28 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           return;
         case 'FUMBLERANGE':
         case 'BONUSSPELLLEVEL':
-        case 'BASESTATSCORE':
         case 'STATRANGE':
+          // FP-153: Java's stat StatrangeToken: STATRANGE:min|max, the stat's
+          // MIN_VALUE and MAX_VALUE (0 and 1000 without it), for setting a
+          // base score and rolling. Before, dropped.
+          if (obj is PCStat) {
+            final parts = value.split('|');
+            final lo = parts.length == 2 ? int.tryParse(parts[0].trim()) : null;
+            final hi = parts.length == 2 ? int.tryParse(parts[1].trim()) : null;
+            if (lo != null && hi != null) {
+              obj.putInt(IntegerKey.minValue, lo);
+              obj.putInt(IntegerKey.maxValue, hi);
+            }
+          }
+          return;
+        case 'ROLLED':
+          // FP-153: Java's stat RolledToken (YES / NO): a stat not rolled is
+          // left out of rolling and of the purchase pool.
+          if (obj is PCStat) {
+            obj.putObject(CDOMObjectKey.getConstant<bool>('ROLLED'), !value.trim().toUpperCase().startsWith('N'));
+          }
+          return;
+        case 'BASESTATSCORE':
         case 'MAXLEVEL':
         case 'MAXHD':
           return;
@@ -783,8 +819,11 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           }
           return;
         case 'MODS':
-          // MODS:YES/NO — whether equipment mods can be applied
-          return; // metadata only
+          // MODS:YES/NO/REQUIRED — whether equipment mods can be applied;
+          // FP-96: REQUIRED items are bought only customised (Java
+          // EqModControl.getModifiersRequired).
+          try { obj.putObject(CDOMObjectKey.getConstant<String>('MOD_CONTROL'), value.trim().toUpperCase()); } catch (_) {}
+          return;
         case 'VARIANTS':
           // VARIANTS:name1|name2 — alternate equipment names (cosmetic)
           return;
@@ -904,7 +943,18 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           try { obj.putObject(CDOMObjectKey.getConstant<int>('START_SKILL_PTS'), int.tryParse(value.trim()) ?? 2); } catch (_) {}
           return;
         case 'LEVELSPERFEAT':
-          try { obj.putObject(CDOMObjectKey.getConstant<int>('LEVELS_PER_FEAT'), int.tryParse(value.trim()) ?? 3); } catch (_) {}
+          // Java LevelsperfeatToken: LEVELSPERFEAT:<n>[|LEVELTYPE=<type>]
+          // (FP-153: before, the |LEVELTYPE= form was read as 3).
+          {
+            final parts = value.trim().split('|');
+            final n = int.tryParse(parts.first.trim());
+            if (n != null) {
+              obj.putObject(CDOMObjectKey.getConstant<int>('LEVELS_PER_FEAT'), n);
+              if (parts.length > 1 && parts[1].startsWith('LEVELTYPE=')) {
+                obj.putString(StringKey.levelType, parts[1].substring(10));
+              }
+            }
+          }
           return;
         case 'LEVELADJUSTMENT':
           try { obj.putObject(CDOMObjectKey.getConstant<int>('LEVEL_ADJUSTMENT'), int.tryParse(value.trim()) ?? 0); } catch (_) {}
@@ -1011,9 +1061,31 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
         case 'SOURCESHORT2':
         case 'COMMENT':
         case 'NAMEISPI':
-        case 'NAMEOPT':
         case 'DESCISIP':
+          return;
+        case 'NAMEOPT':
+          // FP-143 part 3: Java NameoptToken: ObjectKey.NAME_OPT (one of
+          // EqModNameOpt, case ignored), and for TEXT=x StringKey.NAME_TEXT
+          // (here EQMOD_NAME_TEXT: StringKey.nameText holds WIELD). The last
+          // wins; a bad option is refused. Before, dropped.
+          var opt = value;
+          if (opt.startsWith('TEXT')) {
+            if (opt.length < 6 || opt[4] != '=') return;
+            opt = 'TEXT';
+            obj.putObject(CDOMObjectKey.getConstant<String>('EQMOD_NAME_TEXT'), value.substring(5));
+          }
+          const nameOpts = {'NORMAL', 'NOLIST', 'NONAME', 'NOTHING', 'SPELL', 'TEXT'};
+          if (nameOpts.contains(opt.toUpperCase())) {
+            obj.putObject(CDOMObjectKey.getConstant<String>('NAME_OPT'), opt.toUpperCase());
+          }
+          return;
         case 'FORMATCAT':
+          // FP-143 part 3: Java FormatcatToken: ObjectKey.FORMAT, one of
+          // FRONT, MIDDLE, PARENS (EqModFormatCat.valueOf, case as written);
+          // the last wins, anything else is refused. Before, dropped.
+          if (const {'FRONT', 'MIDDLE', 'PARENS'}.contains(value)) {
+            obj.putObject(CDOMObjectKey.getConstant<String>('FORMAT'), value);
+          }
           return;
 
         // ---- Race/deity domain grants ----
@@ -1078,6 +1150,15 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
               value.trim().toUpperCase() == 'YES'); } catch (_) {}
           return;
 
+        case 'DEITY':
+          // FP-153: Java's class DeityToken: DEITY:x|y, the deities a member
+          // may follow (LegalDeityFacet). Before, dropped.
+          if (obj is PCClass) {
+            for (final d in value.split('|')) {
+              if (d.trim().isNotEmpty) obj.addToListFor(ListKey.getConstant<String>('DEITY'), d.trim());
+            }
+          }
+          return;
         case 'EXCLASS':
           // EXCLASS:Wizard — class an ex-member cannot re-take
           for (final c in value.split('|')) {
@@ -1223,6 +1304,12 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           // PROHIBITCOST:N — XP cost to override a prohibited spell restriction
           try { obj.putObject(CDOMObjectKey.getConstant<int>('PROHIBIT_COST'),
               int.tryParse(value.trim()) ?? 0); } catch (_) {}
+          // FP-153: on a subclass, Java's IntegerKey.PROHIBIT_COST, which
+          // SubClass.getProhibitCost reads.
+          if (obj is SubClass) {
+            final n = int.tryParse(value.trim());
+            if (n != null) obj.putInt(IntegerKey.prohibitCost, n);
+          }
           return;
 
         // ---- Item creation feats ----
