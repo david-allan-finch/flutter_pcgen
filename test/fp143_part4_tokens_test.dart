@@ -9,6 +9,7 @@ import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/equipment_modifier.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/core/pc_template.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
@@ -99,6 +100,24 @@ void main() {
       final c = ds.findClass('Monk')!;
       expect(c.getString(StringKey.damage), isNull);
       expect(list(c, 'UDAM_TABLE'), isEmpty);
+    });
+  });
+
+  group('ITYPE and REPLACES (eqmod ItypeToken, ReplacesToken)', () {
+    EquipmentModifier mod(List<String> t) => load(EquipmentModifier()..setName('M'), t);
+    test('ITYPE: the last token wins; "double" in any case fails the token; DoubleBarrel is a type', () {
+      expect(list(mod(['ITYPE:Ranged.Thrown', 'ITYPE:Melee']), 'ITYPE_LIST'), ['MELEE']);
+      expect(list(mod(['ITYPE:Melee', 'ITYPE:Ranged.dOuBlE']), 'ITYPE_LIST'), ['MELEE']);
+      expect(list(mod(['ITYPE:DoubleBarrel']), 'ITYPE_LIST'), ['DOUBLEBARREL']);
+      for (final bad in ['.Melee', 'Melee.', 'Melee..Ranged']) {
+        expect(list(mod(['ITYPE:Thrown', 'ITYPE:$bad']), 'ITYPE_LIST'), ['THROWN'], reason: bad);
+      }
+    });
+    test('REPLACES: comma-separated keys, the last token wins; an empty part fails the token', () {
+      expect(list(mod(['REPLACES:STEEL', 'REPLACES:MWORKA,MWORKW']), 'REPLACES_LIST'), ['MWORKA', 'MWORKW']);
+      for (final bad in [',A', 'A,', 'A,,B']) {
+        expect(list(mod(['REPLACES:STEEL', 'REPLACES:$bad']), 'REPLACES_LIST'), ['STEEL'], reason: bad);
+      }
     });
   });
 }

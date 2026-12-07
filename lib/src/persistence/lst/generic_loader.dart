@@ -921,10 +921,18 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           return;
         case 'ITYPE':
           // ITYPE:TYPE1.TYPE2 — additional item types
-          for (final t in value.split('.')) {
-            final tp = t.trim();
-            if (tp.isNotEmpty) {
-              try { obj.addToListFor(ListKey.getConstant<String>('ITYPE_LIST'), tp.toUpperCase()); } catch (_) {}
+          // FP-143 part 4: Java eqmod ItypeToken (AbstractTokenWithSeparator):
+          // each token replaces ListKey.ITEM_TYPES (the last wins); an empty
+          // part or a type "double" (any case) fails the token, which then
+          // changes nothing. Before, each token added to the list.
+          {
+            if (!separatorsOk(value, '.')) return;
+            final types = value.split('.');
+            if (types.any((t) => t.toLowerCase() == 'double')) return;
+            final key = ListKey.getConstant<String>('ITYPE_LIST');
+            obj.removeListFor(key);
+            for (final t in types) {
+              try { obj.addToListFor(key, t.toUpperCase()); } catch (_) {}
             }
           }
           return;
@@ -1139,10 +1147,17 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
 
         // ---- Replacement and removal ----
         case 'REPLACES':
-          for (final r in value.split('|')) {
-            final t = r.trim();
-            if (t.isNotEmpty) {
-              try { obj.addToListFor(ListKey.getConstant<String>('REPLACES_LIST'), t); } catch (_) {}
+          // FP-143 part 4: Java eqmod ReplacesToken (AbstractTokenWithSeparator,
+          // ','): each token replaces ListKey.REPLACED_KEYS (the last wins)
+          // with its comma-separated keys; an empty part fails the token.
+          // Before, each token added, split at '|' (8 data lines list two keys
+          // with a comma and were kept as one key).
+          {
+            if (!separatorsOk(value, ',')) return;
+            final key = ListKey.getConstant<String>('REPLACES_LIST');
+            obj.removeListFor(key);
+            for (final r in value.split(',')) {
+              try { obj.addToListFor(key, r); } catch (_) {}
             }
           }
           return;
@@ -1750,6 +1765,11 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
   /// FP-143 part 4 (review N3): the loading game mode sets the EDR code
   /// control (Java ControlUtilities.hasControlToken(context, CControl.EDR)).
   static bool edrControlled = false;
+
+  /// Java AbstractTokenWithSeparator.checkForIllegalSeparator: no leading,
+  /// trailing or doubled [sep] (and not empty).
+  static bool separatorsOk(String value, String sep) =>
+      value.isNotEmpty && !value.startsWith(sep) && !value.endsWith(sep) && !value.contains('$sep$sep');
 
   static bool? yesNoToken(String value) {
     final u = value.toUpperCase();
