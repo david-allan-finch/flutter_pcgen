@@ -19,6 +19,15 @@ class SpellCaster {
   /// The class's SPELLTYPE, "Divine" for a domain (getSpellTypeList).
   final String spellType;
   const SpellCaster(this.key, this.name, this.isDomain, this.spellType);
+
+  // FP-159 2b app check S2: the casters are made again each time the
+  // dialog asks for them, so a picked one must equal its new copy (the
+  // Class box looked empty: its value was not among the items).
+  @override
+  bool operator ==(Object other) => other is SpellCaster && other.key == key && other.isDomain == isDomain;
+
+  @override
+  int get hashCode => Object.hash(key, isDomain);
 }
 
 class EqModSpellChoice {

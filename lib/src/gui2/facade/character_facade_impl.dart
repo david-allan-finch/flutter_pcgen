@@ -3054,13 +3054,63 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     if (calc == null || !_mustCustomise(item, calc)) return const [];
     final mods = [
       for (final m in calc.availableMods(item))
-        if (m is EqModEquipment &&
-            !m.getSafeListFor<String>(ListKey.getConstant<String>('TYPE')).any((t) => t.toUpperCase() == 'BASEMATERIAL') &&
-            (_choiceString(m).isEmpty || customChoiceFor(m) != null || _isSpellMod(m)))
-          m,
+        if (m is EqModEquipment && _offerable(m)) m,
     ];
     mods.sort((a, b) => a.getDisplayName().toLowerCase().compareTo(b.getDisplayName().toLowerCase()));
     return mods;
+  }
+
+  /// A modifier the customise step can offer: not a base material, and
+  /// its choice (if any) handled.
+  bool _offerable(EqModEquipment m) =>
+      !m.getSafeListFor<String>(ListKey.getConstant<String>('TYPE')).any((t) => t.toUpperCase() == 'BASEMATERIAL') &&
+      (_choiceString(m).isEmpty || customChoiceFor(m) != null || _isSpellMod(m));
+
+  /// FP-159 2b app check S1: the modifiers the next step offers once
+  /// [picks] (modifier, association) are on [item]: those the last pick
+  /// made available and not available before it (Java's customiser list
+  /// refreshed after each added modifier: a scroll's Arcane (ITYPE:Arcane)
+  /// shows Minor, Medium and Major (PRETYPE:1,Arcane,Divine), and Minor the
+  /// "|Spell Effect (Single Use/Completion)" (PRETYPE:3,Scroll,Arcane,Minor)).
+  /// With no picks, [customChoiceMods]. Empty: nothing more is needed.
+  List<EqModEquipment> customStepMods(Equipment item, List<(EqModEquipment, String)> picks) {
+    if (picks.isEmpty) return customChoiceMods(item);
+    final calc = _itemCostCalc();
+    if (calc == null || !_mustCustomise(item, calc)) return const [];
+    Set<EqModEquipment> offered(List<(EqModEquipment, String)> p) => {
+          for (final m in calc.availableMods(item, eqModInfo: _customInfoAll(item, p)))
+            if (m is EqModEquipment && _offerable(m)) m,
+        };
+    final before = offered(picks.sublist(0, picks.length - 1));
+    final chosen = {for (final p in picks) p.$1};
+    final mods = [
+      for (final m in offered(picks))
+        if (!before.contains(m) && !chosen.contains(m)) m,
+    ];
+    mods.sort((a, b) => a.getDisplayName().toLowerCase().compareTo(b.getDisplayName().toLowerCase()));
+    return mods;
+  }
+
+  /// FP-159 2b app check S3: [g]'s name in the gear list, as Java's
+  /// Equipment.toString(true): with "(n)" for the charges left when there
+  /// are some but fewer than the most (getRemainingCharges: CHARGES[n] in
+  /// the association of the modifier with MIN charges above 0;
+  /// getMaxCharges: its MAX). "Wand (Magic Missile/Wizard/1st)(25)".
+  String gearListName(Map g) {
+    final name = '${g['name'] ?? ''}';
+    final calc = _itemCostCalc();
+    if (calc == null) return name;
+    final args = (g['eqmodArgs'] as Map?) ?? const {};
+    for (final k in (g['eqmods'] as List?) ?? const []) {
+      final mod = calc.eqMods['$k'.toUpperCase()];
+      if (mod is! EqModEquipment) continue;
+      final range = chargesRange(mod);
+      if (range == null) continue;
+      final m = RegExp(r'CHARGES\[(\d+)\]').firstMatch('${args['$k'.toUpperCase()] ?? ''}');
+      final rem = m == null ? 0 : int.parse(m.group(1)!);
+      return rem > 0 && rem < range.$2 ? '$name($rem)' : name;
+    }
+    return name;
   }
 
   static bool _isSpellMod(Equipment mod) => _choiceString(mod).startsWith('EQBUILDER.SPELL');
@@ -3217,7 +3267,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   /// The name [item] has once [mod] is added with [association].
   String customisedName(Equipment item, EqModEquipment mod, String association) =>
-      customisedNameFor(item.getName(), [(mod, association.isEmpty ? const <String>[] : [association])]);
+      customisedNameAll(item, [(mod, association)]);
+
+  /// FP-159 2b app check S1: the name [item] has once every one of [picks]
+  /// is added.
+  String customisedNameAll(Equipment item, List<(EqModEquipment, String)> picks) => customisedNameFor(
+      item.getName(), [for (final (m, a) in picks) (m, a.isEmpty ? const <String>[] : [a])]);
 
   /// Java's saved form of one association (getEqModifierString): each '|'
   /// in it as '=' ("STR|+2" is "STR=+2"); the associations of a modifier
@@ -3225,18 +3280,23 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// a loaded CUSTOMIZATION does (the bonuses turn '=' back into '|').
   static String _savedAssociation(String association) => association.replaceAll('|', '=');
 
-  List<String> _customInfo(Equipment item, EqModEquipment mod, String association) => [
+  List<String> _customInfoAll(Equipment item, List<(EqModEquipment, String)> picks) => [
         for (final s in item.getSafeListFor<String>(ListKey.getConstant<String>('EQMOD_INFO'))) s,
-        association.isEmpty ? mod.getKeyName() : '${mod.getKeyName()}|${_savedAssociation(association)}',
+        for (final (mod, a) in picks) a.isEmpty ? mod.getKeyName() : '${mod.getKeyName()}|${_savedAssociation(a)}',
       ];
 
   /// Java getCost for [item] once [mod] is added with [association].
-  double customisedCost(Equipment item, EqModEquipment mod, String association) {
+  double customisedCost(Equipment item, EqModEquipment mod, String association) =>
+      customisedCostAll(item, [(mod, association)]);
+
+  /// FP-159 2b app check S1: Java getCost once every one of [picks] is on
+  /// [item].
+  double customisedCostAll(Equipment item, List<(EqModEquipment, String)> picks) {
     final calc = _itemCostCalc();
     if (calc == null) return itemCost(item);
     // ItemCost reads a modifier's arguments with '=' for the '|' inside one
     // (as the data's EQMOD:BNS_ENHC_AB|CHA=+2).
-    return calc.getCost(item, eqModInfo: _customInfo(item, mod, association));
+    return calc.getCost(item, eqModInfo: _customInfoAll(item, picks));
   }
 
   /// Buy [quantity] of [item] customised with [mod] (one of
@@ -3246,17 +3306,28 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// named from its modifiers, at Java's cost, kept as a customised item
   /// (base item, EQMOD with the choice; saved as Java's CUSTOMIZATION).
   /// Null when bought, else why not.
-  String? buyCustomised(Equipment item, EqModEquipment mod, String association, int quantity, {bool free = false}) {
+  String? buyCustomised(Equipment item, EqModEquipment mod, String association, int quantity, {bool free = false}) =>
+      buyCustomisedAll(item, [(mod, association)], quantity, free: free);
+
+  /// FP-159 2b app check S1: buy [item] with every one of [picks], each
+  /// offered at its step ([customStepMods]) with a choice it accepts, and
+  /// nothing more to add (a scroll: Arcane, Minor, then its spell).
+  String? buyCustomisedAll(Equipment item, List<(EqModEquipment, String)> picks, int quantity, {bool free = false}) {
     if (quantity <= 0) return null;
     final calc = _itemCostCalc();
-    if (calc == null || !customChoiceMods(item).contains(mod)) return mustCustomizeMessage;
-    if (!customChoiceAccepts(item, mod, association)) {
-      return 'No choice $association for ${mod.getDisplayName()}';
+    if (calc == null || picks.isEmpty) return mustCustomizeMessage;
+    for (var i = 0; i < picks.length; i++) {
+      final (mod, association) = picks[i];
+      if (!customStepMods(item, picks.sublist(0, i)).contains(mod)) return mustCustomizeMessage;
+      if (!customChoiceAccepts(item, mod, association)) {
+        return 'No choice $association for ${mod.getDisplayName()}';
+      }
     }
-    final info = _customInfo(item, mod, association);
-    final unit = customisedCost(item, mod, association);
+    if (customStepMods(item, picks).isNotEmpty) return mustCustomizeMessage;
+    final info = _customInfoAll(item, picks);
+    final unit = customisedCostAll(item, picks);
     final cost = calcItemCost(unit, quantity.toDouble());
-    final name = customisedName(item, mod, association);
+    final name = customisedNameAll(item, picks);
     if (!free && !isAllowDebt() && _cents(cost) > _cents(getFunds())) {
       return 'Insufficient funds for purchase of $quantity $name';
     }
@@ -3277,7 +3348,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         'baseItem': item.getKeyName(),
         'customName': name,
         'eqmods': keys,
-        'eqmodArgs': {if (association.isNotEmpty) mod.getKeyName().toUpperCase(): _savedAssociation(association)},
+        'eqmodArgs': {
+          for (final (mod, association) in picks)
+            if (association.isNotEmpty) mod.getKeyName().toUpperCase(): _savedAssociation(association),
+        },
         'customization': _customization(item.getKeyName(), name, info),
       });
     }

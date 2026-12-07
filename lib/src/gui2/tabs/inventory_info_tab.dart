@@ -292,23 +292,23 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
                     ? character.strengthRatingChoices(item)
                     : const <String>[];
                 String? rating;
-                (EqModEquipment, String)? custom;
+                List<(EqModEquipment, String)>? custom;
                 if (ratings.isNotEmpty) {
                   rating = await _askStrengthRating(item, ratings);
                   if (rating == null) return;
                 } else if (character is CharacterFacadeImpl) {
                   // FP-159 phase 2: any other MODS:REQUIRED item asks for
-                  // the one modifier (and its choice) Java's customiser
-                  // needs before it can be bought.
-                  final mods = character.customChoiceMods(item);
-                  if (mods.isNotEmpty) {
-                    custom = await _askCustomChoice(character, item, mods);
+                  // the modifiers (and their choices) Java's customiser
+                  // needs before it can be bought, one step at a time
+                  // (2b app check S1: a scroll's three).
+                  if (character.customChoiceMods(item).isNotEmpty) {
+                    custom = await _askCustomChoice(character, item);
                     if (custom == null) return;
                   }
                 }
                 final refused = _addToGear(character, item, rating: rating, custom: custom);
                 final added = custom != null
-                    ? (character as CharacterFacadeImpl).customisedName(item, custom.$1, custom.$2)
+                    ? (character as CharacterFacadeImpl).customisedNameAll(item, custom)
                     : rating == null
                         ? item.getListName()
                         : CharacterFacadeImpl.strengthRatedName(item.getName(), rating);
@@ -458,7 +458,10 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
                   itemCount: gear.length,
                   itemBuilder: (context, i) {
                     final entry = gear[i];
-                    final name = entry['name'] as String? ?? 'Unknown';
+                    // 2b app check S3: Java's list name, with the charges left.
+                    final name = character is CharacterFacadeImpl
+                        ? character.gearListName(entry)
+                        : entry['name'] as String? ?? 'Unknown';
                     final qty = entry['qty'] as int? ?? 1;
                     return ListTile(
                       dense: true,
@@ -502,11 +505,11 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
   /// FP-96: Java addPurchasedEquipment, in the facade: null when bought,
   /// else the message why not ("Insufficient funds for purchase of ...").
   /// With [rating], a composite bow bought with that strength rating;
-  /// with [custom] (FP-159 phase 2), the item with that modifier and choice.
-  String? _addToGear(dynamic character, Equipment item, {String? rating, (EqModEquipment, String)? custom}) {
+  /// with [custom] (FP-159 phase 2), the item with those modifiers and choices.
+  String? _addToGear(dynamic character, Equipment item, {String? rating, List<(EqModEquipment, String)>? custom}) {
     if (character is! CharacterFacadeImpl) return null;
     final refused = custom != null
-        ? character.buyCustomised(item, custom.$1, custom.$2, 1)
+        ? character.buyCustomisedAll(item, custom, 1)
         : rating == null
             ? character.buyEquipment(item, 1)
             : character.buyWithStrengthRating(item, rating, 1);
@@ -515,13 +518,17 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
     return refused;
   }
 
-  /// FP-159 phase 2: the one choice a MODS:REQUIRED item needs, as Java's
-  /// customiser asks it: a modifier from [mods], then its choice (the
-  /// facade's [CharacterFacadeImpl.customChoiceFor]: a list, and for a
-  /// stat or skill bonus a number). The name and cost come from the
-  /// facade. Null when cancelled.
-  Future<(EqModEquipment, String)?> _askCustomChoice(
-      CharacterFacadeImpl character, Equipment item, List<EqModEquipment> mods) {
+  /// FP-159 phase 2: the choices a MODS:REQUIRED item needs, as Java's
+  /// customiser asks them: a modifier from the step's list, then its choice
+  /// (the facade's [CharacterFacadeImpl.customChoiceFor]: a list, and for a
+  /// stat or skill bonus a number). 2b app check S1: while the pick makes
+  /// more modifiers available ([CharacterFacadeImpl.customStepMods]: a
+  /// scroll's Arcane, then Minor, then its spell), Next takes it and asks
+  /// the next step; OK only when nothing more is needed. The name and cost
+  /// come from the facade. Null when cancelled.
+  Future<List<(EqModEquipment, String)>?> _askCustomChoice(CharacterFacadeImpl character, Equipment item) {
+    final picks = <(EqModEquipment, String)>[];
+    var mods = character.customStepMods(item, picks);
     var mod = mods.first;
     String? option;
     String? number;
@@ -552,7 +559,7 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
     }
 
     reset();
-    return showDialog<(EqModEquipment, String)>(
+    return showDialog<List<(EqModEquipment, String)>>(
       context: context,
       builder: (ctx) => StatefulBuilder(builder: (ctx, setLocal) {
         final choice = character.customChoiceFor(mod);
@@ -572,6 +579,9 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
                 ? ''
                 : choice.association(option!, number);
         final ok = character.customChoiceAccepts(item, mod, assoc);
+        final withThis = [...picks, (mod, assoc)];
+        // S1: more to add after this pick (Next), or done (OK).
+        final more = ok && character.customStepMods(item, withThis).isNotEmpty;
         Widget pick<T>(String key, String label, T? value, List<T> values, String Function(T) text, void Function(T) set) =>
             Row(children: [
               SizedBox(width: 90, child: Text(label)),
@@ -590,6 +600,7 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
         return AlertDialog(
           title: Text('Customize ${item.getName()}'),
           content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            for (final (m, _) in picks) Text(m.getDisplayName(), key: ValueKey('customPicked${m.getKeyName()}')),
             DropdownButton<EqModEquipment>(
               key: const ValueKey('customMod'),
               isExpanded: true,
@@ -637,14 +648,26 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
               ),
             const SizedBox(height: 8),
             if (ok)
-              Text('${character.customisedName(item, mod, assoc)}: '
-                  '${character.customisedCost(item, mod, assoc).toStringAsFixed(2)} gp')
+              Text('${character.customisedNameAll(item, withThis)}: '
+                  '${character.customisedCostAll(item, withThis).toStringAsFixed(2)} gp')
             else
               Text(sc != null ? 'No spell to choose' : '${choice?.title ?? ''}: nothing to choose'),
           ]),
           actions: [
             TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
-            TextButton(onPressed: ok ? () => Navigator.of(ctx).pop((mod, assoc)) : null, child: const Text('OK')),
+            if (more)
+              TextButton(
+                key: const ValueKey('customNext'),
+                onPressed: () => setLocal(() {
+                  picks.add((mod, assoc));
+                  mods = character.customStepMods(item, picks);
+                  mod = mods.first;
+                  reset();
+                }),
+                child: const Text('Next'),
+              )
+            else
+              TextButton(onPressed: ok ? () => Navigator.of(ctx).pop(withThis) : null, child: const Text('OK')),
           ],
         );
       }),
