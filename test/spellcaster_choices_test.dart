@@ -136,6 +136,22 @@ void main() {
         reason: 'no saved choice for the level: the guess finds no caster with levels');
   });
 
+  test("the race's same choice saved twice counts once", () {
+    // Aranea with no class-level ADD or SAVES: race PCLEVEL 2 + the race's ADD 1.
+    List<String> lines(String raceAdds) => [
+          'RACE:Spider Folk|$raceAdds',
+          'CLASS:Beast|LEVEL:1',
+          'CLASS:Sorcerer|LEVEL:0',
+          'CLASSABILITIESLEVEL:Beast=1|HITPOINTS:8',
+        ];
+    const add = 'ADD:[SPELLCASTER:Sorcerer|CHOICE:Sorcerer]';
+    expect(read(lines(add)).getBonusTo('PCLEVEL', 'Sorcerer'), 3);
+    expect(read(lines('$add|$add')).getBonusTo('PCLEVEL', 'Sorcerer'), 3, reason: 'two equal ADD entries');
+    expect(read(lines('ADD:[SPELLCASTER:Sorcerer|CHOICE:Sorcerer|CHOICE:SORCERER]')).getBonusTo('PCLEVEL', 'Sorcerer'), 3,
+        reason: 'one ADD with the choice twice, in any case');
+    expect(read(lines('$add|$add')).spellcasterZeroLevelClasses, ['Sorcerer']);
+  });
+
   test("the race's choice counts only if the race has that ADD (Java parseAddTokenInfo)", () {
     final c = read([
       'RACE:Plainfolk|ADD:[SPELLCASTER:Sorcerer|CHOICE:Sorcerer]',
