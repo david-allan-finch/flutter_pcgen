@@ -176,18 +176,32 @@ code.
 **Safety**
 
 - Every app run uses a separate user folder with copies of test characters. Never real
-  characters, and never the original files of any collection.
+  characters, and never the original files of any collection. The redirect covers Java
+  too (its user folder and `user.home`). Java runs from a read-only checkout at the fixed
+  commit, left clean.
+- Copy a character together with its companion and master files. A file copied alone
+  loses them and gives false differences.
 - Before saving anything, check that the Save As folder is the test folder. If it is not,
   stop.
+- A plain Save writes beside the opened file with no dialog, so open only files from the
+  test folder. The Save As check does not cover this.
+- Save only when the ticket asks for it, and name in the report each file the check left
+  in the test folder.
 - Do not use install or migrate actions that write outside the test folder.
+- After every run, check that the real characters folder has the same file count and
+  newest date as before. It is the only proof that the redirect held.
+- Close only the processes you started yourself (by process id). Other roles may be
+  running the port and Java at the same time.
 
 **App check of a ticket**
 
-1. Build the head. Note the commit in the report.
+1. Build the head, then restore the files the Flutter tool rewrote (see BUILD.md). Note
+   the commit in the report.
 2. Do the ticket's user steps in the port, and the same steps in Java PCGen 6.09.08 beside
-   it.
+   it, or say that Java's side was not run.
 3. For each step record: what was done, what the port showed, what Java showed, and
-   same/different. Screenshots go with the report.
+   same/different. Screenshots stay in the checker's work folder and the report names
+   them. Reports carry counts and field names only, never private character data.
 4. Save, reopen, and (when the ticket touches saving) open the port's file in Java.
 5. List what was not tried (other game modes, other values).
 
@@ -196,7 +210,9 @@ code.
 When a question needs Java's real behaviour (what Java writes, shows or computes), the
 app checker runs Java on test copies and reports what Java did, not what was expected.
 These runs are evidence for the worker and the reviewer. Because they show the expected
-result, the same person should not then do that ticket's blind check.
+result, the same person should not then do that ticket's blind check. Reading the
+worker's report or the review breaks blindness the same way. A check that was not fully
+blind says so in its first lines.
 
 **Audit findings**
 
@@ -238,12 +254,19 @@ After merges, the acceptance checker measures `master` once and files the result
 ## 8. Java bugs
 
 1. A behaviour in Java 6.09.08 that is clearly wrong (against its own comments, its data's
-   intent, or the game rules) is logged as `JB-<n>`. The entry has the Java file and lines,
-   how it was seen (source reading, or a real Java run with steps), what the port does
-   instead, and its status (candidate, confirmed in Java).
+   intent, or the game rules) is logged as `JB-<n>`. The entry has the Java commit, file
+   and lines, how it was seen (source reading, or a real Java run with steps), what the
+   port does instead, and its status: candidate, confirmed in Java, or withdrawn (it
+   turned out not to be a bug).
 2. The port does the correct thing. It never copies the bug silently.
-3. Nothing is reported to the PCGen project without the owner's agreement for that bug.
-4. A Java bug entry should be written by someone who is not checking that ticket blind.
+3. A candidate from source reading alone needs a real Java run before anything is
+   reported. Nothing is reported to the PCGen project without the owner's agreement for
+   that bug.
+4. The comparisons list each known Java-bug case (file and row), so those differences are
+   counted apart and not as port errors.
+5. An entry holds no private character data. Its steps use a public sample or a test
+   character built for the purpose.
+6. A Java bug entry should be written by someone who is not checking that ticket blind.
 
 ---
 
@@ -282,7 +305,8 @@ the leader messages each one.
   fails. Re-reviews are appended as R1, R2, ...
 - **Acceptance check:** the base and head commits, a verdict per done-when point, the
   measurements (base and head), the breakage sample, and blindness.
-- **App check:** the build commit, steps with port and Java results, screenshots, and what
+- **App check:** the build commit, steps with port and Java results, the names of the
+  screenshots, the files left in the test folder, the real-folder after-check, and what
   was not tried.
 
 **Messages** carry the verdict or result, the key numbers and the blocking findings only,
