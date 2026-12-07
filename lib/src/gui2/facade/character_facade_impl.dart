@@ -81,6 +81,7 @@ import 'package:flutter_pcgen/src/core/game_mode.dart' show ACType, ACControl, G
 import 'package:flutter_pcgen/src/core/rolling_methods.dart';
 import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/core/system/load_info.dart';
+import 'package:flutter_pcgen/src/core/analysis/spell_level_entry.dart';
 
 /// Main implementation of CharacterFacade — the primary model object for an
 /// open character in the GUI. Wraps all character data and provides accessors
@@ -3818,11 +3819,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     for (final dk in getSelectedDomainKeys()) {
       final d = ds.domains.where((x) => x.getKeyName() == dk).firstOrNull;
       if (d == null) continue;
-      for (final e in d.getSafeListFor(ListKey.getConstant<String>('SPELLLEVEL_DOMAIN'))) {
-        final p = e.split('|');
-        if (p.length < 3 || p[0].toUpperCase() != want) continue;
-        final sp = p.sublist(2).join('|').toUpperCase();
-        if (sp == key || sp == name) return int.tryParse(p[1]);
+      for (final s in d.getSafeListFor(ListKey.getConstant<String>('SPELLLEVEL_DOMAIN'))) {
+        final e = SpellLevelEntry.parse(s);
+        if (e == null || e.owner.toUpperCase() != want) continue;
+        final sp = e.spell.toUpperCase();
+        // FP-165: only when its PREs pass (Java ConditionallyAvailableSpellFacet).
+        if ((sp == key || sp == name) && e.qualifies(spellEntryQualifies)) return e.level;
       }
     }
     return null;
@@ -4159,10 +4161,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       final seen = <Object>{};
       for (final o in [..._grantRoots(ds), ...getShownGrantedAbilities()]) {
         if (o is! CDOMObject || !seen.add(o)) continue;
-        for (final e in o.getSafeListFor(ListKey.getConstant<String>(listKey))) {
-          final p = e.split('|');
-          final l = p.length < 3 ? null : int.tryParse(p[1]);
-          if (l != null) out.add((owner: p[0], level: l, spell: p.sublist(2).join('|')));
+        for (final s in o.getSafeListFor(ListKey.getConstant<String>(listKey))) {
+          // FP-165: an entry whose PREs fail is not on the list (Java
+          // ConditionallyAvailableSpellFacet.getQualifiedSet).
+          final e = SpellLevelEntry.parse(s);
+          if (e != null && e.qualifies(spellEntryQualifies)) {
+            out.add((owner: e.owner, level: e.level, spell: e.spell));
+          }
         }
       }
     }
@@ -4461,7 +4466,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         }
 
         // Store domain spells in domainSpells map: domainKey → {level: spellName}
-        final spellMap = (d as dynamic).getDomainSpellMap()
+        // FP-165: the entries whose PREs pass now.
+        final spellMap = (d as dynamic).getDomainSpellMap(spellEntryQualifies)
             as Map<int, String>? ?? {};
         if (spellMap.isNotEmpty) {
           final domainSpells =

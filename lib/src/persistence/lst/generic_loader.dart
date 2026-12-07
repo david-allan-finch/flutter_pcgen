@@ -54,6 +54,7 @@ import 'package:flutter_pcgen/src/persistence/lst/lst_object_file_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/source_entry.dart';
 import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 import 'package:flutter_pcgen/src/rules/parsed_choose.dart';
+import 'package:flutter_pcgen/src/core/analysis/spell_level_entry.dart';
 
 // Generic loader for CDOMObjects — creates an instance via [factory] then applies LST tokens.
 /// FP-147: Java's EqmodToken / AlteqmodToken.parseTokenWithSeparator. The
@@ -1855,10 +1856,14 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
     final entries = spellLevelEntries(value);
     if (entries == null) return;
     final domain = value.substring(0, value.indexOf('|')).toUpperCase() == 'DOMAIN';
+    // FP-165: every entry keeps the token's PREs (Java subParse:
+    // tpr.addAllPrerequisites(prereqs)); the facade judges them.
+    final pres = spellLevelPrereqs(value);
     for (final (name, level, spell) in entries) {
+      final e = SpellLevelEntry(name, level, spell, pres);
       try {
-        obj.addToListFor(ListKey.getConstant<String>(domain ? 'SPELLLEVEL_DOMAIN' : 'SPELLLEVEL_CLASS'), '$name|$level|$spell');
-        if (domain) obj.addToListFor(ListKey.getConstant<String>('DOMAIN_SPELLS'), '$level:$spell');
+        obj.addToListFor(ListKey.getConstant<String>(domain ? 'SPELLLEVEL_DOMAIN' : 'SPELLLEVEL_CLASS'), e.format());
+        if (domain) obj.addToListFor(ListKey.getConstant<String>('DOMAIN_SPELLS'), e.formatLevelSpell());
       } catch (_) {}
     }
   }
@@ -2410,6 +2415,18 @@ List<(String, int, String)>? spellLevelEntries(String value) {
     }
   }
   return out;
+}
+
+/// FP-165: the PRExxx parts [spellLevelEntries] takes off the end of a
+/// SPELLLEVEL [value], in the order written (Java SpelllevelLst collects
+/// them from the end; the order does not matter, all must pass).
+List<String> spellLevelPrereqs(String value) {
+  final parts = value.split('|');
+  var i = parts.length;
+  while (i > 0 && RegExp(r'^!?PRE[A-Z]+:').hasMatch(parts[i - 1])) {
+    i--;
+  }
+  return parts.sublist(i);
 }
 
 /// Java's Integer.decode: a sign, then decimal, 0x / 0X / # hex, or a
