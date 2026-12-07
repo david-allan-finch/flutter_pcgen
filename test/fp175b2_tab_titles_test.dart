@@ -66,6 +66,8 @@ void main() {
     expect(gm.getTabTitle(Tab.race), 'Ancestry', reason: 'a NAME that is not a key is the title');
     expect(gm.getTabTitle(Tab.templates), 'Templates', reason: 'no TAB line: in_Templates');
     expect(gm.getTabTitle(Tab.characterSheet), 'Character Sheet');
+    expect(_gameMode('FP175B2b', []).getTabTitle(Tab.classes), 'Classes',
+        reason: "no TAB line: the label's text (in_clClass), not the Tab's text (Class)");
     await _choose('ger');
     expect(gm.getTabTitle(Tab.summary), 'Übersicht');
     expect(gm.getTabTitle(Tab.classes), 'Klasse');
