@@ -8,12 +8,16 @@
 // In memory and a temp folder only.
 import 'dart:io';
 
+import 'package:flutter/material.dart';
+
 import 'package:flutter_pcgen/src/cdom/enumeration/gender.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
+import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/gui2/tabs/summary_info_tab.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
@@ -83,5 +87,27 @@ void main() {
     expect(genderLine(lady), 'GENDER:Female');
     expect(pc(['Bad']).getGender(), 'Male', reason: 'GENDERLOCK:female fails (Gender.valueOf)');
     expect(pc(['Twice']).getGender(), 'Host', reason: 'the last GENDERLOCK token');
+  });
+
+  testWidgets("the Summary tab offers Java's genders in a list; a new character shows Male", (tester) async {
+    final c = CharacterFacadeImpl({'name': 'W'});
+    tester.view.physicalSize = const Size(1600, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    addTearDown(() => currentCharacter.value = null);
+    currentCharacter.value = c;
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: SummaryInfoTabWidget())));
+    await tester.pump();
+    final box = find.byKey(const ValueKey('summary_gender'));
+    expect(find.descendant(of: box, matching: find.text('Male')), findsOneWidget);
+    await tester.tap(box);
+    await tester.pumpAndSettle();
+    for (final g in ['Female', 'Neuter', 'Host', 'Unknown']) {
+      expect(find.text(g).hitTestable(), findsOneWidget, reason: g);
+    }
+    await tester.tap(find.text('Neuter').hitTestable());
+    await tester.pumpAndSettle();
+    expect(c.getGender(), 'Neuter');
+    expect(find.descendant(of: box, matching: find.text('Neuter')), findsOneWidget);
   });
 }
