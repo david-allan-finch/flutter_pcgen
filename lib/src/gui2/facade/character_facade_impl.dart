@@ -1789,80 +1789,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return sum;
   }
 
-  /// FP-121: Java PlayerCharacter.isProficientWith for armour and shields:
-  /// an AUTO:ARMORPROF (AUTO:SHIELDPROF) of the item's PROFICIENCY, or of a
-  /// type it has (ARMORTYPE=Light, SHIELDTYPE=Buckler), from the race, the
-  /// classes and their levels, the templates and every granted ability.
-  bool isProficientWithArmor(dynamic item) {
-    bool shield;
-    List<String> types;
-    String prof;
-    try {
-      shield = (item as dynamic).isShield() as bool? ?? false;
-      types = [for (final t in (item as dynamic).getSafeListFor(ListKey.getConstant<String>('TYPE')) as List) t.toString().toUpperCase()];
-      prof = ((item as dynamic).getString(StringKey.targetArea) as String? ?? '').toUpperCase();
-    } catch (_) {
-      return true;
-    }
-    final have = _armorProfs(shield ? 'AUTO_SHIELDPROF' : 'AUTO_ARMORPROF');
-    for (final p in have) {
-      final m = RegExp(r'^(?:ARMOR|SHIELD)?TYPE[=.](.*)$').firstMatch(p);
-      if (m != null) {
-        if (m.group(1)!.split('.').every(types.contains)) return true;
-      } else if (prof.isNotEmpty && p == prof) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  Set<String> _armorProfs(String listKey) {
-    final cache = _armorProfCache ??= {};
-    return cache[listKey] ??= () {
-      final out = <String>{};
-      void add(dynamic o) {
-        try {
-          for (final p in (o as dynamic).getSafeListFor(ListKey.getConstant<String>(listKey)) as List) {
-            out.add(p.toString().toUpperCase());
-          }
-        } catch (_) {}
-      }
-      final dataset = _dataset;
-      add(_raceRef.get());
-      if (dataset is DataSet) {
-        final classLevels = _data['classLevels'] as List? ?? [];
-        final done = <String>{};
-        for (final l in classLevels) {
-          if (l is! Map) continue;
-          final key = l['classKey'] as String? ?? '';
-          if (!done.add(key)) continue;
-          for (final cls in dataset.classes) {
-            if (cls.getKeyName() != key) continue;
-            add(cls);
-            final lvl = classLevels.where((x) => x is Map && x['classKey'] == key).length;
-            for (final cl in cls.levelsUpTo(lvl)) {
-              add(cl);
-            }
-          }
-        }
-        final byKey = {for (final t in dataset.templates) t.getKeyName(): t};
-        for (final k in getAppliedTemplateKeys()) {
-          add(byKey[k]);
-        }
-        final selected = _data['selectedAbilities'] as Map? ?? {};
-        for (final e in selected.entries) {
-          if (e.value is! List) continue;
-          for (final stored in e.value as List) {
-            add(dataset.findSelectedAbility(e.key as String, stored.toString()));
-          }
-        }
-        for (final a in walkGrantedAbilities(dataset)) {
-          add(a);
-        }
-      }
-      return out;
-    }();
-  }
+  /// FP-121: Java PlayerCharacter.isProficientWith for armour and shields.
+  /// FP-150 (review N1): FP-85's [isProficientWithArmorOrShield]; an item
+  /// that is not a data object counts as proficient, as before.
+  bool isProficientWithArmor(dynamic item) =>
+      item is CDOMObject ? isProficientWithArmorOrShield(item) : true;
 
   /// The armour check penalty [skill] takes (FP-22; FP-84 as Java
   /// SkillArmorCheck.calculateBonus): ACHECK:YES gives min(the load's check
@@ -6097,11 +6028,15 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// FP-85: the armour proficiencies granted (AUTO:ARMORPROF): names of
   /// ARMORPROF lines, and `ARMORTYPE=x` for every armour of type x, as Java's
   /// ArmorProfProvider.
-  Set<String> getArmorProficiencies() => _autoProfGrants('AUTO_ARMORPROF');
+  /// FP-150: the templates' grants too (Java's ArmorProfProvider is on any
+  /// object, FP-121 read them), kept until the character changes.
+  Set<String> getArmorProficiencies() =>
+      (_armorProfCache ??= {})['AUTO_ARMORPROF'] ??= _autoProfGrants('AUTO_ARMORPROF', templates: true);
 
   /// FP-85: the shield proficiencies granted (AUTO:SHIELDPROF), as
   /// [getArmorProficiencies] with `SHIELDTYPE=x`.
-  Set<String> getShieldProficiencies() => _autoProfGrants('AUTO_SHIELDPROF');
+  Set<String> getShieldProficiencies() =>
+      (_armorProfCache ??= {})['AUTO_SHIELDPROF'] ??= _autoProfGrants('AUTO_SHIELDPROF', templates: true);
 
   /// FP-85: whether the character is proficient with armour or a shield
   /// [eq], as Java's ArmorProfProvider / ShieldProfProvider: its
@@ -6121,7 +6056,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     for (final g in grants) {
       final u = g.toUpperCase();
       if (u == 'ALL') return true;
-      if (u.startsWith(typePrefix)) {
+      // Java's ArmorProfToken takes ARMORTYPE= and ARMORTYPE. (FP-150).
+      if (u.startsWith(typePrefix) || u.startsWith(typePrefix.replaceFirst('=', '.'))) {
         if (u.substring(typePrefix.length).split('.').every(types.contains)) return true;
       } else if (u == prof.toUpperCase()) {
         return true;
@@ -6134,7 +6070,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// the classes, their level lines up to the level held, the selected
   /// abilities and every ability those grant (Java's ability grants on a
   /// level line included). %LIST is the granting selection's choices.
-  Set<String> _autoProfGrants(String listKey) {
+  Set<String> _autoProfGrants(String listKey, {bool templates = false}) {
     final out = <String>{};
     final dataset = _dataset;
     final seen = <String>{};
@@ -6191,6 +6127,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
                 ? const <String>[]
                 : [for (final c in st.substring(bar + 1).split(',')) if (c.trim().isNotEmpty) c.trim()];
             if (ab != null) walk(ab, choices);
+          }
+        }
+        if (templates && dataset is DataSet) {
+          final byKey = {for (final t in dataset.templates) t.getKeyName(): t};
+          for (final k in getAppliedTemplateKeys()) {
+            walk(byKey[k], const []);
           }
         }
       }

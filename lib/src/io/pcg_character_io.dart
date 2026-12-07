@@ -339,15 +339,23 @@ class PCGCharacterIO {
       skillOrder++;
       return o is int ? '$o' : '${skillOrder - 1}';
     }
+    // FP-150: the skill's choices (Linguistics' languages), one
+    // |ASSOCIATEDDATA:x each after the CLASSBOUGHT groups, as Java's
+    // PCGVer2Creator.appendSkillLines. They were read but not written, so a
+    // reload lost them (pf_Paladin: Linguistics(Varisian) became Linguistics).
+    final skillAssoc = data['skillAssociations'] as Map? ?? const {};
+    String assocText(String skill) => [
+          for (final a in (skillAssoc[skill] as List?) ?? const []) '|ASSOCIATEDDATA:${EntityEncoder.encode('$a')}',
+        ].join();
     for (final sn in skillList) {
       final skillName = sn.toString();
       writtenSkills.add(skillName);
       final rank = (skillRanks[skillName] as num?)?.toDouble() ?? 0.0;
       if (rank > 0) {
         final cb = _classBoughtText(skillName, character);
-        buf.writeln('SKILL:$skillName|OUTPUTORDER:${outputOrder(skillName)}$cb');
+        buf.writeln('SKILL:$skillName|OUTPUTORDER:${outputOrder(skillName)}$cb${assocText(skillName)}');
       } else {
-        buf.writeln('SKILL:$skillName|OUTPUTORDER:${outputOrder(skillName)}|');
+        buf.writeln('SKILL:$skillName|OUTPUTORDER:${outputOrder(skillName)}|${assocText(skillName)}');
       }
     }
     // Any skills with ranks not in the skill list (e.g. added after load)
@@ -436,6 +444,12 @@ class PCGCharacterIO {
         final chunk = weaponProfs.skip(i).take(10);
         buf.writeln('WEAPONPROF:[${chunk.map((w) => 'WEAPON:$w').join('|')}]');
       }
+    }
+    // FP-150: a race's, template's or class's chosen bonus weapons
+    // (WEAPONPROF:[...]|SOURCE:[TYPE:PCTEMPLATE|NAME:x]), after the full
+    // list, as Java's appendWeaponProficiencyLines; written back as read.
+    for (final l in (data['weaponProfSourceLines'] as List?) ?? const []) {
+      buf.writeln('WEAPONPROF:$l');
     }
     buf.writeln();
 
@@ -598,7 +612,9 @@ class PCGCharacterIO {
         final source    = rawSource ?? 'SPELL=$name';
         final bonuses   = entry['bonuses'] as List? ?? [];
         if (bonuses.isEmpty) continue;
-        final sb = StringBuffer('TEMPBONUS:$source|TBTARGET:PC');
+        // FP-127: the bonus's target as read (Java writes the item's
+        // name); it was always PC.
+        final sb = StringBuffer('TEMPBONUS:$source|TBTARGET:${entry['target'] as String? ?? 'PC'}');
         if (!active) sb.write('|TBACTIVE:N');
         for (final b in bonuses) {
           if (b is! Map) continue;
@@ -836,8 +852,18 @@ class PCGCharacterIO {
           // WEAPONPROF:[WEAPON:Longsword|WEAPON:Dagger|...]
           {
             final profs = data['weaponProfs'] as List;
-            final matches = RegExp(r'WEAPON:([^|\]]+)').allMatches(value);
-            for (final m in matches) { profs.add(m.group(1)!.trim()); }
+            // FP-150: a line with |SOURCE: holds a source's bonus weapons,
+            // which the full list has already (Java writes both). It was
+            // added to the list, so a save wrote those weapons twice and
+            // lost the SOURCE line (35e_Bob's Template Weapon Test).
+            final close = value.indexOf(']');
+            final sourced = close >= 0 && value.substring(close + 1).toUpperCase().startsWith('|SOURCE:');
+            if (sourced) ((data['weaponProfSourceLines'] ??= <String>[]) as List).add(value);
+            final matches = RegExp(r'WEAPON:([^|\]]+)').allMatches(close >= 0 ? value.substring(0, close) : value);
+            for (final m in matches) {
+              final w = m.group(1)!.trim();
+              if (!sourced || !profs.contains(w)) profs.add(w);
+            }
           }
           break;
         case 'USERPOOL':
@@ -1334,7 +1360,7 @@ class PCGCharacterIO {
     // The skill's choices (ASSOCIATEDDATA, e.g. the languages of Speak
     // Language), for its qualified name on the sheet (FP-56).
     final assoc = [
-      for (final m in RegExp(r'\|ASSOCIATEDDATA:([^|\]]*)').allMatches(value)) m.group(1)!,
+      for (final m in RegExp(r'\|ASSOCIATEDDATA:([^|\]]*)').allMatches(value)) EntityEncoder.decode(m.group(1)!),
     ];
     if (assoc.isNotEmpty) {
       ((data['skillAssociations'] ??= <String, List<String>>{}) as Map)[skillName] = assoc;
@@ -1516,11 +1542,13 @@ class PCGCharacterIO {
     });
     if (parts.isEmpty) return;
     final rawSource = parts[0].trim(); // e.g. "SPELL=Barkskin"
+    var target = 'PC';
     // An item a bonus is on (TBTARGET other than PC): Java makes a temporary
     // copy of it for the export (FP-70).
     for (final p in parts.skip(1)) {
       if (p.toUpperCase().startsWith('TBTARGET:')) {
         final t = p.substring(9).trim();
+        if (t.isNotEmpty) target = t;
         if (t.isNotEmpty && t.toUpperCase() != 'PC') {
           final targets = (data['tempBonusTargets'] ??= <String>[]) as List;
           if (!targets.contains(t)) targets.add(t);
@@ -1532,11 +1560,13 @@ class PCGCharacterIO {
 
     // Group all TBBONUS lines under one entry per source (one checkbox per spell/effect).
     final existing = tempBonuses.cast<Map>()
-        .where((e) => e['rawSource'] == rawSource)
+        .where((e) => e['rawSource'] == rawSource && (e['target'] ?? 'PC') == target)
         .firstOrNull;
     final entry = existing ?? <String, dynamic>{
       'name':      name,
       'rawSource': rawSource,
+      // FP-127: TBTARGET (PC or an item's name), written back as read.
+      if (target != 'PC') 'target': target,
       'active':    active,
       'bonuses':   <Map<String, dynamic>>[],
     };
