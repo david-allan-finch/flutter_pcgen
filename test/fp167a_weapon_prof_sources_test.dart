@@ -46,6 +46,7 @@ Bastard Sword\tKEY:Sword (Bastard)\tTYPE:Exotic
 Jim Blade\tTYPE:Jim.Exotic
 Jim Knife\tTYPE:Jim.Exotic
 Whip\tTYPE:Exotic
+Gore\tTYPE:Natural.Melee
 '''),
   ('FILE_FEAT', '''
 Simple Prof\tCATEGORY:FEAT\tAUTO:WEAPONPROF|TYPE=Simple
@@ -71,6 +72,7 @@ Bonus Blood\tWEAPONBONUS:Whip
   ('FILE_DEITY', '''
 Godly\tDEITYWEAP:Bow|Jim Knife
 Allgod\tDEITYWEAP:ALL
+Horned\tDEITYWEAP:Gore|Bow
 Pious\tDEITYWEAP:Bow\tABILITY:FEAT|AUTOMATIC|Devout|Simple Prof
 '''),
   ('FILE_CLASS', '''
@@ -121,6 +123,22 @@ void main() {
     expect(held(pc(['RACE:Plain'])), isNot(anyOf(contains('Bite'), contains('Claw'))));
   });
 
+  test('with set lines, a natural attack counts only when the active set holds its item (Thrown Rock)', () {
+    const items = [
+      'RACE:Biter',
+      'TEMPLATESAPPLIED:[NAME:Clawed]',
+      'EQUIPNAME:Bite (Natural/Primary)|OUTPUTORDER:0|COST:0|WT:0.0|QUANTITY:1.0|CUSTOMIZATION:[BASEITEM:Bite|DATA:KEY=Bite]',
+      'EQUIPNAME:Claw (Natural/Primary)|OUTPUTORDER:0|COST:0|WT:0.0|QUANTITY:1.0|CUSTOMIZATION:[BASEITEM:Claw|DATA:KEY=Claw]',
+      'EQUIPSET:Default Set|ID:0.1',
+      'EQUIPSET:Other Set|ID:0.2',
+      'EQUIPSET:Natural-Primary|ID:0.2.1|VALUE:Claw (Natural/Primary)|QUANTITY:1.0',
+    ];
+    final carried = held(pc([...items, 'EQUIPSET:Carried|ID:0.1.3|VALUE:Bite (Natural/Primary)|QUANTITY:1.0', 'CALCEQUIPSET:0.1']));
+    expect(carried, contains('Bite'), reason: 'Carried in the active set counts (Java: Slam)');
+    expect(carried, isNot(contains('Claw')), reason: 'Claw is only in a set that is not active');
+    expect(held(pc([...items, 'CALCEQUIPSET:0.2'])), allOf(contains('Claw'), isNot(contains('Bite'))));
+  });
+
   test('"Unarmed Strike" is made, of TYPE Simple, when the data has none (SourceFileLoader)', () {
     final us = ds.weaponProfs.where((w) => w.getKeyName() == 'Unarmed Strike').toList();
     expect(us, hasLength(1));
@@ -137,6 +155,12 @@ void main() {
         containsAll(['Club', 'Longsword', 'Whip', 'Bastard Sword', 'Unarmed Strike']));
     expect(held(pc(['RACE:Plain', 'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:Devout'])), isEmpty,
         reason: 'no deity');
+  });
+
+  test("the deity's weapons skip a proficiency of TYPE Natural, named or by ALL (DeityWeaponProfFacet)", () {
+    expect(held(pc(['RACE:Plain', 'DEITY:Horned', 'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:Devout'])), {'Bow'});
+    expect(held(pc(['RACE:Plain', 'DEITY:Allgod', 'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:Devout'])),
+        allOf(contains('Club'), isNot(contains('Gore'))));
   });
 
   test('CHANGEPROF moves a proficiency, or a TYPE, between TYPE grants (ChangeProfFacet)', () {

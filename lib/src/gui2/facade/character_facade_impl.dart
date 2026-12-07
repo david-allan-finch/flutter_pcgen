@@ -6150,13 +6150,19 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       // DeityWeaponProfFacet (the deity's DEITYWEAP; ALL or ANY is every
       // weapon proficiency) when HasDeityWeaponProfFacet says so. Before, the
       // deity's whole DEITYWEAP text was one name, given with no grant.
+      // FP-167b review N1: Java's facet skips a proficiency of TYPE Natural,
+      // for ALL/ANY and for a named one alike.
+      bool natural(WeaponProf w) =>
+          w.getSafeListFor(ListKey.getConstant<String>('TYPE')).any((t) => t.toString().toUpperCase() == 'NATURAL');
       if (deityWeapons) {
         for (final w in deityWeaponsForPrereq() ?? const <String>[]) {
           final u = w.toUpperCase();
           if (u == '.CLEAR') continue;
           if (u == 'ALL' || u == 'ANY') {
-            profs.addAll(all.map((x) => x.getDisplayName()));
+            profs.addAll([for (final x in all) if (!natural(x)) x.getDisplayName()]);
           } else {
+            final named = [for (final x in all) if (x.getKeyName().toUpperCase() == u) x];
+            if (named.isNotEmpty && named.every(natural)) continue;
             profs.add(nameOf(w));
           }
         }
@@ -6166,12 +6172,21 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       // character has): NATURALATTACKS makes a WeaponProf keyed by each
       // attack's name (NaturalattacksLst), so a race's, a template's or a
       // granted ability's Bite is held.
+      // FP-167b: NaturalattacksLst puts IMPLIED_WEAPONPROF on the natural
+      // weapon (an Equipment), and NaturalWeaponProfFacet reads it from the
+      // active equipment (FacetInitialization: equipped + natural equipment
+      // -> activeEquipmentFacet -> eqObjectFacet -> cdomObjectFacet). So with
+      // set lines, an attack counts only when the active set holds its item
+      // (any location): Java 798 gives 35e CloudGiantHalfDragon's Slam
+      // (Carried) but not its Thrown Rock (in no set) until it is equipped
+      // (per-auditor). Without set lines, every attack counts.
+      final active = _activeNaturalItems();
       if (dataset is DataSet) {
         for (final o in _saSources(dataset)) {
           if (o is! CDOMObject) continue;
           for (final a in o.getSafeListFor(ListKey.getConstant<String>('NATURAL_ATTACKS'))) {
             final n = _naturalAttackName(a);
-            if (n.isNotEmpty) profs.add(nameOf(n));
+            if (n.isNotEmpty && (active == null || active.contains(n.toLowerCase()))) profs.add(nameOf(n));
           }
         }
       }
@@ -6641,6 +6656,31 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// `Claw:2:1d4`), so the name is what is left without the last two parts.
   /// Before, the name was cut at ',', which those entries do not have, so a
   /// claw was the proficiency "Claw:2:1d4" and no PREWEAPONPROF named it.
+  /// FP-167b: the base items (lower case) of the active equip set's lines,
+  /// the natural weapons' attack names among them; null when the character
+  /// has no set lines. An item line's value is the gear name, such as
+  /// "Slam (Natural/Primary)"; its base item is the CUSTOMIZATION BASEITEM,
+  /// else the name without the "(Natural/...)" part.
+  Set<String>? _activeNaturalItems() {
+    if (EquipSets.entries(_data).isEmpty) return null;
+    final gear = <String, Map>{
+      for (final g in (_data['gear'] as List? ?? const []))
+        if (g is Map) ...{
+          if (g['key'] is String) (g['key'] as String).toLowerCase(): g,
+          if (g['name'] is String) (g['name'] as String).toLowerCase(): g,
+        },
+    };
+    final out = <String>{};
+    for (final e in EquipSets.activeLines(_data)) {
+      final v = (e['value'] as String? ?? '').trim();
+      if (v.isEmpty) continue;
+      final base = gear[v.toLowerCase()]?['baseItem'] as String?;
+      out.add(((base != null && base.isNotEmpty) ? base : v.replaceFirst(RegExp(r'\s*\(Natural/[^)]*\)$', caseSensitive: false), ''))
+          .toLowerCase());
+    }
+    return out;
+  }
+
   static String _naturalAttackName(String def) {
     var s = def;
     for (var k = 0; k < 2; k++) {
