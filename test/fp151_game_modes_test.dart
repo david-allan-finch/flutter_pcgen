@@ -70,6 +70,7 @@ Strength\tSORTKEY:1\tABB:STR\tKEY:STR\tSTATMOD:floor(SCORE/2)-5\tDEFINE:LOADSCOR
 Constitution\tSORTKEY:2\tABB:CON\tKEY:CON\tSTATMOD:floor(SCORE/2)-5\tBONUS:HP|BONUS|CON|PRERULE:1,DAMAGE_HP
 Body\tSORTKEY:3\tABB:BOD\tKEY:BOD\tSTATMOD:SCORE\tDEFINESTAT:LOCK|BOD|0\tSTATRANGE:0|1000
 Sense\tSORTKEY:4\tABB:SEN\tKEY:SEN\tSTATMOD:SCORE
+Fame\tSORTKEY:5\tABB:FAM\tKEY:FAM\tSTATMOD:((floor((SCORE+9)/10))-(max(floor((SCORE-91)/10)),0)+((max(floor((SCORE-96)/5)),0)*2))
 ''',
   'FILE_RACE': 'Human\tSIZE:M\tMOVE:Walk,30\nConstruct\tSIZE:M\tMOVE:Walk,30\tBONUS:HP|CURRENTMAX|20\n',
   'FILE_SIZE': 'Medium\tABB:M\tDISPLAYNAME:Medium\tISDEFAULTSIZE:Y\n',
@@ -81,6 +82,7 @@ CLASS:Mage\tHD:6\tTYPE:Base.PC\tBONUS:HP|CURRENTMAX|9
   'FILE_SKILL': '''
 Swim\tKEYSTAT:STR\tUSEUNTRAINED:YES\tACHECK:WEIGHT
 Climb\tKEYSTAT:STR\tUSEUNTRAINED:YES\tACHECK:YES
+Ride\tKEYSTAT:STR\tUSEUNTRAINED:YES\tACHECK:NONPROF
 ''',
 };
 
@@ -156,6 +158,11 @@ void main() {
 
   test('G1: no level has rolled HP, so the HP is the CURRENTMAX bonus (was 0)', () {
     expect(load(cls: mage).getMaxHP(), 9);
+    // per-auditor's ac-check: rolled HP and CURRENTMAX both count (Java's
+    // hitPoints adds CURRENTMAX after the levels), and with no level
+    // CURRENTMAX alone (review N4).
+    expect(load(cls: fighter, race: 'Construct').getMaxHP(), 10 + 20);
+    expect(load(cls: const [], race: 'Construct').getMaxHP(), 20);
   });
 
   test("G3: PRERULE is judged in the character's own game mode, not in the shared table", () {
@@ -202,6 +209,19 @@ void main() {
     expect(c.getSkillArmorCheck(climb), 0); // YES: no armour worn
   });
 
+  test('ACHECK:NONPROF has no load part (Java calculateMin 0); YES has', () {
+    final c = load(cls: fighter, extra: [
+      'EQUIPNAME:Anvil|OUTPUTORDER:1|COST:5.0|WT:32.0|QUANTITY:2.0',
+      'EQUIPSET:Main|ID:0.1|USETEMPMODS:Y',
+      'EQUIPSET:Carried|ID:0.1.1|VALUE:Anvil|QUANTITY:2.0|USETEMPMODS:Y',
+      'CALCEQUIPSET:0.1',
+    ]);
+    expect(c.getLoadType(), 'MEDIUM'); // 64 of 100
+    dynamic s(String k) => ds.skills.firstWhere((x) => x.getKeyName() == k);
+    expect(c.getSkillArmorCheck(s('Climb')), -3, reason: "the load's penalty");
+    expect(c.getSkillArmorCheck(s('Ride')), 0);
+  });
+
   test("G12: a stat's STATMOD and its own DEFINESTAT:LOCK, as Killshot", () {
     final c = load(cls: fighter);
     int mod(String abb) => c.getModTotal(ds.stats.firstWhere((s) => s.getKeyName() == abb));
@@ -209,6 +229,14 @@ void main() {
     expect(mod('SEN'), 7, reason: 'STATMOD:SCORE: the score, not (7 - 10) / 2');
     expect(mod('CON'), 2, reason: 'the d20 STATMOD is unchanged');
     expect(c.getStatModByAbb('SEN'), 7);
+  });
+
+  test("N2: XCrawl's Fame STATMOD (a comma outside a call) is 0, as Java's legacy parser", () {
+    final c = load(cls: fighter);
+    final fam = ds.stats.firstWhere((s) => s.getKeyName() == 'FAM');
+    for (final score in [0, 10, 50, 100]) {
+      expect(c.modForScore(fam, score), 0, reason: 'score $score (was 10)');
+    }
   });
 
   test("review F1/N3: every reader of a stat modifier takes the stat's STATMOD", () {

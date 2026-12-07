@@ -24,6 +24,7 @@ import 'dart:io';
 import 'package:flutter_pcgen/src/io/migration/migration_utils.dart';
 import 'package:flutter_pcgen/src/io/migration/ability_migration.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/settings_handler.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/entity_encoder.dart';
 import 'package:flutter_pcgen/src/io/equip_sets.dart';
@@ -697,6 +698,9 @@ class PCGCharacterIO {
 
   static String _setting(Map<String, dynamic> data, String tag) {
     final read = (data['pcgSettings'] as Map?)?[tag];
+    // FP-96 review N1: a new character's ALLOWDEBT is the preference
+    // GearTab.allowDebt, as Java's PlayerCharacter.isAllowDebt.
+    if (read == null && tag == 'ALLOWDEBT') return SettingsHandler.getGearTab_AllowDebt() ? 'Y' : 'N';
     return read?.toString() ?? settingDefaults[tag] ?? '';
   }
 
@@ -1605,9 +1609,12 @@ class PCGCharacterIO {
       // Equipment.load: setName and OUTPUT_NAME). FP-70.
       final nm = RegExp(r'(?:DATA:|\$)NAME=([^$\]|]*)').firstMatch(custContent);
       if (nm != null) customName = nm.group(1)!.trim();
-      final sz = RegExp(r'\$SIZE=([A-Za-z]+)').firstMatch(custContent);
+      // FP-151 G2: DATA is Java's `$`-separated KEY=value list
+      // (Equipment.load), so SIZE and EQMOD may be its first entry too
+      // (`DATA:EQMOD=DP&pipe;-1`, Fantasy Craft armour), as NAME above.
+      final sz = RegExp(r'(?:DATA:|\$)SIZE=([A-Za-z]+)').firstMatch(custContent);
       if (sz != null) customSize = sz.group(1)!;
-      final em = RegExp(r'\$EQMOD=([^\$\]]+)').firstMatch(custContent);
+      final em = RegExp(r'(?:DATA:|\$)EQMOD=([^\$\]]+)').firstMatch(custContent);
       if (em != null) {
         final raw = em.group(1)!.replaceAll('&pipe;', '|');
         // Each segment is KEY or KEY|ARG. Preserve the arg for numeric EQMODs.
