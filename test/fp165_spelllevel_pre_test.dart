@@ -128,4 +128,11 @@ void main() {
     expect(lore().getDomainSpellMap(lg.spellEntryQualifies), {1: 'Aid'});
     expect(lore().getDomainSpellMap(ce.spellEntryQualifies), {1: 'Shield'});
   });
+
+  test("the domain spells the character keeps (the Domains tab's list) follow the PREs", () {
+    String spells(CharacterFacadeImpl c) =>
+        [for (final s in c.getDomainSpells()) '${s['domain']} ${s['level']}:${s['spell']}'].join(', ');
+    expect(spells(mage('LG')), 'Lore 1:Aid');
+    expect(spells(mage('CE')), 'Lore 1:Shield');
+  });
 }
