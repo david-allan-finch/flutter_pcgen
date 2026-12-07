@@ -2917,7 +2917,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // Java: an item with MODS:REQUIRED is bought only once customised (a
     // modifier other than its material).
     final calc = _itemCostCalc();
-    if (item.getSafeObject(CDOMObjectKey.getConstant<String>('MOD_CONTROL')) == 'REQUIRED' &&
+    if (item.getSafeObject(CDOMObjectKey.getConstant<dynamic>('MOD_CONTROL')) == 'REQUIRED' &&
         calc != null &&
         !calc.hasBeenAdjusted(item)) {
       return mustCustomizeMessage;
@@ -2969,7 +2969,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final ds = _dataset;
     final calc = _itemCostCalc();
     if (ds is! DataSet || calc == null) return null;
-    if (item.getSafeObject(CDOMObjectKey.getConstant<String>('MOD_CONTROL')) != 'REQUIRED') return null;
+    if (item.getSafeObject(CDOMObjectKey.getConstant<dynamic>('MOD_CONTROL')) != 'REQUIRED') return null;
     if (calc.hasBeenAdjusted(item) || !item.isType('Composite')) return null;
     final mod = calc.eqMods['BOWSTR'];
     if (mod is! EqModEquipment) return null;
