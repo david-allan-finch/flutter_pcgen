@@ -18,6 +18,7 @@
 //
 // Translation of pcgen.persistence.lst.GenericLoader
 import 'package:flutter_pcgen/src/core/qualified_domain.dart';
+import 'package:flutter_pcgen/src/core/description.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_pcgen/src/core/size_adjustment.dart';
 import 'package:flutter_pcgen/src/core/special_ability.dart';
@@ -188,19 +189,22 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           }
           return;
         case 'DESC':
-          // Java's DescLst adds each DESC to ListKey.DESCRIPTION with its
-          // PRExxx, checked per character when shown. The port keeps one
-          // description and cannot check a PRE at load (stopgap until the
-          // DESC-list ticket, FP-48). A DESC with PREs is kept whole in
-          // DESC_WITH_PRE, and the description becomes its text with the PRE
-          // parts removed. Only a .MOD that would replace an existing
-          // description leaves it alone (e.g. the 1,124 ability .MOD lines
-          // FP-14 applies, such as Master Crafter's
-          // "DESC:...|PREABILITY:1,...").
+          // FP-180: Java's DescLst. Each DESC is one entry of the
+          // description list, with its variables and PREs; the character's
+          // description is every entry whose PREs pass, filled
+          // (CharacterFacadeImpl.descriptionOf, as PlayerCharacter.
+          // getDescription). A .MOD adds entries, as in Java.
+          Description.applyLstToken(obj, value);
+          // StringKey.description stays the plain text for the readers that
+          // do not use the list (spells, kits): the last DESC with its PRE
+          // parts removed, as before; a .MOD does not replace it.
+          if (value == '.CLEAR') {
+            try { obj.removeString(StringKey.description); } catch (_) {}
+            return;
+          }
           final descParts = value.split('|');
           bool isPre(String p) => RegExp(r'^!?PRE[A-Z]+:').hasMatch(p);
           if (descParts.skip(1).any(isPre)) {
-            try { obj.addToListFor(ListKey.getConstant<String>('DESC_WITH_PRE'), value); } catch (_) {}
             final hasDesc = (obj.getString(StringKey.description) ?? '').isNotEmpty;
             if (applyingMod && hasDesc) return;
             final text = [descParts.first, ...descParts.skip(1).where((p) => !isPre(p))].join('|');

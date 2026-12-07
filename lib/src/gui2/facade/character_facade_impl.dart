@@ -40,6 +40,7 @@ import 'package:flutter_pcgen/src/core/pc_stat.dart';
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/core/deity.dart';
 import 'package:flutter_pcgen/src/io/entity_encoder.dart';
+import 'package:flutter_pcgen/src/core/description.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/core/hit_die_lock.dart';
 import 'package:flutter_pcgen/src/cdom/helper/follower_limit.dart';
@@ -9054,52 +9055,34 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return text;
   }
 
-  /// Java Aspect.parseAspectString + getAspectText.
+  /// Java Aspect.parseAspectString + getAspectText. FP-180: the `%n` fill
+  /// is Description.fill's (one copy), with %CHOICE read as a variable, as
+  /// Java's Aspect has no %CHOICE.
   String _aspectFill(String s, List<String> vars, String outputName, List<String> assocs) {
-    String varText(int n) {
-      if (n < 1 || n > vars.length) return '';
-      final v = vars[n - 1];
-      if (v == '%NAME') return outputName;
-      if (v == '%LIST') {
-        final l = [...assocs]..sort();
-        return l.join(l.length == 2 ? ' and ' : ', ');
-      }
-      if (v.startsWith('"')) return v.length >= 2 ? v.substring(1, v.length - 1) : '';
-      return _saVariable(v).toString();
+    final d = Description(s);
+    for (final v in vars) {
+      d.addVariable(v);
     }
+    return d.fill(_FacadeDescCtx(this, null, outputName, assocs), choiceVar: false);
+  }
 
-    bool digit(String c) => c.codeUnitAt(0) >= 48 && c.codeUnitAt(0) <= 57;
-    final b = StringBuffer();
-    var i = 0;
-    while (true) {
-      final p = s.indexOf('%', i);
-      if (p < 0) break;
-      b.write(s.substring(i, p));
-      if (p == s.length - 1) return (b..write('%')).toString();
-      final c = s[p + 1];
-      if (c == '{') {
-        // Java takes "%{n}" but then fails on it; the port reads n.
-        final e = s.indexOf('}', p + 1);
-        if (e < 0) {
-          i = p;
-          break;
-        }
-        b.write(varText(int.tryParse(s.substring(p + 2, e)) ?? -1));
-        i = e + 1;
-      } else if (c == '%') {
-        b.write('%');
-        i = p + 2;
-      } else {
-        var j = p + 1;
-        while (j < s.length && digit(s[j])) {
-          j++;
-        }
-        b.write(j > p + 1 ? varText(int.parse(s.substring(p + 1, j))) : '%');
-        i = j;
-      }
-    }
-    b.write(s.substring(i));
-    return b.toString();
+  /// FP-180: Java PlayerCharacter.getDescription(List) (8081) for [obj]:
+  /// each of its DESC entries (Description.of) whose PREs pass, filled
+  /// (Description.getDescription, 165), the non-empty ones joined by one
+  /// space. [outputName] is %NAME (default: the display name); [assocs] are
+  /// the choices for %CHOICE and %LIST. Java first looks for an INFO named
+  /// DESC (8090); no data has one, so the port does not. An object with no
+  /// DESC entry gives its plain description string (e.g. a class's
+  /// "Role: ..." from ROLE), or ''.
+  String descriptionOf(CDOMObject obj, {String? outputName, List<String> assocs = const []}) {
+    final descs = Description.of(obj);
+    if (descs.isEmpty) return obj.getString(StringKey.description) ?? '';
+    final ds = _dataset;
+    final ctx = _FacadeDescCtx(this, ds is DataSet ? _grantPrereqCtx(ds) : null,
+        outputName ?? obj.getDisplayName(), assocs);
+    return [
+      for (final d in descs) d.getDescription(ctx),
+    ].where((t) => t.isNotEmpty).join(' ');
   }
 
   // ---- Special abilities (SAB), FP-74 ---------------------------------------
@@ -10897,3 +10880,27 @@ class _SimplePrereqCtxFacade implements PrereqContext, ProfGrantsContext {
 /// stat's STATMOD, Java StatCalcFacet); the d20 one when there is no facade.
 int statModFor(Object? character, String abb, int score) =>
     character is CharacterFacadeImpl ? character.modForAbbScore(abb, score) : ((score - 10) / 2).floor();
+
+/// FP-180: what Description needs from the facade: the PRE judge (the
+/// grant context, every kind, as abilityAspectText), %NAME, the choices and
+/// variable values (_saVariable, as the SAB and aspect text).
+class _FacadeDescCtx implements DescriptionContext {
+  _FacadeDescCtx(this._f, this._pre, this.outputName, this.choices);
+  final CharacterFacadeImpl _f;
+  final PrereqContext? _pre;
+  @override
+  final String outputName;
+  @override
+  final List<String> choices;
+
+  @override
+  bool passesPre(String preText) {
+    final pre = ParsedPrereq.parse(preText);
+    if (pre == null) return true;
+    final ctx = _pre;
+    return ctx != null && CharacterFacadeImpl.judgePre(pre, ctx, _f._operand());
+  }
+
+  @override
+  int variableValue(String formula) => _f._saVariable(formula);
+}

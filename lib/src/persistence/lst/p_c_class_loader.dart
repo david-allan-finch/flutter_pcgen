@@ -18,6 +18,7 @@
 // Translation of pcgen.persistence.lst.PCClassLoader
 
 import 'package:flutter_pcgen/src/core/qualified_domain.dart';
+import 'package:flutter_pcgen/src/core/description.dart';
 import 'package:flutter_pcgen/src/core/special_ability.dart';
 import 'package:flutter_pcgen/src/base/logging/pcgen_logging.dart';
 import 'package:flutter_pcgen/src/cdom/base/constants.dart';
@@ -530,7 +531,14 @@ class PCClassLoader extends GenericLoader<PCClass> {
         }
         return true;
       case 'DESC':
-        pcClass.putString(StringKey.description, value);
+        // FP-180: the description list, as Java's DescLst; the string stays
+        // the raw text for readers that do not use the list.
+        Description.applyLstToken(pcClass, value);
+        if (value == '.CLEAR') {
+          pcClass.removeString(StringKey.description);
+        } else {
+          pcClass.putString(StringKey.description, value);
+        }
         return true;
       case 'SOURCELONG':
         pcClass.putString(StringKey.sourceLong, value);
