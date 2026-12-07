@@ -298,4 +298,33 @@ void main() {
       expect([c.getCastString('Mage', 0), c.getCastString('Mage', 2)], ['3+1', '1+0']);
     });
   });
+
+  group('SPELLLEVEL (SpelllevelLst)', () {
+    List<String> sl(List<String> toks) {
+      final a = load(Ability()..setName('A'), toks);
+      return [...list(a, 'SPELLLEVEL_CLASS'), for (final d in list(a, 'SPELLLEVEL_DOMAIN')) 'DOMAIN $d', ...list(a, 'DOMAIN_SPELLS')];
+    }
+
+    test('names and spells split at commas, one entry each; PREs come off the end', () {
+      expect(sl(['SPELLLEVEL:CLASS|Wizard,Sorcerer=3|Bless,Haste|Cleric=0x2|Aid|PRECLASS:1,Fighter=2|!PRERACE:1,Elf']), [
+        'Wizard|3|Bless', 'Wizard|3|Haste', 'Sorcerer|3|Bless', 'Sorcerer|3|Haste', 'Cleric|2|Aid',
+      ]);
+      expect(sl(['SPELLLEVEL:domain|Fire=2|Fireball,Lightning Bolt']),
+          ['DOMAIN Fire|2|Fireball', 'DOMAIN Fire|2|Lightning Bolt', '2:Fireball', '2:Lightning Bolt']);
+    });
+    test('a bad token fails whole: nothing is added', () {
+      for (final bad in [
+        'CLASS|Wizard=3|Bless|Cleric=x|Aid', 'CLASS|Wizard=3|Bless|Cleric|Aid', 'CLASS|Wizard=3|Bless|Cleric=1', 'CLASS|Wizard=3',
+        'SPELL|Wizard=3|Bless', 'Wizard=3|Sorcerer=3', 'CLASS|Wizard=3|Bless,', 'CLASS|Wizard,,Cleric=3|Bless', 'CLASS|=3|Bless',
+        'CLASS||Wizard=3|Bless', 'CLASS|Wizard=3|Bless|', 'CLASS|Wizard=3.0|Bless', 'CLASS|Wizard=99999999999|Bless',
+        'CLASS|PRECLASS:1,Fighter=2',
+      ]) {
+        expect(sl(['SPELLLEVEL:$bad']), isEmpty, reason: bad);
+      }
+    });
+    test("Integer.decode's forms", () {
+      expect([for (final l in ['+3', '-1', '010', '#A', '0X1f', '0']) sl(['SPELLLEVEL:CLASS|W=$l|S']).single],
+          ['W|3|S', 'W|-1|S', 'W|8|S', 'W|10|S', 'W|31|S', 'W|0|S']);
+    });
+  });
 }

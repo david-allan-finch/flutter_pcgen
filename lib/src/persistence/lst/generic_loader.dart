@@ -1679,12 +1679,6 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
     }
   }
 
-  /// Parse SPELLLEVEL: token.
-  ///
-  /// On domain objects: SPELLLEVEL:DOMAIN|DomainName=Level|SpellName|...
-  ///   → stores 'Level:SpellName' in DOMAIN_SPELLS list
-  /// On spell objects: SPELLLEVEL:Wizard=3|Cleric=5|...
-  ///   → stores 'ClassName=Level' pairs in SPELL_CLASS_LEVELS list (for class spell lists)
   /// A derivative template with [tok] applied to it (Java processToken on
   /// the derivative).
   PCTemplate _templateDerivative(LoadContext context, SourceEntry source, String tok,
@@ -1846,65 +1840,25 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
     }
   }
 
+  /// SPELLLEVEL as Java's SpelllevelLst: PRExxx parts come off the end,
+  /// then CLASS or DOMAIN and pairs of `names=level|spells`; the names and
+  /// the spells split at commas (a bad comma fails), the level is a whole
+  /// number (Integer.decode). One entry per list and spell: CLASS in
+  /// SPELLLEVEL_CLASS, DOMAIN in SPELLLEVEL_DOMAIN (and the domain's own
+  /// DOMAIN_SPELLS, level:spell), each `name|level|spell`. Any error fails
+  /// the whole token, so nothing is added. FP-143 part 4: before, a DOMAIN
+  /// list kept its spells joined ("Fireball,Lightning Bolt") and one name,
+  /// a CLASS token kept the good pairs of a bad one, and other first words
+  /// were stored for spells (SPELL_CLASS_LEVELS, read nowhere).
   void _parseSpellLevel(T obj, String value) {
-    final parts = value.split('|');
-    if (parts.isEmpty) return;
-
-    // FP-89 5c: SPELLLEVEL:CLASS|Wizard=3|Spell,Spell|... (Java's global
-    // SpelllevelLst) puts the spells on the class's list while the
-    // character has the object (35e_Alice's feat ALICE ~ SPELLLEVEL Test).
-    if (parts[0].toUpperCase() == 'CLASS') {
-      _addObjectSpellEntries(obj, 'SPELLLEVEL_CLASS', parts.sublist(1));
-    }
-    if (parts[0].toUpperCase() == 'DOMAIN') {
-      // Domain spell list: alternating DomainName=Level, SpellName pairs
-      // e.g.: DOMAIN|Fire=1|Burning Hands|Fire=2|Produce Flame
-      int i = 1;
-      while (i + 1 < parts.length) {
-        final levelPart = parts[i].trim();   // e.g. "Fire=1"
-        final spellName = parts[i + 1].trim();
-        final eq = levelPart.indexOf('=');
-        if (eq > 0 && spellName.isNotEmpty) {
-          final level = int.tryParse(levelPart.substring(eq + 1));
-          if (level != null) {
-            try {
-              obj.addToListFor(
-                ListKey.getConstant<String>('DOMAIN_SPELLS'),
-                '$level:$spellName',
-              );
-              // FP-89 5c: with the list's domain, which Java's SPELLLEVEL
-              // puts the spell on while the character has [obj].
-              obj.addToListFor(
-                ListKey.getConstant<String>('SPELLLEVEL_DOMAIN'),
-                '${levelPart.substring(0, eq).trim()}|$level|$spellName',
-              );
-            } catch (_) {}
-          }
-        }
-        i += 2;
-      }
-    } else {
-      // Spell object class list: e.g. Wizard=3|Sorcerer=3|Cleric=5
-      // Store the raw class=level pairs for spell lookup by class
-      final classLevels = <String>[];
-      for (final p in parts) {
-        final eq = p.indexOf('=');
-        if (eq > 0) {
-          final cls   = p.substring(0, eq).trim();
-          final level = int.tryParse(p.substring(eq + 1).trim());
-          if (cls.isNotEmpty && level != null) {
-            classLevels.add('$cls=$level');
-            // FP-26: no longer copied into campaignSetting (CLASSES has its
-            // own list on the spell, Spell.getClassLevels).
-          }
-        }
-      }
-      for (final cl in classLevels) {
-        try {
-          obj.addToListFor(
-            ListKey.getConstant<String>('SPELL_CLASS_LEVELS'), cl);
-        } catch (_) {}
-      }
+    final entries = spellLevelEntries(value);
+    if (entries == null) return;
+    final domain = value.substring(0, value.indexOf('|')).toUpperCase() == 'DOMAIN';
+    for (final (name, level, spell) in entries) {
+      try {
+        obj.addToListFor(ListKey.getConstant<String>(domain ? 'SPELLLEVEL_DOMAIN' : 'SPELLLEVEL_CLASS'), '$name|$level|$spell');
+        if (domain) obj.addToListFor(ListKey.getConstant<String>('DOMAIN_SPELLS'), '$level:$spell');
+      } catch (_) {}
     }
   }
 
@@ -2426,6 +2380,45 @@ bool _staticCountAboveZero(String text) {
   // intValue() above 0 is a value of 1 or more (NaN gives 0; a huge or
   // infinite value clamps to Integer.MAX_VALUE).
   return value != null && value >= 1;
+}
+
+/// FP-143 part 4: Java's SpelllevelLst parse of [value]: the
+/// (list name, level, spell) entries, or null when Java fails the token.
+List<(String, int, String)>? spellLevelEntries(String value) {
+  if (!GenericLoader.separatorsOk(value, '|')) return null;
+  var parts = value.split('|');
+  while (parts.isNotEmpty && RegExp(r'^!?PRE[A-Z]+:').hasMatch(parts.last)) {
+    parts = parts.sublist(0, parts.length - 1);
+  }
+  if (parts.length < 3 || parts.length.isEven) return null;
+  final type = parts[0].toUpperCase();
+  if (type != 'CLASS' && type != 'DOMAIN') return null;
+  final out = <(String, int, String)>[];
+  for (var i = 1; i + 1 < parts.length; i += 2) {
+    final eq = parts[i].indexOf('=');
+    if (eq < 0) return null;
+    final level = _javaIntegerDecode(parts[i].substring(eq + 1));
+    final names = parts[i].substring(0, eq);
+    if (level == null || names.isEmpty || !GenericLoader.separatorsOk(names, ',')) return null;
+    if (!GenericLoader.separatorsOk(parts[i + 1], ',')) return null;
+    for (final n in names.split(',')) {
+      for (final sp in parts[i + 1].split(',')) {
+        out.add((n, level, sp));
+      }
+    }
+  }
+  return out;
+}
+
+/// Java's Integer.decode: a sign, then decimal, 0x / 0X / # hex, or a
+/// leading 0 for octal. Null when Java throws.
+int? _javaIntegerDecode(String s) {
+  final m = RegExp(r'^([+-]?)(0[xX]|#|0(?=[0-7]))?([0-9a-fA-F]+)$').firstMatch(s);
+  if (m == null) return null;
+  final radix = switch (m.group(2)) { null => 10, '0' => 8, _ => 16 };
+  final n = int.tryParse(m.group(3)!, radix: radix);
+  if (n == null || n > 0x7fffffff + (m.group(1) == '-' ? 1 : 0)) return null;
+  return m.group(1) == '-' ? -n : n;
 }
 
 /// Java Vision.getVision's identity of a vision text: its type and its
