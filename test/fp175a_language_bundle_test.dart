@@ -45,9 +45,9 @@ void main() {
 
   group('properties text as java.util.Properties.load reads it', () {
     test('separators, comments, blanks and repeats', () {
-      final m = parseJavaProperties('# comment\n! also\n\n  a=1\nb : 2\nc 3\nd\ne=\nb=again\n  f = spaced value  \n');
-      expect(m, {'a': '1', 'b': 'again', 'c': '3', 'd': '', 'e': '', 'f': 'spaced value  '});
-      expect(m.keys.toList(), ['a', 'b', 'c', 'd', 'e', 'f'], reason: 'a repeated key keeps its first place');
+      final m = parseJavaProperties('# comment\n! also\n\n  a=1\nb : 2\nc 3\nd\ne=\nb=again\n  f = spaced value  \ng:7=8\n');
+      expect(m, {'a': '1', 'b': 'again', 'c': '3', 'd': '', 'e': '', 'f': 'spaced value  ', 'g': '7=8'});
+      expect(m.keys.toList(), ['a', 'b', 'c', 'd', 'e', 'f', 'g'], reason: 'a repeated key keeps its first place');
     });
 
     test('escapes, \\uXXXX and line continuations', () {
