@@ -10,7 +10,6 @@ import 'package:flutter_pcgen/src/core/game_mode.dart' show GameMode;
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/core/language.dart';
 import 'package:flutter_pcgen/src/core/pc_stat.dart';
-import 'package:flutter_pcgen/src/core/size_adjustment.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/tabs/character_info_tab.dart';
 import 'package:flutter_pcgen/src/gui2/tabs/tab_title.dart';
@@ -409,14 +408,8 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
     ]);
   }
 
-  /// The size's name from the data (its DISPLAYNAME line), as Java shows
-  /// it; the letter when the data has no such size.
-  String _sizeLabel(String abbr) {
-    for (final z in loadedDataSet.value?.sizeAdjustments ?? const <SizeAdjustment>[]) {
-      if (z.getKeyName().toUpperCase() == abbr.toUpperCase()) return z.getDisplayName();
-    }
-    return abbr;
-  }
+  /// The size's name from the data (DataSet.sizeName), as Java shows it.
+  String _sizeLabel(String abbr) => loadedDataSet.value?.sizeName(abbr) ?? abbr;
 
   Widget _editRow(String label, TextEditingController ctrl, {
     FocusNode? focusNode,

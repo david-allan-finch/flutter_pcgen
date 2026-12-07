@@ -22,6 +22,9 @@ import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 import 'package:flutter_pcgen/src/system/language_bundle.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/size_adjustment.dart';
+
 import 'support/ui_literal_scanner.dart';
 
 /// Reachable screen files whose text is converted in a later part of
@@ -393,6 +396,34 @@ void b() {
       double x(String t) => tester.getTopLeft(find.text(t)).dx;
       expect(x('OK'), lessThan(x('Cancel')));
       expect(x('Cancel'), lessThan(x('Apply')));
+    });
+  });
+
+  group('b2 review F1', () {
+    test("the summary's size name is the data's DISPLAYNAME, not a fixed English list", () {
+      final ds = DataSet()
+        ..addSizeAdjustment(SizeAdjustment()
+          ..setName('M')
+          ..setDisplayName('Mittelgroß'));
+      expect(ds.sizeName('M'), 'Mittelgroß');
+      expect(ds.sizeName('m'), 'Mittelgroß');
+      expect(ds.sizeName('Q'), 'Q');
+    });
+
+    test("helper texts follow the language: German labels, genders and Java's to-do keys", () {
+      addTearDown(() => LanguageBundle.initEnglishFromFiles('assets/lang'));
+      LanguageBundle.setBundles(readJson('assets/lang/de.json'), readJson('assets/lang/en.json'), code: 'de');
+      expect(tr('in_sumTodoName'), 'Gib einen Namen ein.');
+      expect(tr('in_genderMale'), 'Männlich');
+      // The facade's to-do list names Java's keys, so it reads them in the
+      // chosen language (CharacterFacadeImpl todoManager items).
+      final facade = File('lib/src/gui2/facade/character_facade_impl.dart').readAsStringSync();
+      final todo = facade.substring(facade.indexOf('pendingChoices()'), facade.indexOf('out.sort(', facade.indexOf('pendingChoices()')));
+      for (final k in ['in_sumTodoName', 'in_irTodoRace', 'in_clTodoLevelUp', 'in_sumTodoStats', 'in_iskTodoRemain',
+          'in_featTodoRemain', 'in_domTodoDomainsLeft']) {
+        expect(todo, contains("'$k'"));
+      }
+      expect(plainText('<html><p>Load the companion.</p></html>'), 'Load the companion.');
     });
   });
 }
