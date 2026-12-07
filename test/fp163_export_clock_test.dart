@@ -21,6 +21,18 @@ void main() {
     expect(token('EXPORT.TIME'), '04:59:30');
   });
 
+  test('a local clock time is printed in UTC (Clock.systemUTC())', () {
+    // Summer: here British Summer Time, an hour ahead of UTC. Where the zone
+    // has no offset then, local and UTC text are the same and this checks
+    // nothing more.
+    final local = DateTime(2026, 7, 1, 12, 30);
+    exportClock = () => local;
+    final utc = local.toUtc();
+    expect(token('EXPORT.TIME'), javaLocalTimeText(utc));
+    expect(token('EXPORT.DATE'), javaLocalDateText(utc));
+    if (local.timeZoneOffset != Duration.zero) expect(token('EXPORT.TIME'), isNot('12:30'));
+  });
+
   test("LocalTime.toString's forms", () {
     DateTime u(int h, int m, [int s = 0, int ms = 0, int us = 0]) => DateTime.utc(2026, 1, 2, h, m, s, ms, us);
     expect(javaLocalTimeText(u(9, 5)), '09:05');
