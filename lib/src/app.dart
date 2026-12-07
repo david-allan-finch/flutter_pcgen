@@ -7,6 +7,7 @@ import 'package:flutter_pcgen/src/gui2/startup/data_download_screen.dart';
 import 'package:flutter_pcgen/src/gui3/preloader/pc_gen_preloader.dart';
 import 'package:flutter_pcgen/src/gui3/preloader/pc_gen_preloader_controller.dart';
 import 'package:flutter_pcgen/src/gui2/ui_context.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/gui2/ui_property_context.dart';
 import 'package:flutter_pcgen/src/persistence/lst/lst_system_loader.dart';
 import 'package:flutter_pcgen/src/system/language_bundle.dart';
@@ -24,7 +25,7 @@ class PCGenApp extends StatelessWidget {
       ],
       child: Consumer<UIPropertyContext>(
         builder: (ctx, prefs, _) => MaterialApp(
-          title: 'PCGen',
+          title: applicationName,
           debugShowCheckedModeBanner: false,
           theme: _buildTheme(prefs),
           home: const _PCGenRoot(),
@@ -112,7 +113,7 @@ class _PCGenRootState extends State<_PCGenRoot> {
       },
     );
 
-    controller.setProgress(0.95, 'Starting GUI...');
+    controller.setProgress(0.95, LanguageBundle.getString('in_taskInitUi'));
     controller.complete();
     if (mounted) setState(() { _ready = true; _needsDownload = false; });
   }

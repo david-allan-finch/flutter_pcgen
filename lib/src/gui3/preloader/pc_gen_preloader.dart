@@ -19,6 +19,8 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/gui3/preloader/pc_gen_preloader_controller.dart';
+import 'package:flutter_pcgen/src/system/language_bundle.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 
 /// Splash/preloader screen shown while PCGen initializes.
 class PCGenPreloader extends StatefulWidget {
@@ -64,16 +66,17 @@ class _PCGenPreloaderState extends State<PCGenPreloader> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             const Text(
-              'PCGen',
+              applicationName,
               style: TextStyle(
                 color: Colors.white,
                 fontSize: 48,
                 fontWeight: FontWeight.bold,
               ),
             ),
-            const Text(
-              'RPG Character Generator',
-              style: TextStyle(color: Colors.white70, fontSize: 16),
+            // The texts load while this screen shows (LanguageBundle.start).
+            Text(
+              LanguageBundle.isLoaded ? tr('fp_preloaderSubtitle') : '',
+              style: const TextStyle(color: Colors.white70, fontSize: 16),
             ),
             const SizedBox(height: 48),
             SizedBox(

@@ -111,8 +111,29 @@ final class LanguageBundle {
       }
     }
 
-    final base = await load('en');
-    setBundles(code == 'en' ? const {} : await load(code), base, code: code);
+    final base = {...await load('en'), ...await load('port/en')};
+    final chosen = code == 'en' ? const <String, String>{} : {...await load(code), ...await load('port/$code')};
+    setBundles(chosen, base, code: code);
+  }
+
+  /// FP-175b: the port's own texts (keys starting with [portKeyPrefix]) are
+  /// in `assets/lang/port/<code>.json`, beside Java's files, which
+  /// `tool/lang_convert.dart` makes. They are read with Java's; a port key
+  /// never names a Java key.
+  static const String portKeyPrefix = 'fp_';
+
+  /// Reads the English texts (Java's and the port's) from the files under
+  /// [langDir] (the project's `assets/lang`), for tests and tools that run
+  /// without the app's asset bundle.
+  static void initEnglishFromFiles(String langDir) {
+    Map<String, String> read(String path) {
+      final f = File(path);
+      if (!f.existsSync()) return const {};
+      final m = jsonDecode(f.readAsStringSync()) as Map<String, dynamic>;
+      return {for (final e in m.entries) e.key: e.value as String};
+    }
+
+    setBundles(const {}, {...read('$langDir/en.json'), ...read('$langDir/port/en.json')});
   }
 
   /// Java getString: the text of [key]. With [args], as

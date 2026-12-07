@@ -1,0 +1,24 @@
+// FP-175b: widget text from the LanguageBundle.
+//
+// Java's Swing and JavaFX screens read their text with
+// LanguageBundle.getString / getFormattedString; the port's screens do the
+// same through these two helpers. Texts that only the port shows use keys
+// starting with `fp_` (assets/lang/port/<code>.json).
+
+import 'package:flutter_pcgen/src/system/language_bundle.dart';
+
+/// Java's Constants.APPLICATION_NAME: the program's name, never translated.
+const String applicationName = 'PCGen';
+
+/// The text of [key], formatted with [args] as Java's
+/// LanguageBundle.getFormattedString (MessageFormat only when there are
+/// arguments).
+String tr(String key, [List<Object?> args = const []]) => LanguageBundle.getFormattedString(key, args);
+
+/// A button's text: [key]'s text without JavaFX's mnemonic mark (the first
+/// `_`), as Java's buttons show it.
+String buttonText(String key) {
+  final s = LanguageBundle.getString(key);
+  final i = s.indexOf('_');
+  return i < 0 ? s : s.replaceRange(i, i + 1, '');
+}

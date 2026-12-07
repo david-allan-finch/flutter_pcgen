@@ -20,6 +20,9 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/gui2/prefs/language_panel.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
+
+export 'package:flutter_pcgen/src/gui2/ui_text.dart' show buttonText;
 import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 import 'package:flutter_pcgen/src/system/language_bundle.dart';
 
@@ -51,7 +54,7 @@ const List<PrefsNode> preferencesTree = [
     PrefsNode('in_Prefs_displayOpts'),
     PrefsNode('in_Prefs_levelUp'),
   ]),
-  PrefsNode('', literalTitle: 'PCGen', children: [
+  PrefsNode('', literalTitle: applicationName, children: [
     PrefsNode('in_Prefs_equipment'),
     PrefsNode('in_Prefs_language', isLanguage: true),
     PrefsNode('in_Prefs_location'),
@@ -64,12 +67,6 @@ const List<PrefsNode> preferencesTree = [
   ]),
 ];
 
-/// A button text from the bundle without JavaFX's mnemonic mark (`_OK`).
-String buttonText(String key) {
-  final s = LanguageBundle.getString(key);
-  final i = s.indexOf('_');
-  return i < 0 ? s : s.replaceRange(i, i + 1, '');
-}
 
 /// The PCGen preferences dialog (Java PreferencesDialog): the tree on the
 /// left, the selected panel on the right; OK and Apply store the panels'
@@ -102,7 +99,7 @@ class _PreferencesDialogState extends State<PreferencesDialog> {
       await showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('PCGen'),
+          title: const Text(applicationName),
           content: Text(LanguageBundle.getString('in_Prefs_restartRequired')),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: Text(buttonText('in_ok'))),
@@ -120,7 +117,7 @@ class _PreferencesDialogState extends State<PreferencesDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(LanguageBundle.getFormattedString('in_Prefs_title', ['PCGen'])),
+      title: Text(LanguageBundle.getFormattedString('in_Prefs_title', [applicationName])),
       content: SizedBox(
         width: 780,
         height: 420,

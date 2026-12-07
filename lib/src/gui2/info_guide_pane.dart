@@ -19,6 +19,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/gui2/ui_context.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/facade/core/source_selection_facade.dart';
 
 /// Provides a guide for first-time users showing what to do next
@@ -58,17 +59,17 @@ class _InfoGuidePaneState extends State<InfoGuidePane> {
   }
 
   String _getNextTip() {
-    return 'Load a source book to get started.';
+    return tr('fp_guideTip');
   }
 
   String _getGameModeHtml() {
-    if (_currentSources == null) return '(none selected)';
-    return _currentSources!.getGameMode().get()?.getDisplayName() ?? '(none selected)';
+    if (_currentSources == null) return tr('fp_guideNoneSelected');
+    return _currentSources!.getGameMode().get()?.getDisplayName() ?? tr('fp_guideNoneSelected');
   }
 
   String _getCampaignsHtml() {
     if (_currentSources == null || _currentSources!.getCampaigns().isEmpty) {
-      return '(no sources loaded)';
+      return tr('fp_guideNoSources');
     }
     final sb = StringBuffer();
     for (final campaign in _currentSources!.getCampaigns()) {
@@ -93,16 +94,16 @@ class _InfoGuidePaneState extends State<InfoGuidePane> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Welcome to PCGen',
+              tr('fp_welcome'),
               style: Theme.of(context).textTheme.titleLarge,
             ),
             const SizedBox(height: 16),
-            const Text('Current Game Mode:',
-                style: TextStyle(fontWeight: FontWeight.bold)),
+            Text('${tr('in_si_gamemode')}:',
+                style: const TextStyle(fontWeight: FontWeight.bold)),
             Text(_getGameModeHtml()),
             const SizedBox(height: 8),
-            const Text('Loaded Sources:',
-                style: TextStyle(fontWeight: FontWeight.bold)),
+            Text('${tr('in_si_sources')}:',
+                style: const TextStyle(fontWeight: FontWeight.bold)),
             Text(_getCampaignsHtml()),
             const SizedBox(height: 16),
             Container(
@@ -112,14 +113,10 @@ class _InfoGuidePaneState extends State<InfoGuidePane> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'What to do next:',
+                    tr('fp_guideWhatNext'),
                     style: Theme.of(context).textTheme.titleSmall,
                   ),
-                  const Text(
-                    '1. Load sources via Sources > Load Sources...\n'
-                    '2. Create a new character via File > New\n'
-                    '3. Open an existing character via File > Open',
-                  ),
+                  Text(tr('fp_guideSteps')),
                 ],
               ),
             ),
@@ -130,7 +127,7 @@ class _InfoGuidePaneState extends State<InfoGuidePane> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Tip of the Day:',
+                  Text('${tr('in_tod_title')}:',
                       style: Theme.of(context).textTheme.titleSmall),
                   Text(_currentTip),
                 ],

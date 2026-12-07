@@ -17,6 +17,7 @@
 //
 // Translation of pcgen.gui2.PCGenActionMap
 
+import 'package:flutter_pcgen/src/gui2/tools/common_menu_text.dart';
 import 'package:flutter_pcgen/src/gui2/ui_context.dart';
 
 typedef ActionCallback = void Function();
@@ -25,7 +26,16 @@ typedef ActionCallback = void Function();
 /// Actions can be enabled/disabled to update all referencing buttons.
 class PCGenAction {
   final String command;
-  final String label;
+
+  /// The LanguageBundle name of the action's texts (Java's `prop`).
+  final String prop;
+
+  /// The action's name (Java Action.NAME, CommonMenuText.getName).
+  String get label => CommonMenuText.getName(prop);
+
+  /// The action's tooltip (Java Action.SHORT_DESCRIPTION), or null.
+  String? get tooltip => CommonMenuText.getShortDesc(prop);
+
   String? accelerator;
   String? iconKey;
   bool _enabled = true;
@@ -33,7 +43,7 @@ class PCGenAction {
 
   PCGenAction({
     required this.command,
-    required this.label,
+    required this.prop,
     this.accelerator,
     this.iconKey,
     ActionCallback? handler,
@@ -115,91 +125,93 @@ class PCGenActionMap {
   }
 
   void _initActions() {
-    _put(fileCommand, 'File');
-    _put(newCommand, 'New', accelerator: 'Ctrl+N', iconKey: 'New16',
+    _put(fileCommand, 'mnuFile');
+    _put(newCommand, 'mnuFileNew', accelerator: 'Ctrl+N', iconKey: 'New16',
         handler: () => frame.createNewCharacter(null));
-    _put(openCommand, 'Open', accelerator: 'Ctrl+O', iconKey: 'Open16',
+    _put(openCommand, 'mnuFileOpen', accelerator: 'Ctrl+O', iconKey: 'Open16',
         handler: () => frame.showOpenCharacterChooser());
-    _put(openRecentCommand, 'Open Recent');
-    _put(closeCommand, 'Close', accelerator: 'Ctrl+W', iconKey: 'Close16',
+    _put(openRecentCommand, 'mnuOpenRecent');
+    _put(closeCommand, 'mnuFileClose', accelerator: 'Ctrl+W', iconKey: 'Close16',
         handler: () => frame.closeCharacter(frame.getSelectedCharacterRef().get()));
-    _put(closeAllCommand, 'Close All', iconKey: 'CloseAll16',
+    _put(closeAllCommand, 'mnuFileCloseAll', iconKey: 'CloseAll16',
         handler: () => frame.closeAllCharacters());
-    _put(saveCommand, 'Save', accelerator: 'Ctrl+S', iconKey: 'Save16',
+    _put(saveCommand, 'mnuFileSave', accelerator: 'Ctrl+S', iconKey: 'Save16',
         handler: () {
           final pc = frame.getSelectedCharacterRef().get();
           if (pc != null) frame.saveCharacter(pc);
         });
-    _put(saveAsCommand, 'Save As', accelerator: 'Shift+Ctrl+S', iconKey: 'SaveAs16',
+    _put(saveAsCommand, 'mnuFileSaveAs', accelerator: 'Shift+Ctrl+S', iconKey: 'SaveAs16',
         handler: () => frame.showSaveCharacterChooser(frame.getSelectedCharacterRef().get()));
-    _put(saveNewVersionCommand, 'Save New Version…', accelerator: 'Ctrl+Shift+N',
+    _put(saveNewVersionCommand, 'fp_mnuFileSaveNewVersion', accelerator: 'Ctrl+Shift+N',
         handler: () => frame.showSaveNewVersionDialog(frame.getSelectedCharacterRef().get()));
-    _put(saveAllCommand, 'Save All', iconKey: 'SaveAll16',
+    _put(saveAllCommand, 'mnuFileSaveAll', iconKey: 'SaveAll16',
         handler: () => frame.saveAllCharacters());
-    _put(revertCommand, 'Revert to Saved', accelerator: 'Ctrl+R',
+    _put(revertCommand, 'mnuFileRevertToSaved', accelerator: 'Ctrl+R',
         handler: () => frame.revertCharacter(frame.getSelectedCharacterRef().get()));
-    _put(partyCommand, 'Party');
-    _put(openPartyCommand, 'Open Party', iconKey: 'Open16',
+    _put(partyCommand, 'mnuFileParty');
+    _put(openPartyCommand, 'mnuFilePartyOpen', iconKey: 'Open16',
         handler: () => frame.showOpenPartyChooser());
-    _put(openRecentPartyCommand, 'Open Recent Party');
-    _put(closePartyCommand, 'Close Party', iconKey: 'Close16',
+    _put(openRecentPartyCommand, 'mnuOpenRecent');
+    _put(closePartyCommand, 'mnuFilePartyClose', iconKey: 'Close16',
         handler: () => frame.closeAllCharacters());
-    _put(savePartyCommand, 'Save Party', iconKey: 'Save16',
+    _put(savePartyCommand, 'mnuFilePartySave', iconKey: 'Save16',
         handler: () async {
           if (await frame.saveAllCharacters()) frame.showSavePartyChooser();
         });
-    _put(saveAsPartyCommand, 'Save Party As', iconKey: 'SaveAs16',
+    _put(saveAsPartyCommand, 'mnuFilePartySaveAs', iconKey: 'SaveAs16',
         handler: () => frame.showSavePartyChooser());
-    _put(printCommand, 'Print', accelerator: 'Ctrl+P', iconKey: 'Print16',
+    _put(printCommand, 'mnuFilePrint', accelerator: 'Ctrl+P', iconKey: 'Print16',
         handler: () => frame.showPrintPreviewDialog());
-    _put(exportCommand, 'Export', accelerator: 'Shift+Ctrl+P', iconKey: 'Export16',
+    _put(exportCommand, 'mnuFileExport', accelerator: 'Shift+Ctrl+P', iconKey: 'Export16',
         handler: () => frame.showExportDialog());
-    _put(exitCommand, 'Exit', accelerator: 'Ctrl+Q',
+    _put(exitCommand, 'mnuFileExit', accelerator: 'Ctrl+Q',
         handler: () => frame.closePCGen());
-    _put(editCommand, 'Edit');
-    _put(addKitCommand, 'Add Kit',
+    _put(editCommand, 'mnuEdit');
+    _put(addKitCommand, 'mnuEditAddKit',
         handler: () => frame.showKitSelectionDialog());
-    _put(equipmentSetCommand, 'Equipment Set');
-    _put(tempBonusCommand, 'Temp Bonus');
-    _put(preferencesCommand, 'Preferences', iconKey: 'Preferences16',
+    _put(equipmentSetCommand, 'mnuEditEquipmentSet');
+    _put(tempBonusCommand, 'mnuEditTempBonus');
+    _put(preferencesCommand, 'mnuToolsPreferences', iconKey: 'Preferences16',
         handler: () => frame.displayPreferencesDialog());
-    _put(logCommand, 'Log', accelerator: 'F10',
+    _put(logCommand, 'mnuToolsLog', accelerator: 'F10',
         handler: () => frame.showDebugDialog());
-    _put(loggingLevelCommand, 'Logging Level');
-    _put(calculatorCommand, 'Calculator', accelerator: 'F11',
+    _put(loggingLevelCommand, 'mnuLoggingLevel');
+    _put(calculatorCommand, 'mnuToolsCalculator', accelerator: 'F11',
         handler: () => frame.showCalculatorDialog());
-    _put(coreviewCommand, 'Core View', accelerator: 'Shift+F11',
+    _put(coreviewCommand, 'mnuToolsCoreView', accelerator: 'Shift+F11',
         handler: () => frame.showCoreViewDialog());
-    _put(solverviewCommand, 'Solver View', accelerator: 'Ctrl+F11',
+    _put(solverviewCommand, 'mnuToolsSolverView', accelerator: 'Ctrl+F11',
         handler: () => frame.showSolverViewDialog());
-    _put(installDataCommand, 'Install Data',
+    _put(installDataCommand, 'mnuSourcesInstallData',
         handler: () => frame.showDataInstallerDialog());
-    _put(characterArchiveCommand, 'Character Archive',
+    _put(characterArchiveCommand, 'fp_mnuToolsCharacterArchive',
         handler: () => frame.showCharacterArchiveDialog());
-    _put(sourcesLoadSelectCommand, 'Load Sources', accelerator: 'Ctrl+L',
+    _put(sourcesLoadSelectCommand, 'mnuSourcesLoadSelect', accelerator: 'Ctrl+L',
         handler: () => frame.showSourceSelectionDialog());
-    _put(sourcesReloadCommand, 'Reload Sources', accelerator: 'Shift+Ctrl+R',
+    _put(sourcesReloadCommand, 'mnuSourcesReload', accelerator: 'Shift+Ctrl+R',
         handler: () => frame.reloadSources());
-    _put(sourcesUnloadCommand, 'Unload Sources', accelerator: 'Ctrl+U',
+    _put(sourcesUnloadCommand, 'mnuSourcesUnload', accelerator: 'Ctrl+U',
         handler: () => frame.unloadSources());
-    _put('migrateCharactersCommand', 'Update Character Files (switched off)',
+    _put('migrateCharactersCommand', 'fp_mnuToolsUpdateCharacterFiles',
         handler: () => frame.migrateCharacterFiles());
-    _put(helpCommand, 'Help');
-    _put(helpDocsCommand, 'Documentation', accelerator: 'F1', iconKey: 'Help16',
+    _put(helpCommand, 'mnuHelp');
+    _put(helpDocsCommand, 'mnuHelpDocumentation', accelerator: 'F1', iconKey: 'Help16',
         handler: () => frame.showHelpDocs());
-    _put(helpOglCommand, 'OGL',
+    _put(helpOglCommand, 'mnuHelpOGL',
         handler: () => frame.showOGLDialog());
-    _put(helpTipOfTheDayCommand, 'Tip of the Day', iconKey: 'TipOfTheDay16',
+    _put(helpTipOfTheDayCommand, 'mnuHelpTipOfTheDay', iconKey: 'TipOfTheDay16',
         handler: () => frame.showTipsOfTheDay());
-    _put(helpAboutCommand, 'About', iconKey: 'About16',
+    _put(helpAboutCommand, 'mnuHelpAbout', iconKey: 'About16',
         handler: () => frame.showAboutDialog());
   }
 
-  void _put(String key, String label,
+  /// As Java's PCGenAction: [prop] names the action's texts in the
+  /// LanguageBundle (CommonMenuText.name).
+  void _put(String key, String prop,
       {String? accelerator, String? iconKey, ActionCallback? handler}) {
     _actions[key] = PCGenAction(
       command: key,
-      label: label,
+      prop: prop,
       accelerator: accelerator,
       iconKey: iconKey,
       handler: handler,

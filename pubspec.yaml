@@ -54,6 +54,7 @@ flutter:
     - assets/images/
     - assets/tips/
     - assets/lang/
+    - assets/lang/port/
 
   # fonts:
   #   - family: PCGenIcons

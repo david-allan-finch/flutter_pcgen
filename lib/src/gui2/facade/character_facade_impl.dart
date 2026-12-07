@@ -68,6 +68,7 @@ import 'package:flutter_pcgen/src/facade/util/list_facade.dart';
 import 'package:flutter_pcgen/src/facade/util/default_reference_facade.dart';
 import 'package:flutter_pcgen/src/facade/util/reference_facade.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_abilities.dart';
+import 'package:flutter_pcgen/src/system/language_bundle.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_levels_facade_impl.dart';
 import 'package:flutter_pcgen/src/gui2/facade/description_facade_impl.dart';
 import 'package:flutter_pcgen/src/gui2/facade/equipment_list_facade_impl.dart';
@@ -3248,8 +3249,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final pool = pointBuyPoints();
     if (isPurchaseStatMode() && pool != 0) {
       return (
-        label: "'${currentPurchaseMethodName()}' Points Spent: ",
-        text: ' $used of $pool',
+        label: LanguageBundle.getFormattedString('in_sumStatCost', [currentPurchaseMethodName()]),
+        text: LanguageBundle.getFormattedString('in_sumStatPurchaseDisplay', ['$used', pool]),
         modLabel: '',
         modText: '',
         over: used > pool,
@@ -3262,10 +3263,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       modTotal += getModTotal(s);
     }
     return (
-      label: 'Ability Points Used: ',
-      text: '$statTotal',
-      modLabel: ' Total Mods: ',
-      modText: '$modTotal',
+      label: LanguageBundle.getString('in_sumStatTotalLabel'),
+      text: LanguageBundle.getFormattedString('in_sumStatTotal', ['$statTotal']),
+      modLabel: LanguageBundle.getString('in_sumModTotalLabel'),
+      modText: LanguageBundle.getFormattedString('in_sumModTotal', ['$modTotal']),
       over: false,
     );
   }

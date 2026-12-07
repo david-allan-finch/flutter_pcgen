@@ -18,6 +18,7 @@
 // Translation of pcgen.gui2.tools.CommonMenuText
 
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/system/language_bundle.dart';
 
 /// Holds the resolved text properties for a menu item or action.
 class MenuTextProperties {
@@ -44,15 +45,20 @@ final class CommonMenuText {
 
   CommonMenuText._();
 
-  /// Resolve the display name for [prop] using optional [substitutes].
+  /// The bundle key for [prop]: Java's `in_` + prop; a port text's prop
+  /// (FP-175b, starting with `fp_`) is its key.
+  static String keyFor(String prop) =>
+      prop.startsWith(LanguageBundle.portKeyPrefix) ? prop : '${LanguageBundle.keyPrefix}$prop';
+
+  /// Java getName: the bundle text of [prop], formatted with [substitutes].
   static String getName(String prop, [List<Object> substitutes = const []]) {
-    return _formatString(prop, substitutes);
+    return LanguageBundle.getFormattedString(keyFor(prop), substitutes);
   }
 
-  /// Resolve the tooltip / short description for [prop].
-  /// Returns null when no tip key exists.
+  /// Java getShortDesc: the bundle text of [prop] + `Tip`; null when empty
+  /// (Java then sets no tooltip).
   static String? getShortDesc(String prop, [List<Object> substitutes = const []]) {
-    final result = _formatString('$prop$_tipSuffix', substitutes);
+    final result = LanguageBundle.getFormattedString('${keyFor(prop)}$_tipSuffix', substitutes);
     return result.isEmpty ? null : result;
   }
 
@@ -84,19 +90,5 @@ final class CommonMenuText {
       return Tooltip(message: props.shortDescription!, child: label);
     }
     return label;
-  }
-
-  // ---------------------------------------------------------------------------
-  // Internal helpers
-  // ---------------------------------------------------------------------------
-
-  /// Simple string formatter that replaces positional `{0}`, `{1}`, …
-  /// placeholders with the provided [substitutes].
-  static String _formatString(String pattern, List<Object> substitutes) {
-    var result = pattern;
-    for (var i = 0; i < substitutes.length; i++) {
-      result = result.replaceAll('{$i}', substitutes[i].toString());
-    }
-    return result;
   }
 }

@@ -9,6 +9,7 @@
 // Translation of pcgen.gui2.sources.SourceSelectionDialog
 
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/globals.dart';
@@ -77,7 +78,7 @@ class _SourceSelectionDialogState extends State<SourceSelectionDialog>
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Load error: $e'), backgroundColor: Colors.red),
+          SnackBar(content: Text(tr('fp_sourcesLoadError', [e])), backgroundColor: Colors.red),
         );
       }
     } finally {
@@ -97,14 +98,14 @@ class _SourceSelectionDialogState extends State<SourceSelectionDialog>
             children: [
               // Title
               Text(
-                'Source Selection',
+                tr('in_mnuSourcesLoadSelect'),
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               const SizedBox(height: 16),
               // Tab bar
               TabBar(
                 controller: _tabController,
-                tabs: const [Tab(text: 'Basic'), Tab(text: 'Advanced')],
+                tabs: [Tab(text: tr('in_basic')), Tab(text: tr('in_advanced'))],
               ),
               // Tab content — takes remaining space
               Expanded(
@@ -123,7 +124,7 @@ class _SourceSelectionDialogState extends State<SourceSelectionDialog>
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: Text(
-                    '${_selectedCampaigns.length} source(s) selected'
+                    '${tr('fp_sourcesSelected', [_selectedCampaigns.length])}'
                     '${_gameModeName.isNotEmpty ? ' [$_gameModeName]' : ''}',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
@@ -135,7 +136,7 @@ class _SourceSelectionDialogState extends State<SourceSelectionDialog>
                 children: [
                   TextButton(
                     onPressed: _loading ? null : () => Navigator.pop(context),
-                    child: const Text('Cancel'),
+                    child: Text(buttonText('in_cancel')),
                   ),
                   const SizedBox(width: 8),
                   ElevatedButton(
@@ -148,7 +149,7 @@ class _SourceSelectionDialogState extends State<SourceSelectionDialog>
                             height: 16,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : const Text('Load'),
+                        : Text(buttonText('in_load')),
                   ),
                 ],
               ),
@@ -189,7 +190,7 @@ class _BasicPresetsPanelState extends State<_BasicPresetsPanel> {
     final byMode = <String, List<Campaign>>{};
     for (final c in Globals.getCampaignList()) {
       final modes = c.getSafeListFor<String>(gameModeKey);
-      final mode = modes.isNotEmpty ? modes.first : '(Unknown)';
+      final mode = modes.isNotEmpty ? modes.first : tr('fp_sourcesUnknownMode');
       byMode.putIfAbsent(mode, () => []).add(c);
     }
 
@@ -221,7 +222,7 @@ class _BasicPresetsPanelState extends State<_BasicPresetsPanel> {
   @override
   Widget build(BuildContext context) {
     if (_presets.isEmpty) {
-      return const Center(child: Text('No campaigns found. Use the Advanced tab.'));
+      return Center(child: Text(tr('fp_sourcesNoPresets')));
     }
 
     return SingleChildScrollView(
@@ -229,7 +230,7 @@ class _BasicPresetsPanelState extends State<_BasicPresetsPanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Quick Load — select a source set to load:',
+          Text(tr('in_qsrc_introText'),
               style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: 12),
           for (final entry in _presets.entries) ...[
