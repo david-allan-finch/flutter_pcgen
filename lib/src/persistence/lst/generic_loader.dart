@@ -27,6 +27,7 @@ import 'package:flutter_pcgen/src/core/size_adjustment.dart';
 import 'package:flutter_pcgen/src/core/special_ability.dart';
 import 'package:flutter_pcgen/src/core/spell_prohibitor.dart';
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/gender.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/core/pc_stat.dart'; // FP-153
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
@@ -165,6 +166,11 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
     if (tagUp == 'CHOOSE') {
       final choose = ParsedChoose.parse(value);
       try { obj.putObject(CDOMObjectKey.getConstant<ParsedChoose>('PARSED_CHOOSE'), choose); } catch (_) {}
+      // FP-159 phase 2: an equipment modifier keeps its CHOOSE as written
+      // (Java StringKey.CHOICE_STRING), for the customiser's choice.
+      if (obj is EqModEquipment) {
+        try { obj.putObject(CDOMObjectKey.getConstant<String>('CHOICE_STRING'), value); } catch (_) {}
+      }
       return;
     }
 
@@ -961,7 +967,9 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           }
           return;
         case 'MODS':
-          // MODS:YES/NO/REQUIRED — whether equipment mods can be applied.
+          // MODS:YES/NO/REQUIRED — whether equipment mods can be applied;
+          // FP-96: REQUIRED items are bought only customised (Java
+          // EqModControl.getModifiersRequired).
           // FP-143: Java ModsToken, ObjectKey.MOD_CONTROL (EqModControl, the
           // exact name), the last wins. Before, dropped. FP-96: REQUIRED items
           // are bought only customised (Java EqModControl.getModifiersRequired).
@@ -1358,7 +1366,12 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
         // ---- Gender lock ----
         case 'GENDERLOCK':
           // GENDERLOCK:Male — forces character gender
-          try { obj.addToListFor(ListKey.getConstant<String>('GENDER_LOCK'), value.trim()); } catch (_) {}
+          // FP-164: Java template GenderlockToken: ObjectKey.GENDER_LOCK,
+          // Gender.valueOf (exact), the last wins; another value fails the
+          // token. Before, any text, kept in a list nothing read.
+          if (Gender.byJavaName(value) != null) {
+            obj.putObject(CDOMObjectKey.getConstant<String>('GENDER_LOCK'), value);
+          }
           return;
 
         // ---- Class options ----

@@ -21,7 +21,7 @@ void main() {
   // Java: one proficiency per kind (WEAPON_PROF, ARMOR_PROF, SHIELD_PROF), the last of a kind wins.
   // Read as Java's three keys (FP-143 part 4: WEAPON_PROF, ARMOR_PROF, SHIELD_PROF), the kinds set.
   const skips = <String, String>{}; // FP-143 part 4: all pass
-  ownCases(ItKind.equipment, 'PROFICIENCY', (o) => {for (final k in const ['WEAPON', 'ARMOR', 'SHIELD']) if (_obj<String>(o, '${k}_PROF') case final v?) k: v}, skips: skips, [
+  ownCases(ItKind.equipment, 'PROFICIENCY', (o) => {for (final k in const ['WEAPON', 'ARMOR', 'SHIELD']) k: ?_obj<String>(o, '${k}_PROF')}, skips: skips, [
     ('testRoundRobinSimple', ['ARMOR|TestWP1'], ['SHIELD|TestWP2'], {'ARMOR': 'TestWP1', 'SHIELD': 'TestWP2'}),
     ('testRoundRobinRemove', ['ARMOR|TestWP1'], ['ARMOR|TestWP2'], {'ARMOR': 'TestWP2'}),
     ('testRoundRobinNoSet', null, ['WEAPON|TestWP1'], {'WEAPON': 'TestWP1'}),
