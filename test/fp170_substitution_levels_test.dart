@@ -15,6 +15,7 @@ import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/gui2/tabs/skill_info_tab.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
@@ -41,6 +42,11 @@ Gate Blade\tTYPE:Martial
 Base Feat\tCATEGORY:FEAT
 Sun Feat\tCATEGORY:FEAT
 '''),
+  ('FILE_SKILL', '''
+Base Lore\tKEYSTAT:INT
+Sun Lore\tKEYSTAT:INT
+Sun Cross\tKEYSTAT:INT\tEXCLUSIVE:YES
+'''),
   ('FILE_TEMPLATE', '''
 Sunlit\tVISIBLE:YES
 '''),
@@ -48,15 +54,20 @@ Sunlit\tVISIBLE:YES
 Plain\tSIZE:M
 '''),
   ('FILE_CLASS', '''
-CLASS:Keeper\tHD:6\tTYPE:PC.Base\tSTARTSKILLPTS:4
-1\tAUTO:WEAPONPROF|Plain Sword\tABILITY:FEAT|AUTOMATIC|Base Feat\tSAB:Base Gift\tDEFINE:KeepVar|1\tCSKILL:Base Lore
+CLASS:Keeper\tHD:6\tTYPE:PC.Base\tSTARTSKILLPTS:4\tDEFINE:KeepBonus|0\tDEFINE:SunBonus|0
+1\tAUTO:WEAPONPROF|Plain Sword\tABILITY:FEAT|AUTOMATIC|Base Feat\tSAB:Base Gift\tDEFINE:KeepVar|1\tCSKILL:Base Lore\tBONUS:VAR|KeepBonus|1
 2\tSAB:Second Gift
 SUBSTITUTIONCLASS:Keeper (Suns)
-SUBSTITUTIONLEVEL:1\tAUTO:WEAPONPROF|Sun Blade\tABILITY:FEAT|AUTOMATIC|Sun Feat\tSAB:Sun Gift\tDEFINE:SunVar|3\tCSKILL:Sun Lore\tTEMPLATE:Sunlit
+SUBSTITUTIONLEVEL:1\tAUTO:WEAPONPROF|Sun Blade\tABILITY:FEAT|AUTOMATIC|Sun Feat\tSAB:Sun Gift\tDEFINE:SunVar|3\tCSKILL:Sun Lore\tTEMPLATE:Sunlit\tBONUS:VAR|SunBonus|2\tBONUS:HP|ALTHP|2\tBONUS:HD|MAX|1\tUDAM:1d8\tADD:SPELLCASTER|ANY\tBONUS:CASTERLEVEL|Mage|1\tCCSKILL:Sun Cross\tFOLLOWERS:Familiar|1
 SUBSTITUTIONCLASS:Keeper (Gated)
 SUBSTITUTIONLEVEL:1\tAUTO:WEAPONPROF|Gate Blade\tPREVARGTEQ:KeepVar,5
 SUBSTITUTIONCLASS:Keeper (Lazy)
 SUBSTITUTIONLEVEL:2\tDONOTADD:HITDIE,SKILLPOINTS\tSAB:Lazy Gift
+SUBSTITUTIONCLASS:Keeper (Odd)
+SUBSTITUTIONLEVEL:2\tDONOTADD:HITDIE,FOO\tSAB:Odd Gift
+CLASS:Mage\tHD:4\tTYPE:Base.PC\tFACT:SpellType|Arcane\tSPELLSTAT:INT
+1\tCAST:3,1
+2\tCAST:4,2
 '''),
 ];
 
@@ -88,12 +99,14 @@ void main() {
 
   // A Keeper of [levels] levels; [subs] maps a level to its
   // SUBSTITUTIONLEVEL key.
-  CharacterFacadeImpl pc(int levels, [Map<int, String> subs = const {}]) => PCGCharacterIO.read([
+  CharacterFacadeImpl pc(int levels, [Map<int, String> subs = const {}, int mage = 0]) => PCGCharacterIO.read([
         'NAME:T',
         'RACE:Plain',
         'CLASS:Keeper|LEVEL:$levels',
+        if (mage > 0) 'CLASS:Mage|LEVEL:$mage',
         for (var n = 1; n <= levels; n++)
           'CLASSABILITIESLEVEL:Keeper=$n${subs[n] == null ? '' : '|SUBSTITUTIONLEVEL:${subs[n]}'}|HITPOINTS:6',
+        for (var n = 1; n <= mage; n++) 'CLASSABILITIESLEVEL:Mage=$n|HITPOINTS:4',
       ].join('\n'))
         ..restoreFromDataset(ds);
 
@@ -151,6 +164,43 @@ void main() {
     expect(pc(2).levelHitDie(ds, keeper(), 2), 6);
     expect(lazy.skillPointsForNewLevel('Keeper', 2, 2), 0);
     expect(pc(2).skillPointsForNewLevel('Keeper', 2, 2), greaterThan(0));
+  });
+
+  test("the level's bonuses, unarmed damage and spellcaster advancement come from its level object", () {
+    final base = pc(2, {}, 1), suns = pc(2, {1: 'Keeper (Suns)'}, 1);
+    expect(base.getVariable('KeepBonus'), 1);
+    expect(suns.getVariable('KeepBonus'), 0);
+    expect(suns.getVariable('SunBonus'), 2, reason: 'a VAR bonus of the swapped level');
+    expect(base.bonusTotalForTest('HP', 'ALTHP'), 0);
+    expect(suns.bonusTotalForTest('HP', 'ALTHP'), 2, reason: 'another bonus of the swapped level');
+    expect(base.classHdMaxBonus(ds, keeper(), 2), 0);
+    expect(suns.classHdMaxBonus(ds, keeper(), 2), 1);
+    expect(base.unarmedDamageDice(adjustForPCSize: false), '1d3');
+    expect(suns.unarmedDamageDice(adjustForPCSize: false), '1d8');
+    expect(base.bonusTotalForTest('PCLEVEL', 'Mage'), 0);
+    expect(suns.bonusTotalForTest('PCLEVEL', 'Mage'), 1, reason: 'ADD:SPELLCASTER of the swapped level');
+    expect(base.getVariable('CL.SPELLCASTER'), 1);
+    expect(suns.getVariable('CL.SPELLCASTER'), 2);
+    expect(base.getMaxFollowers('Familiar'), 0);
+    expect(suns.getMaxFollowers('Familiar'), 1, reason: 'FOLLOWERS of the swapped level');
+  });
+
+  test("the level's class and cross-class skills: facade and skill tab", () {
+    final base = pc(1), suns = pc(1, {1: 'Keeper (Suns)'});
+    expect(base.isClassSkill('Base Lore'), isTrue);
+    expect(suns.isClassSkill('Base Lore'), isFalse);
+    expect(suns.isClassSkill('Sun Lore'), isTrue);
+    expect(base.isCrossClassSkill('Sun Cross'), isFalse);
+    expect(suns.isCrossClassSkill('Sun Cross'), isTrue);
+    expect(SkillInfoTabState.classSkillNamesFor(suns, [keeper()], ds.skills),
+        allOf(contains('Sun Lore'), isNot(contains('Base Lore'))));
+  });
+
+  test('a DONOTADD with an unknown value fails the token: hit die and skill points stay (Java DonotaddToken)', () {
+    final odd = pc(2, {2: 'Keeper (Odd)'});
+    expect(odd.getSpecialAbilityTimesList(), contains('Odd Gift'));
+    expect(odd.levelHitDie(ds, keeper(), 2), 6);
+    expect(odd.skillPointsForNewLevel('Keeper', 2, 2), pc(2).skillPointsForNewLevel('Keeper', 2, 2));
   });
 
   test('the SUBSTITUTIONLEVEL is written back on its level', () {
