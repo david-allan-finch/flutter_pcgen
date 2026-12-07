@@ -67,6 +67,32 @@ class ItemCost {
   List<String> typeList(Equipment item, {List<String>? eqModInfo}) =>
       _Calc(this, item, _head(eqModInfo ?? _info(item, 'EQMOD_INFO')), const []).types;
 
+  /// FP-159 phase 2: Java EquipmentBuilderFacadeImpl.refreshAvailList, the
+  /// modifiers the customiser offers for [item] (with [eqModInfo] on it):
+  /// each data modifier that is visible on the item (Equipment.isVisible:
+  /// VISIBLE:QUALIFY when its PREs pass with the item, else unless VISIBLE
+  /// is NO or EXPORT) and is of TYPE ALL or of one of the item's types
+  /// ([typeList]). In the data's order.
+  List<Equipment> availableMods(Equipment item, {List<String>? eqModInfo}) {
+    final calc = _Calc(this, item, _head(eqModInfo ?? _info(item, 'EQMOD_INFO')), const []);
+    final ctx = _ItemPrereqCtx(calc, true);
+    final types = calc.types;
+    return [
+      for (final mod in eqMods.values)
+        if (_visibleOn(mod, ctx) && (_isType(mod, 'ALL') || types.any((t) => _isType(mod, t)))) mod,
+    ];
+  }
+
+  static bool _visibleOn(Equipment mod, PrereqContext ctx) {
+    final vis = mod.getSafeObject(CDOMObjectKey.getConstant<String>('VISIBLE'));
+    if (vis == 'QUALIFY') {
+      return mod
+          .getSafeListFor<ParsedPrereq>(ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ'))
+          .every((p) => p.evaluate(ctx));
+    }
+    return vis != 'NO' && vis != 'EXPORT';
+  }
+
   // ---- Sizes: ITEMCOST, ITEMWEIGHT and ITEMCAPACITY on the size lines ------
 
   /// The data set's size called [name] (its key, name or display name, case
