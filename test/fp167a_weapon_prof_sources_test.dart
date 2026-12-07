@@ -61,12 +61,15 @@ Plain\tSIZE:M
 '''),
   ('FILE_TEMPLATE', '''
 Clawed\tNATURALATTACKS:Claw,Weapon.Natural.Melee,*2,1d4
+Lasher\tNATURALATTACKS:Lash,Weapon.Natural.Melee,*1,1d4
+LOUD LASHER\tNATURALATTACKS:LASH,Weapon.Natural.Melee,*1,1d4
 Martial Blood\tAUTO:WEAPONPROF|TYPE=Martial
 Bonus Blood\tWEAPONBONUS:Whip
 '''),
   ('FILE_DEITY', '''
 Godly\tDEITYWEAP:Bow|Jim Knife
 Allgod\tDEITYWEAP:ALL
+Pious\tDEITYWEAP:Bow\tABILITY:FEAT|AUTOMATIC|Devout|Simple Prof
 '''),
   ('FILE_CLASS', '''
 CLASS:Bardish\tHD:6
@@ -172,6 +175,17 @@ void main() {
     expect(held(pc(['RACE:Plain', 'WEAPONPROF:[WEAPON:Whip]|SOURCE:[TYPE:PCTEMPLATE|NAME:Bonus Blood]'])), isEmpty,
         reason: 'the template is not applied');
     expect(held(pc(['RACE:Bonus Folk', 'WEAPONPROF:[WEAPON:Bow|WEAPON:Club]'])), isEmpty);
+  });
+
+  test('an ability the deity grants: its DEITYWEAPONS and its TYPE grant (with CHANGEPROF) count', () {
+    expect(held(pc(['RACE:Changer', 'DEITY:Pious'])),
+        {'Bow', 'Club', 'Unarmed Strike', 'Longsword', 'Jim Blade', 'Jim Knife'});
+  });
+
+  test('two names whose keys differ only in case are one proficiency (WeaponProf.compareTo)', () {
+    final c = pc(['RACE:Plain', 'TEMPLATESAPPLIED:[NAME:Lasher]', 'TEMPLATESAPPLIED:[NAME:LOUD LASHER]']);
+    expect(held(c), {'Lash', 'LASH'}, reason: 'the held names, before the export');
+    expect(export(c), anyOf('Lash', 'LASH'));
   });
 
   test("a template's AUTO:WEAPONPROF counts (AutoWeaponProfFacet: every object)", () {
