@@ -1,0 +1,87 @@
+// FP-164: a new character was saved with "GENDER:" and no value, and Java
+// 798 warned "Gender could not be found: GENDER:" when opening it. As Java:
+// - GenderFacet.getGender: a template's GENDERLOCK, else the gender set,
+//   else Gender.getDefaultValue() (Male);
+// - PCGVer2Creator.appendGenderLine writes getGenderObject().name();
+// - PCGVer2Parser.parseGenderLine reads M, F or a gender's name, else Male;
+// - template GenderlockToken: Gender.valueOf (exact), the last wins.
+// In memory and a temp folder only.
+import 'dart:io';
+
+import 'package:flutter_pcgen/src/cdom/enumeration/gender.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/core/campaign.dart';
+import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
+import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
+import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+
+class _QuietDelegate implements UIDelegate {
+  @override
+  dynamic noSuchMethod(Invocation i) => null;
+}
+
+void main() {
+  late Directory tmp;
+  setUpAll(() => tmp = Directory.systemTemp.createTempSync('fp164_'));
+  tearDownAll(() {
+    try {
+      tmp.deleteSync(recursive: true);
+    } on FileSystemException {/* still held */}
+  });
+
+  String genderLine(CharacterFacadeImpl c) =>
+      PCGCharacterIO.write(c).split(RegExp(r'\r?\n')).singleWhere((l) => l.startsWith('GENDER:'));
+
+  test('a new character is Male and is saved as GENDER:Male, never an empty GENDER', () {
+    final c = CharacterFacadeImpl({'name': 'New'});
+    expect(c.getGender(), 'Male');
+    expect(genderLine(c), 'GENDER:Male');
+  });
+
+  test("setGender takes one of Java's genders by name; other text changes nothing", () {
+    final c = CharacterFacadeImpl({'name': 'N'})..setGender('Female');
+    expect(genderLine(c), 'GENDER:Female');
+    for (final other in ['', 'female', 'F', 'Woman']) {
+      c.setGender(other);
+      expect(c.getGender(), 'Female', reason: other);
+    }
+    expect([for (final g in Gender.values) g.javaName], ['Male', 'Female', 'Neuter', 'Host', 'Unknown']);
+  });
+
+  test("the reader as Java's parseGenderLine: M, F or a name; else Male", () {
+    String read(String v) => PCGCharacterIO.read('NAME:R\nGENDER:$v\n').getGender();
+    expect([for (final v in ['M', 'F', 'Male', 'Female', 'Neuter', 'Host', 'Unknown']) read(v)],
+        ['Male', 'Female', 'Male', 'Female', 'Neuter', 'Host', 'Unknown']);
+    for (final bad in ['', 'female', 'm', 'Woman']) {
+      expect(read(bad), 'Male', reason: 'Java: Gender.getDefaultValue() and a warning, for "$bad"');
+    }
+    expect(PCGCharacterIO.read('NAME:R\n').getGender(), 'Male', reason: 'no GENDER line');
+  });
+
+  test("a template's GENDERLOCK is the gender (the last valid one); an invalid lock fails", () async {
+    final f = File(p.join(tmp.path, 'templates.lst'))
+      ..writeAsStringSync([
+        'Lady\tGENDERLOCK:Female',
+        'Bad\tGENDERLOCK:female',
+        'Twice\tGENDERLOCK:Neuter\tGENDERLOCK:Host',
+      ].join('\n'));
+    final camp = Campaign()..setName('FP164');
+    camp.addToListFor(ListKey.getConstant<CampaignSourceEntry>('FILE_TEMPLATE'), CampaignSourceEntry(camp, f.uri.toString()));
+    final loader = SourceFileLoader(_QuietDelegate(), [camp], 'FP164Mode');
+    await loader.run();
+    final ds = loader.getDataSetFacade() as DataSet;
+    CharacterFacadeImpl pc(List<String> templates) =>
+        CharacterFacadeImpl({'name': 'T', 'appliedTemplates': templates})..restoreFromDataset(ds);
+
+    final lady = pc(['Lady'])..setGender('Male');
+    expect(lady.getGender(), 'Female', reason: 'the lock wins over the gender set');
+    expect(genderLine(lady), 'GENDER:Female');
+    expect(pc(['Bad']).getGender(), 'Male', reason: 'GENDERLOCK:female fails (Gender.valueOf)');
+    expect(pc(['Twice']).getGender(), 'Host', reason: 'the last GENDERLOCK token');
+  });
+}

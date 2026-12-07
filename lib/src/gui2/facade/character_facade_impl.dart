@@ -23,6 +23,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_pcgen/src/core/settings_handler.dart';
 import 'package:flutter_pcgen/src/core/spell/prepared_spells.dart' as prep;
 import 'package:flutter_pcgen/src/io/equip_sets.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/gender.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
@@ -471,11 +472,42 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   // ---- Gender / Age -------------------------------------------------------
 
-  @override
-  String getGender() => _str('gender');
+  /// FP-164: Java's GenderFacet.getGender: the GENDERLOCK of the
+  /// character's templates (the last one), else the gender set, else
+  /// Gender.getDefaultValue(), Male. Never empty (a new character is Male;
+  /// before, '' and the PCG got an empty GENDER line Java warns about).
+  Gender getGenderObject() {
+    final lock = genderLock();
+    if (lock != null) return lock;
+    return Gender.byJavaName(_str('gender')) ?? Gender.getDefaultValue();
+  }
 
+  /// The GENDERLOCK of the character's templates, the last one (Java
+  /// GenderFacet.findTemplateGender), or null.
+  Gender? genderLock() {
+    final ds = _dataset;
+    if (ds is! DataSet) return null;
+    Gender? g;
+    for (final o in _saSources(ds)) {
+      if (o is! PCTemplate) continue;
+      final lock = o.getSafeObject(CDOMObjectKey.getConstant<String>('GENDER_LOCK'));
+      if (lock is String) g = Gender.byJavaName(lock) ?? g;
+    }
+    return g;
+  }
+
+  /// Java's getGenderString: the gender's shown name.
   @override
-  void setGender(String gender) => _set('gender', gender);
+  String getGender() => getGenderObject().javaName;
+
+  /// Java's setGender(String) from the gender list: one of the genders by
+  /// its name; other text changes nothing. Stored even under a template's
+  /// lock (Java genderFacet.set); [getGender] gives the lock.
+  @override
+  void setGender(String gender) {
+    final g = Gender.byJavaName(gender.trim());
+    if (g != null) _set('gender', g.javaName);
+  }
 
   @override
   int getAge() => (_data['age'] as num?)?.toInt() ?? 0;

@@ -22,6 +22,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_pcgen/src/core/size_adjustment.dart';
 import 'package:flutter_pcgen/src/core/special_ability.dart';
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/gender.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/core/pc_stat.dart'; // FP-153
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
@@ -1112,7 +1113,12 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
         // ---- Gender lock ----
         case 'GENDERLOCK':
           // GENDERLOCK:Male — forces character gender
-          try { obj.addToListFor(ListKey.getConstant<String>('GENDER_LOCK'), value.trim()); } catch (_) {}
+          // FP-164: Java template GenderlockToken: ObjectKey.GENDER_LOCK,
+          // Gender.valueOf (exact), the last wins; another value fails the
+          // token. Before, any text, kept in a list nothing read.
+          if (Gender.byJavaName(value) != null) {
+            obj.putObject(CDOMObjectKey.getConstant<String>('GENDER_LOCK'), value);
+          }
           return;
 
         // ---- Class options ----

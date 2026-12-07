@@ -25,6 +25,7 @@ import 'package:flutter_pcgen/src/io/migration/migration_utils.dart';
 import 'package:flutter_pcgen/src/io/migration/ability_migration.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/settings_handler.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/gender.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/entity_encoder.dart';
 import 'package:flutter_pcgen/src/io/equip_sets.dart';
@@ -137,7 +138,9 @@ class PCGCharacterIO {
     buf.writeln('HEIGHT:${data['height'] ?? 0}');
     buf.writeln('WEIGHT:${data['weight'] ?? 0}');
     buf.writeln('AGE:${data['age'] ?? 0}');
-    buf.writeln('GENDER:${enc('gender')}');
+    // FP-164: Java's appendGenderLine writes getGenderObject().name(), so
+    // never an empty value (a new character is Male).
+    buf.writeln('GENDER:${EntityEncoder.encode(character.getGender())}');
     final handed = data['handed']?.toString() ?? '';
     buf.writeln('HANDED:${EntityEncoder.encode(handed.isEmpty ? 'Right' : handed)}');
     buf.writeln('SKINCOLOR:${enc('skinColor')}');
@@ -877,7 +880,9 @@ class PCGCharacterIO {
           data['age'] = int.tryParse(value.trim()) ?? 0;
           break;
         case 'GENDER':
-          data['gender'] = EntityEncoder.decode(value).trim();
+          // FP-164: Java's parseGenderLine: M, F or a gender's name, else
+          // Male (Java also warns "Gender could not be found").
+          data['gender'] = Gender.fromPcg(EntityEncoder.decode(value)).javaName;
           break;
         case 'HANDED':
           data['handed'] = EntityEncoder.decode(value).trim();
