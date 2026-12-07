@@ -4189,17 +4189,36 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   }
 
   /// FP-89 5c: the level of [spell] on [cls]'s list: its CLASSES token, or a
-  /// SPELLLEVEL:CLASS on an object the character has.
+  /// SPELLLEVEL:CLASS on an object the character has. FP-169: or a
+  /// SPELLKNOWN:CLASS, which Java also puts on the class's spell list
+  /// (SpellknownLst adds to the ClassSpellList with SPELL_LEVEL and KNOWN;
+  /// AvailableSpellInputFacet.processList ignores KNOWN).
   int? classSpellLevel(Spell spell, PCClass cls) {
     final own = spellLevelForClass(spell, cls.getKeyName(), cls.getDisplayName(), spellEntryQualifies);
     if (own != null) return own;
     final ck = cls.getKeyName().toUpperCase(), cn = cls.getDisplayName().toUpperCase();
     final sk = spell.getKeyName().toUpperCase(), sn = spell.getDisplayName().toUpperCase();
-    for (final e in objectSpellEntries('SPELLLEVEL_CLASS')) {
+    for (final e in [...objectSpellEntries('SPELLLEVEL_CLASS'), ...objectSpellEntries('SPELLKNOWN_CLASS')]) {
       final o = e.owner.toUpperCase(), sp = e.spell.toUpperCase();
       if ((o == ck || o == cn) && (sp == sk || sp == sn)) return e.level;
     }
     return null;
+  }
+
+  /// FP-169: every level [spell] has on [cls]'s list (Java
+  /// PlayerCharacter.getSpellLevelInfo: one per entry of the list), sorted:
+  /// its CLASSES level, then the SPELLLEVEL:CLASS and SPELLKNOWN:CLASS ones.
+  List<int> classSpellLevels(Spell spell, PCClass cls) {
+    final out = <int>{};
+    final own = spellLevelForClass(spell, cls.getKeyName(), cls.getDisplayName(), spellEntryQualifies);
+    if (own != null) out.add(own);
+    final ck = cls.getKeyName().toUpperCase(), cn = cls.getDisplayName().toUpperCase();
+    final sk = spell.getKeyName().toUpperCase(), sn = spell.getDisplayName().toUpperCase();
+    for (final e in [...objectSpellEntries('SPELLLEVEL_CLASS'), ...objectSpellEntries('SPELLKNOWN_CLASS')]) {
+      final o = e.owner.toUpperCase(), sp = e.spell.toUpperCase();
+      if ((o == ck || o == cn) && (sp == sk || sp == sn)) out.add(e.level);
+    }
+    return out.toList()..sort();
   }
 
   /// FP-89: the spells Java adds as known for each class with KNOWNSPELLS
@@ -5947,12 +5966,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       };
       for (final c in ds.classes) {
         if (!keys.contains(c.getKeyName())) continue;
-        final lvl = classSpellLevel(spell, c);
-        if (lvl == null) continue;
-        final abb = c.getAbbrev() ?? '';
-        // Java PCClass.getAbbrev: FACT Abb, else the name's first 3 letters.
-        final name = c.getDisplayName();
-        out.add('${abb.isEmpty ? name.substring(0, name.length < 3 ? name.length : 3) : abb}$lvl');
+        // FP-169: each level on the list (a TreeSet of "<abb><level>").
+        for (final lvl in classSpellLevels(spell, c)) {
+          final abb = c.getAbbrev() ?? '';
+          // Java PCClass.getAbbrev: FACT Abb, else the name's first 3 letters.
+          final name = c.getDisplayName();
+          out.add('${abb.isEmpty ? name.substring(0, name.length < 3 ? name.length : 3) : abb}$lvl');
+        }
       }
     }
     for (final d in (_data['selectedDomains'] as List? ?? const [])) {
