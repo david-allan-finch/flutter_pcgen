@@ -14,6 +14,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/facade/core/character_facade.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
@@ -335,7 +336,7 @@ class _BuildHistoryTabState extends State<BuildHistoryTab> {
       }
     }
     blocks.add(_SaveBlock(
-      label: 'Draft (unsaved)',
+      label: tr('fp_hist_draftUnsaved'),
       saveVersion: 0,
       savedAt: '',
       levels: const [],
@@ -420,7 +421,7 @@ class _BuildHistoryTabState extends State<BuildHistoryTab> {
     return ValueListenableBuilder<CharacterFacade?>(
       valueListenable: currentCharacter,
       builder: (context, char, _) {
-        if (char == null) return const Center(child: Text('No character loaded.'));
+        if (char == null) return Center(child: Text(tr('fp_hist_noCharacterLoaded')));
         if (_loading) {
           return Center(
             child: Column(
@@ -435,7 +436,7 @@ class _BuildHistoryTabState extends State<BuildHistoryTab> {
           );
         }
         if (_blocks.isEmpty) {
-          return const Center(child: Text('No level history found in character file.'));
+          return Center(child: Text(tr('fp_hist_noLevelHistoryFoundIn')));
         }
         return _HistoryView(
           blocks: _blocks,
@@ -540,10 +541,10 @@ class _HistoryView extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
           child: Row(children: [
-            Text('Build History — ${character.getName()}',
+            Text(tr('fp_hist_buildHistory0', [character.getName()]),
                 style: theme.textTheme.titleSmall),
             const Spacer(),
-            Text('$_totalLevels levels · $_saveCount ${_saveCount == 1 ? "save" : "saves"}',
+            Text(tr(_saveCount == 1 ? 'fp_hist_levelsSavesOne' : 'fp_hist_levelsSaves', [_totalLevels, _saveCount]),
                 style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
           ]),
         ),
@@ -563,8 +564,7 @@ class _HistoryView extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
           child: Text(
-            'Feat assignment estimated from standard 3.5e slot rules. '
-            'Skills and items shown are changes since the previous save.',
+            tr('fp_hist_estimateNote'),
             style: TextStyle(fontSize: 10, color: Colors.grey.shade500,
                 fontStyle: FontStyle.italic),
           ),
@@ -636,7 +636,7 @@ class _BlockCard extends StatelessWidget {
                         )),
                   ),
                   if (!block.isDraft) ...[
-                    Text('$levelCount ${levelCount == 1 ? "level" : "levels"}',
+                    Text(tr(levelCount == 1 ? 'fp_hist_levelOne' : 'fp_hist_levels', [levelCount]),
                         style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
                     const SizedBox(width: 4),
                     Icon(isCollapsed ? Icons.expand_more : Icons.expand_less,
@@ -671,7 +671,7 @@ class _BlockCard extends StatelessWidget {
             if (block.isDraft && block.previewVarChanges.isEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-                child: Text('No unsaved changes.',
+                child: Text(tr('fp_hist_noUnsavedChanges'),
                     style: TextStyle(fontSize: 11, color: Colors.grey.shade500,
                         fontStyle: FontStyle.italic)),
               ),
@@ -721,7 +721,7 @@ class _CreationSummaryRow extends StatelessWidget {
               Icon(Icons.person_outline, size: 13,
                   color: theme.colorScheme.primary),
               const SizedBox(width: 5),
-              Text('Race: ',
+              Text(tr('fp_hist_race'),
                   style: TextStyle(fontSize: 11,
                       fontWeight: FontWeight.w600,
                       color: theme.colorScheme.primary)),
@@ -734,7 +734,7 @@ class _CreationSummaryRow extends StatelessWidget {
               Icon(Icons.fitness_center, size: 13,
                   color: theme.colorScheme.primary),
               const SizedBox(width: 5),
-              Text('Base stats: ',
+              Text(tr('fp_hist_baseStats'),
                   style: TextStyle(fontSize: 11,
                       fontWeight: FontWeight.w600,
                       color: theme.colorScheme.primary)),
@@ -780,16 +780,16 @@ class _HeaderRow extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       child: Row(children: [
-        SizedBox(width: 34, child: Text('Lvl', style: s, textAlign: TextAlign.center)),
+        SizedBox(width: 34, child: Text(tr('fp_hist_lvl'), style: s, textAlign: TextAlign.center)),
         const SizedBox(width: 4),
-        Expanded(flex: 3, child: Text('Class', style: s)),
-        SizedBox(width: 28, child: Text('Cl', style: s, textAlign: TextAlign.center)),
-        SizedBox(width: 36, child: Text('HP', style: s, textAlign: TextAlign.center)),
-        SizedBox(width: 40, child: Text('Skills', style: s, textAlign: TextAlign.center)),
-        Expanded(flex: 2, child: Text('Abilities', style: s)),
-        Expanded(flex: 3, child: Text('Skill Ranks', style: s)),
-        Expanded(flex: 4, child: Text('Feats', style: s)),
-        Expanded(flex: 3, child: Text('Items', style: s)),
+        Expanded(flex: 3, child: Text(tr('fp_hist_class'), style: s)),
+        SizedBox(width: 28, child: Text(tr('fp_hist_cl'), style: s, textAlign: TextAlign.center)),
+        SizedBox(width: 36, child: Text(tr('fp_hist_hp'), style: s, textAlign: TextAlign.center)),
+        SizedBox(width: 40, child: Text(tr('fp_hist_skills'), style: s, textAlign: TextAlign.center)),
+        Expanded(flex: 2, child: Text(tr('fp_hist_abilities'), style: s)),
+        Expanded(flex: 3, child: Text(tr('fp_hist_skillRanks'), style: s)),
+        Expanded(flex: 4, child: Text(tr('fp_hist_feats'), style: s)),
+        Expanded(flex: 3, child: Text(tr('fp_hist_items'), style: s)),
       ]),
     );
   }
@@ -1015,7 +1015,7 @@ class _PreviewVarChangesRow extends StatelessWidget {
           Row(children: [
             Icon(Icons.tune, size: 12, color: accent),
             const SizedBox(width: 5),
-            Text(isDraft ? 'Unsaved session changes' : 'Sheet variable changes',
+            Text(isDraft ? tr('fp_hist_unsavedSessionChanges') : tr('fp_hist_sheetVariableChanges'),
                 style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: accent)),
           ]),
           const SizedBox(height: 4),

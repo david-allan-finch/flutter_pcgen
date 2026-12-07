@@ -56,6 +56,10 @@ List<UiLiteral> scanUiLiterals(String file, String source) {
   bool isIdStart(String c) => RegExp(r'[A-Za-z_$]').hasMatch(c);
   bool isId(String c) => RegExp(r'[A-Za-z0-9_$]').hasMatch(c);
 
+  // Strings at the top level of an interpolation inside a string (the
+  // 'none' in `'Mode: ${m ?? 'none'}'`): shown as part of that string.
+  final nested = <(int, String)>[];
+
   // Reads a string literal starting at i; returns its text without
   // interpolations and moves i past it.
   String readString() {
@@ -73,7 +77,8 @@ List<UiLiteral> scanUiLiterals(String file, String source) {
       if (c == '\n') line++;
       if (!raw && c == '\\') {
         if (i + 1 < n && source[i + 1] == '\n') line++;
-        b.write(i + 1 < n ? source[i + 1] : '');
+        final e = i + 1 < n ? source[i + 1] : '';
+        b.write(switch (e) { 'n' => '\n', 't' => '\t', 'r' => '\r', _ => e });
         i += 2;
         continue;
       }
@@ -83,17 +88,22 @@ List<UiLiteral> scanUiLiterals(String file, String source) {
       }
       if (!raw && c == r'$') {
         if (i + 1 < n && source[i + 1] == '{') {
-          // Skip the interpolated expression, strings inside it included.
-          var depth = 1;
+          // Skip the interpolated expression; a string at its top level
+          // (not a call's or an index's argument) is display text too.
+          var depth = 1, args = 0;
           i += 2;
           while (i < n && depth > 0) {
             final d = source[i];
             if (d == '\n') line++;
             if (d == '{') depth++;
             if (d == '}') depth--;
+            if (d == '(' || d == '[') args++;
+            if (d == ')' || d == ']') args--;
             final rawHere = d == 'r' && i + 1 < n && (source[i + 1] == "'" || source[i + 1] == '"') && !isId(source[i - 1]);
             if (d == "'" || d == '"' || rawHere) {
-              readString();
+              final at = line;
+              final t = readString();
+              if (args == 0 && depth == 1) nested.add((at, t));
               continue;
             }
             i++;
@@ -144,7 +154,9 @@ List<UiLiteral> scanUiLiterals(String file, String source) {
         !(i > 0 && isId(source[i - 1]));
     if (c == "'" || c == '"' || isRawString) {
       final startLine = line;
+      nested.clear();
       final text = readString();
+      final inner = [...nested];
       final top = stack.last;
       String? where;
       if (top.namedArg != null && displayArgs.contains(top.namedArg)) {
@@ -156,6 +168,11 @@ List<UiLiteral> scanUiLiterals(String file, String source) {
       final isDirective = const {'import', 'export', 'part'}.contains(lastSignificant);
       if (where != null && !isDirective && RegExp(r'[A-Za-z]').hasMatch(text)) {
         out.add(UiLiteral(file, startLine, text, where));
+      }
+      if (where != null) {
+        for (final (at, t) in inner) {
+          if (RegExp(r'[A-Za-z]').hasMatch(t)) out.add(UiLiteral(file, at, t, where));
+        }
       }
       lastIdent = null;
       lastSignificant = 'string';

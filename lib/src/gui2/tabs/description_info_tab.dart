@@ -1,6 +1,7 @@
 // Translation of pcgen.gui2.tabs.DescriptionInfoTab
 
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 
 class DescriptionInfoTab extends StatefulWidget {
@@ -74,10 +75,10 @@ class DescriptionInfoTabState extends State<DescriptionInfoTab>
           children: [
             TabBar(
               controller: _tabController,
-              tabs: const [
-                Tab(text: 'Biography'),
-                Tab(text: 'Appearance'),
-                Tab(text: 'Notes'),
+              tabs: [
+                Tab(text: tr('fp_desc_biography')),
+                Tab(text: tr('fp_desc_appearance')),
+                Tab(text: tr('fp_desc_notes')),
               ],
             ),
             Expanded(
@@ -128,7 +129,7 @@ class DescriptionInfoTabState extends State<DescriptionInfoTab>
     required void Function(String) onSave,
   }) {
     if (character == null) {
-      return const Center(child: Text('No character selected.'));
+      return Center(child: Text(tr('fp_desc_noCharacterSelected')));
     }
     return Padding(
       padding: const EdgeInsets.all(12),
@@ -155,12 +156,12 @@ class DescriptionInfoTabState extends State<DescriptionInfoTab>
             children: [
               TextButton(
                 onPressed: () => _forceSync(character),
-                child: const Text('Revert'),
+                child: Text(tr('fp_desc_revert')),
               ),
               const SizedBox(width: 8),
               ElevatedButton.icon(
                 icon: const Icon(Icons.save, size: 16),
-                label: const Text('Save'),
+                label: Text(tr('in_save')),
                 onPressed: () {
                   onSave(controller.text);
                   // Don't call notifyListeners here — it would trigger rebuilds

@@ -23,6 +23,7 @@ import 'package:flutter_pcgen/src/core/level_info.dart';
 import 'package:flutter_pcgen/src/core/system/load_info.dart';
 import 'package:flutter_pcgen/src/rules/context/load_context.dart';
 import 'package:flutter_pcgen/src/system/language_bundle.dart';
+import 'package:flutter_pcgen/src/util/enumeration/tab.dart';
 
 // ---------------------------------------------------------------------------
 // XPTable — experience point table
@@ -770,6 +771,11 @@ final class GameMode implements Comparable<Object> {
     final n = _tabNames[tabKey.toUpperCase()];
     return n == null ? null : LanguageBundle.resolve(n);
   }
+
+  /// Java's GameMode.getTabName(Tab): the title of [tab]. A tab with no TAB
+  /// line keeps the tab's own label (GameModeFileLoader.addDefaultTabInfo).
+  String getTabTitle(Tab tab) =>
+      getTabResolvedName(tab.text) ?? LanguageBundle.resolve(tab.label);
 
   // ---------------------------------------------------------------------------
   // ACNAME / ACTYPE

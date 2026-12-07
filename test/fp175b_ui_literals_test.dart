@@ -23,25 +23,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/ui_literal_scanner.dart';
 
 /// Reachable screen files whose text is converted in a later part of
-/// FP-175 (b2: the tabs). A file leaves this list when it is converted.
-const pending = {
-  'lib/src/gui2/tabs/abilities_info_tab.dart',
-  'lib/src/gui2/tabs/build_history_tab.dart',
-  'lib/src/gui2/tabs/class_info_tab.dart',
-  'lib/src/gui2/tabs/companion_info_tab.dart',
-  'lib/src/gui2/tabs/description_info_tab.dart',
-  'lib/src/gui2/tabs/domain_info_tab.dart',
-  'lib/src/gui2/tabs/equip_info_tab.dart',
-  'lib/src/gui2/tabs/info_tabbed_pane.dart',
-  'lib/src/gui2/tabs/inventory_info_tab.dart',
-  'lib/src/gui2/tabs/purchase_info_tab.dart',
-  'lib/src/gui2/tabs/race_info_tab.dart',
-  'lib/src/gui2/tabs/skill_info_tab.dart',
-  'lib/src/gui2/tabs/spells_info_tab.dart',
-  'lib/src/gui2/tabs/summary_info_tab.dart',
-  'lib/src/gui2/tabs/temp_bonus_info_tab.dart',
-  'lib/src/gui2/tabs/template_info_tab.dart',
-};
+/// FP-175. A file leaves this list when it is converted (b2 converted the
+/// tabs, the last of them).
+const pending = <String>{};
 
 /// Display text allowed as a literal, keyed `file|text`, with the reason.
 const exceptions = <String, String>{
@@ -91,12 +75,25 @@ line"""),
 ''';
       final found = scanUiLiterals('f.dart', src);
       expect(found.map((l) => l.text).toList(), [
-        'Plain', 'Double', 'Level  of ', 'A', 'djacent', r'Raw ${not} $interp', 'tail', 'Label', 'Hint', 'Tip',
+        'Plain', 'Double', 'Level  of ', 'A', 'djacent', r'Raw ${not} $interp', 'tail', 'y', 'Label', 'Hint', 'Tip',
         'Helper', 'Triple\nline',
       ]);
       expect(found.map((l) => l.where).toSet(), {'Text(', 'labelText:', 'hintText:', 'message:', '_showInfo('});
       expect(found.first.line, 5);
       expect(found.last.line, 17);
+    });
+
+    test('reads escapes, and finds text inside an interpolation but not call or index arguments', () {
+      const src = r'''
+Widget a() => Column(children: [
+  Text('One\nTwo\tThree\'s'),
+  Text('Mode: ${m ?? 'none'} ${map['key']} ${tr('fp_k')} ${n > 1 ? 'many' : '1'}'),
+  Text(tr('fp_x', ['${y ?? 'arg'}'])),
+]);
+''';
+      final found = scanUiLiterals('f.dart', src);
+      expect(found.map((l) => l.text).toList(), ["One\nTwo\tThree's", 'Mode:    ', 'none', 'many']);
+      expect(found.map((l) => l.line).toList(), [2, 3, 3, 3]);
     });
 
     test('finds the files reachable from main.dart, and only those', () {

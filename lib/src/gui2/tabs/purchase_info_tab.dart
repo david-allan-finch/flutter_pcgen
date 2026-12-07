@@ -1,6 +1,7 @@
 // Translation of pcgen.gui2.tabs.PurchaseInfoTab
 
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/pc_stat.dart';
@@ -50,7 +51,7 @@ class PurchaseInfoTabState extends State<PurchaseInfoTab> {
 
   Widget _buildContent(dynamic character, List<String> statKeys, List<PCStat> statObjects) {
     if (character == null) {
-      return const Center(child: Text('No character selected.'));
+      return Center(child: Text(tr('fp_buy_noCharacterSelected')));
     }
 
     // Compute point buy score for each stat
@@ -71,8 +72,8 @@ class PurchaseInfoTabState extends State<PurchaseInfoTab> {
           // Pool size selector
           Row(
             children: [
-              const Text('Point Pool:',
-                  style: TextStyle(fontWeight: FontWeight.bold)),
+              Text(tr('fp_buy_pointPool'),
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
               const SizedBox(width: 12),
               DropdownButton<int>(
                 value: _poolSize,
@@ -83,7 +84,7 @@ class PurchaseInfoTabState extends State<PurchaseInfoTab> {
               ),
               const SizedBox(width: 24),
               Text(
-                'Spent: $totalSpent  Remaining: $remaining',
+                tr('fp_buy_spent0Remaining1', [totalSpent, remaining]),
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
                   color: remaining < 0 ? Colors.red : Colors.green.shade700,
@@ -104,12 +105,12 @@ class PurchaseInfoTabState extends State<PurchaseInfoTab> {
             children: [
               TableRow(
                 decoration: BoxDecoration(color: Theme.of(context).colorScheme.surface),
-                children: const [
-                  Padding(padding: EdgeInsets.all(6), child: Text('Stat', style: TextStyle(fontWeight: FontWeight.bold))),
-                  Padding(padding: EdgeInsets.all(6), child: Text('Score', style: TextStyle(fontWeight: FontWeight.bold))),
-                  Padding(padding: EdgeInsets.all(6), child: Text('Mod', style: TextStyle(fontWeight: FontWeight.bold))),
-                  Padding(padding: EdgeInsets.all(6), child: Text('Adjust', style: TextStyle(fontWeight: FontWeight.bold))),
-                  Padding(padding: EdgeInsets.all(6), child: Text('Cost', style: TextStyle(fontWeight: FontWeight.bold))),
+                children: [
+                  Padding(padding: const EdgeInsets.all(6), child: Text(tr('fp_buy_stat'), style: const TextStyle(fontWeight: FontWeight.bold))),
+                  Padding(padding: const EdgeInsets.all(6), child: Text(tr('fp_buy_score'), style: const TextStyle(fontWeight: FontWeight.bold))),
+                  Padding(padding: const EdgeInsets.all(6), child: Text(tr('fp_buy_mod'), style: const TextStyle(fontWeight: FontWeight.bold))),
+                  Padding(padding: const EdgeInsets.all(6), child: Text(tr('fp_buy_adjust'), style: const TextStyle(fontWeight: FontWeight.bold))),
+                  Padding(padding: const EdgeInsets.all(6), child: Text(tr('fp_buy_cost'), style: const TextStyle(fontWeight: FontWeight.bold))),
                 ],
               ),
               ...statKeys.map((key) {
@@ -158,7 +159,7 @@ class PurchaseInfoTabState extends State<PurchaseInfoTab> {
           ),
           const SizedBox(height: 24),
           // Preset buttons
-          Text('Quick Sets', style: Theme.of(context).textTheme.titleSmall),
+          Text(tr('fp_buy_quickSets'), style: Theme.of(context).textTheme.titleSmall),
           const SizedBox(height: 8),
           Wrap(spacing: 8, children: [
             _presetButton(character, statObjects, statKeys, 'Standard Array', [15, 14, 13, 12, 10, 8]),

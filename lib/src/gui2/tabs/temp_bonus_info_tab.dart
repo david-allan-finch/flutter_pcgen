@@ -1,6 +1,7 @@
 // Translation of pcgen.gui2.tabs.TempBonusInfoTab
 
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
@@ -31,12 +32,12 @@ class TempBonusInfoTabState extends State<TempBonusInfoTab> {
               padding: const EdgeInsets.all(8),
               child: Row(
                 children: [
-                  const Text('Temporary Bonuses',
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                  Text(tr('in_InfoTempMod'),
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                   const Spacer(),
                   ElevatedButton.icon(
                     icon: const Icon(Icons.add, size: 16),
-                    label: const Text('Add'),
+                    label: Text(tr('in_add')),
                     onPressed: character == null
                         ? null
                         : () => _showAddBonusDialog(context, character),
@@ -54,9 +55,9 @@ class TempBonusInfoTabState extends State<TempBonusInfoTab> {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Padding(
-                      padding: EdgeInsets.fromLTRB(8, 6, 8, 2),
-                      child: Text('From Abilities:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 6, 8, 2),
+                      child: Text(tr('fp_temp_fromAbilities'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                     ),
                     ...availableTb.map((tb) {
                       final name = tb['name'] as String;
@@ -79,9 +80,9 @@ class TempBonusInfoTabState extends State<TempBonusInfoTab> {
             ),
             Expanded(
               child: bonuses.isEmpty
-                  ? const Center(
-                      child: Text('No temporary bonuses active.',
-                          style: TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)))
+                  ? Center(
+                      child: Text(tr('fp_temp_noTemporaryBonusesActive'),
+                          style: const TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)))
                   : ListView.builder(
                       itemCount: bonuses.length,
                       itemBuilder: (context, i) {
@@ -210,7 +211,7 @@ class TempBonusInfoTabState extends State<TempBonusInfoTab> {
           final targets = _kBonusTypes[category] ?? ['AC'];
           if (!targets.contains(target)) target = targets.first;
           return AlertDialog(
-            title: const Text('Add Temporary Bonus'),
+            title: Text(tr('fp_temp_addTemporaryBonus')),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -218,9 +219,9 @@ class TempBonusInfoTabState extends State<TempBonusInfoTab> {
                   TextField(
                     controller: nameCtrl,
                     autofocus: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Source (e.g. Bless, Bull\'s Strength)',
-                      border: OutlineInputBorder(),
+                    decoration: InputDecoration(
+                      labelText: tr('fp_temp_sourceEGBlessBull'),
+                      border: const OutlineInputBorder(),
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -228,7 +229,7 @@ class TempBonusInfoTabState extends State<TempBonusInfoTab> {
                     Expanded(
                       child: DropdownButtonFormField<String>(
                         value: category,
-                        decoration: const InputDecoration(labelText: 'Category', border: OutlineInputBorder(), isDense: true),
+                        decoration: InputDecoration(labelText: tr('fp_temp_category'), border: const OutlineInputBorder(), isDense: true),
                         items: _kBonusTypes.keys.map((c) =>
                             DropdownMenuItem(value: c, child: Text(c))).toList(),
                         onChanged: (v) => setS(() { category = v!; target = _kBonusTypes[v]!.first; }),
@@ -238,7 +239,7 @@ class TempBonusInfoTabState extends State<TempBonusInfoTab> {
                     Expanded(
                       child: DropdownButtonFormField<String>(
                         value: targets.contains(target) ? target : targets.first,
-                        decoration: const InputDecoration(labelText: 'Target', border: OutlineInputBorder(), isDense: true),
+                        decoration: InputDecoration(labelText: tr('fp_temp_target'), border: const OutlineInputBorder(), isDense: true),
                         items: targets.map((t) =>
                             DropdownMenuItem(value: t, child: Text(t))).toList(),
                         onChanged: (v) => setS(() => target = v!),
@@ -250,9 +251,9 @@ class TempBonusInfoTabState extends State<TempBonusInfoTab> {
                     Expanded(
                       child: DropdownButtonFormField<String>(
                         value: bonusType,
-                        decoration: const InputDecoration(labelText: 'Bonus Type', border: OutlineInputBorder(), isDense: true),
+                        decoration: InputDecoration(labelText: tr('fp_temp_bonusType'), border: const OutlineInputBorder(), isDense: true),
                         items: _kBonusSubtypes.map((t) =>
-                            DropdownMenuItem(value: t, child: Text(t.isEmpty ? 'Untyped (stacks)' : t))).toList(),
+                            DropdownMenuItem(value: t, child: Text(t.isEmpty ? tr('fp_temp_untypedStacks') : t))).toList(),
                         onChanged: (v) => setS(() => bonusType = v!),
                       ),
                     ),
@@ -262,7 +263,7 @@ class TempBonusInfoTabState extends State<TempBonusInfoTab> {
                       child: TextField(
                         controller: valueCtrl,
                         keyboardType: const TextInputType.numberWithOptions(signed: true),
-                        decoration: const InputDecoration(labelText: 'Value', border: OutlineInputBorder(), isDense: true),
+                        decoration: InputDecoration(labelText: tr('fp_temp_value'), border: const OutlineInputBorder(), isDense: true),
                       ),
                     ),
                   ]),
@@ -270,7 +271,7 @@ class TempBonusInfoTabState extends State<TempBonusInfoTab> {
               ),
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+              TextButton(onPressed: () => Navigator.pop(ctx), child: Text(buttonText('in_cancel'))),
               ElevatedButton(
                 onPressed: () {
                   if (nameCtrl.text.isNotEmpty) {
@@ -279,7 +280,7 @@ class TempBonusInfoTabState extends State<TempBonusInfoTab> {
                     Navigator.pop(ctx);
                   }
                 },
-                child: const Text('Add'),
+                child: Text(tr('in_add')),
               ),
             ],
           );

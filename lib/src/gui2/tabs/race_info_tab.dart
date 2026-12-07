@@ -1,6 +1,7 @@
 // Translation of pcgen.gui2.tabs.RaceInfoTab
 
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
@@ -103,10 +104,10 @@ class RaceInfoTabState extends State<RaceInfoTab> {
             Expanded(
               child: TextField(
                 controller: _search,
-                decoration: const InputDecoration(
-                  prefixIcon: Icon(Icons.search),
-                  hintText: 'Filter races…',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search),
+                  hintText: tr('fp_race_filterRaces'),
+                  border: const OutlineInputBorder(),
                   isDense: true,
                 ),
                 onChanged: (_) => setState(() {}),
@@ -114,19 +115,19 @@ class RaceInfoTabState extends State<RaceInfoTab> {
             ),
             const SizedBox(width: 6),
             FilterChip(
-              label: const Text('No Racial HD', style: TextStyle(fontSize: 11)),
+              label: Text(tr('in_irNoRacialHd'), style: const TextStyle(fontSize: 11)),
               selected: _noRacialHd,
               onSelected: (v) => setState(() => _noRacialHd = v),
               visualDensity: VisualDensity.compact,
-              tooltip: 'Show only races with no monster class levels',
+              tooltip: tr('fp_race_showOnlyRacesWithNo'),
             ),
             const SizedBox(width: 4),
             FilterChip(
-              label: const Text('Qualified', style: TextStyle(fontSize: 11)),
+              label: Text(tr('fp_race_qualified'), style: const TextStyle(fontSize: 11)),
               selected: _qualifiedOnly,
               onSelected: (v) => setState(() => _qualifiedOnly = v),
               visualDensity: VisualDensity.compact,
-              tooltip: 'Show only races the character qualifies for',
+              tooltip: tr('fp_race_showOnlyRacesTheCharacter'),
             ),
           ]),
         ),
@@ -134,13 +135,13 @@ class RaceInfoTabState extends State<RaceInfoTab> {
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
           child: Align(
             alignment: Alignment.centerLeft,
-            child: Text('${filtered.length} races in ${categories.length} types',
+            child: Text(tr('fp_race_0RacesIn1Types', [filtered.length, categories.length]),
                 style: Theme.of(context).textTheme.bodySmall),
           ),
         ),
         Expanded(
           child: races.isEmpty
-              ? const Center(child: Text('No races loaded.'))
+              ? Center(child: Text(tr('fp_race_noRacesLoaded')))
               : ListView.builder(
                   itemCount: categories.length,
                   itemBuilder: (context, ci) {
@@ -248,7 +249,7 @@ class RaceInfoTabState extends State<RaceInfoTab> {
     }
 
     if (race == null) {
-      return const Center(child: Text('Select a race from the list to see details.'));
+      return Center(child: Text(tr('fp_race_selectARaceFromThe')));
     }
 
     bool isCurrentRace = false;
@@ -322,7 +323,7 @@ class RaceInfoTabState extends State<RaceInfoTab> {
                 style: Theme.of(context).textTheme.titleMedium)),
             if (isCurrentRace)
               Chip(
-                label: const Text('Current Race', style: TextStyle(fontSize: 11)),
+                label: Text(tr('fp_race_currentRace'), style: const TextStyle(fontSize: 11)),
                 backgroundColor: Colors.green.shade100,
                 padding: EdgeInsets.zero,
               ),
@@ -331,7 +332,7 @@ class RaceInfoTabState extends State<RaceInfoTab> {
 
           // Ability score mods
           if (info.statMods.isNotEmpty) ...[
-            Text('Ability Score Modifiers',
+            Text(tr('fp_race_abilityScoreModifiers'),
                 style: Theme.of(context).textTheme.labelMedium),
             const SizedBox(height: 4),
             Wrap(
@@ -351,7 +352,7 @@ class RaceInfoTabState extends State<RaceInfoTab> {
             ),
             const SizedBox(height: 8),
           ] else ...[
-            Text('No ability score modifiers.',
+            Text(tr('fp_race_noAbilityScoreModifiers'),
                 style: TextStyle(fontSize: 12, color: Colors.grey.shade500,
                     fontStyle: FontStyle.italic)),
             const SizedBox(height: 8),
@@ -433,7 +434,7 @@ class RaceInfoTabState extends State<RaceInfoTab> {
           if (character != null)
             ElevatedButton.icon(
               icon: isCurrentRace ? const Icon(Icons.check) : const Icon(Icons.person),
-              label: Text(isCurrentRace ? 'Current Race' : 'Select for Character'),
+              label: Text(isCurrentRace ? tr('fp_race_currentRace') : tr('fp_race_selectForCharacter')),
               style: isCurrentRace
                   ? ElevatedButton.styleFrom(backgroundColor: Colors.green.shade100)
                   : null,
@@ -444,13 +445,13 @@ class RaceInfoTabState extends State<RaceInfoTab> {
                   setState(() {});
                 } catch (e) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Error setting race: $e')));
+                    SnackBar(content: Text(tr('fp_race_errorSettingRace0', [e]))));
                 }
               },
             )
           else
-            const Text('Create a character to assign a race.',
-                style: TextStyle(fontStyle: FontStyle.italic, color: Colors.grey)),
+            Text(tr('fp_race_createACharacterToAssign'),
+                style: const TextStyle(fontStyle: FontStyle.italic, color: Colors.grey)),
         ],
       ),
     );

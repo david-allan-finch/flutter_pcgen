@@ -4,6 +4,7 @@
 // Shows carried gear and allows assigning items to body slots.
 
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
@@ -66,7 +67,7 @@ class EquipInfoTabState extends State<EquipInfoTab> {
       valueListenable: currentCharacter,
       builder: (context, character, _) {
         if (character == null) {
-          return const Center(child: Text('No character selected.'));
+          return Center(child: Text(tr('fp_equip_noCharacterSelected')));
         }
         final gear     = _getGear(character);
         final equipped = _getEquipped(character);
@@ -108,7 +109,7 @@ class EquipInfoTabState extends State<EquipInfoTab> {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       child: Row(children: [
-        const Text('Equipment set:', style: TextStyle(fontSize: 13)),
+        Text(tr('fp_equip_equipmentSet'), style: const TextStyle(fontSize: 13)),
         const SizedBox(width: 8),
         DropdownButton<EquipmentSetFacadeImpl>(
           key: const ValueKey('equip_set_chooser'),
@@ -126,7 +127,7 @@ class EquipInfoTabState extends State<EquipInfoTab> {
         // Add, rename and remove a set, as Java's equipment set tab (FP-45).
         IconButton(
           key: const ValueKey('equip_set_add'),
-          tooltip: 'Add a set',
+          tooltip: tr('fp_equip_addASet'),
           icon: const Icon(Icons.add, size: 18),
           onPressed: () async {
             final name = await _askSetName('New equipment set', '');
@@ -139,7 +140,7 @@ class EquipInfoTabState extends State<EquipInfoTab> {
         ),
         IconButton(
           key: const ValueKey('equip_set_rename'),
-          tooltip: 'Rename this set',
+          tooltip: tr('fp_equip_renameThisSet'),
           icon: const Icon(Icons.edit, size: 18),
           onPressed: () async {
             final name = await _askSetName('Rename equipment set', active.getName());
@@ -150,7 +151,7 @@ class EquipInfoTabState extends State<EquipInfoTab> {
         ),
         IconButton(
           key: const ValueKey('equip_set_remove'),
-          tooltip: 'Remove this set',
+          tooltip: tr('fp_equip_removeThisSet'),
           icon: const Icon(Icons.delete_outline, size: 18),
           // The last set cannot be removed.
           onPressed: sets.length <= 1
@@ -159,12 +160,11 @@ class EquipInfoTabState extends State<EquipInfoTab> {
                   final ok = await showDialog<bool>(
                     context: context,
                     builder: (ctx) => AlertDialog(
-                      title: const Text('Remove equipment set'),
-                      content: Text('Remove "${active.getName()}" and what it holds? '
-                          'The items stay in your gear.'),
+                      title: Text(tr('fp_equip_removeEquipmentSet')),
+                      content: Text(tr('fp_equip_removeSetMessage', [active.getName()])),
                       actions: [
-                        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-                        TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Remove')),
+                        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(buttonText('in_cancel'))),
+                        TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('in_remove'))),
                       ],
                     ),
                   );
@@ -188,12 +188,12 @@ class EquipInfoTabState extends State<EquipInfoTab> {
           key: const ValueKey('equip_set_name'),
           controller: ctl,
           autofocus: true,
-          decoration: const InputDecoration(labelText: 'Name'),
+          decoration: InputDecoration(labelText: tr('fp_equip_name')),
           onSubmitted: (v) => Navigator.pop(ctx, v),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(ctx, ctl.text), child: const Text('OK')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(buttonText('in_cancel'))),
+          TextButton(onPressed: () => Navigator.pop(ctx, ctl.text), child: Text(buttonText('in_ok'))),
         ],
       ),
     );
@@ -217,22 +217,22 @@ class EquipInfoTabState extends State<EquipInfoTab> {
         Container(
           color: Theme.of(context).colorScheme.surfaceContainerHighest,
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          child: const Row(
+          child: Row(
             children: [
-              Expanded(child: Text('Gear',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13))),
-              SizedBox(width: 32, child: Text('Qty',
+              Expanded(child: Text(tr('fp_equip_gear'),
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13))),
+              SizedBox(width: 32, child: Text(tr('fp_equip_qty'),
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 11, color: Colors.grey))),
+                  style: const TextStyle(fontSize: 11, color: Colors.grey))),
             ],
           ),
         ),
         const Divider(height: 1),
         if (gear.isEmpty)
-          const Expanded(
+          Expanded(
             child: Center(
               child: Text(
-                'No items in gear.\nPurchase items in the Inventory tab first.',
+                tr('fp_equip_noGear'),
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.grey, fontStyle: FontStyle.italic),
               ),
@@ -266,8 +266,8 @@ class EquipInfoTabState extends State<EquipInfoTab> {
                   subtitle: subtitle != null
                       ? Text(subtitle,
                           style: const TextStyle(fontSize: 10, color: Colors.green))
-                      : const Text('Tap to equip →',
-                          style: TextStyle(fontSize: 10, color: Colors.grey,
+                      : Text(tr('fp_equip_tapToEquip'),
+                          style: const TextStyle(fontSize: 10, color: Colors.grey,
                               fontStyle: FontStyle.italic)),
                   trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                     if (isEquipped)
@@ -331,8 +331,8 @@ class EquipInfoTabState extends State<EquipInfoTab> {
       items.add(Container(
         color: Theme.of(context).colorScheme.surfaceContainerHighest,
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        child: const Text('Carried / Equipped',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+        child: Text(tr('fp_equip_carriedEquipped'),
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
       ));
       // Build name lookup from gear
       final keyToName = <String, String>{};
@@ -373,7 +373,7 @@ class EquipInfoTabState extends State<EquipInfoTab> {
         child: TextButton.icon(
           style: TextButton.styleFrom(padding: const EdgeInsets.all(4)),
           icon: const Icon(Icons.add, size: 14),
-          label: const Text('Carry item…', style: TextStyle(fontSize: 11)),
+          label: Text(tr('fp_equip_carryItem2'), style: const TextStyle(fontSize: 11)),
           onPressed: () => _pickCarriedItem(character, gear, carriedKeys),
         ),
       ));
@@ -385,7 +385,7 @@ class EquipInfoTabState extends State<EquipInfoTab> {
         child: TextButton.icon(
           style: TextButton.styleFrom(padding: const EdgeInsets.all(4)),
           icon: const Icon(Icons.add, size: 14),
-          label: const Text('Carry item…', style: TextStyle(fontSize: 11)),
+          label: Text(tr('fp_equip_carryItem2'), style: const TextStyle(fontSize: 11)),
           onPressed: () => _pickCarriedItem(character, gear, carriedKeys),
         ),
       ));
@@ -397,8 +397,8 @@ class EquipInfoTabState extends State<EquipInfoTab> {
         Container(
           color: Theme.of(context).colorScheme.surfaceContainerHighest,
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          child: const Text('Equipment Slots',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+          child: Text(tr('fp_equip_equipmentSlots'),
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
         ),
         const Divider(height: 1),
         Expanded(
@@ -530,7 +530,7 @@ class EquipInfoTabState extends State<EquipInfoTab> {
     final picked = await showDialog<String>(
       context: context,
       builder: (_) => SimpleDialog(
-        title: Text('Equip "$name" to…', style: const TextStyle(fontSize: 15)),
+        title: Text(tr('fp_equip_equip0To', [name]), style: const TextStyle(fontSize: 15)),
         children: [
           ...offerSlots.map((slot) {
             final occupant = equipped[slot];
@@ -543,8 +543,8 @@ class EquipInfoTabState extends State<EquipInfoTab> {
                     style: TextStyle(fontSize: 13,
                         color: isFull ? Colors.grey : null))),
                 if (isSelf)
-                  const Text('(equipped)',
-                      style: TextStyle(fontSize: 11, color: Colors.green)),
+                  Text(tr('fp_equip_equipped'),
+                      style: const TextStyle(fontSize: 11, color: Colors.green)),
                 if (isFull && !isSelf)
                   Text('($occupant)',
                       style: const TextStyle(fontSize: 11, color: Colors.grey)),
@@ -554,8 +554,8 @@ class EquipInfoTabState extends State<EquipInfoTab> {
           if (equipped.values.contains(key))
             SimpleDialogOption(
               onPressed: () => Navigator.pop(context, '__unequip__'),
-              child: const Text('Unequip',
-                  style: TextStyle(fontSize: 13, color: Colors.red)),
+              child: Text(tr('fp_equip_unequip'),
+                  style: const TextStyle(fontSize: 13, color: Colors.red)),
             ),
         ],
       ),
@@ -613,7 +613,7 @@ class EquipInfoTabState extends State<EquipInfoTab> {
     final picked = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (_) => SimpleDialog(
-        title: Text('Equip to $slot', style: const TextStyle(fontSize: 15)),
+        title: Text(tr('fp_equip_equipTo0', [slot]), style: const TextStyle(fontSize: 15)),
         children: compatible.map((item) {
           final name = item['name'] as String? ?? 'Unknown';
           final qty  = item['qty']  as int?    ?? 1;
@@ -683,12 +683,12 @@ class EquipInfoTabState extends State<EquipInfoTab> {
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       child: Row(
         children: [
-          Text('Total Weight: ',
+          Text(tr('fp_equip_totalWeight'),
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-          Text('${totalWeight.toStringAsFixed(1)} lb',
+          Text(tr('fp_equip_0Lb', [totalWeight.toStringAsFixed(1)]),
               style: const TextStyle(fontSize: 12)),
           const SizedBox(width: 16),
-          Text('Load: ',
+          Text('${tr('in_equipLoadLabel')} ',
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
           Text(loadCategory,
               style: TextStyle(
@@ -697,7 +697,7 @@ class EquipInfoTabState extends State<EquipInfoTab> {
                   color: loadColor)),
           const SizedBox(width: 12),
           Text(
-            'Light ≤${light}lb  Medium ≤${medium}lb  Heavy ≤${heavy}lb',
+            tr('fp_equip_light0LbMedium1', [light, medium, heavy]),
             style: TextStyle(fontSize: 10, color: Colors.grey.shade600),
           ),
         ],
@@ -793,7 +793,7 @@ class EquipInfoTabState extends State<EquipInfoTab> {
     final picked = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (_) => SimpleDialog(
-        title: const Text('Carry item', style: TextStyle(fontSize: 15)),
+        title: Text(tr('fp_equip_carryItem'), style: const TextStyle(fontSize: 15)),
         children: available.map((item) {
           final name = item['name'] as String? ?? '';
           final qty  = item['qty']  as int?    ?? 1;

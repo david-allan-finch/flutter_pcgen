@@ -2,6 +2,7 @@
 // LGPL 2.1 — Translation of pcgen.gui2.tabs.SummaryInfoTab
 
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter/services.dart';
 
 import 'package:flutter_pcgen/src/core/data_set.dart';
@@ -110,7 +111,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
       valueListenable: currentCharacter,
       builder: (context, character, _) {
         if (character == null) {
-          return const Center(child: Text('No character selected.'));
+          return Center(child: Text(tr('fp_sum_noCharacterSelected')));
         }
         _onCharacterShown(character);
         return ValueListenableBuilder(
@@ -162,7 +163,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
       child: ExpansionTile(
         initiallyExpanded: todo.isNotEmpty,
         title: Row(children: [
-          Text('Things to be Done', style: Theme.of(context).textTheme.titleMedium),
+          Text(tr('in_tipsString'), style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(width: 8),
           Text('${todo.length}',
               style: TextStyle(
@@ -251,7 +252,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Identity', style: Theme.of(context).textTheme.titleMedium),
+                Text(tr('fp_sum_identity'), style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 8),
                 _editRow('Name', _nameController,
                   onChanged: (v) { _nameEditPending = true; character.setName(v); },
@@ -313,13 +314,13 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
                 const SizedBox(height: 6),
                 if (alignments.isNotEmpty)
                   Row(children: [
-                    const SizedBox(width: 80,
-                        child: Text('Alignment:', style: TextStyle(fontWeight: FontWeight.bold))),
+                    SizedBox(width: 80,
+                        child: Text(tr('fp_sum_alignment'), style: const TextStyle(fontWeight: FontWeight.bold))),
                     Expanded(
                       child: DropdownButton<String>(
                         isExpanded: true,
                         value: alignKey.isEmpty ? null : alignKey,
-                        hint: const Text('— Select —'),
+                        hint: Text(tr('fp_sum_select')),
                         items: alignments.map((a) {
                           final key  = (a as dynamic).getKeyName()    as String;
                           final name = (a as dynamic).getDisplayName() as String;
@@ -337,11 +338,11 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
                               yes = await showDialog<bool>(
                                     context: context,
                                     builder: (d) => AlertDialog(
-                                      title: const Text('PCGen'),
-                                      content: Text('This will change the following class(es) to ex-class(es):\n${ex.join(', ')}'),
+                                      title: Text(tr('fp_sum_pcgen')),
+                                      content: Text(tr('fp_sum_exClassWarning', [ex.join(', ')])),
                                       actions: [
-                                        TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('No')),
-                                        TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Yes')),
+                                        TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tr('in_no'))),
+                                        TextButton(onPressed: () => Navigator.pop(d, true), child: Text(tr('in_yes'))),
                                       ],
                                     ),
                                   ) ??
@@ -376,8 +377,8 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
 
     return Row(
       children: [
-        const SizedBox(width: 80,
-            child: Text('Size / Speed:', style: TextStyle(fontWeight: FontWeight.bold))),
+        SizedBox(width: 80,
+            child: Text(tr('fp_sum_sizeSpeed'), style: const TextStyle(fontWeight: FontWeight.bold))),
         Text('$sizeName  •  $speedStr',
             style: const TextStyle(fontSize: 12)),
       ],
@@ -389,8 +390,8 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
     try { visions = (character as dynamic).getVisionTypes() as List<String>? ?? []; } catch (_) {}
     if (visions.isEmpty) return const SizedBox.shrink();
     return Row(children: [
-      const SizedBox(width: 80,
-          child: Text('Vision:', style: TextStyle(fontWeight: FontWeight.bold))),
+      SizedBox(width: 80,
+          child: Text(tr('fp_sum_vision'), style: const TextStyle(fontWeight: FontWeight.bold))),
       Expanded(child: Text(visions.join(', '), style: const TextStyle(fontSize: 12))),
     ]);
   }
@@ -466,9 +467,9 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Languages', style: Theme.of(context).textTheme.titleMedium),
+            Text(tr('in_sumLanguages'), style: Theme.of(context).textTheme.titleMedium),
             if (known.isEmpty)
-              const Text('No languages selected.', style: TextStyle(color: Colors.grey, fontSize: 12))
+              Text(tr('fp_sum_noLanguagesSelected'), style: const TextStyle(color: Colors.grey, fontSize: 12))
             else
               Wrap(
                 spacing: 6,
@@ -490,17 +491,17 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
             if (c != null) ...[
               const SizedBox(height: 6),
               Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                Text('Bonus languages remaining: $bonusLeft', style: const TextStyle(fontSize: 12)),
+                Text(tr('fp_sum_bonusLanguagesRemaining0', [bonusLeft]), style: const TextStyle(fontSize: 12)),
                 TextButton(
                   onPressed: bonusLeft > 0 && choices.isNotEmpty
                       ? () => _chooseLanguage(context, 'Bonus language', choices, nameOf, c.addBonusLanguage)
                       : null,
-                  child: const Text('Add bonus language'),
+                  child: Text(tr('in_sumLangBonus')),
                 ),
               ]),
               if (skill != null)
                 Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                  Text('${skill.getDisplayName()} remaining: $skillLeft',
+                  Text(tr('fp_sum_0Remaining1', [skill.getDisplayName(), skillLeft]),
                       style: TextStyle(fontSize: 12, color: skillLeft < 0 ? Colors.red : null)),
                   TextButton(
                     onPressed: skillLeft > 0
@@ -511,7 +512,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
                             nameOf,
                             c.addSkillLanguage)
                         : null,
-                    child: Text('Add with ${skill.getDisplayName()}'),
+                    child: Text(tr('fp_sum_addWith0', [skill.getDisplayName()])),
                   ),
                 ]),
             ],
@@ -549,7 +550,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
               ),
           ]),
         ),
-        actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Close'))],
+        actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(buttonText('in_close')))],
       ),
     );
   }
@@ -567,7 +568,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Ability Scores', style: Theme.of(context).textTheme.titleMedium),
+            Text(tr('in_sumAbilityScores'), style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
             if (c != null) _buildStatMethod(c),
             const SizedBox(height: 8),
@@ -642,7 +643,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
                   currentCharacter.notifyListeners();
                   setState(() => _statFieldGen++);
                 },
-          child: Text(action == 'SET' ? 'Set' : 'Roll', style: const TextStyle(fontSize: 12)),
+          child: Text(action == tr('fp_sum_set') ? tr('fp_sum_set2') : tr('fp_sum_roll'), style: const TextStyle(fontSize: 12)),
         ),
       ],
     );
@@ -675,20 +676,20 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
       children: [
         TableRow(
           decoration: BoxDecoration(color: Theme.of(context).highlightColor),
-          children: const [
-            Padding(padding: EdgeInsets.symmetric(vertical: 4, horizontal: 4),
-                child: Text('Stat', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-            Padding(padding: EdgeInsets.symmetric(vertical: 4, horizontal: 4),
-                child: Text('Base', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-            Padding(padding: EdgeInsets.symmetric(vertical: 4, horizontal: 4),
-                child: Text('Race', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
+          children: [
+            Padding(padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
+                child: Text(tr('fp_sum_stat'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
+            Padding(padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
+                child: Text(tr('fp_sum_base'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
+            Padding(padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
+                child: Text(tr('fp_sum_race'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
             // FP-75: Java's Misc column (getScoreOtherBonus).
-            Padding(padding: EdgeInsets.symmetric(vertical: 4, horizontal: 4),
-                child: Text('Other', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-            Padding(padding: EdgeInsets.symmetric(vertical: 4, horizontal: 4),
-                child: Text('Total', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-            Padding(padding: EdgeInsets.symmetric(vertical: 4, horizontal: 4),
-                child: Text('Mod', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
+            Padding(padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
+                child: Text(tr('fp_sum_other'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
+            Padding(padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
+                child: Text(tr('fp_sum_total'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
+            Padding(padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
+                child: Text(tr('fp_sum_mod'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
           ],
         ),
         for (int i = 0; i < statKeys.length; i++)
@@ -831,7 +832,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Combat', style: Theme.of(context).textTheme.titleMedium),
+            Text(tr('fp_sum_combat'), style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
             Wrap(spacing: 12, runSpacing: 8, children: [
               _combatChip('Initiative', _fmtMod(initiative)),
@@ -879,7 +880,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Saving Throws', style: Theme.of(context).textTheme.titleMedium),
+            Text(tr('fp_sum_savingThrows'), style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
             Wrap(
               spacing: 12,
@@ -937,7 +938,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Level & HP', style: Theme.of(context).textTheme.titleMedium),
+            Text(tr('fp_sum_levelHP'), style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
             _labelledValue('Total Level', '$totalLevel'),
             if (summary.isNotEmpty) _labelledValue('Classes', summary),
@@ -945,18 +946,18 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
             _buildXPRow(character, totalLevel),
             const SizedBox(height: 8),
             Row(children: [
-              const SizedBox(width: 80,
-                  child: Text('HP:', style: TextStyle(fontWeight: FontWeight.bold))),
+              SizedBox(width: 80,
+                  child: Text(tr('fp_sum_hp'), style: const TextStyle(fontWeight: FontWeight.bold))),
               SizedBox(
                 width: 52,
                 child: TextField(
                   controller: _hpController,
                   keyboardType: TextInputType.number,
                   textAlign: TextAlign.center,
-                  decoration: const InputDecoration(
-                    border: OutlineInputBorder(), isDense: true,
-                    contentPadding: EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                    hintText: 'cur',
+                  decoration: InputDecoration(
+                    border: const OutlineInputBorder(), isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                    hintText: tr('fp_sum_cur'),
                   ),
                   onChanged: (_) => _hpEditPending = true,
                   onSubmitted: (v) {
@@ -979,15 +980,15 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
               ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: Text('/ $maxHp max',
+                child: Text(tr('fp_sum_0Max', [maxHp]),
                     style: TextStyle(color: Colors.grey.shade600, fontSize: 12)),
               ),
               if (maxHp > 0)
                 Tooltip(
-                  message: 'Restore to full ($maxHp HP)',
+                  message: tr('fp_sum_restoreToFull0HP', [maxHp]),
                   child: TextButton.icon(
                     icon: const Icon(Icons.favorite, size: 14, color: Colors.green),
-                    label: const Text('Full', style: TextStyle(fontSize: 12)),
+                    label: Text(tr('fp_sum_full'), style: const TextStyle(fontSize: 12)),
                     style: TextButton.styleFrom(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4)),
                     onPressed: () {
@@ -999,7 +1000,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
                   ),
                 ),
               if (maxHp == 0 && totalLevel > 0)
-                Text('(set HP in Class tab)',
+                Text(tr('fp_sum_setHPInClassTab'),
                     style: TextStyle(fontSize: 11, color: Colors.grey.shade500,
                         fontStyle: FontStyle.italic)),
             ]),
@@ -1023,7 +1024,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
     final readyToLevel     = xp >= nextThreshold;
 
     return Row(children: [
-      const SizedBox(width: 80, child: Text('XP:', style: TextStyle(fontWeight: FontWeight.bold))),
+      SizedBox(width: 80, child: Text(tr('fp_sum_xp2'), style: const TextStyle(fontWeight: FontWeight.bold))),
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1032,10 +1033,10 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
             Text(' / $nextThreshold',
                 style: TextStyle(color: Colors.grey.shade600, fontSize: 12)),
             if (readyToLevel)
-              const Padding(
-                padding: EdgeInsets.only(left: 8),
-                child: Text('★ Ready to level up!',
-                    style: TextStyle(color: Colors.amber,
+              Padding(
+                padding: const EdgeInsets.only(left: 8),
+                child: Text(tr('fp_sum_readyToLevelUp'),
+                    style: const TextStyle(color: Colors.amber,
                         fontWeight: FontWeight.bold, fontSize: 12)),
               ),
           ]),
@@ -1054,9 +1055,9 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
         width: 72,
         child: TextField(
           keyboardType: TextInputType.number,
-          decoration: const InputDecoration(
-            hintText: '+XP', border: OutlineInputBorder(), isDense: true,
-            contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          decoration: InputDecoration(
+            hintText: tr('fp_sum_xp'), border: const OutlineInputBorder(), isDense: true,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
           ),
           onSubmitted: (v) {
             final gain = int.tryParse(v);

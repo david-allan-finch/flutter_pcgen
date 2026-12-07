@@ -1,6 +1,7 @@
 // Translation of pcgen.gui2.tabs.TemplateInfoTab
 
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
@@ -96,10 +97,10 @@ class TemplateInfoTabState extends State<TemplateInfoTab> {
             Expanded(
               child: TextField(
                 controller: _search,
-                decoration: const InputDecoration(
-                  prefixIcon: Icon(Icons.search),
-                  hintText: 'Filter templates…',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search),
+                  hintText: tr('fp_tmpl_filterTemplates'),
+                  border: const OutlineInputBorder(),
                   isDense: true,
                 ),
                 onChanged: (_) => setState(() {}),
@@ -107,11 +108,11 @@ class TemplateInfoTabState extends State<TemplateInfoTab> {
             ),
             const SizedBox(width: 6),
             FilterChip(
-              label: const Text('Visible', style: TextStyle(fontSize: 11)),
+              label: Text(tr('fp_tmpl_visible'), style: const TextStyle(fontSize: 11)),
               selected: _playerOnly,
               onSelected: (v) => setState(() => _playerOnly = v),
               visualDensity: VisualDensity.compact,
-              tooltip: 'Hide VISIBLE:NO templates',
+              tooltip: tr('fp_tmpl_hideVISIBLENOTemplates'),
             ),
           ]),
         ),
@@ -120,13 +121,13 @@ class TemplateInfoTabState extends State<TemplateInfoTab> {
           child: Align(
             alignment: Alignment.centerLeft,
             child: Text(
-                '${filtered.length} templates in ${categories.length} types',
+                tr('fp_tmpl_0TemplatesIn1Types', [filtered.length, categories.length]),
                 style: Theme.of(context).textTheme.bodySmall),
           ),
         ),
         Expanded(
           child: templates.isEmpty
-              ? const Center(child: Text('No templates loaded.'))
+              ? Center(child: Text(tr('fp_tmpl_noTemplatesLoaded')))
               : ListView.builder(
                   itemCount: categories.length,
                   itemBuilder: (context, ci) {
@@ -181,10 +182,10 @@ class TemplateInfoTabState extends State<TemplateInfoTab> {
         if (_selected != null && character != null)
           _buildSelectedInfo(_selected!, character, appliedKeys)
         else
-          const Padding(
-            padding: EdgeInsets.all(16),
-            child: Text('Select a template on the left to see details.',
-                style: TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(tr('fp_tmpl_selectATemplateOnThe'),
+                style: const TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)),
           ),
         const Divider(height: 1),
         Expanded(child: _buildAppliedList(character, appliedKeys)),
@@ -213,7 +214,7 @@ class TemplateInfoTabState extends State<TemplateInfoTab> {
             ),
             ElevatedButton.icon(
               icon: const Icon(Icons.add, size: 14),
-              label: const Text('Apply'),
+              label: Text(buttonText('in_apply')),
               onPressed: isApplied
                   ? null
                   : () => _applyTemplate(character, tpl.getKeyName()),
@@ -221,7 +222,7 @@ class TemplateInfoTabState extends State<TemplateInfoTab> {
             const SizedBox(width: 8),
             OutlinedButton.icon(
               icon: const Icon(Icons.remove, size: 14),
-              label: const Text('Remove'),
+              label: Text(tr('in_remove')),
               style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
               onPressed: isApplied
                   ? () => _removeTemplate(character, tpl.getKeyName())
@@ -269,17 +270,17 @@ class TemplateInfoTabState extends State<TemplateInfoTab> {
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
           child: Text(
-            'Applied Templates (${appliedKeys.length})',
+            tr('fp_tmpl_appliedTemplates0', [appliedKeys.length]),
             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
           ),
         ),
         const Divider(height: 1),
         if (appliedKeys.isEmpty)
-          const Expanded(
+          Expanded(
             child: Center(
-              child: Text('No templates applied.',
+              child: Text(tr('fp_tmpl_noTemplatesApplied'),
                   style:
-                      TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)),
+                      const TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)),
             ),
           )
         else
