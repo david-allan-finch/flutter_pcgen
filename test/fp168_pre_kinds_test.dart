@@ -27,6 +27,7 @@ import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/lst/generic_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/p_c_class_loader.dart';
+import 'package:flutter_pcgen/src/rules/bonus_accumulator.dart';
 import 'package:flutter_pcgen/src/rules/context/runtime_load_context.dart';
 import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -195,6 +196,42 @@ void main() {
       expect((await character(cls: 'Wizard')).getVariable('Book'), 1);
       expect((await character()).getVariable('Book'), 0);
     });
+  });
+
+  test('the bonus pass context (CharacterBonusState) reads the four facts from the hooks', () {
+    CharacterBonusState state(PrereqCharacterHooks hooks) => CharacterBonusState(
+          statMods: const {},
+          statScores: const {},
+          totalLevel: 1,
+          classLevelCounts: const {},
+          definedVars: const {},
+          alignmentKey: 'LG',
+          raceKey: 'Kin',
+          objectTypes: const [],
+          classSkillNames: const [],
+          selectedAbilityKeys: const {},
+          skillRanks: const {},
+          hooks: hooks,
+        );
+    PrereqCharacterHooks hooks(String gender, int hands, String deity, int books) => PrereqCharacterHooks(
+          weaponProfs: () => const [],
+          weaponProfIsType: (_, _) => false,
+          exportVariable: (_) => null,
+          gender: () => gender,
+          hands: () => hands,
+          deityAlignment: () => deity,
+          spellBookClassCount: (usesBook) => usesBook ? books : 0,
+        );
+    double total(PrereqCharacterHooks h) => CharacterBonusEngine.itemBonus(
+        state(h),
+        [
+          for (final pre in ['PREGENDER:F', 'PREHANDSGTEQ:3', 'PREDEITYALIGN:LN', 'PRESPELLBOOK:YES'])
+            ParsedBonus.parse('VAR|X|1|$pre')!,
+        ],
+        'VAR',
+        'X');
+    expect(total(hooks('Female', 4, 'LN', 1)), 4);
+    expect(total(hooks('Male', 2, 'CN', 0)), 0);
   });
 
   test('PRECAMPAIGN, PREAGEGTEQ and PREAGERANGE pass (explicitly not supported)', () async {
