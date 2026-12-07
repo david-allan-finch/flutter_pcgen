@@ -78,14 +78,15 @@ void main() {
     });
 
     final javaLang = Directory('${pcgenJavaDir()}/code/src/resources/pcgen/lang');
-    test('the tool re-makes every committed file from Java 798dca368e, byte for byte', () {
+    test('the tool re-makes every committed file from Java 798dca368e, text for text', () {
       final out = Directory.systemTemp.createTempSync('fp175_lang_');
+      // A checkout may give the committed files CRLF line ends.
+      String text(String path) => File(path).readAsStringSync().replaceAll('\r\n', '\n');
       try {
         final counts = convertBundles(javaLang, out);
         expect(counts, {'en': 1684, 'de': 616, 'es': 1618, 'fr': 1569, 'it': 1402, 'ja': 29, 'pt': 916});
         for (final code in counts.keys) {
-          expect(File('${out.path}/$code.json').readAsStringSync(), File('assets/lang/$code.json').readAsStringSync(),
-              reason: '$code.json');
+          expect(text('${out.path}/$code.json'), text('assets/lang/$code.json'), reason: '$code.json');
         }
       } finally {
         out.deleteSync(recursive: true);
