@@ -5,7 +5,6 @@
 import 'dart:io';
 
 import 'package:flutter_pcgen/src/base/logging/pcgen_logging.dart';
-import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/ability_category.dart';
@@ -17,7 +16,8 @@ import 'package:flutter_pcgen/src/persistence/lst/ability_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/lst/load_drop_report.dart';
 import 'package:flutter_pcgen/src/rules/context/runtime_load_context.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_pcgen/src/core/description.dart';
+import 'package:flutter_test/flutter_test.dart' hide Description;
 import 'package:logging/logging.dart';
 
 late Directory tmp;
@@ -93,8 +93,12 @@ void main() {
     ]);
     final mc = one(r.abilities, 'Master Crafter', 'FEAT');
     expect(mc.getString(StringKey.description), 'You construct things quickly.');
-    expect(mc.getSafeListFor(ListKey.getConstant<String>('DESC_WITH_PRE')),
-        ['Half time with Computers|PREABILITY:1,CATEGORY=Internal,Master Crafter ~ Computers']);
+    // FP-180: both DESCs are entries of the description list (Java DescLst;
+    // a .MOD adds one), the second with its PRE.
+    expect(Description.of(mc).map((d) => d.toString()), [
+      'You construct things quickly.',
+      'Half time with Computers|PREABILITY:1,CATEGORY=Internal,Master Crafter ~ Computers',
+    ]);
     expect(mc.isType('Modded'), isTrue);
   });
 
@@ -104,8 +108,7 @@ void main() {
     ]);
     final a = one(r.abilities, 'Blood Sweat', 'Special Ability');
     expect(a.getString(StringKey.description), 'You sweat blood.');
-    expect(a.getSafeListFor(ListKey.getConstant<String>('DESC_WITH_PRE')),
-        ['You sweat blood.|PREVARGTEQ:BloodSweatProgression,2']);
+    expect(Description.of(a).single.prereqTexts, ['PREVARGTEQ:BloodSweatProgression,2']);
   });
 
   test('a .MOD DESC with a PRE sets the text when there is no description yet', () async {
