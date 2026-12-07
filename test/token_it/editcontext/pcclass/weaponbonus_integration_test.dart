@@ -20,15 +20,6 @@ void main() {
   tearDownIt();
   // Java: each weapon prof added to ListKey.WEAPONBONUS.
   const skips = <String, String>{
-    'testRoundRobinAdd': 'WEAPONBONUS with one prof dropped (the loader keeps only texts with a pipe)',
-    'testRoundRobinAddAll': 'WEAPONBONUS with one prof dropped (the loader keeps only texts with a pipe)',
-    'testRoundRobinAddSame': 'WEAPONBONUS with one prof dropped (the loader keeps only texts with a pipe)',
-    'testRoundRobinAddType': 'WEAPONBONUS with one prof dropped (the loader keeps only texts with a pipe)',
-    'testRoundRobinMerge': 'WEAPONBONUS with one prof dropped (the loader keeps only texts with a pipe)',
-    'testRoundRobinNoMod': 'WEAPONBONUS with one prof dropped (the loader keeps only texts with a pipe)',
-    'testRoundRobinNoOriginal': 'WEAPONBONUS with one prof dropped (the loader keeps only texts with a pipe)',
-    'testRoundRobinStartAll': 'WEAPONBONUS with one prof dropped (the loader keeps only texts with a pipe)',
-    'testRoundRobinStartType': 'WEAPONBONUS with one prof dropped (the loader keeps only texts with a pipe)',
   };
   listFamily(ItKind.pcClass, 'WEAPONBONUS', (o) => [for (final t in _list(o, 'WEAPON_BONUS_LIST')) ...t.split('|')],
       typeLegal: true, allLegal: true, clearLegal: false, clearDotLegal: false, prereqLegal: false, skips: skips);

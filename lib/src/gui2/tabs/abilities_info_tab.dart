@@ -1,5 +1,6 @@
 // Translation of pcgen.gui2.tabs.AbilitiesInfoTab
 
+import 'package:flutter_pcgen/src/core/description.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
@@ -398,7 +399,8 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
     }
 
     String? desc;
-    try { desc = ability.getString(StringKey.description); } catch (_) {}
+    // FP-143: the DESC list (Description.plainText); before, one string.
+    try { desc = Description.plainText(ability.getSafeListFor(ListKey.getConstant<Description>('DESCRIPTION')), ability.getDisplayName()); } catch (_) {}
     String? benefit;
     try { benefit = ability.getString(StringKey.benefit); } catch (_) {}
     List<String> saList = [];

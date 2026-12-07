@@ -17,6 +17,8 @@
 //
 // Translation of pcgen.gui2.facade.CharacterFacadeImpl
 
+import 'package:flutter_pcgen/src/core/analysis/output_name_formatting.dart';
+import 'package:flutter_pcgen/src/core/description.dart';
 import 'package:flutter_pcgen/src/core/qualified_domain.dart';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
@@ -2361,13 +2363,28 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   ///   LEVEL.n. Not done: a class's own SKILLPOOL by level and the point-buy
   ///   method's.
   /// A 3.5e Human Fighter 1 with INT 10: (2 + 0 + 1) x 4 = 12.
+  /// FP-143 part 4: Java's class FormulaKey.START_SKILL_POINTS resolved for
+  /// the character (STARTSKILLPTS may be a formula, as Pathfinder's
+  /// FighterSkillPoints). Before, a formula counted as 2.
+  int _startSkillPoints(PCClass cls) {
+    final text = cls.getSafeObject(CDOMObjectKey.getConstant<String>('START_SKILL_PTS_FORMULA'));
+    if (text is! String) return cls.getSkillPtsPerLevel();
+    final n = int.tryParse(text.trim());
+    if (n != null) return n;
+    try {
+      return FormulaEvaluator.evaluate(text, _buildFormulaCtx()).toInt();
+    } catch (_) {
+      return cls.getSkillPtsPerLevel();
+    }
+  }
+
   int skillPointsForNewLevel(String classKey, int characterLevel, int classLevel) {
     final ds = _dataset;
     final gm = SystemCollections.getGameModeNamed(_str('gameMode'));
     PCClass? cls;
     if (ds is DataSet) cls = ds.classes.where((c) => c.getKeyName() == classKey).firstOrNull;
     int bonus(String cat, String target) => _bonusAcc.totalInt(cat, target);
-    var sp = cls?.getSkillPtsPerLevel() ?? 0;
+    var sp = cls == null ? 0 : _startSkillPoints(cls);
     final classSp = sp;
     sp += bonus('SKILLPOINTS', 'NUMBER');
     final raceSp = sp - classSp;
@@ -4080,8 +4097,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// Java's SpellSupportForPCClass.getSpecialtyKnownForLevel, for the
   /// class's subclass when it has one (Java asks the subclass): the
   /// BONUS:SPECIALTYSPELLKNOWN bonuses (CLASS.x;LEVEL.n and TYPE.x;LEVEL.n)
-  /// plus the subclass's KNOWNSPELLSFROMSPECIALTY. The SPECIALTYKNOWN level
-  /// table (2 data files) and the domain spell count are not done.
+  /// plus the subclass's KNOWNSPELLSFROMSPECIALTY. FP-143 part 4: plus the
+  /// class's SPECIALTYKNOWN row at its spell table level (none above the
+  /// MAXLEVELSTAT of its spell stat, as Java). The domain spell count is not
+  /// done.
   int _specialtyKnownForLevel(PCClass cls, int level) {
     final target = getSubClassOf(cls) ?? cls;
     final key = target.getKeyName().toUpperCase();
@@ -4093,6 +4112,21 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       if (n == 'CLASS.$key;LEVEL.$level' || (type.isNotEmpty && n == 'TYPE.$type;LEVEL.$level')) {
         total += _bonusAcc.totalInt('SPECIALTYSPELLKNOWN', t);
       }
+    }
+    final stat = _spellStatOf(cls);
+    final maxLevelStat = stat == null ? null : _variableOrNull('MAXLEVELSTAT=${stat.getKeyName()}');
+    if (maxLevelStat != null && level > maxLevelStat) return total;
+    final row = cls.specialtyKnownFor(spellTableLevel(cls));
+    if (row != null && row.length > level) {
+      final f = row[level];
+      total += int.tryParse(f) ??
+          (() {
+            try {
+              return FormulaEvaluator.evaluate(f, _buildFormulaCtx()).toInt();
+            } catch (_) {
+              return 0;
+            }
+          })();
     }
     return total + target.getSafeInt(IntegerKey.knownSpellsFromSpecialty);
   }
@@ -5913,7 +5947,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// [classKey] (none: the text as written). Keys are the token's labels.
   Map<String, String> spellFields(Spell spell, {String? classKey}) {
     final cl = classKey == null ? null : getCasterLevel(classKey);
-    final desc = spell.getString(StringKey.description) ?? '';
+    // FP-143: Java SpellMemToken: parseSpellString(getDescription(spell)).
+    final desc = descriptionOf(spell);
     final effect = parseSpellString(desc, cl);
     final target = parseSpellString(spell.getString(StringKey.targetArea) ?? '', cl);
     final sr = spell.getListString('SPELLRES');
@@ -9123,6 +9158,47 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     } catch (_) {
       return 0;
     }
+  }
+
+  /// FP-143: [obj]'s description for this character, as Java's
+  /// PlayerCharacter.getDescription: each DESC entry whose PREs pass, its
+  /// variables filled (Description.getDescription: %NAME the output name,
+  /// %CHOICE the first of [choices], %LIST them sorted and joined, a
+  /// "literal" its text, else the variable's whole value; %FEAT= is not
+  /// ported and gives ''), joined with a space. Before, one string with
+  /// the PREs dropped and the variables left as "text|var".
+  String descriptionOf(CDOMObject obj, {List<String> choices = const []}) {
+    final list = obj.getSafeListFor(ListKey.getConstant<Description>('DESCRIPTION'));
+    if (list.isEmpty) return '';
+    final ds = _dataset;
+    final ctx = ds is DataSet ? _grantPrereqCtx(ds) : null;
+    final operand = _operand();
+    final out = <String>[];
+    for (final d in list) {
+      if (ctx != null &&
+          !d.parsedPrereqs.every((p) {
+            try {
+              return judgePre(p, ctx, operand);
+            } catch (_) {
+              return false; // Java PrereqHandler.passes
+            }
+          })) {
+        continue;
+      }
+      final s = d.resolve((v) {
+        if (v == '%NAME') return OutputNameFormatting.getOutputName(obj);
+        if (v == '%CHOICE') return choices.isEmpty ? '' : choices.first;
+        if (v == '%LIST') {
+          final l = [...choices]..sort();
+          return l.join(l.length == 2 ? ' and ' : ', ');
+        }
+        if (v.startsWith('%FEAT=')) return '';
+        if (v.length > 1 && v.startsWith('"') && v.endsWith('"')) return v.substring(1, v.length - 1);
+        return '${_saVariable(v)}';
+      });
+      if (s.isNotEmpty) out.add(s);
+    }
+    return out.join(' ');
   }
 
   /// Java SAProcessor: `%CHOICE` becomes the source's choices. The port

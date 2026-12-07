@@ -5,6 +5,7 @@
 // result of the same base and .MOD lines. See token_it_support.dart.
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/formula_key.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../token_it_support.dart';
@@ -14,13 +15,7 @@ import '../token_it_support.dart';
 void main() {
   tearDownIt();
   // Java SelectLst: FormulaKey.SELECT, the last wins.
-  formulaFamily(ItKind.equipment, 'SELECT', (o) => null /* the port keeps no SELECT */,
+  formulaFamily(ItKind.equipment, 'SELECT', (o) => (o as dynamic).getFormula(FormulaKey.select) as String?,
       negative: false, skips: const {
-        'testRoundRobinSimple': 'SELECT is not stored (Java FormulaKey.SELECT)',
-        'testRoundRobinOverwrite': 'SELECT is not stored (Java FormulaKey.SELECT)',
-        'testRoundRobinIdentical': 'SELECT is not stored (Java FormulaKey.SELECT)',
-        'testRoundRobinFormula': 'SELECT is not stored (Java FormulaKey.SELECT)',
-        'testRoundRobinNoSet': 'SELECT is not stored (Java FormulaKey.SELECT)',
-        'testRoundRobinNoReset': 'SELECT is not stored (Java FormulaKey.SELECT)',
       });
 }
