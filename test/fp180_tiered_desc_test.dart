@@ -82,6 +82,7 @@ Future<(CharacterFacadeImpl, Race, Ability, PCClass, DataSet)> cleric(int level)
   final race = withTokens(Race()..setName('Kin'), [
     'DEFINE:AuraGoodLVL|0',
     'BONUS:VAR|AuraGoodLVL|TL',
+    'DESC:Kin folk.',
     ...auraDescs,
   ]);
   ds.addRace(race);
@@ -195,7 +196,7 @@ void main() {
     for (final (level, word) in [(1, 'faint'), (3, 'moderate'), (6, 'strong'), (11, 'overwhelming')]) {
       test('Cleric $level: $word', () async {
         final (c, race, _, _, _) = await cleric(level);
-        expect(c.descriptionOf(race), 'You project a${word == 'overwhelming' ? 'n' : ''} $word good aura.');
+        expect(c.descriptionOf(race), 'Kin folk. You project a${word == 'overwhelming' ? 'n' : ''} $word good aura.');
       });
     }
 
