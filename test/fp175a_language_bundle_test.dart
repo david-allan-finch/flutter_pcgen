@@ -20,6 +20,7 @@ import 'package:flutter_pcgen/src/persistence/lst/simple_prefix_loader.dart';
 import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 import 'package:flutter_pcgen/src/system/java_properties.dart';
 import 'package:flutter_pcgen/src/system/language_bundle.dart';
+import 'package:flutter_pcgen/src/system/user_folders.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../tool/lang_convert.dart';
@@ -249,6 +250,41 @@ void main() {
     final f = await tester.runAsync(ConfigurationSettings.configFile);
     expect(f!.readAsStringSync(), contains('language=ger'));
     f.deleteSync();
+  });
+
+  testWidgets('Preferences: when config.ini cannot be saved, the user is told so, with no restart message', (tester) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.runAsync(() => _choose('en'));
+    // The settings folder is a file: config.ini cannot be written.
+    final saved = UserFolders.settingsForTest;
+    final blocker = await tester.runAsync(() async {
+      final d = Directory.systemTemp.createTempSync('fp175a_f1_');
+      return File('${d.path}${Platform.pathSeparator}not_a_folder')..writeAsStringSync('x');
+    });
+    UserFolders.settingsForTest = blocker!.path;
+    addTearDown(() => UserFolders.settingsForTest = saved);
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(builder: (ctx) => TextButton(onPressed: () => PreferencesDialog.show(ctx), child: const Text('open'))),
+    ));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('prefs_in_Prefs_language')), 60,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.byKey(const ValueKey('prefs_in_Prefs_language')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('lang_ger')));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      await tester.tap(find.text('OK'));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+    await tester.pumpAndSettle();
+    final path = '${blocker.path}${Platform.pathSeparator}config.ini';
+    expect(find.text('Could not save $path'), findsOneWidget);
+    expect(find.text('Please note that some changes you have made will not take effect until PCGen is restarted.'),
+        findsNothing);
   });
 
   group('game-mode in_ values are read from the bundle (Java)', () {

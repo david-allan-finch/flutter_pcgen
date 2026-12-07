@@ -87,20 +87,30 @@ class _PreferencesDialogState extends State<PreferencesDialog> {
   final _languagePrefs = LanguagePrefs();
   late PrefsNode _selected = preferencesTree.first.children.first;
 
+  /// Stores the choices and saves the settings. If the file cannot be
+  /// written the user is told so (not only the console), and the restart
+  /// message is not shown, since the change will not survive a restart.
   Future<void> _apply() async {
     final restart = _languagePrefs.apply();
+    String? failed;
     try {
       await ConfigurationSettings.save();
     } catch (e) {
       // ignore: avoid_print
       print('PCGen: the settings could not be saved ($e)');
+      failed = (await ConfigurationSettings.configFile()).path;
     }
-    if (restart && mounted) {
+    final message = failed != null
+        ? LanguageBundle.getFormattedString('in_saveFailMsg', [failed])
+        : restart
+            ? LanguageBundle.getString('in_Prefs_restartRequired')
+            : null;
+    if (message != null && mounted) {
       await showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text(applicationName),
-          content: Text(LanguageBundle.getString('in_Prefs_restartRequired')),
+          content: Text(message),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: Text(buttonText('in_ok'))),
           ],
