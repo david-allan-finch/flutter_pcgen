@@ -29,6 +29,7 @@ import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/gear_buy_sell_scheme.dart';
 import 'package:flutter_pcgen/src/core/analysis/eq_mod_choice.dart';
+import 'package:flutter_pcgen/src/core/analysis/eq_mod_spell_choice.dart';
 import 'package:flutter_pcgen/src/core/analysis/item_cost.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/ability_category.dart';
@@ -3034,11 +3035,61 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       for (final m in calc.availableMods(item))
         if (m is EqModEquipment &&
             !m.getSafeListFor<String>(ListKey.getConstant<String>('TYPE')).any((t) => t.toUpperCase() == 'BASEMATERIAL') &&
-            (_choiceString(m).isEmpty || customChoiceFor(m) != null))
+            (_choiceString(m).isEmpty || customChoiceFor(m) != null || _isSpellMod(m)))
           m,
     ];
     mods.sort((a, b) => a.getDisplayName().toLowerCase().compareTo(b.getDisplayName().toLowerCase()));
     return mods;
+  }
+
+  static bool _isSpellMod(Equipment mod) => _choiceString(mod).startsWith('EQBUILDER.SPELL');
+
+  /// Phase 2b: the spell choice of [mod] (CHOOSE:EQBUILDER.SPELL) for
+  /// [item], as Java's SpellBuilderFacadeImpl: the casters, the spell
+  /// levels (a potion's and a wand's capped by the settings), the spells
+  /// each can put in the item and the caster levels. Null for any other
+  /// modifier.
+  EqModSpellChoice? spellChoiceFor(Equipment item, EqModEquipment mod) {
+    final ds = _dataset;
+    if (!_isSpellMod(mod) || ds is! DataSet) return null;
+    return EqModSpellChoice.parse(_choiceString(mod), item.getSafeListFor<String>(ListKey.getConstant<String>('TYPE')).toList(),
+        classes: ds.classes,
+        domains: ds.domains,
+        spells: ds.spells,
+        maxPotionLevel: SettingsHandler.maxPotionSpellLevel(),
+        maxWandLevel: SettingsHandler.maxWandSpellLevel());
+  }
+
+  /// Phase 2b: the charges [mod] asks for (Java getNumCharges: CHARGES
+  /// MIN to MAX when MIN is above 0, the default MAX); null when none.
+  (int, int)? chargesRange(EqModEquipment mod) {
+    final min = mod.getSafeObject(CDOMObjectKey.getConstant<int>('MIN_CHARGES')) ?? 0;
+    final max = mod.getSafeObject(CDOMObjectKey.getConstant<int>('CHARGES')) ?? 0;
+    return min > 0 ? (min, max) : null;
+  }
+
+  /// Whether [association] is a spell [spellChoiceFor] offers for [item]
+  /// with [mod]: a spell of that caster at that level the item can hold,
+  /// a caster level offered, the charges within [chargesRange].
+  bool _spellAssociationOk(Equipment item, EqModEquipment mod, String association) {
+    final sc = spellChoiceFor(item, mod);
+    if (sc == null) return false;
+    String tag(String t) {
+      final i = association.indexOf('$t[');
+      final j = i < 0 ? -1 : association.indexOf(']', i);
+      return j < 0 ? '' : association.substring(i + t.length + 1, j);
+    }
+
+    final caster = sc.casters().where((c) => c.key == tag('CASTER')).firstOrNull;
+    final level = int.tryParse(tag('SPELLLEVEL'));
+    final cl = int.tryParse(tag('CASTERLEVEL'));
+    if (caster == null || level == null || cl == null || !sc.levels().contains(level)) return false;
+    if (!sc.spellsFor(caster, level).any((s) => s.getKeyName() == tag('SPELLNAME'))) return false;
+    if (!sc.casterLevels(caster, level).contains(cl) || tag('SPELLTYPE') != caster.spellType) return false;
+    final range = chargesRange(mod);
+    final charges = int.tryParse(tag('CHARGES'));
+    if (range == null) return charges == null;
+    return charges != null && charges >= range.$1 && charges <= range.$2;
   }
 
   /// [mod]'s choice as Java's EquipmentChoice builds it (the stats and
@@ -3054,6 +3105,24 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
                 for (final sk in ds.skills)
                   (sk.getKeyName(), sk.getSafeListFor<String>(ListKey.getConstant<String>('TYPE')).toList()),
               ]
+            : const [],
+        // Phase 2b: EquipmentChoice.addSelectableEquipment (the items, by
+        // name) and addSelectableAbilities (default visibility, no CHOOSE
+        // of their own, by key).
+        equipment: ds is DataSet
+            ? [
+                for (final e in ds.equipment)
+                  if (e is! EqModEquipment)
+                    (e.getName(), e.getSafeListFor<String>(ListKey.getConstant<String>('TYPE')).toList()),
+              ]
+            : const [],
+        abilities: ds is DataSet
+            ? [
+                for (final a in ds.getAllAbilities())
+                  if ((a.getSafeObject(CDOMObjectKey.getConstant<String>('VISIBLE')) ?? 'YES') == 'YES' &&
+                      a.getSafeObject(CDOMObjectKey.getConstant<ParsedChoose>('PARSED_CHOOSE')) == null)
+                    (a.getKeyName(), a.getCategory(), a.getSafeListFor<String>(ListKey.getConstant<String>('TYPE')).toList()),
+              ]
             : const []);
   }
 
@@ -3066,6 +3135,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final name = mod.getDisplayName();
     final s = switch (opt) {
       'NOTHING' => '',
+      'SPELL' => assocs.map(EqModSpellChoice.namePart).join(', '),
       'NONAME' => list,
       'NOLIST' => name,
       'TEXT' => mod.getSafeObject(CDOMObjectKey.getConstant<String>('EQMOD_NAME_TEXT')) ?? '',
@@ -3151,7 +3221,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final calc = _itemCostCalc();
     if (calc == null || !customChoiceMods(item).contains(mod)) return mustCustomizeMessage;
     final choice = customChoiceFor(mod);
-    if (choice == null ? association.isNotEmpty : !choice.accepts(association)) {
+    if (_isSpellMod(mod)
+        ? !_spellAssociationOk(item, mod, association)
+        : choice == null ? association.isNotEmpty : !choice.accepts(association)) {
       return 'No choice $association for ${mod.getDisplayName()}';
     }
     final info = _customInfo(item, mod, association);

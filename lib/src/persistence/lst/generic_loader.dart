@@ -814,6 +814,14 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
             final parts2 = value.split('|');
             final max = int.tryParse(parts2.last.trim()) ?? 0;
             try { obj.putObject(CDOMObjectKey.getConstant<int>('CHARGES'), max); } catch (_) {}
+            // FP-159 phase 2b: Java ChargesToken's MIN_CHARGES (the
+            // customiser asks for charges when it is above 0).
+            if (parts2.length > 1) {
+              final min = int.tryParse(parts2.first.trim());
+              if (min != null) {
+                try { obj.putObject(CDOMObjectKey.getConstant<int>('MIN_CHARGES'), min); } catch (_) {}
+              }
+            }
           }
           return;
         case 'ITYPE':
