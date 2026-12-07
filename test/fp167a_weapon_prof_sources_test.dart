@@ -141,6 +141,11 @@ void main() {
     expect(held(pc([...items, 'CALCEQUIPSET:0.2'])), allOf(contains('Claw'), isNot(contains('Bite'))));
   });
 
+  test('review F1: with set lines but no natural item in the gear, the attack still counts (Java adds it)', () {
+    final c = pc(['RACE:Biter', 'TEMPLATESAPPLIED:[NAME:Clawed]', 'EQUIPSET:Default Set|ID:0.1', 'CALCEQUIPSET:0.1']);
+    expect(held(c), containsAll(['Bite', 'Claw']));
+  });
+
   test('"Unarmed Strike" is made, of TYPE Simple, when the data has none (SourceFileLoader)', () {
     final us = ds.weaponProfs.where((w) => w.getKeyName() == 'Unarmed Strike').toList();
     expect(us, hasLength(1));

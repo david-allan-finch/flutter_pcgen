@@ -6176,17 +6176,17 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       // weapon (an Equipment), and NaturalWeaponProfFacet reads it from the
       // active equipment (FacetInitialization: equipped + natural equipment
       // -> activeEquipmentFacet -> eqObjectFacet -> cdomObjectFacet). So with
-      // set lines, an attack counts only when the active set holds its item
-      // (any location): Java 798 gives 35e CloudGiantHalfDragon's Slam
-      // (Carried) but not its Thrown Rock (in no set) until it is equipped
-      // (per-auditor). Without set lines, every attack counts.
-      final active = _activeNaturalItems();
+      // set lines, an attack whose item is in the gear counts only when the
+      // active set holds it (any location): Java 798 gives 35e
+      // CloudGiantHalfDragon's Slam (Carried) but not its Thrown Rock (in no
+      // set) until it is equipped (per-auditor). See [_inactiveNaturalItems].
+      final inactive = _inactiveNaturalItems();
       if (dataset is DataSet) {
         for (final o in _saSources(dataset)) {
           if (o is! CDOMObject) continue;
           for (final a in o.getSafeListFor(ListKey.getConstant<String>('NATURAL_ATTACKS'))) {
             final n = _naturalAttackName(a);
-            if (n.isNotEmpty && (active == null || active.contains(n.toLowerCase()))) profs.add(nameOf(n));
+            if (n.isNotEmpty && !inactive.contains(n.toLowerCase())) profs.add(nameOf(n));
           }
         }
       }
@@ -6651,36 +6651,45 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     }
   }
 
+  /// FP-167b: the natural weapons the character holds as gear but not in
+  /// the active equip set (lower case base items). Java adds a race's
+  /// natural weapons to the equipment (NaturalEquipmentFacet, active with
+  /// the equipped ones: FacetInitialization 123-125), so a natural attack
+  /// loses its proficiency only when its item is in the gear and the active
+  /// set does not hold it (35e CloudGiantHalfDragon's Thrown Rock). The
+  /// port puts no natural weapon into a new character's gear, so one with
+  /// no such item keeps it (review F1). Empty without set lines. A base
+  /// item is the CUSTOMIZATION BASEITEM, else the name without its
+  /// "(Natural/...)" part.
+  Set<String> _inactiveNaturalItems() {
+    if (EquipSets.entries(_data).isEmpty) return const {};
+    String baseOf(Map g, String name) {
+      final b = g['baseItem'] as String?;
+      return ((b != null && b.isNotEmpty) ? b : name.replaceFirst(RegExp(r'\s*\(Natural/[^)]*\)$', caseSensitive: false), ''))
+          .toLowerCase();
+    }
+    final byName = <String, Map>{};
+    final inGear = <String>{};
+    for (final g in (_data['gear'] as List? ?? const [])) {
+      if (g is! Map) continue;
+      for (final k in [g['key'], g['name']]) {
+        if (k is String && k.isNotEmpty) byName[k.toLowerCase()] = g;
+      }
+      final n = (g['name'] ?? g['key'] ?? '') as String;
+      if (n.isNotEmpty) inGear.add(baseOf(g, n));
+    }
+    for (final e in EquipSets.activeLines(_data)) {
+      final v = (e['value'] as String? ?? '').trim();
+      if (v.isNotEmpty) inGear.remove(baseOf(byName[v.toLowerCase()] ?? const {}, v));
+    }
+    return inGear;
+  }
+
   /// The weapon's name in a [getNaturalAttacks] entry. The loader keeps
   /// those as `name:count:damage` (NATURALATTACKS `Claw,types,*2,1d4` is
   /// `Claw:2:1d4`), so the name is what is left without the last two parts.
   /// Before, the name was cut at ',', which those entries do not have, so a
   /// claw was the proficiency "Claw:2:1d4" and no PREWEAPONPROF named it.
-  /// FP-167b: the base items (lower case) of the active equip set's lines,
-  /// the natural weapons' attack names among them; null when the character
-  /// has no set lines. An item line's value is the gear name, such as
-  /// "Slam (Natural/Primary)"; its base item is the CUSTOMIZATION BASEITEM,
-  /// else the name without the "(Natural/...)" part.
-  Set<String>? _activeNaturalItems() {
-    if (EquipSets.entries(_data).isEmpty) return null;
-    final gear = <String, Map>{
-      for (final g in (_data['gear'] as List? ?? const []))
-        if (g is Map) ...{
-          if (g['key'] is String) (g['key'] as String).toLowerCase(): g,
-          if (g['name'] is String) (g['name'] as String).toLowerCase(): g,
-        },
-    };
-    final out = <String>{};
-    for (final e in EquipSets.activeLines(_data)) {
-      final v = (e['value'] as String? ?? '').trim();
-      if (v.isEmpty) continue;
-      final base = gear[v.toLowerCase()]?['baseItem'] as String?;
-      out.add(((base != null && base.isNotEmpty) ? base : v.replaceFirst(RegExp(r'\s*\(Natural/[^)]*\)$', caseSensitive: false), ''))
-          .toLowerCase());
-    }
-    return out;
-  }
-
   static String _naturalAttackName(String def) {
     var s = def;
     for (var k = 0; k < 2; k++) {
