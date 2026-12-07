@@ -37,6 +37,35 @@ import 'package:flutter_pcgen/src/io/freemarker/ftl_context.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/rules/formula_evaluator.dart';
 
+/// FP-163: the clock EXPORT.DATE and EXPORT.TIME read (Java's ExportToken
+/// reads Clock.systemUTC()). A test, or a check that exports a character
+/// twice and compares, sets it to a fixed time; nothing else reads it.
+DateTime Function() exportClock = DateTime.now;
+
+/// Java's LocalDate.toString of [t]: yyyy-MM-dd ('+' before a year above
+/// 9999).
+String javaLocalDateText(DateTime t) {
+  final y = t.year;
+  final year = y > 9999 ? '+$y' : (y < 0 ? '-${(-y).toString().padLeft(4, '0')}' : y.toString().padLeft(4, '0'));
+  return '$year-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
+}
+
+/// Java's LocalTime.toString of [t]: HH:mm, then :ss when the seconds or
+/// the fraction are not 0, then the fraction in 3, 6 or 9 digits, the
+/// fewest that hold it (Dart keeps microseconds, so 3 or 6).
+String javaLocalTimeText(DateTime t) {
+  String two(int n) => n.toString().padLeft(2, '0');
+  final sb = StringBuffer('${two(t.hour)}:${two(t.minute)}');
+  final micros = t.millisecond * 1000 + t.microsecond;
+  if (t.second > 0 || micros > 0) {
+    sb.write(':${two(t.second)}');
+    if (micros > 0) {
+      sb.write(micros % 1000 == 0 ? '.${(micros ~/ 1000).toString().padLeft(3, '0')}' : '.${micros.toString().padLeft(6, '0')}');
+    }
+  }
+  return sb.toString();
+}
+
 class PcgenTokenContext extends FtlContext {
   final CharacterFacadeImpl _pc;
   final dynamic _dataset; // loaded DataSet
@@ -3951,12 +3980,16 @@ class PcgenTokenContext extends FtlContext {
 
   // ─── Export / meta tokens ──────────────────────────────────────────────────
 
+  // FP-163: Java's ExportToken: EXPORT.DATE is LocalDate.now(Clock.systemUTC())
+  // and EXPORT.TIME LocalTime.now(Clock.systemUTC()), each as its toString.
+  // Before, the local date and the local HH:mm, so a save-and-reload check
+  // saw one changed line whenever a minute turned between the two exports.
   String _export(List<String> parts) {
     if (parts.length < 2) return '';
-    final now = DateTime.now();
+    final now = exportClock().toUtc();
     switch (parts[1]) {
-      case 'DATE':    return '${now.year}-${_pad(now.month)}-${_pad(now.day)}';
-      case 'TIME':    return '${_pad(now.hour)}:${_pad(now.minute)}';
+      case 'DATE':    return javaLocalDateText(now);
+      case 'TIME':    return javaLocalTimeText(now);
       case 'VERSION': return '7.0.0-alpha';
     }
     return '';
@@ -4175,7 +4208,6 @@ class PcgenTokenContext extends FtlContext {
 
   String _signed(int n) => n >= 0 ? '+$n' : '$n';
 
-  String _pad(int n) => n.toString().padLeft(2, '0');
 
   String _displayName(String stored) {
     final sep = stored.indexOf('|');
