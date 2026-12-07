@@ -72,6 +72,10 @@ class DataSet {
   /// mode's name, which is what Java writes as GAMEMODE in a .pcg file.
   String gameModeKey = '';
 
+  /// FP-156 D3: DEFAULTVARIABLEVALUE:DEITY (Java's DEITYINPUT channel
+  /// default): the deity a character with none, or an unknown one, has.
+  String defaultDeityKey = '';
+
   /// The GAMEMODE value for a .pcg file: the key, else the name (as
   /// GameMode.getGameModeKey falls back).
   String get pcgGameMode => gameModeKey.isNotEmpty ? gameModeKey : gameModeStr;

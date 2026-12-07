@@ -17,6 +17,7 @@
 //
 // Translation of pcgen.gui2.facade.CharacterFacadeImpl
 
+import 'package:flutter_pcgen/src/core/qualified_object.dart';
 import 'package:flutter_pcgen/src/core/qualified_domain.dart';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
@@ -383,6 +384,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// the live object is kept in [_raceRef] for in-session use.
   @override
   void setRace(Object race) {
+    _keptAvailableDomains = null; // FP-156 D2: Java refreshRaceRelatedFields rebuilds the domain list
     // FP-64: the old race's automatic languages go with it, as in Java (a
     // Dwarf turned Halfling no longer speaks Dwarven). Those the new race
     // also grants are added back below.
@@ -454,6 +456,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   @override
   void setDeity(Object? deity) {
+    _keptAvailableDomains = null; // FP-156 D2: Java setDeity rebuilds the domain list
     if (deity != null) {
       _data['deityKey'] = (deity as dynamic).getKeyName() as String? ?? '';
       // Auto-grant proficiency with the deity's favoured weapon (DEITYWEAP token)
@@ -3497,6 +3500,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   @override
   void addCharacterLevels(List<PCClass> classes) {
+    _keptAvailableDomains = null; // FP-156 D2: Java addCharacterLevels rebuilds the domain list
     final levels = (_data['classLevels'] ??= <dynamic>[]) as List;
     for (final cls in classes) {
       final hd = int.tryParse(cls.getHD()) ?? 8;
@@ -3547,6 +3551,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
       _validateCharacterDomains();
     }
+    _keptAvailableDomains = null; // FP-156 review F1: Java postLevellingUpdates rebuilds the domain list
     _rebuild();
     notifyListeners();
   }
@@ -3682,6 +3687,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       getSelectedAbilityKeys(categoryKey).contains(abilityKey);
 
   void addSelectedAbility(String categoryKey, String abilityKey) {
+    _keptAvailableDomains = null; // FP-156 D2: Java addAbility rebuilds the domain list
     final map = (_data['selectedAbilities'] ??= <String, dynamic>{}) as Map;
     final list = (map[categoryKey] ??= <String>[]) as List;
     if (!list.contains(abilityKey)) {
@@ -3858,16 +3864,62 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   List<({Domain domain, List<ParsedPrereq> prereqs})> availableDomains() {
     final ds = _dataset;
     if (ds is! DataSet) return const [];
+    final out = _buildAvailableDomains(ds);
+    // FP-156 D2: Java removeDomain takes the domain from the selected list
+    // only; the available list (availDomains) keeps it, unticked, until
+    // buildAvailableDomainsList runs again (initForCharacter, addAbility,
+    // addCharacterLevels, refreshRaceRelatedFields, setDeity, addKit).
+    final kept = _keptAvailableDomains;
+    if (kept != null) {
+      for (var i = 0; i < kept.length; i++) {
+        if (out.any((e) => e.domain.getKeyName() == kept[i])) continue;
+        final d = _domainNamed(ds, kept[i]);
+        if (d != null) out.insert(i < out.length ? i : out.length, (domain: d, prereqs: const []));
+      }
+    }
+    return out;
+  }
+
+  /// FP-156 D3: Java's DEITYINPUT channel: the character's deity when the
+  /// data has it; else (none chosen, or a file's deity not in the sources:
+  /// PCGVer2Parser.parseDeityLine leaves the channel unset) the channel's
+  /// default, DEFAULTVARIABLEVALUE:DEITY ("None", whose DOMAINS:ANY lists
+  /// every domain). Null when neither is in the data.
+  @override
+  Deity? effectiveDeity() {
+    final ds = _dataset;
+    if (ds is! DataSet) return null;
+    Deity? find(String key) {
+      if (key.isEmpty) return null;
+      final up = key.toUpperCase();
+      return ds.deities.where((x) => x.getKeyName().toUpperCase() == up).firstOrNull;
+    }
+    return find(getDeityKey()) ?? find(ds.defaultDeityKey);
+  }
+
+  /// FP-156 D2: the available list's keys when the Domain tab last removed
+  /// a domain (null: none kept; the list is built afresh).
+  List<String>? _keptAvailableDomains;
+
+  /// FP-156 D2: Java CharacterFacadeImpl.removeDomain, from the Domain tab:
+  /// the domain leaves the character; the available list stays as it was.
+  void removeChosenDomain(String key) {
+    _keptAvailableDomains ??= [for (final e in availableDomains()) e.domain.getKeyName()];
+    removeDomainKey(key);
+  }
+
+  @override
+  void removeDomain(QualifiedObject<Domain> domain) => removeChosenDomain(domain.getRawObject().getKeyName());
+
+  List<({Domain domain, List<ParsedPrereq> prereqs})> _buildAvailableDomains(DataSet ds) {
     final out = <({Domain domain, List<ParsedPrereq> prereqs})>[];
     bool listed(Domain d) => out.any((e) => identical(e.domain, d));
     void add(Domain? d, List<ParsedPrereq> pres) {
       if (d != null && !listed(d)) out.add((domain: d, prereqs: pres));
     }
 
-    final deityKey = getDeityKey();
-    if (deityKey.isNotEmpty) {
-      final up = deityKey.toUpperCase();
-      final deity = ds.deities.where((x) => x.getKeyName().toUpperCase() == up).firstOrNull;
+    {
+      final deity = effectiveDeity();
       if (deity != null) {
         for (final e in deity.getSafeListFor(deityDomainsKey)) {
           if (e.isAll) {
@@ -4971,6 +5023,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// [dataset] after loading a character from disk.
   void restoreFromDataset(dynamic dataset) {
     if (dataset == null) return;
+    _keptAvailableDomains = null; // FP-156 D2: Java initForCharacter builds the domain list
     if (dataset is DataSet) canonicalizeKeys(dataset);
     try {
       final raceKey = _data['raceKey'] as String? ?? '';
@@ -5434,6 +5487,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// Java setDeity: the deity only when [canSelectDeity]; true when set.
   bool selectDeity(Deity deity) {
     if (!canSelectDeity(deity)) return false;
+    _keptAvailableDomains = null; // FP-156 D2: Java setDeity rebuilds the domain list
     setDeityKey(deity.getKeyName());
     _rebuild();
     notifyListeners();
