@@ -925,7 +925,7 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           // the last wins. Before, only the max was kept (unread).
           {
             final pipe = value.indexOf('|');
-            if (pipe < 0 || pipe != value.lastIndexOf('|')) return;
+            if (pipe < 0) return; // a second '|' leaves the max text no number
             final whole = RegExp(r'^[+-]?[0-9]+$');
             final minS = value.substring(0, pipe), maxS = value.substring(pipe + 1);
             if (!whole.hasMatch(minS) || !whole.hasMatch(maxS)) return;
