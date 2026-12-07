@@ -2385,7 +2385,8 @@ bool _staticCountAboveZero(String text) {
 /// FP-143 part 4: Java's SpelllevelLst parse of [value]: the
 /// (list name, level, spell) entries, or null when Java fails the token.
 List<(String, int, String)>? spellLevelEntries(String value) {
-  if (!GenericLoader.separatorsOk(value, '|')) return null;
+  // (An empty part between pipes fails as a type, a names=level or a
+  // spell list, so the bad '|' needs no check of its own.)
   var parts = value.split('|');
   while (parts.isNotEmpty && RegExp(r'^!?PRE[A-Z]+:').hasMatch(parts.last)) {
     parts = parts.sublist(0, parts.length - 1);
