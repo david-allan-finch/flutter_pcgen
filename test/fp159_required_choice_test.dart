@@ -219,8 +219,25 @@ void main() {
       expect(c.getFunds(), 1000);
       final g = (c.toJson()['gear'] as List).single as Map;
       expect([g['name'], g['baseItem'], g['cost'], g['eqmods'], g['eqmodArgs']],
-          ['Hat (STR +2)', 'Hat', 4000, ['BNS_ENHC_AB'], {'BNS_ENHC_AB': 'STR|+2'}]);
-      expect(g['customization'], 'BASEITEM:Hat|DATA:NAME=Hat (STR +2)\$EQMOD=BNS_ENHC_AB&pipe;STR&pipe;+2');
+          ['Hat (STR +2)', 'Hat', 4000, ['BNS_ENHC_AB'], {'BNS_ENHC_AB': 'STR=+2'}]);
+      // Review F1: Java's getEqModifierString writes the association with
+      // '=' for its '|' ("STR=+2"); its load splits the associations at '|'.
+      expect(g['customization'], 'BASEITEM:Hat|DATA:NAME=Hat (STR +2)\$EQMOD=BNS_ENHC_AB&pipe;STR=+2');
+    });
+
+    test('review F1: a stat bonus is saved and read back as one association, and its bonus applies', () {
+      final c = character();
+      expect(c.buyCustomised(item('Hat'), mod('BNS_ENHC_AB'), 'STR|+2', 1), isNull);
+      final back = PCGCharacterIO.read(PCGCharacterIO.write(c), dataset: ds)..restoreFromDataset(ds);
+      final g = (back.toJson()['gear'] as List).single as Map;
+      expect([g['name'], g['eqmodArgs']], ['Hat (STR +2)', {'BNS_ENHC_AB': 'STR=+2'}]);
+      for (final pc in [c, back]) {
+        pc
+          ..equipItem('Head', 'Hat (STR +2)')
+          ..rebuildBonuses(ds);
+        expect(pc.bonusTotalForTest('STAT', 'STR'), 2, reason: 'BONUS:STAT|%CHOICE with STR|+2');
+        expect(pc.bonusTotalForTest('STAT', '+2'), 0, reason: 'not two associations STR and +2');
+      }
     });
 
     test('a gem of 500 gp', () {

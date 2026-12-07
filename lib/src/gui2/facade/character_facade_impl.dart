@@ -3119,9 +3119,15 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   String customisedName(Equipment item, EqModEquipment mod, String association) =>
       customisedNameFor(item.getName(), [(mod, association.isEmpty ? const <String>[] : [association])]);
 
+  /// Java's saved form of one association (getEqModifierString): each '|'
+  /// in it as '=' ("STR|+2" is "STR=+2"); the associations of a modifier
+  /// follow its key, joined by '|'. The gear's eqmodArgs keep this form, as
+  /// a loaded CUSTOMIZATION does (the bonuses turn '=' back into '|').
+  static String _savedAssociation(String association) => association.replaceAll('|', '=');
+
   List<String> _customInfo(Equipment item, EqModEquipment mod, String association) => [
         for (final s in item.getSafeListFor<String>(ListKey.getConstant<String>('EQMOD_INFO'))) s,
-        association.isEmpty ? mod.getKeyName() : '${mod.getKeyName()}|$association',
+        association.isEmpty ? mod.getKeyName() : '${mod.getKeyName()}|${_savedAssociation(association)}',
       ];
 
   /// Java getCost for [item] once [mod] is added with [association].
@@ -3130,10 +3136,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     if (calc == null) return itemCost(item);
     // ItemCost reads a modifier's arguments with '=' for the '|' inside one
     // (as the data's EQMOD:BNS_ENHC_AB|CHA=+2).
-    final info = _customInfo(item, mod, association);
-    info[info.length - 1] =
-        association.isEmpty ? mod.getKeyName() : '${mod.getKeyName()}|${association.replaceAll('|', '=')}';
-    return calc.getCost(item, eqModInfo: info);
+    return calc.getCost(item, eqModInfo: _customInfo(item, mod, association));
   }
 
   /// Buy [quantity] of [item] customised with [mod] (one of
@@ -3175,7 +3178,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         'baseItem': item.getKeyName(),
         'customName': name,
         'eqmods': keys,
-        'eqmodArgs': {if (association.isNotEmpty) mod.getKeyName().toUpperCase(): association},
+        'eqmodArgs': {if (association.isNotEmpty) mod.getKeyName().toUpperCase(): _savedAssociation(association)},
         'customization': _customization(item.getKeyName(), name, info),
       });
     }
