@@ -137,9 +137,16 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
       final choose = ParsedChoose.parse(value);
       try { obj.putObject(CDOMObjectKey.getConstant<ParsedChoose>('PARSED_CHOOSE'), choose); } catch (_) {}
       // FP-159 phase 2: an equipment modifier keeps its CHOOSE as written
-      // (Java StringKey.CHOICE_STRING), for the customiser's choice.
+      // (Java StringKey.CHOICE_STRING), for the customiser's choice. Java's
+      // ChooseLst drops a NUMCHOICES= part, then only the equipment
+      // modifier CHOOSE kinds (plugin.lsttokens.equipmentmodifier.choose)
+      // set CHOICE_STRING; any other kind (WEAPONPROFICIENCY, USERINPUT...)
+      // goes to the general CHOOSE and leaves the modifier no choice.
       if (obj is EqModEquipment) {
-        try { obj.putObject(CDOMObjectKey.getConstant<String>('CHOICE_STRING'), value); } catch (_) {}
+        final cs = eqModChoiceString(value);
+        if (cs != null) {
+          try { obj.putObject(CDOMObjectKey.getConstant<String>('CHOICE_STRING'), cs); } catch (_) {}
+        }
       }
       return;
     }
@@ -1834,4 +1841,25 @@ String? followersToken(dynamic obj, String value) {
     ..addResolution(list);
   obj.addToListFor(ListKey.getConstant<FollowerLimit>('FOLLOWERS'), FollowerLimit(ref, num));
   return null;
+}
+
+/// FP-159 phase 2b: the CHOICE_STRING Java keeps for an equipment
+/// modifier's CHOOSE [value] (ChooseLst then the equipmentmodifier choose
+/// tokens): without a NUMCHOICES= part, and only for ABILITY, FEAT,
+/// EQUIPMENT, EQBUILDER.SPELL, EQBUILDER.EQTYPE, NOCHOICE, NUMBER, STRING,
+/// STATBONUS, SKILL and SKILLBONUS. Null for any other kind.
+String? eqModChoiceString(String value) {
+  var v = value;
+  if (v.startsWith('NUMCHOICES=')) {
+    final bar = v.indexOf('|');
+    if (bar < 0) return null;
+    v = v.substring(bar + 1);
+  }
+  final bar = v.indexOf('|');
+  final kind = bar < 0 ? v : v.substring(0, bar);
+  const kinds = {
+    'ABILITY', 'FEAT', 'EQUIPMENT', 'EQBUILDER.SPELL', 'EQBUILDER.EQTYPE', 'NOCHOICE',
+    'NUMBER', 'STRING', 'STATBONUS', 'SKILL', 'SKILLBONUS',
+  };
+  return kinds.contains(kind) ? v : null;
 }
