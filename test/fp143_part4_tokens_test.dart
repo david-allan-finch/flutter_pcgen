@@ -278,5 +278,24 @@ void main() {
       expect(casts(2), ['4+1', '2+3', '1+1'], reason: 'level 2 has no row: level 1 row');
       expect(casts(3), ['4+2', '2+1', '1+1'], reason: "level 3's row");
     });
+    test("above the spell stat's MAXLEVELSTAT only the SPECIALTYSPELLKNOWN bonuses count, as Java", () async {
+      final ds = await loadFiles({
+        'FILE_STAT': ['Intelligence\tSORTKEY:1\tABB:INT\tKEY:INT\tSTATMOD:floor(SCORE/2)-5\tDEFINE:MAXLEVELSTAT=INT|INTSCORE-10'],
+        'FILE_CLASS': [
+          'CLASS:Mage\tHD:4\tTYPE:Base.PC\tFACT:SpellType|Arcane\tMEMORIZE:YES\tSPELLSTAT:INT\tBONUS:SPELLCAST|CLASS=Mage;LEVEL=2|1',
+          '1\tCAST:3,1,0\tSPECIALTYKNOWN:0,1,1',
+          'SUBCLASS:Evoker\tCOST:4\tCHOICE:SCHOOL|Evocation\tKNOWNSPELLSFROMSPECIALTY:1',
+        ],
+      });
+      final c = CharacterFacadeImpl({
+        'name': 'E',
+        'gameMode': 'FP143P4T',
+        'classLevels': [{'classKey': 'Mage'}],
+        'classSubClass': {'Mage': 'Evoker'},
+      })..restoreFromDataset(ds);
+      // Level 2 has a slot only from BONUS:SPELLCAST (above the stat's
+      // limit), so its "+" is the bonuses alone: no row, no KNOWNSPELLSFROMSPECIALTY.
+      expect([c.getCastString('Mage', 0), c.getCastString('Mage', 2)], ['3+1', '1+0']);
+    });
   });
 }

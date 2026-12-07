@@ -466,9 +466,8 @@ class PCClassLoader extends GenericLoader<PCClass> {
           // FP-143 part 4: Java SpecialtyknownToken: on this class level only
           // (before: class-wide), the token replaces the level's list; parts
           // split at commas outside (); a whole number below 0 fails the
-          // token, as does a bad comma.
+          // token, as does a bad comma (an empty part).
           {
-            if (!GenericLoader.separatorsOk(value, ',')) break;
             final parts = <String>[];
             var depth = 0, start = 0;
             for (var i = 0; i < value.length; i++) {
@@ -756,10 +755,11 @@ class PCClassLoader extends GenericLoader<PCClass> {
         // above 0 fails the whole token.
         // Before, each token replaced the text.
         {
-          if (!GenericLoader.separatorsOk(value, '|')) return true;
+          // (An empty part fails as a type or a number, so a bad '|' needs no
+          // check of its own.)
           final parts = value.split('|');
           if (parts.length.isOdd) return true;
-          for (var i = 0; i < parts.length; i += 2) {
+          for (var i = 0; i + 1 < parts.length; i += 2) {
             if (!const {'BAB', 'RAB', 'UAB'}.contains(parts[i])) return true;
             final n = RegExp(r'^[+-]?[0-9]+$').hasMatch(parts[i + 1]) ? int.tryParse(parts[i + 1]) : null;
             if (n == null || n <= 0) return true;
@@ -768,7 +768,7 @@ class PCClassLoader extends GenericLoader<PCClass> {
           final cycles = <String, String>{
             for (var i = 0; i + 1 < old.length; i += 2) old[i]: old[i + 1],
           };
-          for (var i = 0; i < parts.length; i += 2) {
+          for (var i = 0; i + 1 < parts.length; i += 2) {
             cycles[parts[i]] = parts[i + 1];
           }
           try {
