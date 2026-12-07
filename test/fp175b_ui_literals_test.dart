@@ -98,6 +98,42 @@ Widget a() => Column(children: [
       expect(found.map((l) => l.line).toList(), [2, 3, 3, 3]);
     });
 
+    // FP-175b2 review F1: text passed to the file's own helpers.
+    test("finds text passed to the file's own helpers at a shown String parameter", () {
+      const src = r'''
+class _Chip extends StatelessWidget {
+  const _Chip(this.label, {this.tooltipText, super.key});
+  final String label;
+  final String? tooltipText;
+}
+Widget _row(String label, String value) => Text('$label: $value');
+Widget _sectionLabel(BuildContext context, String label) => Text(label);
+Future<String?> _ask(String title, String initial) async => null;
+void add(String tab, String field, int order, String message) {}
+int _mod(String abb) => 0;
+Widget _box({String? hint, String? id}) => TextField();
+Widget a() => Column(children: [
+  _row('Size', size),
+  _row(tr('in_size'), cond ? 'Good' : 'Poor'),
+  _sectionLabel(context, 'Senses'),
+  const _Chip('Chip', tooltipText: 'Chip tip'),
+  _box(hint: 'Hint here', id: 'not shown'),
+  Text('${_mod('STR')}'),
+]);
+void b() {
+  _ask('New set', 'not shown either');
+  add('Summary', 'Name', 1, 'Enter a name.');
+  other('Size');
+}
+''';
+      expect(localDisplayParams(src).keys, unorderedEquals(['_Chip', '_row', '_sectionLabel', '_ask', 'add', '_box']));
+      final found = scanUiLiterals('f.dart', src);
+      expect(found.map((l) => l.text).toList(),
+          ['Size', 'Good', 'Poor', 'Senses', 'Chip', 'Chip tip', 'Hint here', 'New set', 'Enter a name.']);
+      expect(found.map((l) => l.where).toSet(),
+          {'_row(', '_sectionLabel(', '_Chip(', '_Chip(tooltipText:', 'hint:', '_ask(', 'add('});
+    });
+
     test('finds the files reachable from main.dart, and only those', () {
       final root = Directory.systemTemp.createTempSync('fp175b_reach_').path;
       void write(String f, String s) => (File('$root/$f')..createSync(recursive: true)).writeAsStringSync(s);

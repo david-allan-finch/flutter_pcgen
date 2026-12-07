@@ -5820,39 +5820,38 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// What remains to be chosen: (tab, field, message), in Java's order.
   List<({String tab, String field, String message})> pendingChoices() {
     final out = <({String tab, String field, int order, String message})>[];
-    void add(String tab, String field, int order, String message) =>
-        out.add((tab: tab, field: field, order: order, message: message));
+    void add(String tab, String field, int order, String key, [List<Object?> args = const []]) =>
+        out.add((tab: tab, field: field, order: order, message: LanguageBundle.getFormattedString(key, args)));
     final name = getName();
-    if (name.isEmpty || name.startsWith('Unnamed')) add('Summary', 'Name', 1, 'Enter a name.');
+    if (name.isEmpty || name.startsWith('Unnamed')) add('Summary', 'Name', 1, 'in_sumTodoName');
     final race = getRaceKey();
     if (race.isEmpty || race.toLowerCase() == 'none' || race == '<none selected>') {
-      add('Summary', 'Race', 100, 'Select a race.');
+      add('Summary', 'Race', 100, 'in_irTodoRace');
     }
-    if (getXP() >= getXPForNextLevel()) add('Summary', 'Class', 120, 'Select a class and add a level.');
+    if (getXP() >= getXPForNextLevel()) add('Summary', 'Class', 120, 'in_clTodoLevelUp');
     // Ability scores (updateScorePurchasePool).
     final totals = statTotals();
     if (totals.over) {
-      add('Summary', 'Ability Scores', 50,
-          'Lower the ability scores: they cost more points than the purchase method allows.');
+      add('Summary', 'Ability Scores', 50, 'in_sumTodoStatsOverBudget');
     } else if (getTotalCharacterLevel() == 0 &&
         (_statList().every((s) => getScoreBase(s) == 0) ||
             (isPurchaseStatMode() && pointBuyPoints() != usedStatPool()))) {
-      add('Summary', 'Ability Scores', 50, 'Select ability scores.');
+      add('Summary', 'Ability Scores', 50, 'in_sumTodoStats');
     }
     // Languages (refreshLanguageList).
     if (bonusLanguagesRemaining() > 0) {
       add('Summary', 'Languages', 110,
           checkRule('INTBONUSLANG')
-              ? 'Select bonus languages.'
-              : 'Select bonus languages. These must be selected before you add your second level.');
+              ? 'in_sumTodoBonusLanguage'
+              : 'in_sumTodoBonusLanguageFirstOnly');
     }
     final skillLangs = skillLanguagesRemaining();
-    if (skillLangs > 0) add('Summary', 'Languages', 112, 'Select skill languages.');
-    if (skillLangs < 0) add('Summary', 'Languages', 112, 'You have selected too many skill languages.');
+    if (skillLangs > 0) add('Summary', 'Languages', 112, 'in_sumTodoSkillLanguage');
+    if (skillLangs < 0) add('Summary', 'Languages', 112, 'in_sumTodoSkillLanguageTooMany');
     // Skills (updateSkillsTodo).
     final sp = getSkillPointsRemaining();
-    if (sp < 0) add('Skills', 'Skills', 1, 'Too many Skill ranks chosen - some need to be removed.');
-    if (sp > 0) add('Skills', 'Skills', 1, 'Skill points remain to be spent.');
+    if (sp < 0) add('Skills', 'Skills', 1, 'in_iskTodoTooMany');
+    if (sp > 0) add('Skills', 'Skills', 1, 'in_iskTodoRemain');
     // Ability categories (updateAbilityCategoryTodo; a hidden one has none).
     for (final cat in AbilityCategory.all()) {
       if (!cat.isVisible()) continue;
@@ -5862,14 +5861,14 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
       final n = remainingAbilitySelections(cat);
       final shown = cat.getDisplayName();
-      if (n < 0) add('Feats', shown, 1, 'Too many $shown have been selected - some need to be removed.');
-      if (n > 0) add('Feats', shown, 1, '$shown remain to be selected.');
+      if (n < 0) add('Feats', shown, 1, 'in_featTodoTooMany', [shown]);
+      if (n > 0) add('Feats', shown, 1, 'in_featTodoRemain', [shown]);
     }
     // Domains (updateDomainTodo).
     final domainsLeft =
         _bonusAcc.totalInt('DOMAIN', 'NUMBER') - ((_data['selectedDomains'] as List?)?.length ?? 0);
-    if (domainsLeft > 0) add('Domains', 'Domains', 120, 'Domains remain to be selected.');
-    if (domainsLeft < 0) add('Domains', 'Domains', 120, 'Too many domains have been selected.');
+    if (domainsLeft > 0) add('Domains', 'Domains', 120, 'in_domTodoDomainsLeft');
+    if (domainsLeft < 0) add('Domains', 'Domains', 120, 'in_domTodoTooManyDomains');
     out.sort((a, b) {
       final t = _todoTabs.indexOf(a.tab).compareTo(_todoTabs.indexOf(b.tab));
       if (t != 0) return t;

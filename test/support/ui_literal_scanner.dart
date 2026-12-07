@@ -34,7 +34,7 @@ const displayCalls = {
 
 /// Named arguments whose string value is shown to the user.
 const displayArgs = {
-  'tooltip', 'labelText', 'hintText', 'helperText', 'errorText', 'prefixText', 'suffixText', 'counterText',
+  'tooltip', 'hint', 'labelText', 'hintText', 'helperText', 'errorText', 'prefixText', 'suffixText', 'counterText',
   'message', 'semanticLabel', 'semanticsLabel', 'title', 'label', 'text', 'subtitle', 'applicationName',
   'barrierLabel', 'confirmText', 'cancelText', 'helpText', 'fieldLabelText', 'fieldHintText', 'tooltipMessage',
 };
@@ -43,10 +43,102 @@ class _Frame {
   _Frame(this.callee);
   final String? callee; // the identifier before '(' (null for other brackets)
   String? namedArg; // the named argument being read at this depth
+  int argIndex = 0; // the positional argument being read at this depth
+}
+
+/// A parameter name that says the value is shown: `label`, `title`,
+/// `emptyText`, `hint`, `value`...
+final _displayParamName =
+    RegExp(r'(label|title|text|message|hint|tooltip|caption|heading|header|subtitle|prompt|value|description)$', caseSensitive: false);
+
+const _keywords = {'if', 'for', 'while', 'switch', 'catch', 'return', 'assert', 'super', 'this', 'on'};
+
+/// The file's own helpers that show a string argument: for each function,
+/// method or constructor declared in [source], the positions and names of
+/// its parameters that take a String and whose name says it is shown
+/// ([_displayParamName]), as `_row(String label, String value)` or
+/// `_Chip(this.text)`. A literal passed there is display text as much as
+/// one passed to `Text(`.
+Map<String, ({Set<int> positional, Set<String> named})> localDisplayParams(String source) {
+  // Comments and strings out, so that brackets match.
+  final code = source
+      .replaceAll(RegExp(r'//[^\n]*'), '')
+      .replaceAllMapped(RegExp(r"'(?:\\.|[^'\\\n])*'|" r'"(?:\\.|[^"\\\n])*"'), (m) => "''");
+  final classes = {for (final m in RegExp(r'\bclass\s+(\w+)').allMatches(code)) m.group(1)!};
+  final out = <String, ({Set<int> positional, Set<String> named})>{};
+  for (final m in RegExp(r'\b([A-Za-z_]\w*)\s*\(').allMatches(code)) {
+    final name = m.group(1)!;
+    if (_keywords.contains(name)) continue;
+    // The matching ')'.
+    var depth = 0, j = m.end - 1;
+    for (; j < code.length; j++) {
+      final c = code[j];
+      if (c == '(' || c == '[' || c == '{') depth++;
+      if (c == ')' || c == ']' || c == '}') depth--;
+      if (depth == 0) break;
+    }
+    if (j >= code.length) continue;
+    final after = code.substring(j + 1).trimLeft();
+    final isConstructor = classes.contains(name) && (after.startsWith(';') || after.startsWith(':'));
+    final isBody = after.startsWith('{') || after.startsWith('=>') || after.startsWith('async');
+    if (!isBody && !isConstructor) continue;
+    // A declaration has a type (or is a constructor) before its name.
+    final before = code.substring(0, m.start).trimRight();
+    final typed = RegExp(r'[\w>?]$').hasMatch(before) &&
+        !RegExp(r'\b(?:new|const|await|return|else|in|is|as|yield|throw)$').hasMatch(before);
+    if (!typed && !isConstructor) continue;
+    final params = code.substring(m.end, j);
+    final positional = <int>{}, named = <String>{};
+    var index = 0, isNamed = false, d = 0, start = 0;
+    void take(String p) {
+      final t = p.replaceAll(RegExp(r'=.*$', dotAll: true), '').replaceAll('required ', '').trim();
+      if (t.isEmpty) return;
+      final pm = RegExp(r'(?:^|\s|\.)(\w+)$').firstMatch(t);
+      if (pm == null) return;
+      final pname = pm.group(1)!;
+      final isString = RegExp(r'^String\??\s').hasMatch(t) || t.startsWith('this.') || t.startsWith('super.');
+      if (isString && _displayParamName.hasMatch(pname)) {
+        if (isNamed) {
+          named.add(pname);
+        } else {
+          positional.add(index);
+        }
+      }
+      if (!isNamed) index++;
+    }
+    for (var k = 0; k < params.length; k++) {
+      final c = params[k];
+      if (d == 0 && (c == '{' || c == '[')) {
+        take(params.substring(start, k));
+        start = k + 1;
+        if (c == '{') isNamed = true;
+        continue;
+      }
+      if (c == '(' || c == '<' || c == '{' || c == '[') d++;
+      if (c == ')' || c == '>' || c == '}' || c == ']') {
+        if (d == 0) {
+          take(params.substring(start, k));
+          start = k + 1;
+          continue;
+        }
+        d--;
+      }
+      if (c == ',' && d == 0) {
+        take(params.substring(start, k));
+        start = k + 1;
+      }
+    }
+    take(params.substring(start));
+    if (positional.isEmpty && named.isEmpty) continue;
+    final prev = out[name];
+    out[name] = (positional: {...positional, ...?prev?.positional}, named: {...named, ...?prev?.named});
+  }
+  return out;
 }
 
 /// The display literals in [source] (the file [file]).
 List<UiLiteral> scanUiLiterals(String file, String source) {
+  final local = localDisplayParams(source);
   final out = <UiLiteral>[];
   final stack = <_Frame>[_Frame(null)];
   var i = 0, line = 1;
@@ -163,6 +255,11 @@ List<UiLiteral> scanUiLiterals(String file, String source) {
         where = '${top.namedArg}:';
       } else if (top.namedArg == null && displayCalls.contains(top.callee)) {
         where = '${top.callee}(';
+      } else if (local[top.callee] case final p?) {
+        // The file's own helper, at a parameter that is shown.
+        if (top.namedArg == null ? p.positional.contains(top.argIndex) : p.named.contains(top.namedArg)) {
+          where = top.namedArg == null ? '${top.callee}(' : '${top.callee}(${top.namedArg}:';
+        }
       }
       // A string directly after "import"/"export"/"part" is a URI.
       final isDirective = const {'import', 'export', 'part'}.contains(lastSignificant);
@@ -211,6 +308,7 @@ List<UiLiteral> scanUiLiterals(String file, String source) {
       continue;
     }
     if (c == ',') {
+      if (stack.last.namedArg == null) stack.last.argIndex++;
       stack.last.namedArg = null;
     }
     lastIdent = null;

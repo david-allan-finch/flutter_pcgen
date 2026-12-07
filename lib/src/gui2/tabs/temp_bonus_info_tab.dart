@@ -87,7 +87,7 @@ class TempBonusInfoTabState extends State<TempBonusInfoTab> {
                       itemCount: bonuses.length,
                       itemBuilder: (context, i) {
                         final bonus  = bonuses[i];
-                        final name   = bonus['name']   as String? ?? bonus['rawSource'] as String? ?? 'Bonus';
+                        final name   = bonus['name']   as String? ?? bonus['rawSource'] as String? ?? tr('fp_tb_bonus');
                         final active = bonus['active'] as bool?   ?? true;
                         final summary = _bonusSummary(bonus);
                         return Card(

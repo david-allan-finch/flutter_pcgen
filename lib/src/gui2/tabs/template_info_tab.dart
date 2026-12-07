@@ -36,7 +36,7 @@ class TemplateInfoTabState extends State<TemplateInfoTab> {
         if (part.isNotEmpty) return part;
       }
     } catch (_) {}
-    return 'Other';
+    return tr('in_other');
   }
 
   bool _isHidden(PCTemplate tpl) {
@@ -237,8 +237,8 @@ class TemplateInfoTabState extends State<TemplateInfoTab> {
             ),
           const SizedBox(height: 4),
           Wrap(spacing: 12, children: [
-            _chip('Type', _templateType(tpl)),
-            if (isApplied) _chip('Status', 'Applied'),
+            _chip(tr('in_irInfoType'), _templateType(tpl)),
+            if (isApplied) _chip(tr('fp_tpl_status'), tr('fp_tpl_applied')),
           ]),
         ],
       ),

@@ -73,7 +73,7 @@ class ClassInfoTabState extends State<ClassInfoTab> {
         if (part.isNotEmpty) return part;
       }
     } catch (_) {}
-    return 'Other';
+    return tr('in_other');
   }
 
   Widget _buildList(CharacterFacadeImpl? c) {
@@ -257,15 +257,15 @@ class ClassInfoTabState extends State<ClassInfoTab> {
           Wrap(
             spacing: 16,
             children: [
-              if (abbrev.isNotEmpty) _chip('Abbr', abbrev),
-              if (hd.isNotEmpty) _chip('HD', 'd$hd'),
-              if (classType.isNotEmpty) _chip('Type', classType),
-              _chip('Skill pts/lvl', '${cls.getSkillPtsPerLevel()}'),
-              _chip('BAB', cls.getBabProgression().isEmpty ? '?' : cls.getBabProgression()),
-              _chip('Fort', cls.isSaveGood('Fortitude') ? 'Good' : 'Poor'),
-              _chip('Ref', cls.isSaveGood('Reflex') ? 'Good' : 'Poor'),
-              _chip('Will', cls.isSaveGood('Will') ? 'Good' : 'Poor'),
-              if (sourceShort.isNotEmpty) _chip('Source', sourceShort),
+              if (abbrev.isNotEmpty) _chip(tr('fp_class_abbr'), abbrev),
+              if (hd.isNotEmpty) _chip(tr('in_clInfoHD'), tr('fp_class_hitDie', [hd])),
+              if (classType.isNotEmpty) _chip(tr('in_clInfoType'), classType),
+              _chip(tr('fp_class_skillPtsPerLevel'), '${cls.getSkillPtsPerLevel()}'),
+              _chip(tr('fp_class_bab'), cls.getBabProgression().isEmpty ? '?' : cls.getBabProgression()),
+              _chip(tr('fp_class_fort'), tr(cls.isSaveGood('Fortitude') ? 'fp_class_good' : 'fp_class_poor')),
+              _chip(tr('fp_class_ref'), tr(cls.isSaveGood('Reflex') ? 'fp_class_good' : 'fp_class_poor')),
+              _chip(tr('fp_class_will'), tr(cls.isSaveGood('Will') ? 'fp_class_good' : 'fp_class_poor')),
+              if (sourceShort.isNotEmpty) _chip(tr('in_sourceLabel'), sourceShort),
             ],
           ),
           if (desc.isNotEmpty)

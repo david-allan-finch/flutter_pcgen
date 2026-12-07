@@ -614,7 +614,7 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
     try {
       final failures = (character as dynamic).abilityPrereqFailures(ability) as List<String>;
       if (failures.isEmpty) return (true, '');
-      return (false, 'Requires: ${failures.join(", ")}');
+      return (false, tr('fp_ab_requires0', [failures.join(', ')]));
     } catch (_) {
       return (true, '');
     }

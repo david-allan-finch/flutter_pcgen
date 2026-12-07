@@ -120,7 +120,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
           }
         }
         if (cls.isEmpty && charClasses.isNotEmpty) cls = charClasses.first.name;
-        if (cls.isEmpty) cls = 'Other';
+        if (cls.isEmpty) cls = tr('in_other');
       }
 
       ((byClass[cls] ??= {})[level] ??= []).add(sp);
@@ -984,7 +984,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
   void _showAddSpellDialog(dynamic character, List<_SpellClass> charClasses) {
     final nameController = TextEditingController();
     int level = 0;
-    String cls = charClasses.isNotEmpty ? charClasses.first.name : 'Other';
+    String cls = charClasses.isNotEmpty ? charClasses.first.name : tr('in_other');
     showDialog(
       context: context,
       builder: (_) => StatefulBuilder(
@@ -1062,7 +1062,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
     final fields = character is CharacterFacadeImpl && spell is Spell
         ? character.spellFields(spell, classKey: classKey)
         : const <String, String>{};
-    String field(String label, StringKey old) => fields[label] ?? strFor(old);
+    String field(String key, StringKey old) => fields[key] ?? strFor(old);
 
     final name       = (spell as dynamic).getDisplayName() as String? ?? '';
     final school     = strFor(StringKey.genre);
@@ -1121,15 +1121,15 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
                         color: Colors.grey.shade700)),
               ),
             const Divider(height: 20),
-            _spellRow('Classes',    classEntries.take(8).join(', ')),
-            _spellRow('Components', components),
-            _spellRow('Cast Time',  castTime),
-            _spellRow('Range',      range),
-            _spellRow('Target',     target),
-            _spellRow('Duration',   duration),
-            _spellRow('Save',       saveInfo),
-            _spellRow('Spell Res.', sr),
-            if (effect.isNotEmpty && effect != desc) _spellRow('Effect', effect),
+            _spellRow(tr('in_clClass'),    classEntries.take(8).join(', ')),
+            _spellRow(tr('in_spellComponents'), components),
+            _spellRow(tr('in_spellCastTime'),  castTime),
+            _spellRow(tr('in_spellRange'),      range),
+            _spellRow(tr('in_spellTarget'),     target),
+            _spellRow(tr('in_spellDuration'),   duration),
+            _spellRow(tr('fp_spell_save'),       saveInfo),
+            _spellRow(tr('fp_spell_spellRes'), sr),
+            if (effect.isNotEmpty && effect != desc) _spellRow(tr('fp_spell_effect'), effect),
             if (desc.isNotEmpty) ...[
               const Divider(height: 20),
               Text(tr('fp_spell_description'),
