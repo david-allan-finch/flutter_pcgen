@@ -41,6 +41,8 @@ import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/core/deity.dart';
 import 'package:flutter_pcgen/src/io/entity_encoder.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
+import 'package:flutter_pcgen/src/core/substitution_class.dart';
+import 'package:flutter_pcgen/src/cdom/inst/pc_class_level.dart';
 import 'package:flutter_pcgen/src/core/hit_die_lock.dart';
 import 'package:flutter_pcgen/src/cdom/helper/follower_limit.dart';
 import 'package:flutter_pcgen/src/core/character/companion_mod.dart';
@@ -9204,6 +9206,103 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     }
     return out;
   }
+
+  // ---- FP-170a: substitution class levels (Java SubstitutionLevelSupport) ----
+
+  /// The level objects swapped in, cached by [_substitutionSig].
+  Map<String, Map<int, SubstitutionClass>>? _substitutions;
+  String? _substitutionSig;
+  bool _inSubstitutions = false;
+
+  /// FP-170a: each class's levels that are its substitution classes'
+  /// (class key in lower case → level → the SubstitutionClass). Java
+  /// PCGVer2Parser reads `CLASSABILITIESLEVEL:C=n|SUBSTITUTIONLEVEL:<key>`
+  /// and calls SubstitutionLevelSupport.applyLevelArrayModsToLevel: when a
+  /// SUBSTITUTIONLEVEL line of level n qualifies (levelArrayQualifies: its
+  /// PREs), PlayerCharacter.setSubstitutionLevel puts a clone of the
+  /// substitution class's level n in place of the class's
+  /// (classFacet.setClassLevel). Java judges this once, at the load; so the
+  /// port judges it once for each set of levels. A key the class does not
+  /// have, or a level that does not qualify, keeps the class's own level.
+  Map<String, Map<int, SubstitutionClass>> _substitutedLevels() {
+    final ds = _dataset;
+    final levels = (_data['classLevels'] as List?) ?? const [];
+    final sig = StringBuffer('${identityHashCode(ds)}');
+    var any = false;
+    for (final l in levels) {
+      if (l is! Map) continue;
+      final sub = l['subLevel'];
+      if (sub != null) any = true;
+      sig.write('|${l['classKey']}=${sub ?? ''}');
+    }
+    if (!any || ds is! DataSet) return const {};
+    if (_substitutionSig == sig.toString() && _substitutions != null) return _substitutions!;
+    // A PRE judged below may ask for the class levels again: those see the
+    // class's own levels.
+    if (_inSubstitutions) return const {};
+    _inSubstitutions = true;
+    final out = <String, Map<int, SubstitutionClass>>{};
+    try {
+      final counts = <String, int>{};
+      for (final l in levels) {
+        if (l is! Map) continue;
+        final k = (l['classKey'] as String? ?? '').toLowerCase();
+        final n = counts[k] = (counts[k] ?? 0) + 1;
+        final sub = l['subLevel'] as String?;
+        if (sub == null) continue;
+        final scKey = EntityEncoder.decode(sub.substring(sub.indexOf(':') + 1).trim());
+        final cls = ds.classes.where((c) => c.getKeyName().toLowerCase() == k).firstOrNull;
+        final sc = cls?.getSubstitutionClassKeyed(scKey);
+        if (sc == null || !sc.hasOriginalClassLevel(n)) continue;
+        if (!_objectQualifies(sc.getOriginalClassLevel(n))) continue;
+        (out[k] ??= {})[n] = sc;
+      }
+    } finally {
+      _inSubstitutions = false;
+    }
+    _substitutionSig = sig.toString();
+    return _substitutions = out;
+  }
+
+  /// FP-170a: the class whose level object is the character's level [n] of
+  /// [cls]: its substitution class when that level was swapped, else [cls].
+  /// The one place that decides it; every level reader goes through it.
+  PCClass levelOwner(PCClass cls, int n) => _substitutedLevels()[cls.getKeyName().toLowerCase()]?[n] ?? cls;
+
+  /// FP-170a: the level objects a character with [lvl] levels in [cls] has
+  /// (Java: the PlayerCharacter's active PCClassLevels 1..lvl), each from
+  /// [levelOwner]. Creates none.
+  Iterable<PCClassLevel> classLevelsUpTo(PCClass cls, int lvl) {
+    final subs = _substitutedLevels()[cls.getKeyName().toLowerCase()];
+    if (subs == null) return cls.levelsUpTo(lvl);
+    final ns = {for (final l in cls.levelsUpTo(lvl)) l.getSafeInt(IntegerKey.level), ...subs.keys.where((n) => n <= lvl)}.toList()
+      ..sort();
+    return [
+      for (final n in ns)
+        if (levelOwner(cls, n).hasOriginalClassLevel(n)) levelOwner(cls, n).getOriginalClassLevel(n),
+    ];
+  }
+
+  /// FP-170a: [key]'s list on the class line, then on each of
+  /// [classLevelsUpTo] (as [PCClass.listUpTo], with the swapped levels).
+  List<T> classListUpTo<T>(PCClass cls, ListKey<T> key, int lvl) => [
+        ...cls.getSafeListFor(key),
+        for (final l in classLevelsUpTo(cls, lvl)) ...l.getSafeListFor(key),
+      ];
+
+  /// FP-170a: the classes whose level-tagged entries (kept beside the level
+  /// objects: LEVEL_SAB, LEVEL_ABILITY_TOKEN_ENTRIES, LEVEL_VAR_DEFINES,
+  /// LEVEL_TEMPLATES, ADD:SPELLCASTER) [cls]'s levels read: [cls] and the
+  /// substitution classes in use. An entry of level n from one of them
+  /// counts only when [levelOwner] of n is that class.
+  List<PCClass> levelSourcesOf(PCClass cls) => [
+        cls,
+        ...{...?_substitutedLevels()[cls.getKeyName().toLowerCase()]?.values},
+      ];
+
+  /// FP-170a: whether [source]'s entry of level [n] is [cls]'s (see
+  /// [levelSourcesOf]).
+  bool levelEntryCounts(PCClass cls, PCClass source, int n) => identical(levelOwner(cls, n), source);
 
   /// The subclass the character took in [cls] (PCG `SUBCLASS:`), or null
   /// for none (absent, '' or "None", as Java's ClassToken).
