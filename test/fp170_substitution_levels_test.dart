@@ -41,6 +41,7 @@ Gate Blade\tTYPE:Martial
   ('FILE_FEAT', '''
 Base Feat\tCATEGORY:FEAT
 Sun Feat\tCATEGORY:FEAT
+Sunlit Feat\tCATEGORY:FEAT
 '''),
   ('FILE_SKILL', '''
 Base Lore\tKEYSTAT:INT
@@ -48,17 +49,18 @@ Sun Lore\tKEYSTAT:INT
 Sun Cross\tKEYSTAT:INT\tEXCLUSIVE:YES
 '''),
   ('FILE_TEMPLATE', '''
-Sunlit\tVISIBLE:YES
+Sunlit\tVISIBLE:YES\tABILITY:FEAT|AUTOMATIC|Sunlit Feat
+Shaded\tVISIBLE:YES
 '''),
   ('FILE_RACE', '''
 Plain\tSIZE:M
 '''),
   ('FILE_CLASS', '''
 CLASS:Keeper\tHD:6\tTYPE:PC.Base\tSTARTSKILLPTS:4\tDEFINE:KeepBonus|0\tDEFINE:SunBonus|0
-1\tAUTO:WEAPONPROF|Plain Sword\tABILITY:FEAT|AUTOMATIC|Base Feat\tSAB:Base Gift\tDEFINE:KeepVar|1\tCSKILL:Base Lore\tBONUS:VAR|KeepBonus|1
+1\tAUTO:WEAPONPROF|Plain Sword\tABILITY:FEAT|AUTOMATIC|Base Feat\tSAB:Base Gift\tDEFINE:KeepVar|1\tCSKILL:Base Lore\tBONUS:VAR|KeepBonus|1\tTEMPLATE:Shaded
 2\tSAB:Second Gift
 SUBSTITUTIONCLASS:Keeper (Suns)
-SUBSTITUTIONLEVEL:1\tAUTO:WEAPONPROF|Sun Blade\tABILITY:FEAT|AUTOMATIC|Sun Feat\tSAB:Sun Gift\tDEFINE:SunVar|3\tCSKILL:Sun Lore\tTEMPLATE:Sunlit\tBONUS:VAR|SunBonus|2\tBONUS:HP|ALTHP|2\tBONUS:HD|MAX|1\tUDAM:1d8\tADD:SPELLCASTER|ANY\tBONUS:CASTERLEVEL|Mage|1\tCCSKILL:Sun Cross\tFOLLOWERS:Familiar|1
+SUBSTITUTIONLEVEL:1\tAUTO:WEAPONPROF|Sun Blade\tABILITY:FEAT|AUTOMATIC|Sun Feat\tSAB:Sun Gift\tDEFINE:SunVar|3\tCSKILL:Sun Lore\tTEMPLATE:Sunlit\tBONUS:VAR|SunBonus|2\tBONUS:HP|ALTHP|2\tBONUS:HD|MAX|1\tUDAM:1d8\tADD:SPELLCASTER|ANY\tBONUS:CASTERLEVEL|Mage|3\tCCSKILL:Sun Cross\tFOLLOWERS:Familiar|1
 SUBSTITUTIONCLASS:Keeper (Gated)
 SUBSTITUTIONLEVEL:1\tAUTO:WEAPONPROF|Gate Blade\tPREVARGTEQ:KeepVar,5
 SUBSTITUTIONCLASS:Keeper (Lazy)
@@ -144,7 +146,11 @@ void main() {
     expect(base.classListUpTo(keeper(), skills, 2), contains('Base Lore'));
     expect(suns.classListUpTo(keeper(), skills, 2), allOf(contains('Sun Lore'), isNot(contains('Base Lore'))));
     expect([for (final t in suns.getGrantedTemplates()) t.getKeyName()], contains('Sunlit'));
-    expect([for (final t in base.getGrantedTemplates()) t.getKeyName()], isNot(contains('Sunlit')));
+    expect([for (final t in base.getGrantedTemplates()) t.getKeyName()], allOf(contains('Shaded'), isNot(contains('Sunlit'))));
+    expect([for (final t in suns.getGrantedTemplates()) t.getKeyName()], isNot(contains('Shaded')),
+        reason: "level 1's template is the substitution's");
+    expect(grants(suns), contains('Sunlit Feat'), reason: "the swapped level's template grants its ability");
+    expect(grants(base), isNot(contains('Sunlit Feat')));
   });
 
   test('a level that does not qualify, an unknown key or a level the substitution lacks keeps the class level', () {
@@ -180,7 +186,7 @@ void main() {
     expect(base.bonusTotalForTest('PCLEVEL', 'Mage'), 0);
     expect(suns.bonusTotalForTest('PCLEVEL', 'Mage'), 1, reason: 'ADD:SPELLCASTER of the swapped level');
     expect(base.getVariable('CL.SPELLCASTER'), 1);
-    expect(suns.getVariable('CL.SPELLCASTER'), 2);
+    expect(suns.getVariable('CL.SPELLCASTER'), 4, reason: 'BONUS:CASTERLEVEL|Mage|3 of the swapped level, plus its ADD:SPELLCASTER');
     expect(base.getMaxFollowers('Familiar'), 0);
     expect(suns.getMaxFollowers('Familiar'), 1, reason: 'FOLLOWERS of the swapped level');
   });
