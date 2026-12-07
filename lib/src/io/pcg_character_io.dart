@@ -435,21 +435,33 @@ class PCGCharacterIO {
     }
     buf.writeln();
 
-    // Weapon proficiencies
-    final weaponProfs = data['weaponProfs'] as List? ?? [];
+    // Weapon proficiencies. FP-167b: as Java's appendWeaponProficiencyLines:
+    // the keys of the proficiencies held (getSortedWeaponProfs), encoded, 10
+    // a line; then each source's bonus weapon picks (race, templates,
+    // classes) with its SOURCE. Before, both were written back as read, so
+    // stale names stayed. Without data (nothing worked out), as read.
+    final heldKeys = character.sortedWeaponProfKeys();
+    final weaponProfs = heldKeys ?? (data['weaponProfs'] as List? ?? []);
+    String profEnc(Object w) => heldKeys == null ? '$w' : EntityEncoder.encode('$w');
     buf.writeln('# Character Weapon proficiencies');
-    if (weaponProfs.isNotEmpty) {
-      // Write in chunks of 10 (matching Java PCGen style)
-      for (int i = 0; i < weaponProfs.length; i += 10) {
-        final chunk = weaponProfs.skip(i).take(10);
-        buf.writeln('WEAPONPROF:[${chunk.map((w) => 'WEAPON:$w').join('|')}]');
-      }
+    for (int i = 0; i < weaponProfs.length; i += 10) {
+      final chunk = weaponProfs.skip(i).take(10);
+      buf.writeln('WEAPONPROF:[${chunk.map((w) => 'WEAPON:${profEnc(w)}').join('|')}]');
     }
-    // FP-150: a race's, template's or class's chosen bonus weapons
-    // (WEAPONPROF:[...]|SOURCE:[TYPE:PCTEMPLATE|NAME:x]), after the full
-    // list, as Java's appendWeaponProficiencyLines; written back as read.
-    for (final l in (data['weaponProfSourceLines'] as List?) ?? const []) {
-      buf.writeln('WEAPONPROF:$l');
+    if (heldKeys == null) {
+      for (final l in (data['weaponProfSourceLines'] as List?) ?? const []) {
+        buf.writeln('WEAPONPROF:$l');
+      }
+    } else {
+      // Java writes `size / 10 + 1` lines a source, so an empty extra line
+      // after exactly 10; that empty line is not written here.
+      for (final p in character.bonusWeaponProfPicks()) {
+        for (int i = 0; i < p.profs.length; i += 10) {
+          final chunk = p.profs.skip(i).take(10);
+          buf.writeln('WEAPONPROF:[${chunk.map((w) => 'WEAPON:${EntityEncoder.encode(w.getKeyName())}').join('|')}]'
+              '|SOURCE:[TYPE:${p.type}|NAME:${p.key}]');
+        }
+      }
     }
     buf.writeln();
 

@@ -5937,11 +5937,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// every one, %LIST the granting ability's choices; names as the data's
   /// WEAPONPROF lines. Before, TYPE= and %LIST were dropped and the level
   /// lines' abilities not walked, so "all martial" gave nothing.
-  /// FP-167a: whether [getWeaponProficiencies] still adds the PCG's full
-  /// WEAPONPROF list (a fallback until FP-167b). A check sets it false to
-  /// measure the computed list alone.
-  static bool weaponProfsFromFile = true;
-
+  /// FP-167b: the PCG's full WEAPONPROF list is no longer added: Java adds
+  /// nothing from it (PCGVer2Parser acts only on a line with a SOURCE), and it
+  /// kept stale names (35e Quasvin's old key Spells(Ray)).
   Set<String> getWeaponProficiencies() {
     final profs = <String>{};
     try {
@@ -5987,13 +5985,6 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
             } catch (_) {}
           }
         }
-      }
-      // Explicit proficiency list stored in the PCG file (WEAPONPROF: line).
-      // FP-167a: Java adds nothing from it (only a line with a SOURCE acts);
-      // kept as a fallback until FP-167b, while the computed list catches up.
-      if (weaponProfsFromFile) {
-        final pcgProfs = _data['weaponProfs'] as List? ?? [];
-        profs.addAll(pcgProfs.cast<String>());
       }
       // FP-167a: the bonus weapons a race, template or class chose (the PCG's
       // WEAPONPROF lines with a SOURCE), as Java's BonusWeaponProfFacet.
@@ -6070,10 +6061,24 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   List<String> bonusWeaponProfChoices() {
     final ds = _dataset;
     if (ds is! DataSet) return const [];
+    return [
+      for (final p in bonusWeaponProfPicks())
+        for (final w in p.profs) w.getDisplayName(),
+    ];
+  }
+
+  /// FP-167b: the bonus weapon picks per source, as Java's getBonusWeaponProfs
+  /// for the race, each template and each class, in that order (Java's
+  /// appendWeaponProficiencyLines): the source's tag (RACE, PCTEMPLATE or
+  /// PCCLASS), its key and the weapon proficiencies picked, from the PCG's
+  /// sourced lines ([bonusWeaponProfChoices]' rules). Empty without data.
+  List<({String type, String key, List<WeaponProf> profs})> bonusWeaponProfPicks() {
+    final ds = _dataset;
+    if (ds is! DataSet) return const [];
     final lines = _data['weaponProfSourceLines'] as List? ?? const [];
     if (lines.isEmpty) return const [];
     final sources = _saSources(ds);
-    final out = <String>[];
+    final picks = <CDOMObject, List<WeaponProf>>{};
     for (final l in lines) {
       final text = '$l';
       final close = text.indexOf(']');
@@ -6088,13 +6093,20 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         _ => null,
       };
       if (owner is! CDOMObject || owner.getSafeListFor(ListKey.getConstant<String>('WEAPON_BONUS_LIST')).isEmpty) continue;
+      final list = picks.putIfAbsent(owner, () => <WeaponProf>[]);
       for (final m in RegExp(r'WEAPON:([^|\]]+)').allMatches(text.substring(0, close))) {
         final key = EntityEncoder.decode(m.group(1)!.trim()).toLowerCase();
         final wp = ds.weaponProfs.where((w) => w.getKeyName().toLowerCase() == key).firstOrNull;
-        if (wp != null) out.add(wp.getDisplayName());
+        if (wp != null && !list.contains(wp)) list.add(wp);
       }
     }
-    return out;
+    String tag(Object o) => o is Race ? 'RACE' : o is PCTemplate ? 'PCTEMPLATE' : 'PCCLASS';
+    return [
+      for (final kind in const ['RACE', 'PCTEMPLATE', 'PCCLASS'])
+        for (final o in sources)
+          if (o is CDOMObject && picks.containsKey(o) && tag(o) == kind && picks[o]!.isNotEmpty)
+            (type: kind, key: o.getKeyName(), profs: picks[o]!),
+    ];
   }
 
   /// FP-85: the armour proficiencies granted (AUTO:ARMORPROF): names of
@@ -6426,7 +6438,16 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// (CharacterDisplay.getSortedWeaponProfs: a TreeSet by WeaponProf.compareTo,
   /// the key with case ignored), as names. Two names with keys equal but for
   /// case are one proficiency, as in the TreeSet.
-  List<String> getSortedWeaponProficiencies() {
+  List<String> getSortedWeaponProficiencies() => [for (final r in _sortedWeaponProfRows()) r.name];
+
+  /// FP-167b: the keys of [getSortedWeaponProficiencies], in its order, for
+  /// the PCG's WEAPONPROF lines (Java appendWeaponProficiencyLines writes
+  /// getSortedWeaponProfs' keys); a name with no data line is its own key.
+  /// Null without data.
+  List<String>? sortedWeaponProfKeys() =>
+      _dataset is DataSet ? [for (final r in _sortedWeaponProfRows()) r.key] : null;
+
+  List<({String key, String name})> _sortedWeaponProfRows() {
     final ds = _dataset;
     final keyOf = <String, String>{
       if (ds is DataSet)
@@ -6437,9 +6458,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       final k = keyOf[n.toLowerCase()] ?? n;
       byKey.putIfAbsent(k.toLowerCase(), () => (key: k, name: n));
     }
-    final rows = byKey.values.toList()
+    return byKey.values.toList()
       ..sort((a, b) => a.key.toLowerCase().compareTo(b.key.toLowerCase()));
-    return [for (final r in rows) r.name];
   }
 
   bool _inPrereqProfs = false;

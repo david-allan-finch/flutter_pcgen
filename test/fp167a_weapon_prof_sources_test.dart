@@ -19,6 +19,7 @@ import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
+import 'package:flutter_pcgen/src/io/entity_encoder.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
@@ -63,6 +64,7 @@ Plain\tSIZE:M
 Clawed\tNATURALATTACKS:Claw,Weapon.Natural.Melee,*2,1d4
 Lasher\tNATURALATTACKS:Lash,Weapon.Natural.Melee,*1,1d4
 LOUD LASHER\tNATURALATTACKS:LASH,Weapon.Natural.Melee,*1,1d4
+Hooked\tNATURALATTACKS:Hook [Iron],Weapon.Natural.Melee,*1,1d4
 Martial Blood\tAUTO:WEAPONPROF|TYPE=Martial
 Bonus Blood\tWEAPONBONUS:Whip
 '''),
@@ -98,17 +100,14 @@ void main() {
     ds = l.getDataSetFacade() as DataSet;
   });
   tearDownAll(() {
-    CharacterFacadeImpl.weaponProfsFromFile = true;
     try {
       tmp.deleteSync(recursive: true);
     } on FileSystemException {/* a load may still hold a file */}
   });
 
-  // A character read from PCG lines, with the read WEAPONPROF list ignored
-  // (FP-167a measures what is worked out).
+  // A character read from PCG lines (FP-167b: the read WEAPONPROF list adds
+  // nothing).
   CharacterFacadeImpl pc(List<String> lines) {
-    CharacterFacadeImpl.weaponProfsFromFile = false;
-    addTearDown(() => CharacterFacadeImpl.weaponProfsFromFile = true);
     return PCGCharacterIO.read(['NAME:T', ...lines].join('\n'))..restoreFromDataset(ds);
   }
 
@@ -207,5 +206,62 @@ void main() {
     expect(export(c),
         'aklys, Bow, Club, Jim Blade, Jim Knife, Longsword, Bastard Sword, Unarmed Strike, Whip');
     expect(PcgenTokenContext(c, ds).pcstring('WEAPONPROFS.6'), 'Bastard Sword');
+  });
+
+  // FP-167b: the save, as Java's PCGVer2Creator.appendWeaponProficiencyLines.
+  List<String> profLines(CharacterFacadeImpl c) =>
+      PCGCharacterIO.write(c).split(RegExp(r'\r?\n')).where((l) => l.startsWith('WEAPONPROF:')).toList();
+  const bonusPc = [
+    'RACE:Bonus Folk',
+    'TEMPLATESAPPLIED:[NAME:Bonus Blood]',
+    'CLASS:Bardish|LEVEL:1',
+    'CLASSABILITIESLEVEL:Bardish=1|HITPOINTS:6',
+    'DEITY:Allgod',
+    'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:Devout',
+    'WEAPONPROF:[WEAPON:Spells(Ray)|WEAPON:Bow]',
+    'WEAPONPROF:[WEAPON:Longsword]|SOURCE:[TYPE:PCCLASS|NAME:Bardish]',
+    'WEAPONPROF:[WEAPON:Whip]|SOURCE:[TYPE:PCTEMPLATE|NAME:Bonus Blood]',
+    'WEAPONPROF:[WEAPON:Club|WEAPON:Nothing]|SOURCE:[TYPE:RACE|NAME:Bonus Folk]',
+  ];
+
+  test("the save writes the keys held, sorted; then each source's picks: race, templates, classes", () {
+    expect(profLines(pc(bonusPc)), [
+      'WEAPONPROF:[WEAPON:aklys|WEAPON:Bow|WEAPON:Club|WEAPON:Jim Blade|WEAPON:Jim Knife|WEAPON:Longsword'
+          '|WEAPON:Sword (Bastard)|WEAPON:Unarmed Strike|WEAPON:Whip]',
+      'WEAPONPROF:[WEAPON:Club]|SOURCE:[TYPE:RACE|NAME:Bonus Folk]',
+      'WEAPONPROF:[WEAPON:Whip]|SOURCE:[TYPE:PCTEMPLATE|NAME:Bonus Blood]',
+      'WEAPONPROF:[WEAPON:Longsword]|SOURCE:[TYPE:PCCLASS|NAME:Bardish]',
+    ], reason: 'the stale Spells(Ray) and the unknown Nothing are not written; keys, not names');
+  });
+
+  test('read back, the save gives the same proficiencies and the same lines', () {
+    final c = pc(bonusPc);
+    final again = PCGCharacterIO.read(PCGCharacterIO.write(c))..restoreFromDataset(ds);
+    expect(held(again), held(c));
+    expect(profLines(again), profLines(c));
+  });
+
+  test('ten keys a line; a key is entity-encoded', () {
+    final c = pc(['RACE:Plain', 'TEMPLATESAPPLIED:[NAME:Hooked]', 'DEITY:Allgod',
+        'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:Devout']);
+    final lines = profLines(c);
+    expect(EntityEncoder.encode('Hook [Iron]'), isNot('Hook [Iron]'));
+    expect(lines, hasLength(1), reason: 'nine data proficiencies and the hook: ten');
+    expect(lines.single, contains('WEAPON:${EntityEncoder.encode('Hook [Iron]')}|'));
+    final c2 = pc(['RACE:Plain', 'TEMPLATESAPPLIED:[NAME:Hooked]', 'TEMPLATESAPPLIED:[NAME:Clawed]', 'DEITY:Allgod',
+        'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:Devout']);
+    expect([for (final l in profLines(c2)) 'WEAPON:'.allMatches(l).length], [10, 1]);
+  });
+
+  test('a character with no data is saved with its WEAPONPROF lines as read', () {
+    final c = PCGCharacterIO.read(['NAME:T', ...bonusPc].join('\n'));
+    // The reader adds a sourced weapon to the full list when that list lacks
+    // it (FP-150; Java's files always have it there).
+    expect(profLines(c), [
+      'WEAPONPROF:[WEAPON:Spells(Ray)|WEAPON:Bow|WEAPON:Longsword|WEAPON:Whip|WEAPON:Club|WEAPON:Nothing]',
+      'WEAPONPROF:[WEAPON:Longsword]|SOURCE:[TYPE:PCCLASS|NAME:Bardish]',
+      'WEAPONPROF:[WEAPON:Whip]|SOURCE:[TYPE:PCTEMPLATE|NAME:Bonus Blood]',
+      'WEAPONPROF:[WEAPON:Club|WEAPON:Nothing]|SOURCE:[TYPE:RACE|NAME:Bonus Folk]',
+    ]);
   });
 }

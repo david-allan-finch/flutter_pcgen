@@ -180,7 +180,7 @@ class PcgRow {
   List<String> samples = [];
   // FP-167a: the sheet's WEAPONPROFS line against Java's: as exported, and
   // from the computed list alone (without the PCG's WEAPONPROF list).
-  bool weaponProfsInSheet = false, weaponProfsEqual = false, weaponProfsComputedEqual = false;
+  bool weaponProfsInSheet = false, weaponProfsEqual = false;
   PcgRow(this.file);
 
   bool get is6x => version.startsWith('6.');
@@ -197,7 +197,6 @@ class PcgRow {
         'fieldsLost': fieldsLostByTag, 'reloadSheetLines': reloadSheetLines,
         'reloadSheetOff': reloadSheetOff, 'reloadError': reloadError,
         'weaponProfsInSheet': weaponProfsInSheet, 'weaponProfsEqual': weaponProfsEqual,
-        'weaponProfsComputedEqual': weaponProfsComputedEqual,
       };
 }
 
@@ -327,13 +326,8 @@ void main() {
               if (javaProfs != null) {
                 row.weaponProfsInSheet = true;
                 String token() => PcgenTokenContext(character, loadedDataSet.value).pcstring('WEAPONPROFS');
+                // FP-167b: the list is worked out only (no read fallback).
                 row.weaponProfsEqual = token() == javaProfs.trim();
-                CharacterFacadeImpl.weaponProfsFromFile = false;
-                try {
-                  row.weaponProfsComputedEqual = token() == javaProfs.trim();
-                } finally {
-                  CharacterFacadeImpl.weaponProfsFromFile = true;
-                }
               }
             } catch (e) {
               row.sheetError = '$e';
@@ -481,7 +475,6 @@ void main() {
           g.substring(0, g.length - 1): {
             'sheets': rows.where((r) => r.file.startsWith(g) && r.weaponProfsInSheet).length,
             'equal': rows.where((r) => r.file.startsWith(g) && r.weaponProfsEqual).length,
-            'computedEqual': rows.where((r) => r.file.startsWith(g) && r.weaponProfsComputedEqual).length,
           },
       },
       'files': [for (final r in rows) r.toJson()],
