@@ -1797,9 +1797,9 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
 
   /// Java AbstractYesNoToken: Y/YES is true, N/NO false (any case); else
   /// null (a parse failure).
-  @visibleForTesting
   /// FP-143 part 4 (review N3): the loading game mode sets the EDR code
-  /// control (Java ControlUtilities.hasControlToken(context, CControl.EDR)).
+  /// control (Java ControlUtilities.hasControlToken(context, CControl.EDR));
+  /// SourceFileLoader sets it for each load.
   static bool edrControlled = false;
 
   /// Java AbstractTokenWithSeparator.checkForIllegalSeparator: no leading,
