@@ -835,26 +835,22 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final copyHp = _copyMasterFormula(StringKey.masterHpFormula);
     if (copyHp != null) return _copyMasterValue(copyHp, masterCharacter!.getMaxHP());
     final levels = _data['classLevels'] as List? ?? [];
-    // FP-151 G1: with class levels, Java's hitPoints always adds CURRENTMAX,
-    // also when no level has rolled HP (Fantasy Craft: HITPOINTS:0, all HP is
-    // BONUS:HP|CURRENTMAX on the class). Before, such a character had 0.
-    if (levels.isNotEmpty) {
-      int total;
-      // FP-65 D1: Java's hitPoints: each level's HP plus the stat lines'
-      // BONUS:HP|BONUS (Constitution's CON), at least 1 a level, then
-      // BONUS:HP|CURRENTMAX. The port added its own CON per level, every
-      // HP|BONUS and WOUNDPOINTS (a separate pool in Java).
-      final perLevel = _statLineAcc.totalInt('HP', 'BONUS');
-      total = 0;
-      for (final l in levels) {
-        if (l is! Map) continue;
-        final hp = (l['hp'] as num?)?.toInt() ?? 0;
-        if (hp > 0) total += hp + perLevel < 1 ? 1 : hp + perLevel;
-      }
-      return total + _bonusAcc.totalInt('HP', 'CURRENTMAX');
+    // FP-65 D1: Java's hitPoints: each level's HP plus the stat lines'
+    // BONUS:HP|BONUS (Constitution's CON), at least 1 a level, then
+    // BONUS:HP|CURRENTMAX. The port added its own CON per level, every
+    // HP|BONUS and WOUNDPOINTS (a separate pool in Java).
+    // FP-151 G1: CURRENTMAX is always added, also when no level has rolled
+    // HP (Fantasy Craft: HITPOINTS:0, all HP is BONUS:HP|CURRENTMAX on the
+    // class; was 0) and with no class levels (review N4). One path, so the
+    // old "only with rolled HP" rule has no branch left to come back in.
+    final perLevel = _statLineAcc.totalInt('HP', 'BONUS');
+    var total = 0;
+    for (final l in levels) {
+      if (l is! Map) continue;
+      final hp = (l['hp'] as num?)?.toInt() ?? 0;
+      if (hp > 0) total += hp + perLevel < 1 ? 1 : hp + perLevel;
     }
-    // FP-151 review N4: no class levels: Java's hitPoints is CURRENTMAX alone.
-    return _bonusAcc.totalInt('HP', 'CURRENTMAX');
+    return total + _bonusAcc.totalInt('HP', 'CURRENTMAX');
   }
 
   @override
@@ -1140,6 +1136,20 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           if (g is Map && g['key'] is String) g['key'] as String: g,
       };
       final slots = _data['equippedSlots'] as Map? ?? const {};
+      // FP-151 G11: 'ANY' is every equipped item, weapon or not, for
+      // PREEQUIP (Java PreEquipTester: getEquippedEquipmentSet).
+      final anySeen = <String>{};
+      for (final key in [...slots.values, ...?(_data['equippedOther'] as List?)]) {
+        if (key is! String || !anySeen.add(key)) continue;
+        final g = gearOf[key];
+        final eq = byKey[g?['dsKey'] as String? ?? key];
+        if (eq == null) continue;
+        (at['ANY'] ??= []).add((
+          name: (g?['name'] as String?)?.isNotEmpty == true ? g!['name'] as String : eq.getDisplayName(),
+          baseItem: eq.getKeyName(),
+          types: eq.getSafeListFor<String>(ListKey.getConstant<String>('TYPE')),
+        ));
+      }
       for (final e in slots.entries) {
         final slot = e.key.toString();
         final key = e.value;
@@ -1750,6 +1760,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// bonuses, from the last bonus pass (Java EqToken.getMaxDexTokenInt).
   List<int> _itemMaxDexes = const [];
 
+  /// FP-151 G11: the MODEQUIPMAXDEX the last pass's BONUS:VAR rounds read
+  /// (from the items of the pass before); the passes repeat while it
+  /// differs from the new one.
+  int? _maxDexForPass;
+
   /// Total armor check penalty from all equipped armor and shields (FP-84:
   /// each item's own, its EQMODs' BONUS:EQMARMOR|ACCHECK counted, as Java
   /// SkillArmorCheck.calculateMaxOld).
@@ -1877,13 +1892,20 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     }
     // FP-151 G5: WEIGHT (3e and Spycraft Swim) as Java: multiplier 1, its
     // max is minus the weight carried / 5. Before, no case: 0.
-    final mult = switch (kind) { 'YES' || 'WEIGHT' => 1, 'DOUBLE' => 2, _ => 0 };
+    // FP-151: NONPROF as Java: multiplier 1, no load part (calculateMin 0),
+    // and only the armour and shields the character is not proficient with
+    // (useEquipment). Before, no case: 0.
+    final mult = switch (kind) { 'YES' || 'WEIGHT' || 'NONPROF' => 1, 'DOUBLE' => 2, _ => 0 };
     if (mult == 0) return 0;
     var low = 0, high = 0;
     if (checkRule('SYS_WTPSK')) {
       final load = getLoadType(); // LIGHT without SYS_LDPACSK
-      low = _loadInfo?.getCheckPenalty(load == 'OVERLOAD' ? 'HEAVY' : load) ?? 0;
-      high = kind == 'WEIGHT' ? -(getCarriedWeight() / 5).truncate() : getArmorCheckPenalty();
+      low = kind == 'NONPROF' ? 0 : _loadInfo?.getCheckPenalty(load == 'OVERLOAD' ? 'HEAVY' : load) ?? 0;
+      high = switch (kind) {
+        'WEIGHT' => -(getCarriedWeight() / 5).truncate(),
+        'NONPROF' => armorNonProficiencyToHit(),
+        _ => getArmorCheckPenalty(),
+      };
     }
     return mult * min(low, high + _bonusAcc.totalInt('MISC', 'ACCHECK'));
   }
@@ -7294,6 +7316,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       final movesChanged = !mapEquals(getMovementValues(), _movesForPass);
       if (!movesChanged &&
           getLoadType() == _loadForPass &&
+          _modEquipMaxDex() == _maxDexForPass && // FP-151 G11
           !_skillTermsChanged() &&
           setEquals(_bonusAcc.targetsOf('SKILLRANK'), _skillRankTargetsUsed)) {
         break;
@@ -7692,6 +7715,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // EquipmentModifier.getBonusList): "BNS_ENHC_AB|CHA=+2" gives
     // BONUS:STAT|CHA|+2|TYPE=Enhancement.
     final equippedKeys = _equippedDatasetKeys(); // FP-22
+    // FP-151 G2: the equipped items' EQMODs, active objects as Java's
+    // ActiveEqModFacet: their DEFINEs count (Fantasy Craft's DP modifier
+    // DEFINEs ArmorDPValue, which its BONUS:VAR|ArmorDPValue|%CHOICE sets).
+    final activeEqMods = <Object>[];
     final equipStart = allBonuses.length;
     final itemAcChecks = <({dynamic item, int acCheck, List<ParsedBonus> bonuses, List<String> types, int? maxDex, List<ParsedBonus> maxDexBonuses})>[];
     try {
@@ -7713,6 +7740,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       final usedMods = <dynamic>[]; // FP-84: this item's EQMODs
       void collectMod(dynamic mod, String args) {
         usedMods.add(mod);
+        activeEqMods.add(mod as Object);
         try {
           final list = (mod as dynamic)
               .getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS')) as List?;
@@ -8043,6 +8071,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       for (final e in dataset.equipment) {
         if (equippedKeys.contains(e.getKeyName())) addDefined(e);
       }
+      activeEqMods.forEach(addDefined); // FP-151 G2
       // Review D1: the skills Java's SkillFacet holds, e.g. Pathfinder's
       // Swim, which DEFINEs RacialBonus_Swim. FP-84: with the skills usable
       // untrained too (UsableSkillsFacet), as the bonuses above.
@@ -8167,6 +8196,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       'ENCUMBERANCE': _loadIndex(_loadForPass).toDouble(),
       // FP-105: Java's LEGS term (PRELEGS: the size lines' quadruped LOADMULT).
       'LEGS': getLegs().toDouble(),
+      // FP-151 G11: Java's MODEQUIPMAXDEX term for a BONUS:VAR too (5e:
+      // BONUS:VAR|AbilityScoreLimit|min(MODEQUIPMAXDEX,MXDXEN)). Before, it
+      // was set only after the VAR rounds, so a VAR formula read 0.
+      'MODEQUIPMAXDEX': (_maxDexForPass = _modEquipMaxDex()).toDouble(),
     };
     var lastRound = Map<String, double>.of(charVars);
     // FP-79: count("ABILITIES", ...) over the character's abilities, chosen
@@ -10332,9 +10365,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         if (!list.any((s) => s == k || s.startsWith('$k|'))) list.add(k);
       }
     }
+    List<EquippedWeapon> Function(String location)? equipped;
     return _SimplePrereqCtxFacade(
       profs: _profGrantsForPre, // FP-158
       rules: checkRule, // FP-151 G3
+      // FP-151 G11: the equipped items, for PREEQUIP and its kinds (built at
+      // the first PRE that asks). Before, none: they all passed here.
+      weaponsAt: (location) => (equipped ??= _weaponLocations())(location),
       hd: monsterLevelCount(), // FP-151 review N1
       alignmentKey: _str('alignmentKey'),
       raceKey: _str('raceKey'),

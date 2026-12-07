@@ -160,13 +160,13 @@ class ParsedPrereq {
       case 'PREEQUIPSECONDARY': result = _evalPreEquipAt(ctx, 'SECONDARY'); break;
       case 'PREEQUIPBOTH':      result = _evalPreEquipAt(ctx, 'BOTH'); break;
       case 'PREEQUIPTWOWEAPON': result = _evalPreEquipAt(ctx, 'TWO_HANDS'); break;
+      case 'PREEQUIP':          result = _evalPreEquipAt(ctx, 'ANY'); break; // FP-151 G11
       case 'PREPROFWITHARMOR':  result = _evalPreProfWith(ctx, shield: false); break; // FP-158
       case 'PREPROFWITHSHIELD': result = _evalPreProfWith(ctx, shield: true); break;
       case 'PREITEM':
       case 'PREARMORTYPE':
       case 'PREWIELD':
       case 'PRESREQ':
-      case 'PREEQUIP':
       case 'PREREGION':
       case 'PRESUBCLASS':
       case 'PRETEXT':         result = true; break;
@@ -192,18 +192,25 @@ class ParsedPrereq {
     for (final item in parts.skip(1)) {
       final it = item.trim();
       if (it.isEmpty) continue;
-      if (_equippedMatches(weapons, it)) count++;
+      if (_equippedMatches(weapons, it, anyItem: location == 'ANY')) count++;
     }
     return count >= need;
   }
 
-  static bool _equippedMatches(List<EquippedWeapon> weapons, String item) {
+  /// FP-151 G11: for PREEQUIP ('ANY', Java PreEquipTester) any equipped
+  /// item may match a TYPE; at a location (PreEquippedTester) the first
+  /// item decides.
+  static bool _equippedMatches(List<EquippedWeapon> weapons, String item, {bool anyItem = false}) {
     final up = item.toUpperCase();
     if (up.startsWith('WIELDCATEGORY')) return weapons.isNotEmpty; // not judged
     if (up.startsWith('TYPE=') || up.startsWith('TYPE.')) {
       if (weapons.isEmpty) return false;
-      final have = {for (final t in weapons.first.types) t.toUpperCase()};
-      return up.substring(5).split('.').where((t) => t.isNotEmpty).every(have.contains);
+      final want = up.substring(5).split('.').where((t) => t.isNotEmpty).toList();
+      bool all(EquippedWeapon w) {
+        final have = {for (final t in w.types) for (final p in t.split('.')) p.toUpperCase()};
+        return want.isNotEmpty && want.every(have.contains);
+      }
+      return anyItem ? weapons.any(all) : all(weapons.first);
     }
     final byBase = up.startsWith('BASEITEM=');
     final want = byBase ? up.substring(9) : up;
