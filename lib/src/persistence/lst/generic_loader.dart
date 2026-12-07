@@ -1806,10 +1806,10 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
   /// FP-143 part 4: Java pcclass StartskillptsToken: FormulaKey
   /// START_SKILL_POINTS, a formula (the last wins), kept as its text in
   /// START_SKILL_PTS_FORMULA and worked out for the character by the facade.
-  /// An empty value fails the token. The whole number START_SKILL_PTS (2
-  /// for a formula) stays for the readers that show it.
+  /// (An empty value never reaches here, as Java's parseNonEmptyToken
+  /// refuses it.) The whole number START_SKILL_PTS (2 for a formula) stays
+  /// for the readers that show it.
   static void applyStartSkillPts(CDOMObject obj, String value) {
-    if (value.isEmpty) return;
     obj.putObject(CDOMObjectKey.getConstant<String>('START_SKILL_PTS_FORMULA'), value);
     try { obj.putObject(CDOMObjectKey.getConstant<int>('START_SKILL_PTS'), int.tryParse(value.trim()) ?? 2); } catch (_) {}
   }
