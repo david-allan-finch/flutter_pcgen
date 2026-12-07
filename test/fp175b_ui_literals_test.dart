@@ -248,6 +248,10 @@ line"""),
       expect(CommonMenuText.getShortDesc('mnuY'), isNull);
       expect(CommonMenuText.getName('fp_mnuZ'), 'Z');
       expect(CommonMenuText.getShortDesc('fp_mnuZ'), 'Z tip');
+      // No tip key: no tooltip (Java shows "in_mnuWTip not defined.", JB-25).
+      LanguageBundle.setBundles(const {}, {'in_mnuW': 'W'});
+      expect(CommonMenuText.getName('mnuW'), 'W');
+      expect(CommonMenuText.getShortDesc('mnuW'), isNull);
     });
 
     test("init reads the port's files behind Java's, for the chosen language and English", () async {
@@ -311,6 +315,9 @@ line"""),
           'View Character Hierarchy', 'View Solver Process']) {
         expect(find.text(t), findsOneWidget, reason: t);
       }
+      // Java's file has no in_mnuToolsCoreViewTip: no tooltip (JB-25).
+      expect(find.ancestor(of: find.text('View Character Hierarchy'), matching: find.byType(Tooltip)), findsNothing);
+      expect(find.ancestor(of: find.text('Expression Calculator'), matching: find.byType(Tooltip)), findsOneWidget);
       await tester.tapAt(const Offset(5, 500));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('menu_mnuHelp')));

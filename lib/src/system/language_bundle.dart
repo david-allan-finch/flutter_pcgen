@@ -143,6 +143,9 @@ final class LanguageBundle {
     return _chosen[key] ?? _base[key] ?? '$key not defined.';
   }
 
+  /// Java ResourceBundle.containsKey: whether a loaded file has [key].
+  static bool containsKey(String key) => _chosen.containsKey(key) || _base.containsKey(key);
+
   /// Java getFormattedString: [key]'s text through `MessageFormat.format`
   /// when there are [args], else the text as it is.
   static String getFormattedString(String key, [List<Object?> args = const []]) {

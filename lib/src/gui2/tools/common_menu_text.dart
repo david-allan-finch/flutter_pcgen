@@ -56,9 +56,12 @@ final class CommonMenuText {
   }
 
   /// Java getShortDesc: the bundle text of [prop] + `Tip`; null when empty
-  /// (Java then sets no tooltip).
+  /// (Java then sets no tooltip). Null too when no file has the key: Java
+  /// shows "<key> not defined." as the tooltip there (JB-25).
   static String? getShortDesc(String prop, [List<Object> substitutes = const []]) {
-    final result = LanguageBundle.getFormattedString('${keyFor(prop)}$_tipSuffix', substitutes);
+    final key = '${keyFor(prop)}$_tipSuffix';
+    if (!LanguageBundle.containsKey(key)) return null;
+    final result = LanguageBundle.getFormattedString(key, substitutes);
     return result.isEmpty ? null : result;
   }
 

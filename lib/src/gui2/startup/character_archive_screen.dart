@@ -112,7 +112,7 @@ class _CharacterArchiveScreenState extends State<CharacterArchiveScreen>
           if (mounted) setState(() { _importProgress = p; _importStatus = s; });
         },
       );
-      setState(() { _importProgress = 1.0; _importStatus = 'Imported ${names.length} character(s)'; });
+      setState(() { _importProgress = 1.0; _importStatus = tr('fp_archiveImported', [names.length]); });
       await _loadFiles();
       widget.onImportComplete?.call();
     } catch (e) {

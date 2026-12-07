@@ -163,5 +163,8 @@
   "fp_mnuToolsCharacterArchive": "Character Archive (.pcgch)…",
   "fp_mnuToolsCharacterArchiveTip": "Export characters to a .pcgch archive, or import them from one",
   "fp_mnuToolsUpdateCharacterFiles": "Update Character Files (switched off)",
-  "fp_mnuToolsUpdateCharacterFilesTip": "Re-save every character file in the characters folder (switched off)"
+  "fp_mnuToolsUpdateCharacterFilesTip": "Re-save every character file in the characters folder (switched off)",
+  "fp_exportUnsupported": "Cannot export: unsupported character type.",
+  "fp_loadingSourcesFor": "Loading sources for {0}…",
+  "fp_archiveImported": "Imported {0} character(s)"
 }

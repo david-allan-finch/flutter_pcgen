@@ -1129,7 +1129,7 @@ class _ExportDialogState extends State<_ExportDialog> {
 
   String get _textContent => widget.character is CharacterFacadeImpl
       ? CharacterTextExport.export(widget.character as CharacterFacadeImpl)
-      : 'Cannot export: unsupported character type.';
+      : tr('fp_exportUnsupported');
 
   String get _pcgContent => widget.character is CharacterFacadeImpl
       ? PCGCharacterIO.write(widget.character as CharacterFacadeImpl)
@@ -1786,7 +1786,7 @@ class _CharacterLauncherDialogState extends State<_CharacterLauncherDialog> {
     final gameMode  = header['gameMode']  ?? '';
     setState(() {
       _loading = true;
-      _loadingMsg = 'Loading sources for $name…';
+      _loadingMsg = tr('fp_loadingSourcesFor', [name]);
     });
     Navigator.of(context).pop();
     await widget.onLoadCharacter(file.path, header);
