@@ -376,7 +376,12 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
     }
 
     String? desc;
-    try { desc = ability.getString(StringKey.description); } catch (_) {}
+    // FP-180: the DESC entries whose PREs pass, filled (Java getDescription).
+    try {
+      desc = character is CharacterFacadeImpl
+          ? character.descriptionOf(ability)
+          : ability.getString(StringKey.description);
+    } catch (_) {}
     String? benefit;
     try { benefit = ability.getString(StringKey.benefit); } catch (_) {}
     List<String> saList = [];

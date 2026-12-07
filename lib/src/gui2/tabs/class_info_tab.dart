@@ -202,7 +202,10 @@ class ClassInfoTabState extends State<ClassInfoTab> {
     List<String> types = [];
     try {
       hd = cls.getHD();
-      desc = cls.getString(StringKey.description) ?? '';
+      // FP-180: the DESC entries whose PREs pass, filled (Java getDescription).
+      desc = character is CharacterFacadeImpl
+          ? character.descriptionOf(cls)
+          : cls.getString(StringKey.description) ?? '';
       sourceShort = cls.getString(StringKey.sourceShort) ??
           cls.getString(StringKey.sourceLong) ?? '';
       abbrev = cls.getString(StringKey.abbKr) ?? '';
