@@ -130,8 +130,8 @@ void main() {
     expect(c.spellFields(spell('Curse Water'), classKey: _mixed)['EFFECT'],
         'This spell imbues a flask [1 pint] of water, ${c.getCasterLevel(_mixed)} times.');
     expect(c.getCasterLevel(_mixed), greaterThan(0));
-    expect(FormulaEvaluator.evaluateWhole('1 pint', FormulaContext()), 0);
-    expect(FormulaEvaluator.evaluateWhole('2*3', FormulaContext()), 6);
-    expect(FormulaEvaluator.evaluate('1 pint', FormulaContext()), 1, reason: 'evaluate itself is unchanged');
+    expect(FormulaEvaluator.evaluateWhole('1 pint', const FormulaContext()), 0);
+    expect(FormulaEvaluator.evaluateWhole('2*3', const FormulaContext()), 6);
+    expect(FormulaEvaluator.evaluate('1 pint', const FormulaContext()), 1, reason: 'evaluate itself is unchanged');
   });
 }
