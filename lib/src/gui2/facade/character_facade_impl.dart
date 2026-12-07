@@ -9281,6 +9281,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         final cls = ds.classes.where((c) => c.getKeyName().toLowerCase() == k).firstOrNull;
         final sc = cls?.getSubstitutionClassKeyed(scKey);
         if (sc == null || !sc.hasOriginalClassLevel(n)) continue;
+        // Java judges each SUBSTITUTIONLEVEL line of level n on its own and
+        // swaps when any one qualifies; the port's loader merges those lines
+        // into one level object, so here all their PREs must pass. No data
+        // line has a PRE (review N2), so the two agree today.
         if (!_objectQualifies(sc.getOriginalClassLevel(n))) continue;
         (out[k] ??= {})[n] = sc;
       }
