@@ -74,6 +74,17 @@ void main() {
     expect(_pre('PREABILITY:1,CATEGORY=FEAT', none), isFalse);
   });
 
+  // R1 (ac-check undo 3): the key ANY beside another key. Java judges each
+  // key on its own (passesAbilityTest 179: keyIsAny = "ANY" ignoring case),
+  // so ANY passes on any held ability of the category even when the other
+  // key names nothing held. Here the lone-CATEGORY form cannot stand in.
+  test('the key ANY beside a named key counts every ability of the category', () {
+    expect(_pre('PREABILITY:1,CATEGORY=FEAT,ANY,No Such Feat', cleric), isTrue);
+    expect(_pre('PREABILITY:1,CATEGORY=FEAT,No Such Feat,any', cleric), isTrue);
+    expect(_pre('PREABILITY:1,CATEGORY=FEAT,No Such Feat', cleric), isFalse);
+    expect(_pre('PREABILITY:1,CATEGORY=FEAT,ANY,No Such Feat', _Ctx({'FEAT': []})), isFalse);
+  });
+
   test('TYPE= still counts by the ability type', () {
     final ctx = _Ctx({'FEAT': ['Power Attack']}, types: {'Power Attack': ['Combat', 'General']});
     expect(_pre('PREABILITY:1,CATEGORY=FEAT,TYPE=Combat', ctx), isTrue);
