@@ -255,7 +255,8 @@ class SourceFileLoader extends PCGenTask {
       ..gameModeStr = _selectedGame.getName()
       ..gameModeKey = _selectedGame.getGameModeKey()
       ..bioSet = _bioLoader.bioSet
-      ..campaigns.addAll(_selectedCampaigns);
+      ..campaigns.addAll(_selectedCampaigns)
+      ..globalModifies.addAll((_loaders['FILE_GLOBALMOD'] as GlobalModifierLoader).modifies);
     // FP-158: the game mode's categories, then the data's (Java
     // gameMode.getAllAbilityCategories).
     for (final k in _selectedGame.abilityCategoryKeys) {

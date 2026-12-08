@@ -7482,12 +7482,66 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         return null;
       }
     }
-    var face = read(_raceRef.get()) ?? (0.0, 0.0);
     final ds = _dataset;
+    final gm = SystemCollections.getGameModeNamed(getGameMode());
+    if (gm != null && gm.hasCodeControl('FACE')) return _controlledFace(gm.getFaceLabel(), ds);
+    var face = read(_raceRef.get()) ?? (0.0, 0.0);
     if (ds is DataSet) {
       final byKey = {for (final t in ds.templates) t.getKeyName(): t};
       for (final k in getAppliedTemplateKeys()) {
         face = read(byKey[k]) ?? face;
+      }
+    }
+    return face;
+  }
+
+  /// FP-186 R1 F1: with the FACE code control (Pathfinder, Starfinder:
+  /// codeControl.lst `FACE:Face`), Java's FaceToken.getFace (176-188) reads the
+  /// control's variable, which only `MODIFY:<var>|SET|x,y` sets (race
+  /// FaceToken is refused then). The SETs the character has: the global
+  /// modifiers, the current size line (ce__sizes `M.MOD
+  /// MODIFY:Face|SET|5,5|PRIORITY=100`), the race and the applied templates.
+  /// Java applies modifiers by priority, lowest first (PRIORITY=n, 0 when
+  /// unset: SetModifierFactory 173), so the highest SET wins; at equal
+  /// priority the later one here.
+  (double, double) _controlledFace(String varName, Object? ds) {
+    final sets = <String>[];
+    void from(Object? o) {
+      try {
+        for (final v in (o as dynamic).getSafeListFor(ListKey.getConstant<String>('MODIFY_TOKENS')) as Iterable) {
+          sets.add('$v');
+        }
+      } catch (_) {}
+    }
+    if (ds is DataSet) {
+      sets.addAll(ds.globalModifies);
+      final size = getRaceSize().toUpperCase();
+      for (final z in ds.sizeAdjustments) {
+        if (z.getKeyName().toUpperCase() == size) from(z);
+      }
+    }
+    from(_raceRef.get());
+    if (ds is DataSet) {
+      final byKey = {for (final t in ds.templates) t.getKeyName(): t};
+      for (final k in getAppliedTemplateKeys()) {
+        from(byKey[k]);
+      }
+    }
+    (double, double) face = (0.0, 0.0);
+    var best = -1 << 31;
+    for (final m in sets) {
+      final p = m.split('|');
+      if (p.length < 3 || p[0].toLowerCase() != varName.toLowerCase() || p[1].toUpperCase() != 'SET') continue;
+      final xy = p[2].split(',');
+      final x = double.tryParse(xy[0].trim()), y = xy.length > 1 ? double.tryParse(xy[1].trim()) : 0.0;
+      if (x == null || y == null) continue;
+      var prio = 0;
+      for (final a in p.skip(3)) {
+        if (a.startsWith('PRIORITY=')) prio = int.tryParse(a.substring(9)) ?? 0;
+      }
+      if (prio >= best) {
+        best = prio;
+        face = (x, y);
       }
     }
     return face;

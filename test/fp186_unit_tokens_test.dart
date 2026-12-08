@@ -218,5 +218,16 @@ void main() {
       expect(UnitSet.formatPattern(2.0, '#.00'), '2.00', reason: "'0' digits stay");
       expect(UnitSet.formatPattern(0.0, '#.#'), '0');
     });
+
+    // R1 F2: the tie is decided on the double's exact value, as Java (JDK 24
+    // DecimalFormat printed each of these): 0.075 is 0.07499999...
+    test('a near tie rounds by the exact binary value (Java DecimalFormat)', () {
+      expect(UnitSet.formatPattern(0.075, '#.##'), '0.07', reason: 'WT:0.075 in the data');
+      expect(UnitSet.formatPattern(1.015, '#.##'), '1.01');
+      expect(UnitSet.formatPattern(0.125, '#.##'), '0.12', reason: 'an exact tie: half-even');
+      expect(UnitSet.formatPattern(0.5, '#.##'), '0.5');
+      expect(UnitSet.formatPattern(0.4, '#'), '0');
+      expect(UnitSet.formatPattern(-0.001, '#.##'), '-0', reason: 'Java keeps the sign');
+    });
   });
 }
