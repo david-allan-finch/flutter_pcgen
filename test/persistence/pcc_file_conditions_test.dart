@@ -13,6 +13,7 @@ import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/ability_category.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
+import 'package:flutter_pcgen/src/core/game_mode.dart';
 import 'package:flutter_pcgen/src/core/globals.dart';
 import 'package:flutter_pcgen/src/core/settings_handler.dart';
 import 'package:flutter_pcgen/src/persistence/lst/ability_loader.dart';
@@ -95,12 +96,34 @@ void main() {
     expect(CampaignSourceQualifier.passes(one, [core]), isTrue);
   });
 
-  test('an unknown campaign counts 0; PRERULE follows the setting (unset passes)', () {
+  test('an unknown campaign counts 0', () {
     expect(CampaignSourceQualifier.passes(line(core, 'x.lst|PRECAMPAIGN:1,INCLUDES=No Such Book'), [core]), isFalse);
-    final rule = line(core, 'x.lst|PRERULE:1,FP51RULE');
-    expect(CampaignSourceQualifier.passes(rule, [core]), isTrue);
-    SettingsHandler.setRuleCheck('FP51RULE', false);
-    expect(CampaignSourceQualifier.passes(rule, [core]), isFalse);
+  });
+
+  // FP-183: Java PreRuleTester with Globals.checkRule (798: 531) in the
+  // mode being loaded. Ultimate Magic's lines are
+  // `um_*_wordsofpower.lst|PRERULE:1,WORDSOFPOWER`; Pathfinder's rules.lst
+  // has WORDSOFPOWER DEFAULT:YES.
+  test("PRERULE: the mode's rule, its default, the user's choice; a rule the mode lacks fails", () {
+    final mode = GameMode('Fp183Mode')
+      ..ruleDefaults['FP183YES'] = true
+      ..ruleDefaults['FP183NO'] = false
+      ..ruleDefaults['FP183SETOFF'] = true
+      ..ruleDefaults['FP183SETON'] = false;
+    bool pass(String pre) => CampaignSourceQualifier.passes(line(core, 'x.lst|$pre'), [core], mode);
+    expect(pass('PRERULE:1,FP183YES'), isTrue, reason: 'DEFAULT:YES');
+    expect(pass('PRERULE:1,FP183NO'), isFalse, reason: 'DEFAULT:NO');
+    expect(pass('PRERULE:1,FP183ABSENT'), isFalse, reason: "not in the mode's rules.lst: Java's checkRule is false");
+    SettingsHandler.setRuleCheck('FP183ABSENT2', true);
+    expect(pass('PRERULE:1,FP183ABSENT2'), isFalse, reason: "the user's choice counts only for a rule the mode has");
+    SettingsHandler.setRuleCheck('FP183SETOFF', false);
+    SettingsHandler.setRuleCheck('FP183SETON', true);
+    expect(pass('PRERULE:1,FP183SETOFF'), isFalse, reason: "the user's choice over DEFAULT:YES");
+    expect(pass('PRERULE:1,FP183SETON'), isTrue, reason: "the user's choice over DEFAULT:NO");
+    expect(pass('!PRERULE:1,FP183ABSENT'), isTrue);
+    expect(pass('PRERULE:2,FP183YES,FP183SETON'), isTrue);
+    expect(pass('PRERULE:2,FP183YES,FP183NO'), isFalse, reason: 'one of two');
+    expect(pass('PRERULE:1,FP183NO,FP183YES'), isTrue);
   });
 
   test('a PRExxx that needs a character passes (Java: ignored with an LST error)', () {

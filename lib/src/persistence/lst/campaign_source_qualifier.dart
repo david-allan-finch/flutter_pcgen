@@ -8,32 +8,37 @@
 //   `BOOKTYPE=x` (chosen campaigns of that book type), `INCLUDESBOOKTYPE=x`
 //   (also their sub-campaigns), `INCLUDES=name` (the campaign in a chosen
 //   one's tree) or `name` (the campaign chosen itself).
-// - PRERULE (PreRuleTester): Globals.checkRule. The port does not load the
-//   game mode's rules.lst, so a rule the user has not set passes (the only
-//   rule used on file lines, WORDSOFPOWER, defaults to YES in Pathfinder).
+// - PRERULE (PreRuleTester.passes 798: 50-64): Globals.checkRule (798:
+//   531) in the game mode being loaded: false when its rules.lst has no
+//   such rule, else the user's house-rule choice, else the rule's DEFAULT.
+//   FP-183: before, a rule the user had not set passed in any mode. In the
+//   data only Ultimate Magic uses it (4 WORDSOFPOWER lines; Pathfinder and
+//   Pathfinder_PFS, its modes, define it DEFAULT:YES); the APG's 4
+//   HEROPOINTS lines are commented out.
 // - Any other kind needs a character: Java logs an LST error and the line
 //   passes (PrereqHandler.passes with no character).
 
 import 'package:flutter_pcgen/src/base/logging/pcgen_logging.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
+import 'package:flutter_pcgen/src/core/game_mode.dart';
 import 'package:flutter_pcgen/src/core/globals.dart';
-import 'package:flutter_pcgen/src/core/settings_handler.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 
 class CampaignSourceQualifier {
   CampaignSourceQualifier._();
 
-  /// Whether [cse] is loaded when [chosen] are the campaigns picked.
-  static bool passes(CampaignSourceEntry cse, List<Campaign> chosen) {
+  /// Whether [cse] is loaded when [chosen] are the campaigns picked, in
+  /// game [mode] (the one being loaded; null: [Globals.gameMode]).
+  static bool passes(CampaignSourceEntry cse, List<Campaign> chosen, [GameMode? mode]) {
     for (final pre in cse.getPrereqStrings()) {
-      if (!passesOne(pre, chosen, cse)) return false;
+      if (!passesOne(pre, chosen, cse, mode)) return false;
     }
     return true;
   }
 
   /// One PRExxx part of a file line.
-  static bool passesOne(String pre, List<Campaign> chosen, [CampaignSourceEntry? cse]) {
+  static bool passesOne(String pre, List<Campaign> chosen, [CampaignSourceEntry? cse, GameMode? mode]) {
     final invert = pre.startsWith('!');
     final body = invert ? pre.substring(1) : pre;
     final colon = body.indexOf(':');
@@ -45,7 +50,7 @@ class CampaignSourceQualifier {
       case 'PRECAMPAIGN':
         result = _preCampaign(value, chosen, cse);
       case 'PRERULE':
-        result = _preRule(value);
+        result = _preRule(value, mode);
       default:
         PCGenLogging.lstError("Prereq '${kind.substring(3)}' is not supported in PCC files. "
             "Prereq was '$pre' in ${cse?.getURI()}. Prereq will be ignored.");
@@ -128,9 +133,17 @@ class CampaignSourceQualifier {
     return out;
   }
 
-  static bool _preRule(String value) {
+  /// `PRERULE:[n,]rule[,rule...]`: the rules [Globals.checkRule] passes,
+  /// at least n (1 when the first part is no number; several rules are
+  /// Java's PREMULT of one PRERULE each).
+  static bool _preRule(String value, GameMode? mode) {
     final parts = value.split(',');
-    final key = (parts.length > 1 ? parts[1] : parts[0]).trim();
-    return SettingsHandler.hasRuleCheck(key) ? SettingsHandler.getRuleCheck(key) : true;
+    final n = int.tryParse(parts.first.trim());
+    final rules = n == null ? parts : parts.skip(1).toList();
+    var passing = 0;
+    for (final r in rules) {
+      if (Globals.checkRule(r.trim(), mode)) passing++;
+    }
+    return passing >= (n ?? 1);
   }
 }
