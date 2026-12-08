@@ -76,13 +76,14 @@ void main() {
       ]),
       'FILE_RACE': lst('races.lst', [
         'Gnome\tSIZE:M\tBONUS:STAT|CHA|4'
-            '\tBONUS:CASTERLEVEL|Gnome|1\tBONUS:CASTERLEVEL|SCHOOL.Illusion|2\tBONUS:DC|DESCRIPTOR.Sonic|1'
+            '\tBONUS:CASTERLEVEL|RACE.Gnome|1\tBONUS:CASTERLEVEL|Gnome|5\tBONUS:CASTERLEVEL|CLASS.Gnome|5'
+            '\tBONUS:CASTERLEVEL|SCHOOL.Illusion|2\tBONUS:DC|DESCRIPTOR.Sonic|1'
             '\tSPELLS:Innate|TIMES=1|Dancing Lights,10+CHA|Ghost Sound'
             '\tSPELLS:Innate|TIMES=2|CASTERLEVEL=4|Light|PRECLASS:1,Wizard=1'
             '\tSPELLS:Innate|TIMES=1|TIMES=2|Mage Hand',
         'Human\tSIZE:M',
       ]),
-      'FILE_ABILITY': lst('abilities.lst', ['Bright Eyes\tCATEGORY:FEAT\tSPELLS:Eyes|TIMES=3|CASTERLEVEL=5|Light,14']),
+      'FILE_ABILITY': lst('abilities.lst', ['Bright Eyes\tCATEGORY:FEAT\tSPELLS:Eyes|TIMES=3|CASTERLEVEL=5|Light,14\tSPELLS:Eyes|Mage Hand']),
       'FILE_SPELL': lst('spells.lst', [
         'Dancing Lights\tSCHOOL:Evocation\tDESCRIPTOR:Light\tSAVEINFO:None',
         'Ghost Sound\tSCHOOL:Illusion\tSUBSCHOOL:Figment\tDESCRIPTOR:Sonic|Mind-Affecting\tSAVEINFO:Will disbelief',
@@ -122,8 +123,9 @@ void main() {
 
   test("the race's spells, a failing PRE left out, a token Java fails ignored", () {
     // Dancing Lights: DC 10+CHA with CHA 16 (12 + the race's 4) = 13; CL
-    // from the bonus to the race's key (1). Ghost Sound: 10 + DESCRIPTOR.Sonic
-    // 1; CL 1 + SCHOOL.Illusion 2. Light needs a wizard.
+    // from the bonus to RACE.Gnome (1; FP-185 R1: the bonuses to "Gnome"
+    // and "CLASS.Gnome" do not count for the race). Ghost Sound: 10 +
+    // DESCRIPTOR.Sonic 1; CL 1 + SCHOOL.Illusion 2. Light needs a wizard.
     expect(innate(pc('Gnome', 'Fighter')), [
       'Dancing Lights|Innate|1/Day|cl 1|dc 13',
       'Ghost Sound|Innate|1/Day|cl 3|dc 11',
@@ -139,7 +141,10 @@ void main() {
   });
 
   test('an ability and a class level give them too; ATWILL is -1; sorted by spell', () {
-    expect(innate(pc('Human', 'Fighter', feats: ['Bright Eyes'])), ['Light|Eyes|3/Day|cl 5|dc 14']);
+    // FP-185 R1: Mage Hand has no CASTERLEVEL and the human no bonus: CL 1,
+    // Java's floor (tallyCasterlevelBonuses), as 35e_Jango's TEST-67 spells.
+    expect(innate(pc('Human', 'Fighter', feats: ['Bright Eyes'])),
+        ['Light|Eyes|3/Day|cl 5|dc 14', 'Mage Hand|Eyes|1/Day|cl 1|dc 10']);
     expect(innate(pc('Human', 'Fighter')), isEmpty);
     expect(innate(pc('Human', 'Fighter', levels: 2)), ['Mage Hand|Class|-1/Week|cl 3|dc 10']);
   });
@@ -150,7 +155,8 @@ void main() {
     test('the race is spell class 0 with its books; COUNT[SPELLRACE]', () {
       final c = pc('Gnome', 'Fighter', feats: ['Bright Eyes']);
       expect(tok(c, 'COUNT[SPELLRACE]'), '1');
-      expect(tok(c, 'SPELLLISTCLASS.0'), 'Gnome');
+      // FP-185 R1 (review F1): Java prints SPELLLISTCLASS only for a PCClass.
+      expect(tok(c, 'SPELLLISTCLASS.0'), '');
       expect(tok(c, 'SPELLBOOKNAME.1'), 'Innate');
       expect(tok(c, 'SPELLBOOKNAME.2'), 'Eyes');
       expect(tok(c, 'SPELLMEM.0.1.0.0.NAME'), 'Dancing Lights');
@@ -176,7 +182,7 @@ void main() {
       final c = pc('Gnome', 'Fighter', feats: ['Bright Eyes']);
       expect(tok(c, 'COUNT[SPELLSINBOOK.0.1.0]'), '2');
       expect(tok(c, 'COUNT[SPELLSINBOOK.0.1]'), '2', reason: 'no level: every level');
-      expect(tok(c, 'COUNT[SPELLSINBOOK.0.2.0]'), '1');
+      expect(tok(c, 'COUNT[SPELLSINBOOK.0.2.0]'), '2');
       expect(tok(c, 'COUNT[SPELLSINBOOK.0.9.0]'), '0', reason: 'no such book');
       // base.xml.ftl's COUNT[SPELLSINBOOK0.1.0] reads ".1.0": class 1, book 0.
       expect(tok(c, 'COUNT[SPELLSINBOOK0.1.0]'), '0');

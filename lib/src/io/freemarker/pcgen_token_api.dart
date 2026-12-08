@@ -2927,8 +2927,10 @@ class PcgenTokenContext extends FtlContext {
     if (sc == null) return '';
     final field = parts.length > 2 ? parts[2].toUpperCase() : '';
     if (sc.isRace) {
-      // FP-185: the race (Java SpellListClassToken on a Race: its name).
-      return field.isEmpty ? ((sc.cls as dynamic).getDisplayName() as String? ?? sc.key) : '';
+      // FP-185 R1 (review F1): Java SpellListClassToken prints only when
+      // the spell class is a PCClass (`if (aClass != null)`); for the race
+      // at index 0 every field is empty.
+      return '';
     }
     switch (field) {
       case 'CASTERLEVEL':

@@ -7390,9 +7390,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       final v = _bonusAcc.totalInt('CASTERLEVEL', target);
       return v > 0 || (negative && v < 0) ? v : 0;
     }
+    // FP-185 R1: PCCasterLevelRaceTermEvaluator passes "RACE." + the key
+    // as classOrRace, so the bonus is to RACE.<key>, and getTotal-
+    // CasterLevelWithSpellBonus adds no CLASS. form for a "RACE." name.
     final race = _raceRef.get();
     final raceKey = race is CDOMObject ? race.getKeyName() : '';
-    var cl = (raceKey.isEmpty ? 0 : b(raceKey) + b('CLASS.$raceKey')) +
+    var cl = (raceKey.isEmpty ? 0 : b('RACE.$raceKey')) +
         b('ALLSPELLS', negative: true) + b('SPELL.${s.spell.getKeyName()}');
     for (final x in _spellList(s.spell, StringKey.genre)) {
       cl += b('SCHOOL.$x', negative: true);
@@ -7403,7 +7406,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     for (final x in _spellList(s.spell, StringKey.dataFormat)) {
       cl += b('DESCRIPTOR.$x');
     }
-    return cl < 0 ? 0 : cl;
+    // FP-185 R1: tallyCasterlevelBonuses (PlayerCharacter 4067-4070):
+    // "Casterlevel must be at least 1" (35e_Jango's Light and Detect Magic,
+    // TEST-67 with no CASTERLEVEL, are 1).
+    return cl <= 0 ? 1 : cl;
   }
 
   /// [s]'s DC as Java's getDC(Spell, CharacterSpell, SpellInfo) 8251 for a
