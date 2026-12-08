@@ -94,10 +94,14 @@ void main() {
       expect(_names(visibleTreeTableRows(m, {t.pack})), ['Carried', 'Stored']);
     });
 
-    test('an open leaf shows nothing below it', () {
+    test('an open leaf shows nothing below it, even with children: the model says what a leaf is', () {
       final t = _tree();
       expect(_names(visibleTreeTableRows(_Gear(t.root), {t.carried, t.sword})),
           ['Carried', '  Backpack', '  Longsword', 'Stored']);
+      // Backpack has Rope below it, but this model calls it a leaf.
+      final m = _LeafAt(t.root, t.pack);
+      expect(m.isLeaf(t.pack), isTrue);
+      expect(_names(visibleTreeTableRows(m, {t.carried, t.pack})), ['Carried', '  Backpack', '  Longsword', 'Stored']);
     });
   });
 
@@ -245,6 +249,16 @@ void main() {
       expect(find.text('3'), findsNothing);
     });
   });
+}
+
+/// A model whose own isLeaf calls [_leaf] a leaf, children or not.
+class _LeafAt extends _Gear {
+  _LeafAt(super.root, this._leaf);
+
+  final TreeTableNode _leaf;
+
+  @override
+  bool isLeaf(TreeTableNode node) => identical(node, _leaf) || super.isLeaf(node);
 }
 
 class _Gear2 extends AbstractTreeTableModel {
