@@ -2173,7 +2173,8 @@ class PcgenTokenContext extends FtlContext {
   }
 
   String _weaponProfs(List<String> parts) {
-    final profs = _pc.getWeaponProficiencies().toList()..sort();
+    // FP-167a: Java's order, by key with case ignored (WeaponProf.compareTo).
+    final profs = _pc.getSortedWeaponProficiencies();
     if (parts.length < 2) return profs.join(', ');
     final idx = int.tryParse(parts[1]);
     if (idx == null || idx >= profs.length) return '';
@@ -3949,7 +3950,7 @@ class PcgenTokenContext extends FtlContext {
       if (n != null) return int.tryParse(n) ?? 0;
       return (_data('gear') as List? ?? []).length;
     }
-    if (w == 'WEAPONPROFS') return _pc.getWeaponProficiencies().length;
+    if (w == 'WEAPONPROFS') return _pc.getSortedWeaponProficiencies().length;
     if (w == 'SAVES') return _saveNames.length;
     if (w == 'SPELLBOOKS') return _countSpellbooks();
     if (w == 'SPELLRACE')  return 0;

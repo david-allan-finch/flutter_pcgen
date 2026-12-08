@@ -565,6 +565,28 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
             try { obj.addToListFor(visionKey, vt); } catch (_) {}
           }
           return;
+        case 'CHANGEPROF':
+          // FP-167a: Java ChangeprofLst: `Name,TYPE.x,Name=Type|...`, one
+          // ChangeProf per source: that proficiency (or every one of TYPE x)
+          // counts as of Type. Kept as `source=Type`. A part with no '=', two
+          // '=', an empty side or a '.' in the Type fails the token in Java,
+          // so the whole token is dropped.
+          {
+            final pairs = <String>[];
+            for (final part in value.split('|').where((x) => x.isNotEmpty)) {
+              final eq = part.indexOf('=');
+              if (eq < 0 || eq != part.lastIndexOf('=')) return;
+              final type = part.substring(eq + 1), src = part.substring(0, eq);
+              if (type.isEmpty || src.isEmpty || type.contains('.')) return;
+              for (final s in src.split(',')) {
+                if (s.isNotEmpty) pairs.add('$s=$type');
+              }
+            }
+            for (final p in pairs) {
+              try { obj.addToListFor(ListKey.getConstant<String>('CHANGE_PROF'), p); } catch (_) {}
+            }
+          }
+          return;
         case 'NATURALATTACKS':
           // NATURALATTACKS:Bite,Weapon.Natural.Melee.Bludgeoning,*1,1d6|Claw,...,*2,1d4
           for (final attack in value.split('|')) {
@@ -1060,7 +1082,9 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           // the weapon proficiencies offered as a bonus choice. Each item is
           // its own list entry (ListKey.WEAPONBONUS); an empty item, or ALL
           // with another item, refuses the line. Before, a line with one prof
-          // was dropped and a longer one kept whole.
+          // was dropped and a longer one kept whole. FP-167a: a race,
+          // template or class with it can restore a PCG's sourced
+          // WEAPONPROF line.
           final wp = value.split('|');
           if (wp.any((t) => t.isEmpty) || (wp.contains('ALL') && wp.length > 1)) return;
           for (final t in wp) {
@@ -1344,12 +1368,6 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
               try { obj.addToListFor(ListKey.getConstant<String>('ALIGN_ALLOWED'), al); } catch (_) {}
             }
           }
-          return;
-
-        // ---- Proficiency changes ----
-        case 'CHANGEPROF':
-          // CHANGEPROF:TYPE.Exotic|PREWEAPONPROF:1,Bastard Sword
-          try { obj.addToListFor(ListKey.getConstant<String>('CHANGEPROF_LIST'), value); } catch (_) {}
           return;
 
         // ---- Custom stat definitions ----

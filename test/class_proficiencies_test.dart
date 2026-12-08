@@ -107,20 +107,22 @@ void main() {
     expect(ds.shieldProfs.map((s) => s.getKeyName()), ['Buckler', 'Shield (Tower)']);
   });
 
+  // FP-167a: with "Unarmed Strike", which Java's SourceFileLoader makes, of
+  // TYPE Simple, when the data has none.
   test("a fighter's level-1 ability chain gives every simple and martial weapon, by name", () {
     expect(pc('Fighter').getWeaponProficiencies(),
-        {'Club', 'Dagger', 'Longsword', 'Sword (Short)'});
+        {'Club', 'Dagger', 'Unarmed Strike', 'Longsword', 'Sword (Short)'});
   });
 
   test('a level line AUTO:WEAPONPROF|TYPE=Simple gives the simple weapons', () {
-    expect(pc('Sorcerer').getWeaponProficiencies(), {'Club', 'Dagger'});
+    expect(pc('Sorcerer').getWeaponProficiencies(), {'Club', 'Dagger', 'Unarmed Strike'});
   });
 
   test('%LIST gives the chosen weapons; ALL every weapon', () {
     expect(pc('Sorcerer', feats: {'FEAT': ['Exotic Weapon Proficiency|Whip']}).getWeaponProficiencies(),
-        {'Club', 'Dagger', 'Whip'});
+        {'Club', 'Dagger', 'Unarmed Strike', 'Whip'});
     expect(pc('Sorcerer', feats: {'FEAT': ['Everything']}).getWeaponProficiencies(),
-        {'Club', 'Dagger', 'Longsword', 'Sword (Short)', 'Whip', 'Net'});
+        {'Club', 'Dagger', 'Unarmed Strike', 'Longsword', 'Sword (Short)', 'Whip', 'Net'});
   });
 
   test('TYPE=a.b gives the weapons of every one of those types', () {
@@ -161,8 +163,8 @@ void main() {
     }
 
     test("the race's AUTO:WEAPONPROF counts", () {
-      expect(pc('Sorcerer', race: 'Elf').getWeaponProficiencies(), {'Club', 'Dagger', 'Longsword'});
-      expect(pc('Sorcerer').getWeaponProficiencies(), {'Club', 'Dagger'});
+      expect(pc('Sorcerer', race: 'Elf').getWeaponProficiencies(), {'Club', 'Dagger', 'Unarmed Strike', 'Longsword'});
+      expect(pc('Sorcerer').getWeaponProficiencies(), {'Club', 'Dagger', 'Unarmed Strike'});
     });
 
     test('%LIST of AUTO:ARMORPROF and AUTO:SHIELDPROF gives the chosen proficiencies', () {
