@@ -3157,17 +3157,19 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   }
 
   /// The highest strength rating offered. David's decision Q28
-  /// (2026-12-08): the list stops at +10, where Java lists to the data's
-  /// MAX (+100 for 3.5e BOWSTR and Pathfinder's Composite Bow Strength
-  /// Rating). A deliberate difference from Java; the only items with this
-  /// choice are composite bows. It caps every path: [strengthRatingChoices]
-  /// and the customiser ([customChoiceFor], so [customChoiceMods] and
-  /// [buyCustomised] too).
-  static const int strengthRatingMax = 10;
+  /// (2026-12-08), Q28 follow-up: +20, anything based on a stat modifier.
+  /// Java lists to the data's MAX (+100 for 3.5e BOWSTR, Pathfinder's
+  /// Composite Bow Strength Rating and the spear-sling's Spear Sling
+  /// Strength Rating, rtt_equipmods 12). A deliberate difference from Java,
+  /// for every strength rating. It caps every path:
+  /// [strengthRatingChoices] and the customiser ([customChoiceFor], so
+  /// [customChoiceMods] and [buyCustomised] too).
+  static const int strengthRatingMax = 20;
 
-  /// Whether [mod] is a composite bow strength rating (Q28): the 3.5e
-  /// BOWSTR, or any modifier with ITYPE:StrengthRating (Pathfinder's
-  /// "Special Quality ~ Composite Bow Strength Rating").
+  /// Whether [mod] is a strength rating (Q28): the 3.5e BOWSTR, or any
+  /// modifier with ITYPE:StrengthRating (Pathfinder's "Special Quality ~
+  /// Composite Bow Strength Rating" and "Special Quality ~ Spear Sling
+  /// Strength Rating").
   static bool isStrengthRatingMod(Equipment mod) =>
       mod.getKeyName().toUpperCase() == 'BOWSTR' ||
       mod
