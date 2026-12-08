@@ -15,16 +15,13 @@ List<String> _list(dynamic o, String key) =>
 
 List<String> _read(dynamic o) => [
   ..._list(o, 'SPELLLEVEL_CLASS'),
-  // The port keeps domain spells as level:spell, without the domain.
-  for (final d in _list(o, 'DOMAIN_SPELLS')) 'DOMAIN ?|${d.replaceFirst(':', '|')}',
+  for (final d in _list(o, 'SPELLLEVEL_DOMAIN')) 'DOMAIN $d',
 ];
 
 void main() {
   tearDownIt();
   // Java: one (class or domain list, level, spell) edge per spell, with the prereqs.
-  const skips = <String, String>{
-    'testRoundRobinNoReset': 'SPELLLEVEL DOMAIN drops the domain and keeps the spells joined (no split at comma)',
-  };
+  const skips = <String, String>{}; // FP-143 part 4: all pass
   ownCases(ItKind.feat, 'SPELLLEVEL', _read, skips: skips, [
     ('testRoundRobinSimple', ["CLASS|Wizard=3|Bless"], ["CLASS|Cleric=2|Fireball|PRECLASS:1,Fighter=2"], ["Wizard|3|Bless", "Cleric|2|Fireball"]),
     ('testRoundRobinNoSet', null, ["CLASS|SPELLCASTER.Arcane=2|Fireball|PRECLASS:1,Fighter=2"], ["SPELLCASTER.Arcane|2|Fireball"]),

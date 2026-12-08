@@ -874,6 +874,14 @@ final class GameMode implements Comparable<Object> {
   String getStatModSave() => _statModSave;
   void setStatModSave(String s) { _statModSave = s; }
 
+  /// FP-143 part 4 (review N3): the code controls codeControl.lst sets
+  /// (Java's gamemode/codecontrol tokens, AbstractStringStoringToken on the
+  /// CodeControl): the control's name, upper case, to its text. Only EDR is
+  /// read so far (Java's equipment EdrToken).
+  final Map<String, String> _codeControls = {};
+  bool hasCodeControl(String name) => _codeControls.containsKey(name.toUpperCase());
+  void setCodeControl(String name, String value) { _codeControls[name.toUpperCase()] = value; }
+
   // Alternate reference key for cross-mode PCC lookups (GAMEMODEKEY)
   String _gameModeKey = '';
   String getGameModeKey() => _gameModeKey.isEmpty ? _name : _gameModeKey;

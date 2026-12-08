@@ -12,21 +12,14 @@ import '../../../token_it_support.dart';
 
 List<String> _list(dynamic o, String key) =>
     [for (final s in (o as dynamic).getSafeListFor(ListKey.getConstant<String>(key)) as List) '$s'];
-/// The port keeps SPECIALTYKNOWN class-wide (StringKey.knownSpellFormula
-/// 'SPECIALTY:n'), so it applies at every level.
-List<String?> _read(dynamic o) {
-  final f = (o as PCClass).getString(StringKey.knownSpellFormula);
-  final v = f != null && f.startsWith('SPECIALTY:') ? f.substring(10) : null;
-  return [v, v, v];
-}
+/// FP-143 part 4: SPECIALTYKNOWN per class level (PCClass.getSpecialtyKnownAt).
+List<String?> _read(dynamic o) => [for (var l = 1; l <= 3; l++) (o as PCClass).getSpecialtyKnownAt(l)?.join(',')];
 void main() {
   tearDownIt();
   // Java: SPECIALTYKNOWN:3 on level 2 sets level 2 only; levels 1 and 3 have none (runRoundRobin). The base class's
   // other 6 tests are commented out in Java, @Test included, so only testRoundRobinSimple is ported.
   // Values as [level 1, level 2, level 3].
-  const skips = <String, String>{
-    'testRoundRobinSimple': 'SPECIALTYKNOWN kept class-wide (knownSpellFormula), not per level',
-  };
+  const skips = <String, String>{}; // FP-143 part 4: all pass
   ownCases(ItKind.classLevel(2), 'SPECIALTYKNOWN', _read, skips: skips, [
     ('testRoundRobinSimple', ['3'], null, [null, '3', null]),
   ]);

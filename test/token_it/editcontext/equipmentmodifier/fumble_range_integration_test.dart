@@ -16,13 +16,8 @@ T? _obj<T>(dynamic o, String key) => (o as dynamic).getSafeObject(CDOMObjectKey.
 
 void main() {
   tearDownIt();
-  // Java: StringKey.FUMBLE_RANGE, the last wins. The loader drops the token.
+  // Java: StringKey.FUMBLE_RANGE, the last wins. FP-143: stored (StringKey.fumbleRange).
   const skips = <String, String>{
-    'testRoundRobinSimple': 'FUMBLERANGE dropped by the loader (Java StringKey.FUMBLE_RANGE)',
-    'testRoundRobinOverwrite': 'FUMBLERANGE dropped by the loader (Java StringKey.FUMBLE_RANGE)',
-    'testRoundRobinSame': 'FUMBLERANGE dropped by the loader (Java StringKey.FUMBLE_RANGE)',
-    'testRoundRobinNoSet': 'FUMBLERANGE dropped by the loader (Java StringKey.FUMBLE_RANGE)',
-    'testRoundRobinNoReset': 'FUMBLERANGE dropped by the loader (Java StringKey.FUMBLE_RANGE)',
   };
-  stringFamily(ItKind.eqMod, 'FUMBLERANGE', (o) => null, clearLegal: false, skips: skips);
+  stringFamily(ItKind.eqMod, 'FUMBLERANGE', (o) => (o as dynamic).getString(StringKey.fumbleRange) as String?, clearLegal: false, skips: skips);
 }

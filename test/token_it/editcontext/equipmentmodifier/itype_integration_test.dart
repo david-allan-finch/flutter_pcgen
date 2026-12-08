@@ -18,11 +18,7 @@ void main() {
   tearDownIt();
   // Java: each ITYPE removes ListKey.ITEM_TYPES, then adds its '.'-separated types: the last token wins.
   // Types match without case (Type.getConstant), so both sides are read in upper case.
-  const skips = <String, String>{
-    'testRoundRobinAdd': 'ITYPE adds to the list; Java removes it first, so the last token wins',
-    'testRoundRobinAppend': 'ITYPE adds to the list; Java removes it first, so the last token wins',
-    'testRoundRobinAddSame': 'ITYPE adds to the list; Java removes it first, so the last token wins',
-  };
+  const skips = <String, String>{}; // FP-143 part 4: all pass
   typeSafeListFamily(ItKind.eqMod, 'ITYPE', (o) => [for (final t in _list(o, 'ITYPE_LIST')) t.toUpperCase()],
       join: ',', clearLegal: false, clearDotLegal: false, skips: skips, javaOverride: const {
         'testRoundRobinAdd': ['FINGER LAKES'],

@@ -25,10 +25,7 @@ String? _read(dynamic o) {
 void main() {
   tearDownIt();
   // Java: FactKey Property put, the last wins; .CLEAR removes it. (The test data set defines the fact.)
-  const skips = <String, String>{
-    'testRoundRobinNoOriginalClear': 'FACT:.CLEAR kept as a value, not a removal (FactParser)',
-    'testRoundRobinNoModClear': 'FACT:.CLEAR kept as a value, not a removal (FactParser)',
-  };
+  const skips = <String, String>{}; // FP-143 part 4: all pass
   ownCases(ItKind.template, 'FACT', _read, skips: skips, [
     ('testRoundRobinOne', ["Property|Languedoc-Roussillon"], ["Property|Finger Lakes"], "Finger Lakes"),
     ('testRoundRobinOverwrite', ["Property|Languedoc-Roussillon", "Property|Finger Lakes"], null, "Finger Lakes"),
