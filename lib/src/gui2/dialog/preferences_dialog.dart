@@ -25,6 +25,7 @@ import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 export 'package:flutter_pcgen/src/gui2/ui_text.dart' show buttonText;
 import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 import 'package:flutter_pcgen/src/system/language_bundle.dart';
+import 'package:flutter_pcgen/src/system/legacy_settings.dart';
 
 /// One node of the preferences tree (Java PCGenPreferencesModel.buildRoot):
 /// a group with its leaves, or a leaf panel.
@@ -99,6 +100,13 @@ class _PreferencesDialogState extends State<PreferencesDialog> {
       // ignore: avoid_print
       print('PCGen: the settings could not be saved ($e)');
       failed = (await ConfigurationSettings.configFile()).path;
+    }
+    try {
+      await LegacySettings.save(); // FP-186: the unit set per game mode
+    } catch (e) {
+      // ignore: avoid_print
+      print('PCGen: the settings could not be saved ($e)');
+      failed ??= (await LegacySettings.file()).path;
     }
     final message = failed != null
         ? LanguageBundle.getFormattedString('in_saveFailMsg', [failed])

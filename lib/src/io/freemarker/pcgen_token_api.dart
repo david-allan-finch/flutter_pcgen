@@ -341,8 +341,8 @@ class PcgenTokenContext extends FtlContext {
       case 'DEITY':       return _pc.getDeityKey();
       case 'GENDER':      return _pc.getGender();
       case 'AGE':         return _pc.getAge().toString();
-      case 'HEIGHT':      return _pc.getHeight().toString();
-      case 'WEIGHT':      return parts.length == 1 ? _pc.getWeight().toString() : _weightToken(parts);
+      case 'HEIGHT':      return _heightToken(token);
+      case 'WEIGHT':      return _weightToken(parts);
       case 'EYES':
       case 'EYE':         return _pc.getEyeColor();
       case 'HAIR':        return _pc.getHairColor();
@@ -370,9 +370,8 @@ class PcgenTokenContext extends FtlContext {
       case 'GAMEMODE':    return _pc.getGameMode();
       case 'FOLLOWEROF':  return '';
       case 'PORTRAIT.THUMB': return '';
-      case 'FACE.SHORT':  return '5 ft.';
-      case 'FACE':        return '5 ft. × 5 ft.';
-      case 'REACH':       return '5 ft.';
+      case 'FACE':        return _faceToken(token);
+      case 'REACH':       return _reachToken(token);
       // FP-64: the character's senses, as Java's VISION (nothing stored a
       // 'vision' entry, so the sheet always said "Normal").
       case 'VISION':      return _vision(parts);
@@ -1127,7 +1126,7 @@ class PcgenTokenContext extends FtlContext {
       case 'CATEGORY':    return _weaponCategory(w);
       case 'LONGNAME':    return '$star${w['longName'] as String? ?? fullName}';
       case 'PROFICIENCY': return w['name'] as String? ?? '';
-      case 'REACHUNIT':   return 'ft.';
+      case 'REACHUNIT':   return _units.getDistanceUnit(); // FP-186, Java WeaponToken
       case 'MULT':    return _weaponMult(w);
       case 'ISTYPE': {
         // WEAPON.N.ISTYPE.TypeName
@@ -1464,7 +1463,75 @@ class PcgenTokenContext extends FtlContext {
       'REACH': itemReach.toDouble(),
       'REACHMULT': mult,
     })).truncate();
-    return '${dist + _profBonus(w, 'REACH')}';
+    // FP-186: Java displayDistanceInUnitSet(sum), no unit.
+    return _units.displayDistanceInUnitSet(dist + _profBonus(w, 'REACH'));
+  }
+
+  /// FP-186: the game mode's unit set (Java Globals.getGameModeUnitSet).
+  UnitSet get _units => _pc.unitSet() ?? GameMode.standardUnitSet;
+
+  /// Java HeightToken: HEIGHT as feet and inches (5' 5") when the height unit
+  /// is ftin, else in the unit set ("165  cm"); HEIGHT.FOOTPART and
+  /// HEIGHT.INCHPART in feet and inches. Before FP-186 all three were the
+  /// inches.
+  String _heightToken(String token) {
+    final h = _pc.getHeight();
+    switch (token) {
+      case 'HEIGHT':
+        final us = _units;
+        if (us.heightUnit == 'ftin') return "${h ~/ 12}' ${h % 12}\"";
+        return '${us.displayHeightInUnitSet(h)} ${us.getHeightUnit()}';
+      case 'HEIGHT.FOOTPART': return '${h ~/ 12}';
+      case 'HEIGHT.INCHPART': return '${h % 12}';
+    }
+    return '';
+  }
+
+  /// Java FaceToken (FACE, FACE.SHORT, FACE.SQUARES, FACE.1, FACE.2) from the
+  /// character's face; before FP-186 fixed texts ("5 ft. × 5 ft.").
+  String _faceToken(String token) {
+    final (x, y) = _pc.characterFace();
+    final us = _units, u = us.getDistanceUnit();
+    String d(double v) => '${us.displayDistanceInUnitSet(v)}$u';
+    String sq(double v) => UnitSet.formatPattern(v / _squareSize(), '#.#');
+    final yZero = y.abs() < 1e-9;
+    switch (token) {
+      case 'FACE': return yZero ? d(x) : '${d(x)} by ${d(y)}';
+      // Java FaceToken.getShortToken (113-127): one value when y is 0, or
+      // when the mode has the FACE control and x equals y.
+      case 'FACE.SHORT':
+        return yZero || (_faceControl() && x == y) ? d(x) : '${d(x)} x ${d(y)}';
+      case 'FACE.SQUARES': return yZero ? sq(x) : '${sq(x)} x ${sq(y)}';
+      case 'FACE.1': return us.displayDistanceInUnitSet(x);
+      case 'FACE.2': return us.displayDistanceInUnitSet(y);
+    }
+    return '';
+  }
+
+  bool _faceControl() {
+    try {
+      return SystemCollections.getGameModeNamed(_pc.getGameMode())?.hasCodeControl('FACE') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Java ReachToken: REACH in the unit set with its unit, REACH.VAL the
+  /// number of feet, REACH.SQUARES in squares; before FP-186 "5 ft." always.
+  String _reachToken(String token) {
+    final r = _pc.characterReach();
+    switch (token) {
+      case 'REACH': return '${_units.displayDistanceInUnitSet(r)}${_units.getDistanceUnit()}';
+      case 'REACH.VAL': return '$r';
+      case 'REACH.SQUARES': return UnitSet.formatPattern(r / _squareSize(), '#.#');
+    }
+    return '';
+  }
+
+  /// The game mode's SQUARESIZE (5 if none).
+  int _squareSize() {
+    final s = SystemCollections.getGameModeNamed(_pc.getGameMode())?.getSquareSize() ?? 5;
+    return s == 0 ? 5 : s;
   }
 
   int _profBonus(Map<String, dynamic> w, String target) {
@@ -4045,7 +4112,9 @@ class PcgenTokenContext extends FtlContext {
     if (parts.length > 1 && parts[1].toUpperCase() != 'NOUNIT') {
       return _pc.weightText(_pc.loadLimit(parts.last));
     }
-    return _pc.getWeight().toString();
+    // FP-186, Java WeightToken: WEIGHT with the unit ("145 lbs."), WEIGHT.NOUNIT
+    // without; both in the unit set. Before, the pounds alone.
+    return _pc.weightText(_pc.getWeight(), unit: parts.length == 1);
   }
 
   String _goldToken(List<String> parts) {

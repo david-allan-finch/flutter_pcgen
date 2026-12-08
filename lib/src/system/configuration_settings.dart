@@ -120,10 +120,15 @@ class ConfigurationSettings extends PropertyContext {
   /// Writes every setting to the settings file, in java.util.Properties
   /// form (Java savePropertyContexts).
   static Future<void> save() async {
-    final f = await configFile();
+    storeProperties(await configFile(), getInstance().toMap(), 'PCGen config');
+  }
+
+  /// Writes [map] to [f] in java.util.Properties form, keys sorted, after a
+  /// `#`[comment] line; makes the folder when it is missing. The writer of
+  /// every settings file (config.ini, legacy.ini).
+  static void storeProperties(File f, Map<String, String> map, String comment) {
     f.parent.createSync(recursive: true);
-    final b = StringBuffer('#PCGen config$_nl');
-    final map = getInstance().toMap();
+    final b = StringBuffer('#$comment$_nl');
     for (final k in map.keys.toList()..sort()) {
       b.write('${escapeProperty(k, key: true)}=${escapeProperty(map[k]!)}$_nl');
     }
