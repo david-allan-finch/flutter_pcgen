@@ -24,6 +24,8 @@
 import 'package:flutter_pcgen/src/core/game_mode.dart';
 import 'package:flutter_pcgen/src/core/player_character.dart';
 import 'package:flutter_pcgen/src/core/system_collections.dart';
+import 'package:flutter_pcgen/src/cdom/base/constants.dart';
+import 'package:flutter_pcgen/src/system/legacy_settings.dart';
 
 /// Holds application-wide settings previously backed by Java Properties files.
 /// JavaFX BooleanProperty / IntegerProperty / ObjectProperty are replaced with
@@ -103,7 +105,36 @@ class SettingsHandler {
     if (newMode != null) {
       _game = newMode;
     }
-    // stub: unit set selection, feat template, chosen campaigns
+    // FP-186, Java SettingsHandler.setGame: the unit set named in the
+    // settings (legacy.ini) for this mode, else the old 5.8 key, else the
+    // mode's default; if the mode has no such set, its default, else
+    // Imperial.
+    final unitSetName = getOption('pcgen.options.gameMode.$key.unitSetName') ??
+        getOption('pcgen.options.unitSetName.$key') ??
+        _game.getDefaultUnitSet();
+    if (!_game.selectUnitSet(unitSetName)) {
+      if (!_game.selectDefaultUnitSet()) {
+        _game.selectUnitSet(Constants.standardUnitsetName);
+      }
+    }
+    // stub: feat template, chosen campaigns
+  }
+
+  /// The setting [key] of the legacy settings (Java SettingsHandler.getOptions,
+  /// the properties of legacy.ini), or null.
+  static String? getOption(String key) => LegacySettings.getInstance().getProperty(key);
+
+  /// The unit-set part of Java setOptionsProperties (the port saves only
+  /// this part; the stub below is not saved): each game
+  /// mode's selected unit set, by its name.
+  static void setUnitSetOptions() {
+    final legacy = LegacySettings.getInstance();
+    for (final gm in SystemCollections.getUnmodifiableGameModeList()) {
+      final us = gm.getSelectedUnitSet();
+      if (us != null) {
+        legacy.setProperty('pcgen.options.gameMode.${gm.getName()}.unitSetName', us.name);
+      }
+    }
   }
 
   // ---------------------------------------------------------------------------

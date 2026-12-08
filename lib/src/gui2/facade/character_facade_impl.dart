@@ -85,7 +85,7 @@ import 'package:flutter_pcgen/src/gui2/facade/companion_support_facade_impl.dart
 import 'package:flutter_pcgen/src/gui2/facade/spell_support_facade_impl.dart';
 import 'package:flutter_pcgen/src/gui2/facade/temp_bonus_facade_impl.dart';
 import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
-import 'package:flutter_pcgen/src/core/game_mode.dart' show ACType, ACControl, GameMode;
+import 'package:flutter_pcgen/src/core/game_mode.dart' show ACType, ACControl, GameMode, UnitSet;
 import 'package:flutter_pcgen/src/core/age_set.dart';
 import 'package:flutter_pcgen/src/core/bio_set.dart';
 import 'package:flutter_pcgen/src/core/rolling_methods.dart';
@@ -956,14 +956,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// displayWeightInUnitSet (pattern "#.##"), with the unit ("98 lbs.") when
   /// [unit] is set, as getWeightUnit.
   String weightText(num lbs, {bool unit = false}) {
-    var factor = 1.0, u = 'lbs.';
-    try {
-      final us = SystemCollections.getGameModeNamed(getGameMode())?.getUnitSet();
-      if (us != null) {
-        factor = us.weightFactor;
-        u = us.weightUnit;
-      }
-    } catch (_) {}
+    // FP-186: the unit set's own pattern (Java displayWeightInUnitSet).
+    final us = unitSet();
+    if (us != null) return unit ? '${us.displayWeightInUnitSet(lbs)}${us.getWeightUnit()}' : us.displayWeightInUnitSet(lbs);
+    const factor = 1.0, u = 'lbs.';
     final v = lbs * factor;
     final n = v.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
     if (!unit) return n;
@@ -3167,14 +3163,36 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return choose?.type == ChooseType.number ? mod : null;
   }
 
+  /// The highest strength rating offered. David's decision Q28
+  /// (2026-12-08), Q28 follow-up: +20, anything based on a stat modifier.
+  /// Java lists to the data's MAX (+100 for 3.5e BOWSTR, Pathfinder's
+  /// Composite Bow Strength Rating and the spear-sling's Spear Sling
+  /// Strength Rating, rtt_equipmods 12). A deliberate difference from Java,
+  /// for every strength rating. It caps every path:
+  /// [strengthRatingChoices] and the customiser ([customChoiceFor], so
+  /// [customChoiceMods] and [buyCustomised] too).
+  static const int strengthRatingMax = 20;
+
+  /// Whether [mod] is a strength rating (Q28): the 3.5e BOWSTR, or any
+  /// modifier with ITYPE:StrengthRating (Pathfinder's "Special Quality ~
+  /// Composite Bow Strength Rating" and "Special Quality ~ Spear Sling
+  /// Strength Rating").
+  static bool isStrengthRatingMod(Equipment mod) =>
+      mod.getKeyName().toUpperCase() == 'BOWSTR' ||
+      mod
+          .getSafeListFor<String>(ListKey.getConstant<String>('ITYPE_LIST'))
+          .any((t) => t.toUpperCase() == 'STRENGTHRATING');
+
   /// The strength ratings [item] can be bought with, as Java's number
   /// choice lists them (EquipmentChoice with SignedInteger): MIN to MAX,
-  /// "+4", "0", "-1". Empty when [item] has no such choice.
+  /// "+4", "0", "-1", but no higher than [strengthRatingMax] (Q28). Empty
+  /// when [item] has no such choice.
   List<String> strengthRatingChoices(Equipment item) {
     final mod = strengthRatingModFor(item);
     final c = mod?.getSafeObject(CDOMObjectKey.getConstant<ParsedChoose>('PARSED_CHOOSE'));
     if (c == null) return const [];
-    return [for (var j = c.numberMin; j <= c.numberMax; j++) j > 0 ? '+$j' : '$j'];
+    final max = c.numberMax < strengthRatingMax ? c.numberMax : strengthRatingMax;
+    return [for (var j = c.numberMin; j <= max; j++) j > 0 ? '+$j' : '$j'];
   }
 
   /// Java Equipment.getItemNameFromModifiers for a base item with one
@@ -3413,7 +3431,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final cs = _choiceString(mod);
     if (cs.isEmpty) return null;
     final ds = _dataset;
-    return EqModChoice.parse(cs,
+    final choice = EqModChoice.parse(cs,
         stats: ds is DataSet ? [for (final s in ds.stats) s.getKeyName()] : const [],
         skills: ds is DataSet
             ? [
@@ -3439,6 +3457,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
                     (a.getKeyName(), a.getCategory(), a.getSafeListFor<String>(ListKey.getConstant<String>('TYPE')).toList()),
               ]
             : const []);
+    if (choice == null || choice.kind != 'NUMBER' || !isStrengthRatingMod(mod)) return choice;
+    // Q28: a strength rating stops at [strengthRatingMax].
+    return EqModChoice(choice.kind, choice.title, [
+      for (final o in choice.options)
+        if ((int.tryParse(o.startsWith('+') ? o.substring(1) : o) ?? 0) <= strengthRatingMax) o,
+    ], choice.numbers);
   }
 
   /// Java EqModNameOpt.returnName for [mod] with its [assocs]: the
@@ -7825,6 +7849,95 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return reach + _bonusAcc.totalInt('COMBAT', 'REACH');
   }
 
+  /// FP-186: the game mode's unit set (Java Globals.getGameModeUnitSet): the
+  /// one chosen for the mode, else its default; null with no game mode.
+  UnitSet? unitSet() {
+    try {
+      return SystemCollections.getGameModeNamed(getGameMode())?.getUnitSet();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// FP-186: the character's face (Java FaceToken.getFace: the Face
+  /// variable, set by the FACE token of the race, then of each applied
+  /// template), in feet; (0, 0) when none sets it.
+  (double, double) characterFace() {
+    (double, double)? read(Object? o) {
+      try {
+        final s = (o as dynamic).getSafeObject(CDOMObjectKey.getConstant<String>('FACE')) as String?;
+        if (s == null) return null;
+        final p = s.split(',');
+        return (double.parse(p[0]), double.parse(p[1]));
+      } catch (_) {
+        return null;
+      }
+    }
+    final ds = _dataset;
+    final gm = SystemCollections.getGameModeNamed(getGameMode());
+    if (gm != null && gm.hasCodeControl('FACE')) return _controlledFace(gm.getFaceLabel(), ds);
+    var face = read(_raceRef.get()) ?? (0.0, 0.0);
+    if (ds is DataSet) {
+      final byKey = {for (final t in ds.templates) t.getKeyName(): t};
+      for (final k in getAppliedTemplateKeys()) {
+        face = read(byKey[k]) ?? face;
+      }
+    }
+    return face;
+  }
+
+  /// FP-186 R1 F1: with the FACE code control (Pathfinder, Starfinder:
+  /// codeControl.lst `FACE:Face`), Java's FaceToken.getFace (176-188) reads the
+  /// control's variable, which only `MODIFY:<var>|SET|x,y` sets (race
+  /// FaceToken is refused then). The SETs the character has: the global
+  /// modifiers, the current size line (ce__sizes `M.MOD
+  /// MODIFY:Face|SET|5,5|PRIORITY=100`), the race and the applied templates.
+  /// Java applies modifiers by priority, lowest first (PRIORITY=n, 0 when
+  /// unset: SetModifierFactory 173), so the highest SET wins; at equal
+  /// priority the later one here.
+  (double, double) _controlledFace(String varName, Object? ds) {
+    final sets = <String>[];
+    void from(Object? o) {
+      try {
+        for (final v in (o as dynamic).getSafeListFor(ListKey.getConstant<String>('MODIFY_TOKENS')) as Iterable) {
+          sets.add('$v');
+        }
+      } catch (_) {}
+    }
+    if (ds is DataSet) {
+      sets.addAll(ds.globalModifies);
+      final size = getRaceSize().toUpperCase();
+      for (final z in ds.sizeAdjustments) {
+        if (z.getKeyName().toUpperCase() == size) from(z);
+      }
+    }
+    from(_raceRef.get());
+    if (ds is DataSet) {
+      final byKey = {for (final t in ds.templates) t.getKeyName(): t};
+      for (final k in getAppliedTemplateKeys()) {
+        from(byKey[k]);
+      }
+    }
+    (double, double) face = (0.0, 0.0);
+    var best = -1 << 31;
+    for (final m in sets) {
+      final p = m.split('|');
+      if (p.length < 3 || p[0].toLowerCase() != varName.toLowerCase() || p[1].toUpperCase() != 'SET') continue;
+      final xy = p[2].split(',');
+      final x = double.tryParse(xy[0].trim()), y = xy.length > 1 ? double.tryParse(xy[1].trim()) : 0.0;
+      if (x == null || y == null) continue;
+      var prio = 0;
+      for (final a in p.skip(3)) {
+        if (a.startsWith('PRIORITY=')) prio = int.tryParse(a.substring(9)) ?? 0;
+      }
+      if (prio >= best) {
+        best = prio;
+        face = (x, y);
+      }
+    }
+    return face;
+  }
+
   /// FP-120: Java's output sub-index of a natural weapon
   /// (NaturalattacksLst: `setOutputSubindex(count)`): its place in its
   /// NATURALATTACKS list, 1 for the first, which is the primary. [name] is the
@@ -8416,14 +8529,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// displayDistanceInUnitSet + getDistanceUnit ("60 ft."); feet if the game
   /// mode has none.
   String distanceText(num feet) {
-    var factor = 1.0, unit = 'ft.';
-    try {
-      final us = SystemCollections.getGameModeNamed(getGameMode())?.getUnitSet();
-      if (us != null) {
-        factor = us.distanceFactor;
-        unit = us.distanceUnit;
-      }
-    } catch (_) {}
+    // FP-186: the unit set's own pattern (Java displayDistanceInUnitSet).
+    final us = unitSet();
+    if (us != null) return '${us.displayDistanceInUnitSet(feet)}${us.getDistanceUnit()}';
+    const factor = 1.0, unit = 'ft.';
     final v = feet * factor;
     final n = v == v.roundToDouble()
         ? v.round().toString()

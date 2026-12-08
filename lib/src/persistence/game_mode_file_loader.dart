@@ -39,6 +39,7 @@ import 'package:flutter_pcgen/src/persistence/lst/trait_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/location_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/equip_slot_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/migration_loader.dart';
+import 'package:flutter_pcgen/src/cdom/base/constants.dart';
 
 /// Loads game mode data files (miscinfo.lst, statsandchecks.lst, level.lst,
 /// sizeAdjustment.lst, etc.) from the system/gameModes directory tree.
@@ -116,7 +117,7 @@ class GameModeFileLoader extends PCGenTask {
         if (line.isEmpty || line.startsWith('#')) continue;
         GameModeLoader.parseMiscGameInfoLine(gameMode, line, uri, i + 1);
       }
-      _addDefaultUnitSet(gameMode);
+      addDefaultUnitSet(gameMode);
       _addDefaultTabInfo(gameMode);
       return gameMode;
     } on PersistenceLayerException catch (e) {
@@ -215,6 +216,8 @@ class GameModeFileLoader extends PCGenTask {
           gameMode.setDomainFeature(val == 'YES');
         case 'FACE':
           gameMode.setFaceLabel(line.substring(c + 1).trim());
+          // FP-186 R1 F1: Java ControlUtilities.hasControlToken(CControl.FACE).
+          if (line.substring(c + 1).trim().isNotEmpty) gameMode.setCodeControl('FACE', line.substring(c + 1).trim());
         case 'STATINPUT':
           gameMode.setStatInput(line.substring(c + 1).trim());
         case 'STATMODSAVE':
@@ -313,8 +316,11 @@ class GameModeFileLoader extends PCGenTask {
     }
   }
 
-  static void _addDefaultUnitSet(GameMode gameMode) {
-    // TODO: add default UnitSet if none defined in miscinfo.lst
+  /// Java GameModeFileLoader.addDefaultUnitSet: every game mode has the
+  /// built-in "Imperial" set, unless its miscinfo defines one by that name.
+  static void addDefaultUnitSet(GameMode gameMode) {
+    if (gameMode.getAllUnitSets().containsKey(Constants.standardUnitsetName)) return;
+    gameMode.addUnitSet(GameMode.standardUnitSet);
   }
 
   static void _addDefaultTabInfo(GameMode gameMode) {
