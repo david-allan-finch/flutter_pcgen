@@ -1497,14 +1497,23 @@ class PcgenTokenContext extends FtlContext {
     final yZero = y.abs() < 1e-9;
     switch (token) {
       case 'FACE': return yZero ? d(x) : '${d(x)} by ${d(y)}';
-      // Java: one value when y is 0, or when a FACE control makes x and y
-      // equal; the port has no FACE control.
-      case 'FACE.SHORT': return yZero ? d(x) : '${d(x)} x ${d(y)}';
+      // Java FaceToken.getShortToken (113-127): one value when y is 0, or
+      // when the mode has the FACE control and x equals y.
+      case 'FACE.SHORT':
+        return yZero || (_faceControl() && x == y) ? d(x) : '${d(x)} x ${d(y)}';
       case 'FACE.SQUARES': return yZero ? sq(x) : '${sq(x)} x ${sq(y)}';
       case 'FACE.1': return us.displayDistanceInUnitSet(x);
       case 'FACE.2': return us.displayDistanceInUnitSet(y);
     }
     return '';
+  }
+
+  bool _faceControl() {
+    try {
+      return SystemCollections.getGameModeNamed(_pc.getGameMode())?.hasCodeControl('FACE') ?? false;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Java ReachToken: REACH in the unit set with its unit, REACH.VAL the

@@ -17,6 +17,8 @@
 //
 // Translation of pcgen.core.GameMode
 
+import 'dart:typed_data';
+
 import 'package:flutter_pcgen/src/cdom/base/constants.dart';
 import 'package:flutter_pcgen/src/core/bio_set.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/type.dart';
@@ -129,15 +131,26 @@ class UnitSet {
     final dot = pattern.indexOf('.');
     final frac = dot < 0 ? '' : pattern.substring(dot + 1);
     final digits = frac.length, minDigits = '0'.allMatches(frac).length;
-    final scale = _pow10(digits);
-    final scaled = v * scale;
-    var r = scaled.roundToDouble();
-    if ((scaled - scaled.floorToDouble() - 0.5).abs() < 1e-9) {
-      final f = scaled.floorToDouble();
-      r = f % 2 == 0 ? f : f + 1; // half-even
+    final x = v.toDouble();
+    if (x.isNaN || x.isInfinite) return '$x';
+    // FP-186 R1 F2: as DecimalFormat (JDK 8+), HALF_EVEN on the double's
+    // exact binary value: x = m * 2^e, so x * 10^digits is m * 10^digits / 2^-e
+    // and only an exact half is a tie (0.075 is 0.07499999... and gives 0.07).
+    final (m, e) = _exactBinary(x.abs());
+    final n = m * BigInt.from(10).pow(digits);
+    BigInt q;
+    if (e >= 0) {
+      q = n << e;
+    } else {
+      final den = BigInt.one << -e;
+      q = n ~/ den;
+      final twice = (n - q * den) * BigInt.two;
+      if (twice > den || (twice == den && q.isOdd)) q += BigInt.one; // half-even
     }
-    var s = (r / scale).toStringAsFixed(digits);
+    var s = q.toString();
     if (digits > 0) {
+      s = s.padLeft(digits + 1, '0');
+      s = '${s.substring(0, s.length - digits)}.${s.substring(s.length - digits)}';
       var end = s.length;
       while (end > s.length - digits + minDigits && s[end - 1] == '0') {
         end--;
@@ -145,16 +158,18 @@ class UnitSet {
       s = s.substring(0, end);
       if (s.endsWith('.')) s = s.substring(0, s.length - 1);
     }
-    if (s == '-0') s = '0';
-    return s;
+    // Java keeps the sign of a negative value that rounds to 0 ("-0").
+    return x < 0 || (x == 0 && x.isNegative) ? '-$s' : s;
   }
 
-  static double _pow10(int n) {
-    var p = 1.0;
-    for (var i = 0; i < n; i++) {
-      p *= 10;
-    }
-    return p;
+  /// [x] (not negative, finite) as m * 2^e exactly, from its IEEE 754 bits.
+  static (BigInt, int) _exactBinary(double x) {
+    final b = ByteData(8)..setFloat64(0, x);
+    final hi = b.getUint32(0), lo = b.getUint32(4);
+    final exp = (hi >> 20) & 0x7ff;
+    final mant = (BigInt.from(hi & 0xfffff) << 32) | BigInt.from(lo);
+    if (exp == 0) return (mant, -1074);
+    return (mant | (BigInt.one << 52), exp - 1075);
   }
 }
 

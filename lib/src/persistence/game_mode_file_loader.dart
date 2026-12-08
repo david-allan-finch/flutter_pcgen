@@ -39,7 +39,6 @@ import 'package:flutter_pcgen/src/persistence/lst/trait_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/location_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/equip_slot_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/migration_loader.dart';
-import 'package:flutter_pcgen/src/core/settings_handler.dart';
 import 'package:flutter_pcgen/src/cdom/base/constants.dart';
 
 /// Loads game mode data files (miscinfo.lst, statsandchecks.lst, level.lst,
@@ -217,6 +216,8 @@ class GameModeFileLoader extends PCGenTask {
           gameMode.setDomainFeature(val == 'YES');
         case 'FACE':
           gameMode.setFaceLabel(line.substring(c + 1).trim());
+          // FP-186 R1 F1: Java ControlUtilities.hasControlToken(CControl.FACE).
+          if (line.substring(c + 1).trim().isNotEmpty) gameMode.setCodeControl('FACE', line.substring(c + 1).trim());
         case 'STATINPUT':
           gameMode.setStatInput(line.substring(c + 1).trim());
         case 'STATMODSAVE':
