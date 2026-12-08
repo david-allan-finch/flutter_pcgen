@@ -26,16 +26,36 @@ enum Gender {
 
   static Gender getDefaultValue() => Gender.male;
 
-  static Gender getGenderByName(String name) {
-    for (final gender in values) {
-      if (gender.name.toLowerCase() == name.toLowerCase()) return gender;
+  /// Java's Gender.getGenderByName: the shown name (toString) or name(),
+  /// both "Male", "Female", ... in English, exact; else Java's valueOf
+  /// throws. FP-164: before, any case and Unknown for anything else.
+  static Gender getGenderByName(String name) =>
+      byJavaName(name) ?? (throw ArgumentError('No enum constant Gender.$name'));
+
+  /// The gender whose Java name is [name] exactly, or null.
+  static Gender? byJavaName(String name) {
+    for (final g in values) {
+      if (g.javaName == name) return g;
     }
-    // Legacy fallback: try display name match (Male, Female, etc.)
-    return values.firstWhere(
-      (g) => g.name.toLowerCase() == name.toLowerCase(),
-      orElse: () => Gender.unknown,
-    );
+    return null;
   }
+
+  /// FP-164: Java's PCGVer2Parser.parseGenderLine: "M", "F", or a name for
+  /// getGenderByName; anything else (an empty value too) is
+  /// getDefaultValue() (Male), and Java warns "Gender could not be found".
+  static Gender fromPcg(String text) => tryFromPcg(text) ?? getDefaultValue();
+
+  /// The gender parseGenderLine finds for [text]: the short forms "M" and
+  /// "F", else a gender's name; null where Java warns "Gender could not be
+  /// found" and takes the default.
+  static Gender? tryFromPcg(String text) => switch (text) {
+        'M' => Gender.male,
+        'F' => Gender.female,
+        _ => byJavaName(text),
+      };
+
+  /// Java's name() (and its English toString): "Male", "Female", ...
+  String get javaName => getDisplayName();
 
   String getDisplayName() {
     return name[0].toUpperCase() + name.substring(1);

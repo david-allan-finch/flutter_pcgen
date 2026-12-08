@@ -18,6 +18,7 @@
 // Translation of pcgen.core.GameMode
 
 import 'package:flutter_pcgen/src/cdom/base/constants.dart';
+import 'package:flutter_pcgen/src/core/bio_set.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/type.dart';
 import 'package:flutter_pcgen/src/core/level_info.dart';
 import 'package:flutter_pcgen/src/core/system/load_info.dart';
@@ -171,6 +172,13 @@ class PointBuyCost {
 
 /// Handles game mode configuration (D&D 3.5, Pathfinder, 5e, etc).
 final class GameMode implements Comparable<Object> {
+  /// FP-128: the game mode's bio set (its bio/biosettings.lst), as Java's
+  /// GameMode.bioSet. A source load merges its BIOSET files into a copy
+  /// (DataSet.bioSet).
+  BioSet _bioSet = BioSet();
+  BioSet getBioSet() => _bioSet;
+  void setBioSet(BioSet bioSet) => _bioSet = bioSet;
+
   String _name = '';
   String _displayName = '';
   String _folderName = '';
