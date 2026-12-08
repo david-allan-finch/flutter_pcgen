@@ -3,6 +3,7 @@
 // Translation of pcgen.persistence.lst.SimplePrefixLoader
 
 import 'package:flutter_pcgen/src/persistence/lst/simple_loader.dart';
+import 'package:flutter_pcgen/src/system/language_bundle.dart';
 
 /// A SimpleLoader that requires the first token to start with a specific
 /// prefix key (e.g. "ABILITYCATEGORY:Name").
@@ -27,8 +28,8 @@ class SimplePrefixLoader<T> extends SimpleLoader<T> {
       return null;
     }
     var value = token.substring(colonLoc + 1);
-    // In-locale string lookup (i18n keys start with "in_")
-    // TODO: resolve LanguageBundle.getString(value) if value.startsWith('in_')
+    // FP-175a: as Java, an `in_` value is read from LanguageBundle.
+    if (value.trim().isNotEmpty) value = LanguageBundle.resolve(value);
     return super.processFirstToken(context, value);
   }
 }

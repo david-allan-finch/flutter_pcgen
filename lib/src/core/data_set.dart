@@ -127,6 +127,16 @@ class DataSet {
   void addLanguage(Language lang) => languages.add(lang);
   void addWeaponProf(WeaponProf prof) => weaponProfs.add(prof);
   void addSizeAdjustment(SizeAdjustment size) => sizeAdjustments.add(size);
+
+  /// The shown name of the size with the letter [abbr] (the size line's
+  /// DISPLAYNAME, as Java shows it), or [abbr] when the data has no such
+  /// size (FP-175b2 review F1: the summary had a fixed English list).
+  String sizeName(String abbr) {
+    for (final z in sizeAdjustments) {
+      if (z.getKeyName().toUpperCase() == abbr.toUpperCase()) return z.getDisplayName();
+    }
+    return abbr;
+  }
   void addSpell(Spell spell) => spells.add(spell);
 
   void addAbility(AbilityCategory category, Ability ability) {

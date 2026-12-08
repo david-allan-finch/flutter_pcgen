@@ -393,6 +393,9 @@ final class GameModeLoader {
     final subs = _subtokens(fullLine.substring(fullLine.indexOf(':') + 1));
     final visible = subs['VISIBLE']?.toUpperCase() != 'NO';
     gm.setTabVisible(name, visible);
+    // FP-175a: the tab's NAME (Java TabInfo), resolved when read.
+    final tabName = subs['NAME'];
+    if (tabName != null && tabName.isNotEmpty) gm.setTabInfoName(name, tabName);
   }
 
   static void _parseRollMethod(GameMode gm, String name, String fullLine) {

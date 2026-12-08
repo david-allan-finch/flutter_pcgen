@@ -2,6 +2,7 @@
 // Shown when no data packs are installed. User picks which packs to download.
 
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/gui2/startup/data_manager.dart';
 import 'package:flutter_pcgen/src/gui2/startup/pack_metadata.dart';
 
@@ -31,7 +32,7 @@ class _DataDownloadScreenState extends State<DataDownloadScreen> {
       if (!_selected.contains(entry.metadata.id)) continue;
       if (_states[entry.metadata.id]?.done == true) continue;
 
-      setState(() => _states[entry.metadata.id] = _DlState(null, 'Starting…'));
+      setState(() => _states[entry.metadata.id] = _DlState(null, tr('fp_starting')));
       try {
         await _mgr.downloadAndInstall(
           entry.url,
@@ -39,10 +40,10 @@ class _DataDownloadScreenState extends State<DataDownloadScreen> {
             if (mounted) setState(() => _states[entry.metadata.id] = _DlState(p, s));
           },
         );
-        if (mounted) setState(() => _states[entry.metadata.id] = _DlState(1.0, 'Done', done: true));
+        if (mounted) setState(() => _states[entry.metadata.id] = _DlState(1.0, tr('fp_downloadDone'), done: true));
       } catch (e) {
         if (mounted) setState(() =>
-            _states[entry.metadata.id] = _DlState(null, 'Failed', error: e.toString()));
+            _states[entry.metadata.id] = _DlState(null, tr('fp_downloadFailedShort'), error: e.toString()));
       }
     }
     if (_allSelectedDone) {
@@ -67,15 +68,14 @@ class _DataDownloadScreenState extends State<DataDownloadScreen> {
                       errorBuilder: (_, __, ___) =>
                           const Icon(Icons.shield, size: 72, color: Colors.green)),
                   const SizedBox(height: 16),
-                  const Text('Welcome to PCGen',
-                      style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold,
+                  Text(tr('fp_welcome'),
+                      style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold,
                           color: Colors.white)),
                   const SizedBox(height: 8),
-                  const Text(
-                    'Choose the game data packs you want to install.\n'
-                    'You can add more later from Settings › Data Packs.',
+                  Text(
+                    tr('fp_downloadIntro'),
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.white70, fontSize: 13),
+                    style: const TextStyle(color: Colors.white70, fontSize: 13),
                   ),
                 ],
               ),
@@ -95,10 +95,10 @@ class _DataDownloadScreenState extends State<DataDownloadScreen> {
               child: Column(
                 children: [
                   if (_anyDownloading)
-                    const Padding(
-                      padding: EdgeInsets.only(bottom: 12),
-                      child: Text('Downloading — keep the app open…',
-                          style: TextStyle(color: Colors.white54, fontSize: 12)),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Text(tr('fp_downloadKeepOpen'),
+                          style: const TextStyle(color: Colors.white54, fontSize: 12)),
                     ),
                   SizedBox(
                     width: double.infinity,
@@ -113,10 +113,10 @@ class _DataDownloadScreenState extends State<DataDownloadScreen> {
                               child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                           : const Icon(Icons.download),
                       label: Text(_anyDownloading
-                          ? 'Downloading…'
+                          ? tr('fp_downloading')
                           : _allSelectedDone
-                              ? 'Continue'
-                              : 'Install Selected (${_selected.length})'),
+                              ? tr('fp_continue')
+                              : tr('fp_installSelected', [_selected.length])),
                       onPressed: _selected.isEmpty || _anyDownloading
                           ? null
                           : _allSelectedDone
@@ -188,7 +188,7 @@ class _DataDownloadScreenState extends State<DataDownloadScreen> {
                 ),
               Padding(
                 padding: const EdgeInsets.only(top: 6),
-                child: Text('${entry.sizeMb}  •  v${m.version}',
+                child: Text(tr('fp_packSizeVersion', [entry.sizeMb, m.version]),
                     style: const TextStyle(color: Colors.white38, fontSize: 11)),
               ),
               // Progress bar

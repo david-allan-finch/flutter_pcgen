@@ -3,6 +3,7 @@
 import 'dart:io';
 import 'package:file_selector/file_selector.dart' as fs;
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/gui2/startup/character_archive_manager.dart';
 import 'package:flutter_pcgen/src/gui2/startup/pack_metadata.dart';
 import 'package:flutter_pcgen/src/io/character_saver.dart';
@@ -63,9 +64,9 @@ class _CharacterArchiveScreenState extends State<CharacterArchiveScreen>
 
   Future<void> _export() async {
     final files = _pcgFiles.where((f) => _selected.contains(f.path)).toList();
-    if (files.isEmpty) { _showError('No characters selected'); return; }
+    if (files.isEmpty) { _showError(tr('fp_archiveNoneSelected')); return; }
 
-    setState(() { _exportProgress = 0; _exportStatus = 'Starting…'; _lastExportPath = null; });
+    setState(() { _exportProgress = 0; _exportStatus = tr('fp_starting'); _lastExportPath = null; });
     try {
       final path = await _mgr.export(
         pcgFiles: files,
@@ -73,20 +74,20 @@ class _CharacterArchiveScreenState extends State<CharacterArchiveScreen>
           if (mounted) setState(() { _exportProgress = p; _exportStatus = s; });
         },
       );
-      setState(() { _exportProgress = 1.0; _exportStatus = 'Saved to $path'; _lastExportPath = path; });
+      setState(() { _exportProgress = 1.0; _exportStatus = tr('fp_savedTo', [path]); _lastExportPath = path; });
     } catch (e) {
       setState(() { _exportProgress = null; _exportStatus = ''; });
-      _showError('Export failed: $e');
+      _showError(tr('fp_archiveExportFailed', [e]));
     }
   }
 
   // ── Import ─────────────────────────────────────────────────────────────────
 
   Future<void> _pickImportFile() async {
-    final path = await _showPathDialog('Import .pcgch File',
-        '/path/to/characters.pcgch');
+    final path = await _showPathDialog(tr('fp_archiveImportFileTitle'),
+        tr('fp_archiveImportFileHint'));
     if (path == null || path.isEmpty) return;
-    if (!File(path).existsSync()) { _showError('File not found'); return; }
+    if (!File(path).existsSync()) { _showError(tr('fp_fileNotFound')); return; }
     setState(() { _importPath = path; _previewMeta = null; });
     final meta = await _mgr.readMetadata(path);
     if (mounted) setState(() => _previewMeta = meta);
@@ -98,7 +99,7 @@ class _CharacterArchiveScreenState extends State<CharacterArchiveScreen>
     final destination = await fs.getDirectoryPath(
       initialDirectory: await CharacterArchiveManager.charDir
           .then((d) => d.path, onError: (_) => null),
-      confirmButtonText: 'Import here',
+      confirmButtonText: tr('fp_archiveImportHere'),
     );
     if (destination == null) return;
     setState(() { _importProgress = null; _importStatus = 'Importing…'; });
@@ -111,12 +112,12 @@ class _CharacterArchiveScreenState extends State<CharacterArchiveScreen>
           if (mounted) setState(() { _importProgress = p; _importStatus = s; });
         },
       );
-      setState(() { _importProgress = 1.0; _importStatus = 'Imported ${names.length} character(s)'; });
+      setState(() { _importProgress = 1.0; _importStatus = tr('fp_archiveImported', [names.length]); });
       await _loadFiles();
       widget.onImportComplete?.call();
     } catch (e) {
       setState(() { _importProgress = null; _importStatus = ''; });
-      _showError('Import failed: $e');
+      _showError(tr('fp_importFailed', [e]));
     }
   }
 
@@ -126,10 +127,10 @@ class _CharacterArchiveScreenState extends State<CharacterArchiveScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Character Archives'),
+        title: Text(tr('fp_archiveTitle')),
         bottom: TabBar(
           controller: _tabs,
-          tabs: const [Tab(text: 'Export'), Tab(text: 'Import')],
+          tabs: [Tab(text: tr('fp_archiveExportTab')), Tab(text: tr('fp_archiveImportTab'))],
         ),
       ),
       body: TabBarView(
@@ -142,8 +143,8 @@ class _CharacterArchiveScreenState extends State<CharacterArchiveScreen>
   Widget _buildExport() {
     if (_loadingFiles) return const Center(child: CircularProgressIndicator());
     if (_pcgFiles.isEmpty) {
-      return const Center(child: Text('No saved characters found.',
-          style: TextStyle(color: Colors.grey)));
+      return Center(child: Text(tr('fp_noSavedCharacters'),
+          style: const TextStyle(color: Colors.grey)));
     }
 
     return Column(
@@ -152,7 +153,7 @@ class _CharacterArchiveScreenState extends State<CharacterArchiveScreen>
         CheckboxListTile(
           value: _selected.length == _pcgFiles.length,
           tristate: _selected.isNotEmpty && _selected.length < _pcgFiles.length,
-          title: Text('${_selected.length} / ${_pcgFiles.length} selected'),
+          title: Text(tr('fp_archiveSelectedCount', [_selected.length, _pcgFiles.length])),
           onChanged: (v) => setState(() {
             if (v == true) _selected = _pcgFiles.map((f) => f.path).toSet();
             else _selected = {};
@@ -196,7 +197,7 @@ class _CharacterArchiveScreenState extends State<CharacterArchiveScreen>
               ],
               ElevatedButton.icon(
                 icon: const Icon(Icons.archive),
-                label: const Text('Export to .pcgch'),
+                label: Text(tr('fp_archiveExportButton')),
                 onPressed: _exportProgress != null && _exportProgress! < 1.0
                     ? null
                     : _export,
@@ -217,12 +218,12 @@ class _CharacterArchiveScreenState extends State<CharacterArchiveScreen>
           // File selection
           OutlinedButton.icon(
             icon: const Icon(Icons.folder_open),
-            label: const Text('Choose .pcgch file…'),
+            label: Text(tr('fp_archiveChooseFile')),
             onPressed: _pickImportFile,
           ),
           if (_importPath != null) ...[
             const SizedBox(height: 12),
-            Text('File: $_importPath',
+            Text(tr('fp_archiveFile', [_importPath]),
                 style: const TextStyle(fontSize: 11, color: Colors.grey)),
           ],
 
@@ -234,7 +235,7 @@ class _CharacterArchiveScreenState extends State<CharacterArchiveScreen>
             CheckboxListTile(
               value: _overwrite,
               contentPadding: EdgeInsets.zero,
-              title: const Text('Overwrite existing characters'),
+              title: Text(tr('fp_archiveOverwrite')),
               onChanged: (v) => setState(() => _overwrite = v ?? false),
             ),
           ],
@@ -252,7 +253,7 @@ class _CharacterArchiveScreenState extends State<CharacterArchiveScreen>
             width: double.infinity,
             child: ElevatedButton.icon(
               icon: const Icon(Icons.unarchive),
-              label: const Text('Import Characters'),
+              label: Text(tr('fp_archiveImportButton')),
               onPressed: _importPath != null && _previewMeta != null &&
                       (_importProgress == null || _importProgress == 1.0)
                   ? _doImport
@@ -271,7 +272,7 @@ class _CharacterArchiveScreenState extends State<CharacterArchiveScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('${meta.characterCount} character(s)  •  ${meta.exportDate}',
+            Text(tr('fp_archiveSummary', [meta.characterCount, meta.exportDate]),
                 style: const TextStyle(fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             ...meta.characters.map((c) => Padding(
@@ -281,7 +282,7 @@ class _CharacterArchiveScreenState extends State<CharacterArchiveScreen>
                     const SizedBox(width: 6),
                     Expanded(child: Text('${c.name}  —  ${c.classes}',
                         style: const TextStyle(fontSize: 12))),
-                    Text('Lv ${c.level}',
+                    Text(tr('fp_archiveLevel', [c.level]),
                         style: const TextStyle(fontSize: 11, color: Colors.grey)),
                   ]),
                 )),
@@ -306,11 +307,11 @@ class _CharacterArchiveScreenState extends State<CharacterArchiveScreen>
       builder: (_) => AlertDialog(
         title: Text(title),
         content: TextField(controller: ctrl,
-            decoration: InputDecoration(labelText: 'File path', hintText: hint)),
+            decoration: InputDecoration(labelText: tr('fp_filePath'), hintText: hint)),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(buttonText('in_cancel'))),
           TextButton(onPressed: () => Navigator.pop(context, ctrl.text),
-              child: const Text('Open')),
+              child: Text(tr('in_mnuOpen'))),
         ],
       ),
     );

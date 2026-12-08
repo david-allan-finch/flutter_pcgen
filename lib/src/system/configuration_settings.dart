@@ -18,12 +18,19 @@
 // Translation of pcgen.system.ConfigurationSettings
 
 import 'dart:io';
+import 'package:flutter_pcgen/src/system/java_properties.dart';
 import 'package:flutter_pcgen/src/system/property_context.dart';
+import 'package:flutter_pcgen/src/system/user_folders.dart';
 
 /// Holds directory and other configuration settings for PCGen.
 class ConfigurationSettings extends PropertyContext {
-  static const String userLanguage = 'userLanguage';
-  static const String userCountry = 'userCountry';
+  /// FP-175a: Java's keys (USER_LANGUAGE "language", USER_COUNTRY
+  /// "country"). Before, 'userLanguage' and 'userCountry', which nothing read.
+  static const String userLanguage = 'language';
+  static const String userCountry = 'country';
+
+  /// FP-175a: Java's config file name (ConfigurationSettings.getInstance).
+  static const String configFileName = 'config.ini';
   static const String systemsDir = 'systemPath';
   static const String outputSheetsDir = 'osPath';
   static const String previewDir = 'previewPath';
@@ -63,6 +70,11 @@ class ConfigurationSettings extends PropertyContext {
       _packRoot == null ? null : '$_packRoot${Platform.pathSeparator}data';
 
   ConfigurationSettings._(String configFileName) : super(configFileName) {
+    // Java: the system's language and country (SystemUtils.USER_LANGUAGE,
+    // USER_COUNTRY) until the user chooses.
+    final locale = RegExp(r'^([A-Za-z]+)(?:[_-]([A-Za-z]+))?').firstMatch(Platform.localeName);
+    setProperty(userLanguage, (locale?.group(1) ?? 'en').toLowerCase());
+    setProperty(userCountry, (locale?.group(2) ?? '').toUpperCase());
     setProperty(systemsDir, '@system');
     setProperty(outputSheetsDir, '@outputsheets');
     setProperty(previewDir, '@preview');
@@ -71,11 +83,86 @@ class ConfigurationSettings extends PropertyContext {
   }
 
   static ConfigurationSettings getInstance() {
-    _instance ??= ConfigurationSettings._('pcgen.properties');
+    _instance ??= ConfigurationSettings._(configFileName);
     return _instance!;
   }
 
   static void reset() => _instance = null;
+
+  // ---------------------------------------------------------------------------
+  // FP-175a: language and country (Java getLanguage/setLanguage,
+  // getCountry/setCountry), kept in the settings file.
+  // ---------------------------------------------------------------------------
+
+  static String? getLanguage() => getInstance().getProperty(userLanguage);
+
+  static void setLanguage(String language) => getInstance().setProperty(userLanguage, language);
+
+  static String? getCountry() => getInstance().getProperty(userCountry);
+
+  static void setCountry(String country) => getInstance().setProperty(userCountry, country);
+
+  /// The settings file: `config.ini` in [UserFolders.settings].
+  static Future<File> configFile() async => File('${(await UserFolders.settings()).path}${Platform.pathSeparator}$configFileName');
+
+  /// Reads the settings file, when there is one, over the defaults (Java
+  /// PropertyContextFactory.registerAndLoadPropertyContext).
+  static Future<void> load() async {
+    final f = await configFile();
+    if (!f.existsSync()) return;
+    final props = parseJavaProperties(f.readAsStringSync());
+    final s = getInstance();
+    for (final e in props.entries) {
+      s.setProperty(e.key, e.value);
+    }
+  }
+
+  /// Writes every setting to the settings file, in java.util.Properties
+  /// form (Java savePropertyContexts).
+  static Future<void> save() async {
+    final f = await configFile();
+    f.parent.createSync(recursive: true);
+    final b = StringBuffer('#PCGen config$_nl');
+    final map = getInstance().toMap();
+    for (final k in map.keys.toList()..sort()) {
+      b.write('${escapeProperty(k, key: true)}=${escapeProperty(map[k]!)}$_nl');
+    }
+    f.writeAsStringSync(b.toString());
+  }
+
+  static const String _nl = '\n';
+
+  /// [s] escaped as java.util.Properties.store writes it: `\`, tab, line
+  /// breaks and form feed escaped; `=`, `:`, `#` and `!` escaped; a blank
+  /// escaped in a key and at the start of a value; any other character
+  /// outside printable ASCII as `\uXXXX`.
+  static String escapeProperty(String s, {bool key = false}) {
+    final b = StringBuffer();
+    for (var i = 0; i < s.length; i++) {
+      final c = s.codeUnitAt(i);
+      final ch = s[i];
+      if (ch == '\\') {
+        b.write(r'\\');
+      } else if (ch == ' ' && (key || i == 0)) {
+        b.write(r'\ ');
+      } else if (ch == '\t') {
+        b.write(r'\t');
+      } else if (ch == '\n') {
+        b.write(r'\n');
+      } else if (ch == '\r') {
+        b.write(r'\r');
+      } else if (ch == '\f') {
+        b.write(r'\f');
+      } else if ('=:#!'.contains(ch)) {
+        b.write('\\$ch');
+      } else if (c < 0x20 || c > 0x7e) {
+        b.write('\\u${c.toRadixString(16).toUpperCase().padLeft(4, '0')}');
+      } else {
+        b.write(ch);
+      }
+    }
+    return b.toString();
+  }
 
   // ---------------------------------------------------------------------------
   // Resolved path accessors

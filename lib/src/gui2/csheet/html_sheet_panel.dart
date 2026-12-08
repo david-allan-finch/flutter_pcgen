@@ -14,6 +14,7 @@ import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/csheet/ftl_widget_renderer.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/io/freemarker/character_export_action.dart';
 import 'package:flutter_pcgen/src/io/freemarker/ftl_engine.dart';
 import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
@@ -203,15 +204,15 @@ class _HtmlSheetPanelState extends State<HtmlSheetPanel> {
       valueListenable: currentCharacter,
       builder: (context, character, _) {
         if (character == null) {
-          return const Center(
-            child: Text('No character selected.',
-                style: TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)),
+          return Center(
+            child: Text(tr('fp_sheetNoCharacter'),
+                style: const TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)),
           );
         }
         if (_templates.isEmpty) {
-          return const Center(
-            child: Text('No .htm.ftl templates found in preview directory.',
-                style: TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)),
+          return Center(
+            child: Text(tr('fp_sheetNoTemplates'),
+                style: const TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)),
           );
         }
 
@@ -228,8 +229,8 @@ class _HtmlSheetPanelState extends State<HtmlSheetPanel> {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       color: const Color(0xFF37474F),
       child: Row(children: [
-        const Text('Template:',
-            style: TextStyle(color: Colors.white70, fontSize: 12)),
+        Text(tr('fp_sheetTemplate'),
+            style: const TextStyle(color: Colors.white70, fontSize: 12)),
         const SizedBox(width: 8),
         Expanded(child: DropdownButtonHideUnderline(
           child: DropdownButton<String>(

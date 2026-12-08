@@ -1,6 +1,7 @@
 // Translation of pcgen.gui2.tabs.InventoryInfoTab
 
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart' as cdom;
@@ -53,9 +54,9 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
               children: [
                 TabBar(
                   controller: _tabController,
-                  tabs: const [
-                    Tab(text: 'Purchase'),
-                    Tab(text: 'Carried Gear'),
+                  tabs: [
+                    Tab(text: tr('in_purchase')),
+                    Tab(text: tr('fp_inv_carriedGear')),
                   ],
                 ),
                 Expanded(
@@ -103,13 +104,13 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
         if (first.startsWith('RACETYPE:') || first.startsWith('RACESUBTYPE:')) {
           return tl.cast<String>().skip(1).firstWhere(
             (t) => !t.startsWith('RACETYPE:') && !t.startsWith('RACESUBTYPE:'),
-            orElse: () => 'Other',
+            orElse: () => tr('in_other'),
           );
         }
         return first;
       }
     } catch (_) {}
-    return 'Other';
+    return tr('in_other');
   }
 
   Widget _buildPurchaseTab(dynamic character, List<Equipment> equipment) {
@@ -143,10 +144,10 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
                 padding: const EdgeInsets.all(8),
                 child: TextField(
                   controller: _search,
-                  decoration: const InputDecoration(
-                    prefixIcon: Icon(Icons.search),
-                    hintText: 'Filter equipment…',
-                    border: OutlineInputBorder(),
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(Icons.search),
+                    hintText: tr('fp_inv_filterEquipment'),
+                    border: const OutlineInputBorder(),
                     isDense: true,
                   ),
                   onChanged: (_) => setState(() {}),
@@ -157,20 +158,20 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    '${filtered.length} items in ${categories.length} categories',
+                    tr('fp_inv_0ItemsIn1Categories', [filtered.length, categories.length]),
                     style: const TextStyle(fontSize: 11, color: Colors.grey),
                   ),
                 ),
               ),
               Expanded(
                 child: equipment.isEmpty
-                    ? const Center(
+                    ? Center(
                         child: Padding(
-                          padding: EdgeInsets.all(16),
+                          padding: const EdgeInsets.all(16),
                           child: Text(
-                            'No equipment loaded.\n\nAdd equipment data to your campaign\'s equipment LST files.',
+                            tr('fp_inv_noEquipment'),
                             textAlign: TextAlign.center,
-                            style: TextStyle(color: Colors.grey),
+                            style: const TextStyle(color: Colors.grey),
                           ),
                         ))
                     : ListView.builder(
@@ -204,7 +205,7 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
                                 title: Text(item.getListName(),
                                     style: const TextStyle(fontSize: 12)),
                                 trailing: cost.isNotEmpty
-                                    ? Text('$cost gp',
+                                    ? Text(tr('fp_inv_0Gp', [cost]),
                                         style: const TextStyle(
                                             fontSize: 11, color: Colors.grey))
                                     : null,
@@ -222,7 +223,7 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
         // Item detail + buy
         Expanded(
           child: _selected == null
-              ? const Center(child: Text('Select an item to see details.'))
+              ? Center(child: Text(tr('fp_inv_selectAnItemToSee')))
               : _buildItemDetail(_selected!, character),
         ),
       ],
@@ -252,7 +253,7 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
     List<String> types = [];
     try {
       final w = item.getSafeObject(cdom.CDOMObjectKey.getConstant<double>('WEIGHT'));
-      if (w != null) wt = '${w} lb';
+      if (w != null) wt = tr('fp_equip_0Lb', ['$w']);
     } catch (_) {}
     try { damage = item.getString(StringKey.damage) ?? ''; } catch (_) {}
     try { wield = item.getString(StringKey.nameText) ?? ''; } catch (_) {}
@@ -269,20 +270,20 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
           Text(item.getListName(),
               style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
-          _row('Key', item.getKeyName()),
-          if (cost.isNotEmpty) _row('Cost', '$cost gp'),
-          if (wt.isNotEmpty) _row('Weight', wt),
-          if (damage.isNotEmpty) _row('Damage', damage),
-          if (wield.isNotEmpty) _row('Wield', wield),
-          if (types.isNotEmpty) _row('Type', types.join(', ')),
+          _row(tr('fp_inv_key'), item.getKeyName()),
+          if (cost.isNotEmpty) _row(tr('in_igEqModelColCost'), tr('fp_inv_0Gp', [cost])),
+          if (wt.isNotEmpty) _row(tr('in_igEqModelColWeight'), wt),
+          if (damage.isNotEmpty) _row(tr('in_igInfoLabelTextDamage'), damage),
+          if (wield.isNotEmpty) _row(tr('in_igInfoLabelTextWield'), wield),
+          if (types.isNotEmpty) _row(tr('in_igInfoLabelTextType'), types.join(', ')),
           if (item.getSourceURI() != null)
-            _row('Source',
+            _row(tr('in_igInfoLabelTextSource'),
                 Uri.parse(item.getSourceURI()!).pathSegments.last),
           const SizedBox(height: 16),
           if (character != null)
             ElevatedButton.icon(
               icon: const Icon(Icons.add_shopping_cart),
-              label: const Text('Add to Gear'),
+              label: Text(tr('fp_inv_addToGear')),
               onPressed: () async {
                 final messenger = ScaffoldMessenger.of(context);
                 // FP-96 part 2 review N1: a composite bow asks for its
@@ -313,7 +314,7 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
                         : CharacterFacadeImpl.strengthRatedName(item.getName(), rating);
                 messenger.showSnackBar(
                   SnackBar(
-                    content: Text(refused ?? 'Added $added to carried gear'),
+                    content: Text(refused ?? tr('fp_inv_added0ToCarriedGear', [added])),
                     duration: const Duration(seconds: 2),
                   ),
                 );
@@ -354,9 +355,9 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
         runSpacing: 6,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          Text('Total Value: ${character.getWealth().toStringAsFixed(2)} gp', style: const TextStyle(fontSize: 12)),
+          Text(tr('fp_inv_totalValue0Gp', [character.getWealth().toStringAsFixed(2)]), style: const TextStyle(fontSize: 12)),
           Row(mainAxisSize: MainAxisSize.min, children: [
-            const Text('Funds: ', style: TextStyle(fontSize: 12)),
+            Text('${tr('in_igFundsLabel')} ', style: const TextStyle(fontSize: 12)),
             SizedBox(
               width: 80,
               child: TextFormField(
@@ -364,11 +365,11 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
                 initialValue: character.getFunds().toStringAsFixed(2),
                 keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
                 style: const TextStyle(fontSize: 12),
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   isDense: true,
-                  border: OutlineInputBorder(),
-                  contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                  suffixText: 'gp',
+                  border: const OutlineInputBorder(),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                  suffixText: tr('fp_inv_gp'),
                 ),
                 onFieldSubmitted: (v) {
                   final amount = double.tryParse(v);
@@ -380,28 +381,28 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
             ),
           ]),
           Row(mainAxisSize: MainAxisSize.min, children: [
-            const Text('Add or Subtract Funds: ', style: TextStyle(fontSize: 12)),
+            Text('${tr('in_igAddSubFundsLabel')} ', style: const TextStyle(fontSize: 12)),
             IconButton(
-                tooltip: 'Add', icon: const Icon(Icons.add, size: 16), onPressed: () => adjust(1)),
+                tooltip: tr('in_add'), icon: const Icon(Icons.add, size: 16), onPressed: () => adjust(1)),
             IconButton(
-                tooltip: 'Subtract', icon: const Icon(Icons.remove, size: 16), onPressed: () => adjust(-1)),
+                tooltip: tr('fp_inv_subtract'), icon: const Icon(Icons.remove, size: 16), onPressed: () => adjust(-1)),
             SizedBox(
               width: 70,
               child: TextField(
                 controller: _fundsModController,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 style: const TextStyle(fontSize: 12),
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   isDense: true,
-                  border: OutlineInputBorder(),
-                  contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                  suffixText: 'gp',
+                  border: const OutlineInputBorder(),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                  suffixText: tr('fp_inv_gp'),
                 ),
               ),
             ),
           ]),
           Row(mainAxisSize: MainAxisSize.min, children: [
-            const Text('Buy / Sell Rate: ', style: TextStyle(fontSize: 12)),
+            Text('${tr('in_igBuySellRateLabel')} ', style: const TextStyle(fontSize: 12)),
             DropdownButton<String>(
               value: scheme.name,
               isDense: true,
@@ -423,7 +424,7 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
                 changed();
               },
             ),
-            const Text('Allow Debt', style: TextStyle(fontSize: 12)),
+            Text(tr('in_igAllowDebt'), style: const TextStyle(fontSize: 12)),
           ]),
         ],
       ),
@@ -432,7 +433,7 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
 
   Widget _buildCarriedTab(dynamic character) {
     if (character == null) {
-      return const Center(child: Text('No character selected.'));
+      return Center(child: Text(tr('fp_inv_noCharacterSelected')));
     }
     final gear = _getGear(character);
     return Column(
@@ -443,21 +444,21 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
           padding: const EdgeInsets.all(8),
           child: Align(
             alignment: Alignment.centerLeft,
-            child: Text('Carried Gear (${gear.length} items)',
+            child: Text(tr('fp_inv_carriedGear0Items', [gear.length]),
                 style: const TextStyle(fontWeight: FontWeight.bold)),
           ),
         ),
         const Divider(height: 1),
         Expanded(
           child: gear.isEmpty
-              ? const Center(
-                  child: Text('No items in gear.',
-                      style: TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)))
+              ? Center(
+                  child: Text(tr('fp_inv_noItemsInGear'),
+                      style: const TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)))
               : ListView.builder(
                   itemCount: gear.length,
                   itemBuilder: (context, i) {
                     final entry = gear[i];
-                    final name = entry['name'] as String? ?? 'Unknown';
+                    final name = entry['name'] as String? ?? tr('fp_inv_unknown');
                     final qty = entry['qty'] as int? ?? 1;
                     return ListTile(
                       dense: true,
@@ -469,12 +470,12 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
                           // Java: Sell Equipment (for currency at the sell
                           // rate) and Remove Equipment (for free).
                           IconButton(
-                            tooltip: 'Sell Equipment',
+                            tooltip: tr('in_ieSellEq'),
                             icon: const Icon(Icons.sell_outlined, size: 16),
                             onPressed: () => _removeFromGear(character, i, free: false),
                           ),
                           IconButton(
-                            tooltip: 'Remove Equipment',
+                            tooltip: tr('in_ieRemEq'),
                             icon: const Icon(Icons.remove_circle_outline,
                                 size: 16, color: Colors.red),
                             onPressed: () => _removeFromGear(character, i, free: true),
@@ -538,7 +539,7 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
         final assoc = choice == null || option == null ? '' : choice.association(option!, number);
         final ok = choice == null || choice.accepts(assoc);
         return AlertDialog(
-          title: Text('Customize ${item.getName()}'),
+          title: Text(tr('fp_inv_customize0', [item.getName()])),
           content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             DropdownButton<EqModEquipment>(
               key: const ValueKey('customMod'),
@@ -568,14 +569,16 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
               ),
             const SizedBox(height: 8),
             if (ok)
-              Text('${character.customisedName(item, mod, assoc)}: '
-                  '${character.customisedCost(item, mod, assoc).toStringAsFixed(2)} gp')
+              Text(tr('fp_inv_customisedCost', [
+                character.customisedName(item, mod, assoc),
+                character.customisedCost(item, mod, assoc).toStringAsFixed(2),
+              ]))
             else
-              Text('${choice.title}: nothing to choose'),
+              Text(tr('fp_inv_nothingToChoose0', [choice.title])),
           ]),
           actions: [
-            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
-            TextButton(onPressed: ok ? () => Navigator.of(ctx).pop((mod, assoc)) : null, child: const Text('OK')),
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: Text(buttonText('in_cancel'))),
+            TextButton(onPressed: ok ? () => Navigator.of(ctx).pop((mod, assoc)) : null, child: Text(buttonText('in_ok'))),
           ],
         );
       }),
@@ -590,15 +593,15 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
-          title: Text('${item.getName()}: STR mod'),
+          title: Text(tr('fp_inv_0STRMod', [item.getName()])),
           content: DropdownButton<String>(
             value: chosen,
             items: [for (final r in ratings) DropdownMenuItem(value: r, child: Text(r))],
             onChanged: (v) => setLocal(() => chosen = v ?? chosen),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
-            TextButton(onPressed: () => Navigator.of(ctx).pop(chosen), child: const Text('OK')),
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: Text(buttonText('in_cancel'))),
+            TextButton(onPressed: () => Navigator.of(ctx).pop(chosen), child: Text(buttonText('in_ok'))),
           ],
         ),
       ),

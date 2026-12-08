@@ -2,6 +2,7 @@
 
 import 'package:flutter_pcgen/src/core/description.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/source_format.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
@@ -65,9 +66,9 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
             final cats = _visibleCategories(dataset, c);
 
             if (cats.isEmpty) {
-              return const Center(
-                child: Text('Load a dataset to see abilities.',
-                    style: TextStyle(color: Colors.grey)),
+              return Center(
+                child: Text(tr('fp_abil_loadADatasetToSee'),
+                    style: const TextStyle(color: Colors.grey)),
               );
             }
 
@@ -97,10 +98,10 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
                           Expanded(
                             child: TextField(
                               controller: _search,
-                              decoration: const InputDecoration(
-                                prefixIcon: Icon(Icons.search),
-                                hintText: 'Filter…',
-                                border: OutlineInputBorder(),
+                              decoration: InputDecoration(
+                                prefixIcon: const Icon(Icons.search),
+                                hintText: tr('fp_abil_filter'),
+                                border: const OutlineInputBorder(),
                                 isDense: true,
                               ),
                               onChanged: (_) => setState(() {}),
@@ -108,11 +109,11 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
                           ),
                           const SizedBox(width: 8),
                           FilterChip(
-                            label: const Text('Qualifies', style: TextStyle(fontSize: 12)),
+                            label: Text(tr('fp_abil_qualifies'), style: const TextStyle(fontSize: 12)),
                             selected: _qualifiesOnly,
                             onSelected: (v) => setState(() => _qualifiesOnly = v),
                             visualDensity: VisualDensity.compact,
-                            tooltip: 'Show only abilities this character qualifies for',
+                            tooltip: tr('fp_abil_showOnlyAbilitiesThisCharacter'),
                           ),
                         ]),
                       ),
@@ -150,10 +151,10 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
             key: ValueKey('pools:$loc'),
             columnWidths: const {0: FlexColumnWidth(4), 1: FlexColumnWidth(1), 2: FlexColumnWidth(1)},
             children: [
-              const TableRow(children: [
-                Text('Category', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                Text('Total', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                Text('Remaining', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+              TableRow(children: [
+                Text(tr('fp_abil_category'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                Text(tr('fp_abil_total'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                Text(tr('fp_abil_remaining'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
               ]),
               for (final cat in cats)
                 TableRow(
@@ -216,7 +217,7 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
 
     if (available.isEmpty) {
       return Center(
-          child: Text('No ${category.toLowerCase()} entries loaded.',
+          child: Text(tr('fp_abil_no0EntriesLoaded', [category.toLowerCase()]),
               style: const TextStyle(color: Colors.grey)));
     }
 
@@ -230,7 +231,7 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
             children: [
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                child: Text('Available (${filtered.length})',
+                child: Text(tr('fp_abil_available0', [filtered.length]),
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
               ),
               Expanded(
@@ -284,7 +285,7 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
                                     onPressed: qualifies
                                         ? () => _addAbility(character, category, ability.getKeyName())
                                         : null,
-                                    tooltip: qualifies ? 'Add' : prereqMsg,
+                                    tooltip: qualifies ? tr('in_add') : prereqMsg,
                                   ),
                           ),
                       ]),
@@ -311,14 +312,14 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
             children: [
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                child: Text('Selected (${selectedKeys.length + granted.length})',
+                child: Text(tr('fp_abil_selected0', [selectedKeys.length + granted.length]),
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
               ),
               Expanded(
                 child: selectedKeys.isEmpty && granted.isEmpty
-                    ? const Center(
-                        child: Text('None selected.',
-                            style: TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)),
+                    ? Center(
+                        child: Text(tr('fp_abil_noneSelected'),
+                            style: const TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)),
                       )
                     : ListView.builder(
                         itemCount: selectedKeys.length + granted.length,
@@ -330,7 +331,7 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
                               dense: true,
                               title: Text(ab.getDisplayName(),
                                   style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic)),
-                              subtitle: const Text('Granted', style: TextStyle(fontSize: 10)),
+                              subtitle: Text(tr('fp_abil_granted'), style: const TextStyle(fontSize: 10)),
                               onTap: () => setState(() => _focusedAbility = ab),
                             );
                           }
@@ -370,9 +371,9 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
 
   Widget _buildDetailPanel(Ability? ability, dynamic character, String category, List<String> selectedKeys) {
     if (ability == null) {
-      return const Center(
-        child: Text('Tap an entry to see details.',
-            style: TextStyle(color: Colors.grey, fontStyle: FontStyle.italic, fontSize: 12)),
+      return Center(
+        child: Text(tr('fp_abil_tapAnEntryToSee'),
+            style: const TextStyle(color: Colors.grey, fontStyle: FontStyle.italic, fontSize: 12)),
       );
     }
 
@@ -417,7 +418,7 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
                 isSelected
                     ? OutlinedButton.icon(
                         icon: const Icon(Icons.remove, size: 14),
-                        label: const Text('Remove', style: TextStyle(fontSize: 12)),
+                        label: Text(tr('in_remove'), style: const TextStyle(fontSize: 12)),
                         style: OutlinedButton.styleFrom(
                           foregroundColor: Colors.red,
                           side: const BorderSide(color: Colors.red),
@@ -427,7 +428,7 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
                       )
                     : ElevatedButton.icon(
                         icon: const Icon(Icons.add, size: 14),
-                        label: const Text('Add', style: TextStyle(fontSize: 12)),
+                        label: Text(tr('in_add'), style: const TextStyle(fontSize: 12)),
                         style: ElevatedButton.styleFrom(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                         ),
@@ -445,21 +446,21 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
           ],
           if (desc != null && desc.isNotEmpty) ...[
             const SizedBox(height: 10),
-            Text('Description',
+            Text(tr('fp_abil_description'),
                 style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey.shade700)),
             const SizedBox(height: 3),
             Text(desc, style: const TextStyle(fontSize: 12)),
           ],
           if (benefit != null && benefit.isNotEmpty) ...[
             const SizedBox(height: 10),
-            Text('Benefit',
+            Text(tr('fp_abil_benefit'),
                 style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey.shade700)),
             const SizedBox(height: 3),
             Text(benefit, style: const TextStyle(fontSize: 12)),
           ],
           if (saList.isNotEmpty) ...[
             const SizedBox(height: 10),
-            Text('Special',
+            Text(tr('fp_abil_special'),
                 style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey.shade700)),
             const SizedBox(height: 3),
             ...saList.map((s) => Padding(
@@ -469,7 +470,7 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
           ],
           if (prereqs.isNotEmpty) ...[
             const SizedBox(height: 10),
-            Text('Prerequisites',
+            Text(tr('fp_abil_prerequisites'),
                 style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey.shade700)),
             const SizedBox(height: 3),
             Text(prereqs.map((p) => p is ParsedPrereq ? p.displayText() : p.toString()).join(', '),
@@ -477,7 +478,7 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
           ],
           if (source != null && source.isNotEmpty) ...[
             const SizedBox(height: 10),
-            Text('Source: $source', style: const TextStyle(fontSize: 10, color: Colors.grey)),
+            Text(tr('fp_abil_source0', [source]), style: const TextStyle(fontSize: 10, color: Colors.grey)),
           ],
         ],
       ),
@@ -615,7 +616,7 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
     try {
       final failures = (character as dynamic).abilityPrereqFailures(ability) as List<String>;
       if (failures.isEmpty) return (true, '');
-      return (false, 'Requires: ${failures.join(", ")}');
+      return (false, tr('fp_ab_requires0', [failures.join(', ')]));
     } catch (_) {
       return (true, '');
     }
@@ -712,18 +713,18 @@ class _ChoiceDialogState extends State<_ChoiceDialog> {
           children: [
             TextField(
               controller: _filterCtrl,
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.search),
-                hintText: 'Filter…',
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search),
+                hintText: tr('fp_abil_filter'),
                 isDense: true,
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
               ),
               onChanged: (v) => setState(() => _filter = v),
             ),
             const SizedBox(height: 8),
             Expanded(
               child: filtered.isEmpty
-                  ? const Center(child: Text('No options found.'))
+                  ? Center(child: Text(tr('fp_abil_noOptionsFound')))
                   : ListView.builder(
                       itemCount: filtered.length,
                       itemBuilder: (context, i) => ListTile(
@@ -740,7 +741,7 @@ class _ChoiceDialogState extends State<_ChoiceDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
+          child: Text(buttonText('in_cancel')),
         ),
       ],
     );

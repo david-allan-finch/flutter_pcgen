@@ -22,8 +22,15 @@ import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/facade/core/character_facade.dart';
 import 'package:flutter_pcgen/src/facade/util/list_facade.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
+import 'package:flutter_pcgen/src/gui2/tools/common_menu_text.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/system/character_manager.dart';
 import 'package:flutter_pcgen/src/gui2/tabs/info_tabbed_pane.dart';
+
+/// The hint on the empty window: Select Sources is in the Sources menu,
+/// both named as the menu names them.
+String noSourcesHint() => tr('fp_noSourcesHint',
+    [CommonMenuText.getName('mnuSources'), CommonMenuText.getName('mnuSourcesLoadSelect')]);
 
 /// Tabbed pane for PCGen characters. Manages the set of open characters
 /// and notifies the frame and InfoTabbedPane when selection changes.
@@ -158,9 +165,8 @@ class CharacterTabsState extends State<CharacterTabs>
       valueListenable: loadedDataSet,
       builder: (context, dataset, _) {
         if (dataset == null) {
-          return const Center(
-            child: Text(
-                'Use File → Load Sources to load a game system, then create a character.'),
+          return Center(
+            child: Text(noSourcesHint()),
           );
         }
         return Center(
@@ -168,17 +174,14 @@ class CharacterTabsState extends State<CharacterTabs>
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                '${dataset.gameModeStr} loaded  •  '
-                '${dataset.races.length} races  •  '
-                '${dataset.classes.length} classes  •  '
-                '${dataset.skills.length} skills  •  '
-                '${dataset.spells.length} spells',
+                tr('fp_dataSetLoaded', [dataset.gameModeStr, dataset.races.length, dataset.classes.length,
+                  dataset.skills.length, dataset.spells.length]),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               const SizedBox(height: 24),
               ElevatedButton.icon(
                 icon: const Icon(Icons.person_add),
-                label: const Text('New Character'),
+                label: Text(tr('fp_newCharacter')),
                 onPressed: () {
                   final character =
                       CharacterManager.createNewCharacter(null, dataset);

@@ -1,6 +1,7 @@
 // Translation of pcgen.gui2.tabs.SkillInfoTab
 
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
@@ -119,10 +120,10 @@ class SkillInfoTabState extends State<SkillInfoTab> {
               Expanded(
                 child: TextField(
                   controller: _search,
-                  decoration: const InputDecoration(
-                    prefixIcon: Icon(Icons.search),
-                    hintText: 'Filter skills…',
-                    border: OutlineInputBorder(),
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(Icons.search),
+                    hintText: tr('fp_skill_filterSkills'),
+                    border: const OutlineInputBorder(),
                     isDense: true,
                   ),
                   onChanged: (_) => setState(() {}),
@@ -130,11 +131,11 @@ class SkillInfoTabState extends State<SkillInfoTab> {
               ),
               const SizedBox(width: 8),
               FilterChip(
-                label: const Text('Class', style: TextStyle(fontSize: 12)),
+                label: Text(tr('fp_skill_class'), style: const TextStyle(fontSize: 12)),
                 selected: _classSkillsOnly,
                 onSelected: (v) => setState(() => _classSkillsOnly = v),
                 visualDensity: VisualDensity.compact,
-                tooltip: 'Show only class skills',
+                tooltip: tr('fp_skill_showOnlyClassSkills'),
               ),
               const SizedBox(width: 8),
               if (character != null)
@@ -142,7 +143,7 @@ class SkillInfoTabState extends State<SkillInfoTab> {
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Text(
-                      '$remaining / $pool pts remaining',
+                      tr('fp_skill_01PtsRemaining', [remaining, pool]),
                       style: TextStyle(
                         fontSize: 11,
                         color: remaining < 0
@@ -151,7 +152,7 @@ class SkillInfoTabState extends State<SkillInfoTab> {
                         fontWeight: remaining < 0 ? FontWeight.bold : FontWeight.normal,
                       ),
                     ),
-                    Text('C = class skill (1pt)  CC = cross-class (2pt)',
+                    Text(tr('fp_skill_cClassSkill1ptCC'),
                         style: TextStyle(fontSize: 10, color: Colors.grey.shade500)),
                   ],
                 ),
@@ -164,7 +165,7 @@ class SkillInfoTabState extends State<SkillInfoTab> {
         // Skill rows (with collapsible groups for Craft/Knowledge/Perform/Profession)
         Expanded(
           child: skills.isEmpty
-              ? const Center(child: Text('No skills loaded.'))
+              ? Center(child: Text(tr('fp_skill_noSkillsLoaded')))
               : _buildSkillTree(character, filtered, stats, classSkillNames),
         ),
       ],
@@ -248,7 +249,7 @@ class SkillInfoTabState extends State<SkillInfoTab> {
                   fontSize: 12,
                   color: isClassSkill ? Colors.green.shade700 : Colors.orange.shade700)),
           const SizedBox(width: 6),
-          Text('($count skills)',
+          Text(tr('fp_skill_0Skills', [count]),
               style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
         ]),
       ),
@@ -260,13 +261,13 @@ class SkillInfoTabState extends State<SkillInfoTab> {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       child: Row(
-        children: const [
-          SizedBox(width: 24, child: Text('Type', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 10, color: Colors.grey))),
-          SizedBox(width: 148, child: Text('Skill', style: style)),
-          SizedBox(width: 36, child: Text('Stat', style: style, textAlign: TextAlign.center)),
-          SizedBox(width: 28, child: Text('Mod', style: style, textAlign: TextAlign.center)),
-          SizedBox(width: 80, child: Text('Ranks', style: style, textAlign: TextAlign.center)),
-          SizedBox(width: 44, child: Text('Total', style: style, textAlign: TextAlign.center)),
+        children: [
+          SizedBox(width: 24, child: Text(tr('fp_skill_type'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 10, color: Colors.grey))),
+          SizedBox(width: 148, child: Text(tr('fp_skill_skill'), style: style)),
+          SizedBox(width: 36, child: Text(tr('fp_skill_stat'), style: style, textAlign: TextAlign.center)),
+          SizedBox(width: 28, child: Text(tr('fp_skill_mod'), style: style, textAlign: TextAlign.center)),
+          SizedBox(width: 80, child: Text(tr('in_skillRanks'), style: style, textAlign: TextAlign.center)),
+          SizedBox(width: 44, child: Text(tr('in_iskTotal'), style: style, textAlign: TextAlign.center)),
         ],
       ),
     );
@@ -292,7 +293,7 @@ class SkillInfoTabState extends State<SkillInfoTab> {
             SizedBox(
               width: 24,
               child: Text(
-                isClassSkill ? 'C' : 'CC',
+                isClassSkill ? tr('fp_skill_c') : tr('fp_skill_cc'),
                 style: TextStyle(
                   fontSize: 9,
                   fontWeight: FontWeight.bold,

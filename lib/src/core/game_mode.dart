@@ -23,6 +23,8 @@ import 'package:flutter_pcgen/src/cdom/enumeration/type.dart';
 import 'package:flutter_pcgen/src/core/level_info.dart';
 import 'package:flutter_pcgen/src/core/system/load_info.dart';
 import 'package:flutter_pcgen/src/rules/context/load_context.dart';
+import 'package:flutter_pcgen/src/system/language_bundle.dart';
+import 'package:flutter_pcgen/src/util/enumeration/tab.dart';
 
 // ---------------------------------------------------------------------------
 // XPTable — experience point table
@@ -766,6 +768,22 @@ final class GameMode implements Comparable<Object> {
   void setTabVisible(String tabKey, bool visible) {
     _tabVisible[tabKey.toUpperCase()] = visible;
   }
+
+  /// FP-175a: each TAB line's NAME (`in_summary`), by tab key.
+  final Map<String, String> _tabNames = {};
+  void setTabInfoName(String tabKey, String name) => _tabNames[tabKey.toUpperCase()] = name;
+
+  /// The tab's NAME as Java's TabInfo.getResolvedName gives it (an `in_`
+  /// name read from LanguageBundle), or null when the game mode names none.
+  String? getTabResolvedName(String tabKey) {
+    final n = _tabNames[tabKey.toUpperCase()];
+    return n == null ? null : LanguageBundle.resolve(n);
+  }
+
+  /// Java's GameMode.getTabName(Tab): the title of [tab]. A tab with no TAB
+  /// line keeps the tab's own label (GameModeFileLoader.addDefaultTabInfo).
+  String getTabTitle(Tab tab) =>
+      getTabResolvedName(tab.text) ?? LanguageBundle.resolve(tab.label);
 
   // ---------------------------------------------------------------------------
   // ACNAME / ACTYPE
