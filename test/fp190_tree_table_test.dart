@@ -29,7 +29,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// Gear by location, as EquipmentTreeTableModel builds it: the root given
 /// to the base class.
 class _Gear extends AbstractTreeTableModel {
-  _Gear(DefaultTreeTableNode root) : super(root);
+  _Gear(DefaultTreeTableNode super.root);
 
   static const _names = ['Name', 'Qty'];
 
