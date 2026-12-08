@@ -18,6 +18,7 @@
 // Translation of pcgen.persistence.SourceFileLoader
 
 import 'package:logging/logging.dart';
+import 'package:flutter_pcgen/src/core/settings_handler.dart';
 import 'package:flutter_pcgen/src/core/size_adjustment.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/ability_category.dart';
@@ -152,6 +153,9 @@ class SourceFileLoader extends PCGenTask {
         .where((r) => r.loggerName == 'PCGen' && r.level >= Level.WARNING)
         .listen((r) => _loadErrors.add(r.message));
     try {
+      // Java SourceFileLoader.run: the selected game mode becomes the
+      // current one, with its unit set (FP-186).
+      SettingsHandler.setGame(_selectedGame.getName());
       await _loadCampaigns();
     } on PersistenceLayerException catch (e) {
       _uiDelegate.showErrorMessage('PCGen', 'Failed to load sources: $e');

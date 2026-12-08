@@ -223,6 +223,7 @@ final class GameMode implements Comparable<Object> {
   String _damageResistanceText = '';
   String _defaultSpellbook = '';
   String _defaultUnitSet = Constants.standardUnitsetName;
+  UnitSet? _selectedUnitSet; // Java GameMode.selectedUnitSet (FP-186)
   String _displayVariableText = '';
   bool _displayVariableName = false;
   bool _displayVariableValue = false;
@@ -673,6 +674,7 @@ final class GameMode implements Comparable<Object> {
 
   void setDamageResistanceText(String s) { _damageResistanceText = s; }
   void setDefaultUnitSet(String s) { _defaultUnitSet = s; }
+  String getDefaultUnitSet() => _defaultUnitSet;
   String getPreviewDir()   => _previewDir;
   String getPreviewSheet() => _previewSheet;
   void setPreviewDir(String s)   { _previewDir   = s; }
@@ -729,6 +731,9 @@ final class GameMode implements Comparable<Object> {
   UnitSet? getUnitSet([String? name]) {
     final key = name ?? _defaultUnitSet;
     if (name != null) return _unitSets[key];
+    // FP-186: the set SettingsHandler.setGame or Preferences selected.
+    final selected = _selectedUnitSet;
+    if (selected != null) return selected;
     // FP-117: Java's SettingsHandler.setGame selects the default unit set,
     // else "Imperial", which GameModeFileLoader.addDefaultUnitSet adds to
     // every game mode without one (distance ~' in #). Starfinder names
@@ -830,6 +835,23 @@ final class GameMode implements Comparable<Object> {
   // ---------------------------------------------------------------------------
 
   void addUnitSet(UnitSet us) { _unitSets[us.name] = us; }
+
+  /// Java GameMode.selectUnitSet: selects the set named [unitSetName];
+  /// false, and nothing changes, when the mode has no such set.
+  bool selectUnitSet(String? unitSetName) {
+    final us = unitSetName == null ? null : _unitSets[unitSetName];
+    if (us == null) return false;
+    _selectedUnitSet = us;
+    return true;
+  }
+
+  /// Java GameMode.selectDefaultUnitSet: selects the mode's default set
+  /// (miscinfo DEFAULTUNITSET); false when the mode has no such set.
+  bool selectDefaultUnitSet() => selectUnitSet(_defaultUnitSet);
+
+  /// The set selected by [selectUnitSet], or null when none was selected
+  /// (Java getUnitSet before setGame).
+  UnitSet? getSelectedUnitSet() => _selectedUnitSet;
   Map<String, UnitSet> getAllUnitSets() => Map.unmodifiable(_unitSets);
 
   // ---------------------------------------------------------------------------

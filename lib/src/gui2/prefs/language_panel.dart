@@ -18,6 +18,8 @@
 // Translation of pcgen.gui2.prefs.LanguagePanel
 
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/core/game_mode.dart';
+import 'package:flutter_pcgen/src/core/settings_handler.dart';
 import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 import 'package:flutter_pcgen/src/system/language_bundle.dart';
 
@@ -51,21 +53,57 @@ class LanguagePrefs {
   /// The choice selected; null when none matches the stored language.
   LanguageChoice? selected;
 
-  LanguagePrefs() : originalLanguage = ConfigurationSettings.getLanguage() ?? '' {
+  /// FP-186: the current game mode (Java SettingsHandler.getGame), whose
+  /// unit set the panel chooses.
+  final GameMode game;
+
+  /// Java originalUnitSet: the name of the mode's selected unit set when the
+  /// panel is made, '' when none is selected.
+  final String originalUnitSet;
+
+  /// The unit set chosen in the dropdown; null when none is.
+  String? unitSet;
+
+  LanguagePrefs()
+      : originalLanguage = ConfigurationSettings.getLanguage() ?? '',
+        game = SettingsHandler.getGameAsProperty(),
+        originalUnitSet = SettingsHandler.getGameAsProperty().getSelectedUnitSet()?.name ?? '' {
     // Java applyOptionValuesToControls: an empty language selects "system".
     final orig = originalLanguage.isEmpty ? 'system' : originalLanguage;
     selected = LanguageChoice.values.where((c) => c.shortName == orig).firstOrNull;
+    unitSet = originalUnitSet.isEmpty ? null : originalUnitSet;
   }
+
+  /// The dropdown's items: the names of the mode's unit sets (Java: the
+  /// mode's constructed UnitSets, by display name).
+  List<String> get unitSetNames => game.getAllUnitSets().keys.toList();
+
+  /// The dropdown's label (Java in_Prefs_unitSetType, "Unit set for {0}").
+  /// Java reads it with getString, so it shows "{0}"; the port fills in the
+  /// game mode's name (JB-26).
+  String get unitSetLabel => LanguageBundle.getFormattedString('in_Prefs_unitSetType', [game.getDisplayName()]);
 
   /// Stores the selected choice (language = its short name, country = the
   /// same in upper case, as Java) and says whether a restart is needed (the
   /// language changed).
+  ///
+  /// FP-186: the chosen unit set is selected on the game mode at once (Java
+  /// setOptionsBasedOnControls: selectUnitSet), and a change asks for a
+  /// restart (Java setNeedsRestart).
   bool apply() {
+    var restart = false;
     final s = selected;
-    if (s == null) return false;
-    ConfigurationSettings.setLanguage(s.shortName);
-    ConfigurationSettings.setCountry(s.shortName.toUpperCase());
-    return s.shortName != originalLanguage;
+    if (s != null) {
+      ConfigurationSettings.setLanguage(s.shortName);
+      ConfigurationSettings.setCountry(s.shortName.toUpperCase());
+      restart = s.shortName != originalLanguage;
+    }
+    final u = unitSet;
+    if (u != null) {
+      game.selectUnitSet(u);
+      if (u != originalUnitSet) restart = true;
+    }
+    return restart;
   }
 }
 
@@ -102,6 +140,16 @@ class _LanguagePanelState extends State<LanguagePanel> {
                 ),
             ],
           ),
+        ),
+        const SizedBox(height: 8),
+        Text(widget.prefs.unitSetLabel),
+        DropdownButton<String>(
+          key: const ValueKey('unitSet'),
+          value: widget.prefs.unitSet,
+          items: [
+            for (final n in widget.prefs.unitSetNames) DropdownMenuItem(value: n, child: Text(n)),
+          ],
+          onChanged: (v) => setState(() => widget.prefs.unitSet = v),
         ),
         const SizedBox(height: 8),
         Text(LanguageBundle.getString('in_Prefs_restartInfo')),
