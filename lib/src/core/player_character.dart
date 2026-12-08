@@ -855,12 +855,13 @@ class PlayerCharacter {
 
   /// Returns the total bonus to [bonusType].[bonusName].
   double getTotalBonusTo(String bonusType, String bonusName) {
-    return _bonusCache['$bonusType.$bonusName'] ?? 0.0;
+    // FP-126: case-free, as the accumulator (targets keep their written case).
+    return _bonusCache['$bonusType.$bonusName'.toUpperCase()] ?? 0.0;
   }
 
   /// Sets a cached bonus value (used during bonus recalculation).
   void setBonusCache(String bonusType, String bonusName, double value) {
-    _bonusCache['$bonusType.$bonusName'] = value;
+    _bonusCache['$bonusType.$bonusName'.toUpperCase()] = value;
   }
 
   /// Returns bonus from a specific bonus type breakdown.

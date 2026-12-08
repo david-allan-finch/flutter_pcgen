@@ -4,6 +4,7 @@
 // case is N/A here (the port does not write LST); each case checks the
 // runtime result of the same base and .MOD lines. See token_it_support.dart.
 // ignore_for_file: unused_import, unused_element
+import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
@@ -16,14 +17,9 @@ T? _obj<T>(dynamic o, String key) => (o as dynamic).getSafeObject(CDOMObjectKey.
 
 void main() {
   tearDownIt();
-  // Java: IntegerKey.EDR. The port does not store it (EXTRA_TOKENS_MAP, unread), the last wins.
+  // Java: IntegerKey.EDR. The last wins; stored since FP-143 part 3.
   const skips = <String, String>{
-    'testRoundRobinSimple': 'EDR not stored (Java IntegerKey.EDR)',
-    'testRoundRobinSimpleOverwrite': 'EDR not stored (Java IntegerKey.EDR)',
-    'testRoundRobinIdentical': 'EDR not stored (Java IntegerKey.EDR)',
-    'testRoundRobinNoSet': 'EDR not stored (Java IntegerKey.EDR)',
-    'testRoundRobinNoReset': 'EDR not stored (Java IntegerKey.EDR)',
   };
-  integerFamily(ItKind.equipment, 'EDR', (o) => null,
+  integerFamily(ItKind.equipment, 'EDR', (o) => (o as dynamic).getInt(IntegerKey.edr) as int?,
       zero: false, negative: false, positive: true, overwrite: true, clear: false, skips: skips);
 }

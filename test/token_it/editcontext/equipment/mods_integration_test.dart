@@ -20,14 +20,8 @@ void main() {
   tearDownIt();
   // Java: ObjectKey.MOD_CONTROL, the last wins. The loader drops the token.
   const skips = <String, String>{
-    'testRoundRobinSimple': 'MODS dropped by the loader (Java ObjectKey.MOD_CONTROL)',
-    'testRoundRobinRemove': 'MODS dropped by the loader (Java ObjectKey.MOD_CONTROL)',
-    'testRoundRobinNoSet': 'MODS dropped by the loader (Java ObjectKey.MOD_CONTROL)',
-    'testRoundRobinNoReset': 'MODS dropped by the loader (Java ObjectKey.MOD_CONTROL)',
-    'testRoundRobinYesSet': 'MODS dropped by the loader (Java ObjectKey.MOD_CONTROL)',
-    'testRoundRobinYesReset': 'MODS dropped by the loader (Java ObjectKey.MOD_CONTROL)',
   };
-  ownCases(ItKind.equipment, 'MODS', (o) => null, skips: skips, [
+  ownCases(ItKind.equipment, 'MODS', (o) => (o as dynamic).getSafeObject(CDOMObjectKey.getConstant<dynamic>('MOD_CONTROL')), skips: skips, [
     ('testRoundRobinSimple', ['NO'], ['YES'], 'YES'),
     ('testRoundRobinRemove', ['YES'], ['NO'], 'NO'),
     ('testRoundRobinNoSet', null, ['NO'], 'NO'),

@@ -25,6 +25,7 @@ import 'package:flutter_pcgen/src/io/migration/migration_utils.dart';
 import 'package:flutter_pcgen/src/io/migration/ability_migration.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/settings_handler.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/gender.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/entity_encoder.dart';
 import 'package:flutter_pcgen/src/io/equip_sets.dart';
@@ -137,7 +138,9 @@ class PCGCharacterIO {
     buf.writeln('HEIGHT:${data['height'] ?? 0}');
     buf.writeln('WEIGHT:${data['weight'] ?? 0}');
     buf.writeln('AGE:${data['age'] ?? 0}');
-    buf.writeln('GENDER:${enc('gender')}');
+    // FP-164: Java's appendGenderLine writes getGenderObject().name(), so
+    // never an empty value (a new character is Male).
+    buf.writeln('GENDER:${EntityEncoder.encode(character.getGender())}');
     final handed = data['handed']?.toString() ?? '';
     buf.writeln('HANDED:${EntityEncoder.encode(handed.isEmpty ? 'Right' : handed)}');
     buf.writeln('SKINCOLOR:${enc('skinColor')}');
@@ -339,15 +342,23 @@ class PCGCharacterIO {
       skillOrder++;
       return o is int ? '$o' : '${skillOrder - 1}';
     }
+    // FP-150: the skill's choices (Linguistics' languages), one
+    // |ASSOCIATEDDATA:x each after the CLASSBOUGHT groups, as Java's
+    // PCGVer2Creator.appendSkillLines. They were read but not written, so a
+    // reload lost them (pf_Paladin: Linguistics(Varisian) became Linguistics).
+    final skillAssoc = data['skillAssociations'] as Map? ?? const {};
+    String assocText(String skill) => [
+          for (final a in (skillAssoc[skill] as List?) ?? const []) '|ASSOCIATEDDATA:${EntityEncoder.encode('$a')}',
+        ].join();
     for (final sn in skillList) {
       final skillName = sn.toString();
       writtenSkills.add(skillName);
       final rank = (skillRanks[skillName] as num?)?.toDouble() ?? 0.0;
       if (rank > 0) {
         final cb = _classBoughtText(skillName, character);
-        buf.writeln('SKILL:$skillName|OUTPUTORDER:${outputOrder(skillName)}$cb');
+        buf.writeln('SKILL:$skillName|OUTPUTORDER:${outputOrder(skillName)}$cb${assocText(skillName)}');
       } else {
-        buf.writeln('SKILL:$skillName|OUTPUTORDER:${outputOrder(skillName)}|');
+        buf.writeln('SKILL:$skillName|OUTPUTORDER:${outputOrder(skillName)}|${assocText(skillName)}');
       }
     }
     // Any skills with ranks not in the skill list (e.g. added after load)
@@ -405,7 +416,11 @@ class PCGCharacterIO {
         final appliedEmpty = (data['abilityAppliedEmpty'] as List?)?.contains('$category|$s') ?? false;
         final mult = appliedTo.isEmpty && !appliedEmpty &&
             (character.dataSet?.findAbility(category, abilKey)?.isMult() ?? false);
-        final appliedToPart = appliedTo.isNotEmpty || appliedEmpty || mult ? '|APPLIEDTO:$appliedTo' : '';
+        // FP-171: each choice through EntityEncoder.encode, joined by
+        // commas (PCGVer2Creator.writeAbilityToBuffer); the comma is not
+        // encoded, so encoding the joined choices is the same.
+        final appliedToPart =
+            appliedTo.isNotEmpty || appliedEmpty || mult ? '|APPLIEDTO:${EntityEncoder.encode(appliedTo)}' : '';
         final abilType = abilityTypes[abilKey] as String? ?? '';
         final abilDesc = abilityDescs[abilKey] as String? ?? '';
         final typePart = abilType.isNotEmpty ? '|TYPE:$abilType' : '|TYPE:';
@@ -427,14 +442,32 @@ class PCGCharacterIO {
     }
     buf.writeln();
 
-    // Weapon proficiencies
-    final weaponProfs = data['weaponProfs'] as List? ?? [];
+    // Weapon proficiencies. FP-167b: as Java's appendWeaponProficiencyLines:
+    // the keys of the proficiencies held (getSortedWeaponProfs), encoded, 10
+    // a line; then each source's bonus weapon picks (race, templates,
+    // classes) with its SOURCE. Before, both were written back as read, so
+    // stale names stayed. Without data (nothing worked out), as read.
+    final heldKeys = character.sortedWeaponProfKeys();
+    final weaponProfs = heldKeys ?? (data['weaponProfs'] as List? ?? []);
+    String profEnc(Object w) => heldKeys == null ? '$w' : EntityEncoder.encode('$w');
     buf.writeln('# Character Weapon proficiencies');
-    if (weaponProfs.isNotEmpty) {
-      // Write in chunks of 10 (matching Java PCGen style)
-      for (int i = 0; i < weaponProfs.length; i += 10) {
-        final chunk = weaponProfs.skip(i).take(10);
-        buf.writeln('WEAPONPROF:[${chunk.map((w) => 'WEAPON:$w').join('|')}]');
+    for (int i = 0; i < weaponProfs.length; i += 10) {
+      final chunk = weaponProfs.skip(i).take(10);
+      buf.writeln('WEAPONPROF:[${chunk.map((w) => 'WEAPON:${profEnc(w)}').join('|')}]');
+    }
+    if (heldKeys == null) {
+      for (final l in (data['weaponProfSourceLines'] as List?) ?? const []) {
+        buf.writeln('WEAPONPROF:$l');
+      }
+    } else {
+      // Java writes `size / 10 + 1` lines a source, so an empty extra line
+      // after exactly 10; that empty line is not written here.
+      for (final p in character.bonusWeaponProfPicks()) {
+        for (int i = 0; i < p.profs.length; i += 10) {
+          final chunk = p.profs.skip(i).take(10);
+          buf.writeln('WEAPONPROF:[${chunk.map((w) => 'WEAPON:${EntityEncoder.encode(w.getKeyName())}').join('|')}]'
+              '|SOURCE:[TYPE:${p.type}|NAME:${p.key}]');
+        }
       }
     }
     buf.writeln();
@@ -598,7 +631,9 @@ class PCGCharacterIO {
         final source    = rawSource ?? 'SPELL=$name';
         final bonuses   = entry['bonuses'] as List? ?? [];
         if (bonuses.isEmpty) continue;
-        final sb = StringBuffer('TEMPBONUS:$source|TBTARGET:PC');
+        // FP-127: the bonus's target as read (Java writes the item's
+        // name); it was always PC.
+        final sb = StringBuffer('TEMPBONUS:$source|TBTARGET:${entry['target'] as String? ?? 'PC'}');
         if (!active) sb.write('|TBACTIVE:N');
         for (final b in bonuses) {
           if (b is! Map) continue;
@@ -836,8 +871,18 @@ class PCGCharacterIO {
           // WEAPONPROF:[WEAPON:Longsword|WEAPON:Dagger|...]
           {
             final profs = data['weaponProfs'] as List;
-            final matches = RegExp(r'WEAPON:([^|\]]+)').allMatches(value);
-            for (final m in matches) { profs.add(m.group(1)!.trim()); }
+            // FP-150: a line with |SOURCE: holds a source's bonus weapons,
+            // which the full list has already (Java writes both). It was
+            // added to the list, so a save wrote those weapons twice and
+            // lost the SOURCE line (35e_Bob's Template Weapon Test).
+            final close = value.indexOf(']');
+            final sourced = close >= 0 && value.substring(close + 1).toUpperCase().startsWith('|SOURCE:');
+            if (sourced) ((data['weaponProfSourceLines'] ??= <String>[]) as List).add(value);
+            final matches = RegExp(r'WEAPON:([^|\]]+)').allMatches(close >= 0 ? value.substring(0, close) : value);
+            for (final m in matches) {
+              final w = m.group(1)!.trim();
+              if (!sourced || !profs.contains(w)) profs.add(w);
+            }
           }
           break;
         case 'USERPOOL':
@@ -877,7 +922,9 @@ class PCGCharacterIO {
           data['age'] = int.tryParse(value.trim()) ?? 0;
           break;
         case 'GENDER':
-          data['gender'] = EntityEncoder.decode(value).trim();
+          // FP-164: Java's parseGenderLine: M, F or a gender's name, else
+          // Male (Java also warns "Gender could not be found").
+          data['gender'] = Gender.fromPcg(EntityEncoder.decode(value)).javaName;
           break;
         case 'HANDED':
           data['handed'] = EntityEncoder.decode(value).trim();
@@ -1075,7 +1122,13 @@ class PCGCharacterIO {
     // this file, in the characters folder, or as an absolute path
     // (makeFilenameAbsolute). The line is kept and written back either way.
     for (final c in data['companions'] as List) {
-      if (c is Map) c['found'] = followerFileFound(c['file'] as String? ?? '', path, pcgDir);
+      if (c is Map) {
+        // FP-154: the file found (absolute), for the Companions tab's Load
+        // Companion (Java CompanionNotLoaded's file, made absolute).
+        final at = resolvePcgFile(c['file'] as String? ?? '', path, pcgDir);
+        c['found'] = at != null;
+        if (at != null) c['path'] = at;
+      }
     }
     data['notesRead'] = data['notes'] ?? ''; // FP-111 point 4
     // FP-63 part B: the file's own path (Java's PlayerCharacter fileName,
@@ -1328,7 +1381,7 @@ class PCGCharacterIO {
     // The skill's choices (ASSOCIATEDDATA, e.g. the languages of Speak
     // Language), for its qualified name on the sheet (FP-56).
     final assoc = [
-      for (final m in RegExp(r'\|ASSOCIATEDDATA:([^|\]]*)').allMatches(value)) m.group(1)!,
+      for (final m in RegExp(r'\|ASSOCIATEDDATA:([^|\]]*)').allMatches(value)) EntityEncoder.decode(m.group(1)!),
     ];
     if (assoc.isNotEmpty) {
       ((data['skillAssociations'] ??= <String, List<String>>{}) as Map)[skillName] = assoc;
@@ -1416,7 +1469,9 @@ class PCGCharacterIO {
       if (up.startsWith('SAVE:')) saves.add(p.substring(5));
       if (up.startsWith('CATEGORY:'))  category   = p.substring(9).trim();
       if (up.startsWith('KEY:'))       abilityKey = p.substring(4).trim();
-      if (up.startsWith('APPLIEDTO:')) appliedTo  = p.substring(10).trim();
+      // FP-171: decoded (PCGVer2Parser.parseAbilityLine:
+      // EntityEncoder.decode, then split at the commas into choices).
+      if (up.startsWith('APPLIEDTO:')) appliedTo  = EntityEncoder.decode(p.substring(10).trim());
       if (up.startsWith('DESC:'))      abilDesc   = p.substring(5);
       // The first TYPE: after CATEGORY is the ability type (General, Fighter, etc.)
       // TYPE:NORMAL is the selection type, not the ability category type — skip it.
@@ -1510,11 +1565,13 @@ class PCGCharacterIO {
     });
     if (parts.isEmpty) return;
     final rawSource = parts[0].trim(); // e.g. "SPELL=Barkskin"
+    var target = 'PC';
     // An item a bonus is on (TBTARGET other than PC): Java makes a temporary
     // copy of it for the export (FP-70).
     for (final p in parts.skip(1)) {
       if (p.toUpperCase().startsWith('TBTARGET:')) {
         final t = p.substring(9).trim();
+        if (t.isNotEmpty) target = t;
         if (t.isNotEmpty && t.toUpperCase() != 'PC') {
           final targets = (data['tempBonusTargets'] ??= <String>[]) as List;
           if (!targets.contains(t)) targets.add(t);
@@ -1526,11 +1583,13 @@ class PCGCharacterIO {
 
     // Group all TBBONUS lines under one entry per source (one checkbox per spell/effect).
     final existing = tempBonuses.cast<Map>()
-        .where((e) => e['rawSource'] == rawSource)
+        .where((e) => e['rawSource'] == rawSource && (e['target'] ?? 'PC') == target)
         .firstOrNull;
     final entry = existing ?? <String, dynamic>{
       'name':      name,
       'rawSource': rawSource,
+      // FP-127: TBTARGET (PC or an item's name), written back as read.
+      if (target != 'PC') 'target': target,
       'active':    active,
       'bonuses':   <Map<String, dynamic>>[],
     };
@@ -1577,9 +1636,16 @@ class PCGCharacterIO {
     if (parts.isEmpty) return;
     final featName = parts[0].trim();
     if (featName.isEmpty) return;
+    // FP-167a: the APPLIEDTO choice too, as an ABILITY line's (Java
+    // parseFeatsHandleAppliedToAndSaveTags gives a MULT:YES feat a selection
+    // per choice), so `FEAT:Exotic Weapon Proficiency|APPLIEDTO:Flail (Dire)`
+    // keeps its %LIST pick. Before, the choice was dropped.
+    final applied = parts.skip(1).where((p) => p.toUpperCase().startsWith('APPLIEDTO:')).firstOrNull;
+    final appliedTo = applied == null ? '' : EntityEncoder.decode(applied.substring(10).trim());
+    final storeKey = appliedTo.isEmpty ? featName : '$featName|$appliedTo';
     final abilities = data['selectedAbilities'] as Map;
     final feats = (abilities['FEAT'] ??= <String>[]) as List;
-    if (!feats.contains(featName)) feats.add(featName);
+    if (!feats.contains(storeKey)) feats.add(storeKey);
   }
 
   static void _readEquip(Map<String, dynamic> data, String value) {
@@ -2232,7 +2298,8 @@ class PCGCharacterIO {
   }
 
   /// Quickly peek key fields from the first ~80 lines of a PCG or JSON file.
-  /// Returns a map with keys: name, gameMode, race, primaryClass, totalLevel, campaigns.
+  /// Returns a map with keys: name, gameMode, race, primaryClass, totalLevel,
+  /// classList (PCG only), campaigns.
   static Map<String, String> peekHeader(String content) {
     final result = <String, String>{};
     if (content.trimLeft().startsWith('{')) {
@@ -2266,6 +2333,7 @@ class PCGCharacterIO {
     // CLASS lines: CLASS:Name|SUBCLASS:None|LEVEL:5|...
     final classes    = <String, int>{}; // className → level (insertion order preserved)
     String? firstClass;                 // first CLASS entry — used for identity grouping
+    final subClasses = <String, String>{}; // FP-154: className → SUBCLASS (not None)
     final campaigns  = <String>[];      // CAMPAIGN: entries
     int lineCount = 0;
     for (final raw in content.split('\n')) {
@@ -2301,9 +2369,12 @@ class PCGCharacterIO {
           final className = parts[0].trim();
           int level = 0;
           for (final p in parts.skip(1)) {
-            if (p.toUpperCase().startsWith('LEVEL:')) {
-              level = int.tryParse(p.substring(6).trim()) ?? 0;
-              break;
+            final up = p.toUpperCase();
+            if (up.startsWith('LEVEL:')) level = int.tryParse(p.substring(6).trim()) ?? 0;
+            // FP-154: Java's CLASSLIST shows a subclass by its name.
+            if (up.startsWith('SUBCLASS:')) {
+              final sub = p.substring(9).trim();
+              if (sub.isNotEmpty && sub.toUpperCase() != 'NONE') subClasses[className] = sub;
             }
           }
           if (className.isNotEmpty) {
@@ -2322,6 +2393,12 @@ class PCGCharacterIO {
       result['primaryClass'] = primary;
       result['totalLevel'] = '$total';
       if (firstClass != null) result['firstClass'] = firstClass!;
+      // FP-154 (app check N4): every class with its level, as Java's
+      // CLASSLIST token (ClassListToken.getClassListToken: name, or the
+      // subclass, then the level, joined by a space): "Sorcerer9 Rogue3".
+      // Before, the dialog showed the highest class with the total level
+      // ("Sorcerer 12"). The file holds keys; Java shows output names.
+      result['classList'] = [for (final e in classes.entries) '${subClasses[e.key] ?? e.key}${e.value}'].join(' ');
     }
     return result;
   }

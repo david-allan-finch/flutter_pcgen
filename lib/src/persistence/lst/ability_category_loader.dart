@@ -5,6 +5,7 @@
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_pcgen/src/core/ability_category.dart';
 import 'package:flutter_pcgen/src/persistence/lst/lst_line_file_loader.dart';
+import 'package:flutter_pcgen/src/system/language_bundle.dart';
 
 /// Parses ABILITYCATEGORY lines from game-mode miscinfo.lst or campaign LST files.
 ///
@@ -14,6 +15,10 @@ import 'package:flutter_pcgen/src/persistence/lst/lst_line_file_loader.dart';
 /// Uses AbilityCategory's factory constructor which does get-or-create, so
 /// duplicate definitions extend rather than replace existing categories.
 class AbilityCategoryLoader extends LstLineFileLoader {
+  /// FP-158: the categories this loader has read, in file order (the game
+  /// mode's, or the data's: Java's per-game-mode category list).
+  final List<AbilityCategory> loaded = [];
+
   @override
   void parseLine(dynamic context, String lstLine, Uri sourceUri) {
     final colonLoc = lstLine.indexOf(':');
@@ -28,6 +33,7 @@ class AbilityCategoryLoader extends LstLineFileLoader {
 
     final name = tokens[0].trim();
     final cat = AbilityCategory(name);
+    if (!loaded.contains(cat)) loaded.add(cat);
 
     for (int i = 1; i < tokens.length; i++) {
       _applyToken(cat, tokens[i].trim());
@@ -55,7 +61,7 @@ class AbilityCategoryLoader extends LstLineFileLoader {
         cat.setFractionalPool(value == 'YES');
         break;
       case 'VISIBLE':
-        cat.setVisible(value != 'NO');
+        cat.setVisibility(value); // FP-158: YES, QUALIFY, NO
         break;
       case 'TYPE':
         // Java abilitycategory TypeToken: TYPE:* is every type.
@@ -79,7 +85,9 @@ class AbilityCategoryLoader extends LstLineFileLoader {
         cat.setPoolVarName(value);
         break;
       case 'DISPLAYLOCATION':
-        cat.setDisplayLocation(value);
+        // FP-175a: Java DisplayLocationToken reads an `in_` value from
+        // LanguageBundle as it loads.
+        cat.setDisplayLocation(LanguageBundle.resolve(value));
         break;
       case 'ABILITYLIST':
         for (final entry in value.split('|')) {

@@ -85,6 +85,9 @@ abstract interface class CharacterFacade {
   // -- Deity / Domains --
   Deity? getDeity();
   void setDeity(Deity deity);
+  /// FP-156 D3: the deity Java shows: the character's when the data has it,
+  /// else the data's DEITY default (None). Null when neither is in the data.
+  Deity? effectiveDeity();
   List<QualifiedObject<Domain>> getDomains();
   void addDomain(QualifiedObject<Domain> domain);
   void removeDomain(QualifiedObject<Domain> domain);

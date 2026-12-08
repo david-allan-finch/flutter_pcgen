@@ -18,14 +18,9 @@ int? _int(String? s) => s == null ? null : int.tryParse(s);
 
 void main() {
   tearDownIt();
-  // Java: each deity added to ListKey.DEITY. The port does not store a class DEITY (EXTRA_TOKENS_MAP, unread).
+  // Java: each token empties ListKey.DEITY and adds its deities, so the last token wins (FP-143 part 3).
   const skips = <String, String>{
-    'testRoundRobinAdd': 'class DEITY not stored (Java ListKey.DEITY)',
-    'testRoundRobinAddSame': 'class DEITY not stored (Java ListKey.DEITY)',
-    'testRoundRobinMerge': 'class DEITY not stored (Java ListKey.DEITY)',
-    'testRoundRobinNoMod': 'class DEITY not stored (Java ListKey.DEITY)',
-    'testRoundRobinNoOriginal': 'class DEITY not stored (Java ListKey.DEITY)',
   };
-  listFamily(ItKind.pcClass, 'DEITY', (o) => const <String>[],
+  listFamily(ItKind.pcClass, 'DEITY', (o) => _list(o, 'DEITY'), overwrite: true,
       typeLegal: false, allLegal: false, clearLegal: false, clearDotLegal: false, prereqLegal: false, skips: skips);
 }

@@ -1,6 +1,9 @@
 // Translation of pcgen.gui2.tabs.SpellsInfoTab
 
+import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/core/description.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/core/analysis/output_name_formatting.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
@@ -60,11 +63,11 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
               children: [
                 TabBar(
                   controller: _tabController,
-                  tabs: const [
-                    Tab(text: 'Known'),
-                    Tab(text: 'Prepared'),
-                    Tab(text: 'Available'),
-                    Tab(text: 'Innate'),
+                  tabs: [
+                    Tab(text: tr('fp_spell_known')),
+                    Tab(text: tr('fp_spell_prepared')),
+                    Tab(text: tr('fp_spell_available')),
+                    Tab(text: tr('fp_spell_innate')),
                   ],
                 ),
                 Expanded(
@@ -92,7 +95,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
 
   Widget _buildKnownTab(dynamic character, DataSet? dataset) {
     if (character == null) {
-      return const Center(child: Text('No character selected.'));
+      return Center(child: Text(tr('fp_spell_noCharacterSelected')));
     }
 
     final charClasses = _charSpellclasses(character, dataset);
@@ -119,7 +122,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
           }
         }
         if (cls.isEmpty && charClasses.isNotEmpty) cls = charClasses.first.name;
-        if (cls.isEmpty) cls = 'Other';
+        if (cls.isEmpty) cls = tr('in_other');
       }
 
       ((byClass[cls] ??= {})[level] ??= []).add(sp);
@@ -143,11 +146,11 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
                 children: [
                   Icon(Icons.auto_stories, size: 48, color: Colors.grey.shade300),
                   const SizedBox(height: 8),
-                  const Text('No known spells.',
-                      style: TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)),
+                  Text(tr('fp_spell_noKnownSpells'),
+                      style: const TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)),
                   const SizedBox(height: 4),
-                  const Text('Use the Available tab to add spells.',
-                      style: TextStyle(color: Colors.grey, fontSize: 12)),
+                  Text(tr('fp_spell_useTheAvailableTabTo'),
+                      style: const TextStyle(color: Colors.grey, fontSize: 12)),
                 ],
               ),
             ),
@@ -193,7 +196,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
         Text(className,
             style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: color)),
         const SizedBox(width: 8),
-        Text('($total spell${total == 1 ? '' : 's'})',
+        Text(tr(total == 1 ? 'fp_spell_countOne' : 'fp_spell_count', [total]),
             style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
       ]),
       children: [
@@ -211,7 +214,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
     List<Map<String, dynamic>> spells,
     Color color,
   ) {
-    final label = level == 0 ? 'Cantrips / Orisons' : 'Level $level';
+    final label = level == 0 ? tr('fp_spell_cantrips') : tr('fp_spell_levelN', [level]);
     return ExpansionTile(
       initiallyExpanded: true,
       tilePadding: const EdgeInsets.only(left: 32, right: 12),
@@ -236,19 +239,19 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
           ),
           title: Text(_shownName(dsSpell, name), style: const TextStyle(fontSize: 12)),
           subtitle: dc > 0
-              ? Text('DC $dc',
+              ? Text(tr('fp_spell_dc0', [dc]),
                   style: TextStyle(fontSize: 10, color: Colors.grey.shade600))
               : null,
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
             if (dsSpell != null)
               IconButton(
                 icon: Icon(Icons.info_outline, size: 16, color: color.withValues(alpha: 0.7)),
-                tooltip: 'Spell details',
+                tooltip: tr('fp_spell_spellDetails'),
                 onPressed: () => _showSpellDetail(context, dsSpell, character: character, classKey: className),
               ),
             IconButton(
               icon: Icon(Icons.playlist_add, size: 16, color: color),
-              tooltip: 'Prepare',
+              tooltip: tr('fp_spell_prepare'),
               onPressed: () => _prepare(character, name, sp['key'] as String?, className, level),
             ),
             // FP-89: a spell known from the class's whole list (or its
@@ -256,7 +259,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
             if (sp['auto'] != true)
               IconButton(
                 icon: const Icon(Icons.remove_circle_outline, size: 16, color: Colors.red),
-                tooltip: 'Remove',
+                tooltip: tr('in_remove'),
                 onPressed: () => _removeFromList(character, 'knownSpells', name),
               ),
           ]),
@@ -279,7 +282,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
       (character as dynamic).prepareSpell(name: name, key: key, cls: cls, level: level);
       setState(() {});
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Prepared $name ($cls)'),
+        content: Text(tr('fp_spell_prepared01', [name, cls])),
         duration: const Duration(seconds: 1),
       ));
     } catch (_) {}
@@ -298,7 +301,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
 
   Widget _buildPreparedTab(dynamic character, DataSet? dataset) {
     if (character == null) {
-      return const Center(child: Text('No character selected.'));
+      return Center(child: Text(tr('fp_spell_noCharacterSelected')));
     }
     final c = character as dynamic;
     final Map<String, Map<String, Map<int, List<Map<String, dynamic>>>>> tree = c.getPreparedTree();
@@ -306,15 +309,15 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
     List<int> slotsOf(String cls) => (c.getSpellsPerDay(cls) as List).cast<int>();
 
     if (tree.isEmpty) {
-      return const Center(
+      return Center(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.menu_book, size: 48, color: Colors.grey),
-          SizedBox(height: 8),
-          Text('No prepared spells.',
-              style: TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)),
-          SizedBox(height: 4),
-          Text('Use Prepare on the Known or Available tab.',
-              style: TextStyle(color: Colors.grey, fontSize: 12)),
+          const Icon(Icons.menu_book, size: 48, color: Colors.grey),
+          const SizedBox(height: 8),
+          Text(tr('fp_spell_noPreparedSpells'),
+              style: const TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)),
+          const SizedBox(height: 4),
+          Text(tr('fp_spell_usePrepareOnTheKnown'),
+              style: const TextStyle(color: Colors.grey, fontSize: 12)),
         ]),
       );
     }
@@ -333,7 +336,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
               ExpansionTile(
                 initiallyExpanded: true,
                 tilePadding: const EdgeInsets.only(left: 24, right: 12),
-                title: Text(cls.key.isEmpty ? 'Other' : cls.key,
+                title: Text(cls.key.isEmpty ? tr('fp_spell_other') : cls.key,
                     style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12,
                         color: _classColorFor(charClasses, cls.key, ci))),
                 children: [
@@ -356,12 +359,12 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
 
   Widget _preparedLevelNode(dynamic character, DataSet? dataset, String book, String cls, int level,
       List<Map<String, dynamic>> spells, int used, int? perDay, Color color) {
-    final label = level == 0 ? 'Cantrips / Orisons' : 'Level $level';
+    final label = level == 0 ? tr('fp_spell_cantrips') : tr('fp_spell_levelN', [level]);
     final over = perDay != null && used > perDay;
     return ExpansionTile(
       initiallyExpanded: true,
       tilePadding: const EdgeInsets.only(left: 40, right: 12),
-      title: Text('$label  ($used${perDay != null ? ' of $perDay per day' : ''})',
+      title: Text(perDay != null ? tr('fp_spell_levelUsedPerDay', [label, used, perDay]) : '$label  ($used)',
           style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500,
               color: over ? Colors.red : color.withValues(alpha: 0.85))),
       children: [
@@ -373,18 +376,18 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
                     sp['name'] as String? ?? ''),
                 style: const TextStyle(fontSize: 12)),
             subtitle: ((sp['times'] as num?)?.toInt() ?? 1) > 1
-                ? Text('x${sp['times']}',
+                ? Text(tr('fp_spell_times', [sp['times']]),
                     style: TextStyle(fontSize: 10, color: Colors.grey.shade600))
                 : null,
             trailing: Row(mainAxisSize: MainAxisSize.min, children: [
               IconButton(
                 icon: Icon(Icons.add_circle_outline, size: 16, color: color),
-                tooltip: 'Prepare once more',
+                tooltip: tr('fp_spell_prepareOnceMore'),
                 onPressed: () => _prepareMore(character, sp),
               ),
               IconButton(
                 icon: const Icon(Icons.remove_circle_outline, size: 16, color: Colors.red),
-                tooltip: 'Remove one',
+                tooltip: tr('fp_spell_removeOne'),
                 onPressed: () => _unprepare(character, sp),
               ),
             ]),
@@ -470,12 +473,12 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Icon(Icons.auto_stories, size: 48, color: Colors.grey.shade300),
           const SizedBox(height: 8),
-          const Text('No spells loaded.', style: TextStyle(color: Colors.grey)),
+          Text(tr('fp_spell_noSpellsLoaded'), style: const TextStyle(color: Colors.grey)),
           if (character != null) ...[
             const SizedBox(height: 16),
             ElevatedButton.icon(
               icon: const Icon(Icons.add),
-              label: const Text('Add Spell Manually'),
+              label: Text(tr('fp_spell_addSpellManually')),
               onPressed: () => _showAddSpellDialog(character, charClasses),
             ),
           ],
@@ -492,10 +495,10 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
             Expanded(
               child: TextField(
                 controller: _search,
-                decoration: const InputDecoration(
-                  prefixIcon: Icon(Icons.search),
-                  hintText: 'Search spells…',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search),
+                  hintText: tr('fp_spell_searchSpells'),
+                  border: const OutlineInputBorder(),
                   isDense: true,
                 ),
                 onChanged: (_) => setState(() {}),
@@ -509,13 +512,13 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
                 materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 visualDensity: VisualDensity.compact,
               ),
-              const Text('Show all classes', style: TextStyle(fontSize: 11)),
+              Text(tr('fp_spell_showAllClasses'), style: const TextStyle(fontSize: 11)),
             ]),
             if (character != null) ...[
               const SizedBox(width: 4),
               TextButton.icon(
                 icon: const Icon(Icons.add, size: 14),
-                label: const Text('Manual'),
+                label: Text(tr('fp_spell_manual')),
                 onPressed: () => _showAddSpellDialog(character, charClasses),
               ),
             ],
@@ -525,7 +528,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
             child: Text(
-              'No spellcasting classes found for this character.',
+              tr('fp_spell_noSpellcastingClassesFoundFor'),
               style: TextStyle(color: Colors.orange.shade700, fontSize: 12),
             ),
           ),
@@ -544,7 +547,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
               if (_showOtherClasses && otherTrees.isNotEmpty) ...[
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 16, 12, 4),
-                  child: Text('Other Classes',
+                  child: Text(tr('fp_spell_otherClasses'),
                       style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
@@ -590,7 +593,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
                 fontSize: 13,
                 color: isCharClass ? color : Colors.grey.shade700)),
         const SizedBox(width: 8),
-        Text('($total spells${knownCount > 0 ? ', $knownCount known' : ''})',
+        Text(tr(knownCount > 0 ? 'fp_spell_countKnown' : 'fp_spell_count', [total, knownCount]),
             style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
       ]),
       children: [
@@ -610,7 +613,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
     Color color, {
     required bool isCharClass,
   }) {
-    final label = level == 0 ? 'Cantrips / Orisons' : 'Level $level';
+    final label = level == 0 ? tr('fp_spell_cantrips') : tr('fp_spell_levelN', [level]);
     final known = spells.where((s) =>
         knownNames.containsKey(s.getDisplayName().toLowerCase())).length;
     final sorted = List<Spell>.from(spells)
@@ -620,7 +623,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
       initiallyExpanded: isCharClass && level <= 1,
       tilePadding: const EdgeInsets.only(left: 32, right: 12),
       title: Text(
-        '$label  (${spells.length}${known > 0 ? ', $known known' : ''})',
+        known > 0 ? tr('fp_spell_labelCountKnown', [label, spells.length, known]) : '$label  (${spells.length})',
         style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500,
             color: isCharClass ? color.withValues(alpha: 0.85) : Colors.grey.shade600),
       ),
@@ -661,8 +664,8 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
               : isKnown
                   ? Tooltip(
                       message: knownHere
-                          ? 'Known as $className spell'
-                          : 'Known as $knownClass spell',
+                          ? tr('fp_spell_knownAs0Spell', [className])
+                          : tr('fp_spell_knownAs0Spell', [knownClass]),
                       child: Icon(Icons.check_circle,
                           size: 16,
                           color: knownHere ? color : Colors.grey.shade400),
@@ -671,7 +674,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
                       ? Row(mainAxisSize: MainAxisSize.min, children: [
                           IconButton(
                             icon: Icon(Icons.playlist_add, size: 16, color: color),
-                            tooltip: 'Prepare',
+                            tooltip: tr('fp_spell_prepare'),
                             visualDensity: VisualDensity.compact,
                             onPressed: () => _prepare(character, name,
                                 spell.getKeyName(), className, level),
@@ -699,7 +702,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 0),
           minimumSize: Size.zero,
           tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-      child: const Text('+ Add', style: TextStyle(fontSize: 11)),
+      child: Text(tr('fp_spell_add'), style: const TextStyle(fontSize: 11)),
       onPressed: () {
         _addToList(character, 'knownSpells', {
           'name':  spell.getDisplayName(),
@@ -709,7 +712,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
         });
         setState(() {});
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Added ${spell.getDisplayName()} to $className'),
+          content: Text(tr('fp_spell_added0To1', [spell.getDisplayName(), className])),
           duration: const Duration(seconds: 1),
         ));
       },
@@ -731,8 +734,8 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
 
     return ExpansionTile(
       initiallyExpanded: true,
-      title: const Text('Spell Slots',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+      title: Text(tr('fp_spell_spellSlots'),
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
       tilePadding: const EdgeInsets.symmetric(horizontal: 12),
       childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
       children: slotData.asMap().entries
@@ -751,7 +754,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
           Text(entry.className,
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: color)),
           const SizedBox(width: 8),
-          Text('(${entry.spellStat})  CL ${entry.casterLevel}  base DC ${entry.baseDc}+SL',
+          Text(tr('fp_spell_0CL1BaseDC', [entry.spellStat, entry.casterLevel, entry.baseDc]),
               style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
         ]),
         const SizedBox(height: 2),
@@ -763,7 +766,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
                 Padding(
                   padding: const EdgeInsets.only(right: 6),
                   child: Column(children: [
-                    Text('SL$sl',
+                    Text(tr('fp_spell_sl0', [sl]),
                         style: const TextStyle(fontSize: 10, color: Colors.grey)),
                     Container(
                       // FP-89: room for "3+1".
@@ -864,11 +867,11 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
       }
     } catch (_) {}
 
-    if (character == null) return const Center(child: Text('No character selected.'));
+    if (character == null) return Center(child: Text(tr('fp_spell_noCharacterSelected')));
     if (entries.isEmpty) {
-      return const Center(
-        child: Text('No innate spells.',
-            style: TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)),
+      return Center(
+        child: Text(tr('fp_spell_noInnateSpells'),
+            style: const TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)),
       );
     }
 
@@ -885,7 +888,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
             child: Icon(Icons.auto_fix_high, size: 14, color: Colors.purple.shade600),
           ),
           title: Text(e.spell, style: const TextStyle(fontSize: 13)),
-          subtitle: Text('${e.timesPerDay}/day   CL ${e.cl}',
+          subtitle: Text(tr('fp_spell_0DayCL1', [e.timesPerDay, e.cl]),
               style: const TextStyle(fontSize: 11)),
         );
       },
@@ -983,20 +986,20 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
   void _showAddSpellDialog(dynamic character, List<_SpellClass> charClasses) {
     final nameController = TextEditingController();
     int level = 0;
-    String cls = charClasses.isNotEmpty ? charClasses.first.name : 'Other';
+    String cls = charClasses.isNotEmpty ? charClasses.first.name : tr('in_other');
     showDialog(
       context: context,
       builder: (_) => StatefulBuilder(
         builder: (context, setS) => AlertDialog(
-          title: const Text('Add Spell Manually'),
+          title: Text(tr('fp_spell_addSpellManually')),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(
                 controller: nameController,
-                decoration: const InputDecoration(
-                  labelText: 'Spell name',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  labelText: tr('fp_spell_spellName'),
+                  border: const OutlineInputBorder(),
                 ),
                 autofocus: true,
               ),
@@ -1004,8 +1007,8 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
               if (charClasses.length > 1)
                 DropdownButtonFormField<String>(
                   value: cls, // ignore: deprecated_member_use
-                  decoration: const InputDecoration(
-                      labelText: 'Class', border: OutlineInputBorder()),
+                  decoration: InputDecoration(
+                      labelText: tr('fp_spell_class'), border: const OutlineInputBorder()),
                   items: charClasses
                       .map((c) => DropdownMenuItem(value: c.name, child: Text(c.name)))
                       .toList(),
@@ -1013,7 +1016,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
                 ),
               const SizedBox(height: 12),
               Row(children: [
-                const Text('Level: '),
+                Text(tr('fp_spell_level')),
                 DropdownButton<int>(
                   value: level,
                   items: List.generate(
@@ -1026,7 +1029,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
+              child: Text(buttonText('in_cancel')),
             ),
             ElevatedButton(
               onPressed: () {
@@ -1039,7 +1042,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
                   Navigator.pop(context);
                 }
               },
-              child: const Text('Add'),
+              child: Text(tr('in_add')),
             ),
           ],
         ),
@@ -1061,7 +1064,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
     final fields = character is CharacterFacadeImpl && spell is Spell
         ? character.spellFields(spell, classKey: classKey)
         : const <String, String>{};
-    String field(String label, StringKey old) => fields[label] ?? strFor(old);
+    String field(String key, StringKey old) => fields[key] ?? strFor(old);
 
     final name       = (spell as dynamic).getDisplayName() as String? ?? '';
     final school     = strFor(StringKey.genre);
@@ -1075,7 +1078,12 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
     final saveInfo   = field('SAVEINFO', StringKey.convertName);
     final sr         = fields['SR'] ?? '';
     final effect     = fields['EFFECT'] ?? '';
-    final desc       = strFor(StringKey.description);
+    // FP-143: the DESC list, for the character when there is one.
+    final desc = character is CharacterFacadeImpl && spell is Spell
+        ? character.descriptionOf(spell)
+        : Description.plainText(
+            ((spell as dynamic).getSafeListFor(ListKey.getConstant<Description>('DESCRIPTION')) as List).cast<Description>(),
+            name);
     final classEntries = <String>[
       if (spell is Spell)
         for (final e in spell.getClassLevels())
@@ -1120,18 +1128,18 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
                         color: Colors.grey.shade700)),
               ),
             const Divider(height: 20),
-            _spellRow('Classes',    classEntries.take(8).join(', ')),
-            _spellRow('Components', components),
-            _spellRow('Cast Time',  castTime),
-            _spellRow('Range',      range),
-            _spellRow('Target',     target),
-            _spellRow('Duration',   duration),
-            _spellRow('Save',       saveInfo),
-            _spellRow('Spell Res.', sr),
-            if (effect.isNotEmpty && effect != desc) _spellRow('Effect', effect),
+            _spellRow(tr('in_clClass'),    classEntries.take(8).join(', ')),
+            _spellRow(tr('in_spellComponents'), components),
+            _spellRow(tr('in_spellCastTime'),  castTime),
+            _spellRow(tr('in_spellRange'),      range),
+            _spellRow(tr('in_spellTarget'),     target),
+            _spellRow(tr('in_spellDuration'),   duration),
+            _spellRow(tr('in_spellSavingThrow'), saveInfo),
+            _spellRow(tr('in_spellSpellResist'), sr),
+            if (effect.isNotEmpty && effect != desc) _spellRow(tr('fp_spell_effect'), effect),
             if (desc.isNotEmpty) ...[
               const Divider(height: 20),
-              Text('Description',
+              Text(tr('fp_spell_description'),
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600,
                       color: Colors.grey.shade700)),
               const SizedBox(height: 6),

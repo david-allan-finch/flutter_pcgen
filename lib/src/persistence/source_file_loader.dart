@@ -49,12 +49,14 @@ import 'package:flutter_pcgen/src/rules/context/load_context.dart' hide Campaign
 import 'package:flutter_pcgen/src/rules/context/runtime_load_context.dart';
 import 'package:flutter_pcgen/src/system/p_c_gen_task.dart';
 import 'package:flutter_pcgen/src/system/language_bundle.dart';
+import 'package:flutter_pcgen/src/persistence/lst/bio_set_loader.dart';
 import 'package:flutter_pcgen/src/persistence/persistence_layer_exception.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/persistence/lst/ability_category_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/ability_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
+import 'package:flutter_pcgen/src/persistence/lst/lst_file_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/companion_mod_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/feat_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/generic_loader.dart';
@@ -88,6 +90,7 @@ class SourceFileLoader extends PCGenTask {
   final List<Campaign> _selectedCampaigns;
   final GameMode _selectedGame;
   DataSet? _dataset;
+  late final BioSetLoader _bioLoader;
 
   final UIDelegate _uiDelegate;
 
@@ -97,7 +100,11 @@ class SourceFileLoader extends PCGenTask {
         _selectedCampaigns = campaigns.toList(),
         _selectedGame = SystemCollections.getGameModeNamed(gameModeNamed) ??
             GameMode(gameModeNamed) {
+    // FP-128: the data's BIOSET files, merged as Java's BioSetLoader into
+    // the game mode's bio set; here into a copy, kept on the DataSet.
+    _bioLoader = BioSetLoader(_selectedGame.getBioSet().copy());
     _loaders = {
+      'FILE_BIO_SET':          _bioLoader,
       'FILE_CLASS':            PCClassLoader(),
       'FILE_ABILITY':          AbilityLoader(),
       'FILE_FEAT':             FeatLoader(),
@@ -191,6 +198,10 @@ class SourceFileLoader extends PCGenTask {
       return;
     }
 
+    // FP-143 part 4: the game mode's code controls some tokens read (Java
+    // ControlUtilities.hasControlToken on the load context).
+    GenericLoader.edrControlled = _selectedGame.hasCodeControl('EDR');
+
     // Load in dependency order matching Java SourceFileLoader
     await _loadFileType('FILE_DATACTRL', context);
     await _loadFileType('FILE_VARIABLE', context);
@@ -217,6 +228,10 @@ class SourceFileLoader extends PCGenTask {
     await _loadFileType('FILE_SPELL', context);
     await _loadFileType('FILE_LANGUAGE', context);
     await _loadFileType('FILE_WEAPON_PROF', context);
+    // FP-167a: as Java's SourceFileLoader, right after the weapon
+    // proficiencies: when the data has no "Unarmed Strike", one is made, of
+    // TYPE Simple, so a TYPE=Simple grant (and every proficiency list) has it.
+    _addUnarmedStrikeProf(context);
     await _loadFileType('FILE_ARMOR_PROF', context);
     await _loadFileType('FILE_SHIELD_PROF', context);
     await _loadFileType('FILE_EQUIP', context);
@@ -229,12 +244,40 @@ class SourceFileLoader extends PCGenTask {
     _dataset = DataSet()
       ..gameModeStr = _selectedGame.getName()
       ..gameModeKey = _selectedGame.getGameModeKey()
+      ..bioSet = _bioLoader.bioSet
       ..campaigns.addAll(_selectedCampaigns);
+    // FP-158: the game mode's categories, then the data's (Java
+    // gameMode.getAllAbilityCategories).
+    for (final k in _selectedGame.abilityCategoryKeys) {
+      final c = AbilityCategory.get(k);
+      if (c != null && !_dataset!.abilityCategories.contains(c)) _dataset!.abilityCategories.add(c);
+    }
+    for (final k in ['FILE_ABILITYCATEGORY', 'FILE_ABILITY_CATEGORY']) {
+      for (final c in (_loaders[k] as AbilityCategoryLoader).loaded) {
+        if (!_dataset!.abilityCategories.contains(c)) _dataset!.abilityCategories.add(c);
+      }
+    }
+    // FP-156 D3: the DEITY channel's default (DEFAULTVARIABLEVALUE:DEITY|x
+    // in the data controls; "None" in 3.5e and Pathfinder). The rest of the
+    // data control files is not ported (no FILE_DATACTRL loader).
+    for (final e in (_fileLists['FILE_DATACTRL'] ?? const []).cast<CampaignSourceEntry>()) {
+      try {
+        final text = await LstFileLoader.readFromURI(e.getURI());
+        for (final l in (text ?? '').split(RegExp(LstFileLoader.lineSeparatorRegexp))) {
+          final m = RegExp(r'^DEFAULTVARIABLEVALUE:DEITY\|([^\t]+)').firstMatch(l.trim());
+          if (m != null) _dataset!.defaultDeityKey = m.group(1)!.trim();
+        }
+      } catch (_) {/* unreadable: no default, as before */}
+    }
 
     // Extract registered objects from the reference context into the DataSet.
     final ref = context.getReferenceContext();
     _dataset!.races   .addAll(ref.getAllConstructed<Race>(Race));
     _dataset!.classes .addAll(ref.getAllConstructed<PCClass>(PCClass));
+    // FP-143 part 4: Java's token process step (PreracetypeToken.process).
+    for (final cls in _dataset!.classes) {
+      applyClassPreRaceType(cls, _selectedGame);
+    }
     _dataset!.skills  .addAll(ref.getAllConstructed<Skill>(Skill));
     _dataset!.stats   .addAll(ref.getAllConstructed<PCStat>(PCStat));
     _dataset!.checks  .addAll(ref.getAllConstructed<PCCheck>(PCCheck));
@@ -255,11 +298,16 @@ class SourceFileLoader extends PCGenTask {
     // EQMODs after the items, so a lookup by key finds the item first (FP-22).
     _dataset!.equipment.addAll(ref.getAllConstructed<EqModEquipment>(EqModEquipment));
     _dataset!.spells   .addAll(ref.getAllConstructed<Spell>(Spell));
-    // FP-116: the weapon proficiencies (their TYPEs: AUTO:WEAPONPROF|TYPE=x,
-    // WEAPONPROF=TYPE.x bonuses). The list was left empty.
-    _dataset!.weaponProfs.addAll(ref.getAllConstructed<WeaponProf>(WeaponProf));
+    // FP-116 added the weapon proficiencies here a second time; FP-167a:
+    // once, above, so each is in the list once.
     for (final ability in ref.getAllConstructed<Ability>(Ability)) {
       _dataset!.addAbilityFlat(ability);
+    }
+    // FP-158: a category abilities were made in but neither the game mode
+    // nor the data declared (a game mode made in a test, the built-in FEAT)
+    // is listed too, after the declared ones.
+    for (final c in _dataset!.abilities.keys) {
+      if (!_dataset!.abilityCategories.contains(c)) _dataset!.abilityCategories.add(c);
     }
 
     final allAbilities = _dataset!.getAllAbilities();
@@ -302,6 +350,21 @@ class SourceFileLoader extends PCGenTask {
         }
       }
     }
+  }
+
+  /// FP-167a: Java SourceFileLoader.loadCampaigns: `silentlyGetConstructedCDOMObject(WeaponProf, "Unarmed Strike")`,
+  /// and when there is none a WeaponProf named by Equipment.UnarmedStrike
+  /// ("Unarmed Strike"), key "Unarmed Strike", TYPE Simple, imported.
+  static void _addUnarmedStrikeProf(LoadContext context) {
+    const key = 'Unarmed Strike';
+    final ref = context.getReferenceContext();
+    final have = ref.getAllConstructed<WeaponProf>(WeaponProf).any((w) => w.getKeyName().toLowerCase() == key.toLowerCase());
+    if (have) return;
+    final wp = WeaponProf()
+      ..setName(key)
+      ..setKeyName(key)
+      ..addToListFor(ListKey.getConstant<String>('TYPE'), 'Simple');
+    ref.register<WeaponProf>(wp);
   }
 
   Future<void> _loadFileType(String listKeyName, LoadContext context) async {

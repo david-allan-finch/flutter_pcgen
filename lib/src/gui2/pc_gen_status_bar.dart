@@ -19,6 +19,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 
 /// Status bar displayed at the bottom of the PCGen frame.
 /// Shows source loading progress and error/warning icons.
@@ -148,10 +149,10 @@ class PCGenStatusBarState extends State<PCGenStatusBar> {
                   if (charGameMode.isNotEmpty)
                     Tooltip(
                       message: hasMismatch
-                          ? 'Character needs "$charGameMode" but "$loadedMode" is loaded'
+                          ? tr('fp_statusModeMismatch', [charGameMode, loadedMode])
                           : sourcesLoaded
-                              ? 'Gamemode: $charGameMode (sources loaded)'
-                              : 'Gamemode: $charGameMode (no sources loaded)',
+                              ? tr('fp_statusModeLoaded', [charGameMode])
+                              : tr('fp_statusModeNotLoaded', [charGameMode]),
                       child: Container(
                         margin: const EdgeInsets.symmetric(
                             vertical: 4, horizontal: 4),
@@ -211,7 +212,7 @@ class PCGenStatusBarState extends State<PCGenStatusBar> {
                   if (loadedMode.isNotEmpty && charGameMode.isEmpty)
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: Text('Sources: $loadedMode',
+                      child: Text(tr('fp_statusSources', [loadedMode]),
                           style: TextStyle(
                               fontSize: 11, color: Colors.grey.shade600)),
                     ),
@@ -221,8 +222,7 @@ class PCGenStatusBarState extends State<PCGenStatusBar> {
                   // Load status icon
                   if (_loadStatus != _LoadStatus.none)
                     Tooltip(
-                      message:
-                          '$_errorCount errors, $_warningCount warnings',
+                      message: tr('fp_statusProblems', [_errorCount, _warningCount]),
                       child: Icon(
                         _loadStatus == _LoadStatus.error
                             ? Icons.error

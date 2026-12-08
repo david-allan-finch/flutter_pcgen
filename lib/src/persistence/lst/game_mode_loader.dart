@@ -183,6 +183,11 @@ final class GameModeLoader {
         // level ability categories (e.g. FEAT, Internal) so that ability LST files
         // can reference them by name during source loading.
         _parseAbilityCategory(value, fullLine);
+        // FP-158: this game mode's own list.
+        final catKey = value.trim(); // value is the name, before the first tab
+        if (catKey.isNotEmpty && !gm.abilityCategoryKeys.contains(catKey)) {
+          gm.abilityCategoryKeys.add(catKey);
+        }
 
       // -----------------------------------------------------------------------
       // Newly implemented tokens
@@ -388,6 +393,9 @@ final class GameModeLoader {
     final subs = _subtokens(fullLine.substring(fullLine.indexOf(':') + 1));
     final visible = subs['VISIBLE']?.toUpperCase() != 'NO';
     gm.setTabVisible(name, visible);
+    // FP-175a: the tab's NAME (Java TabInfo), resolved when read.
+    final tabName = subs['NAME'];
+    if (tabName != null && tabName.isNotEmpty) gm.setTabInfoName(name, tabName);
   }
 
   static void _parseRollMethod(GameMode gm, String name, String fullLine) {

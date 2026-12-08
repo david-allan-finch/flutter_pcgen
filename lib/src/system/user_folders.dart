@@ -29,4 +29,21 @@ class UserFolders {
     }
     return getApplicationDocumentsDirectory();
   }
+
+  /// The settings folder tests use in place of the app's.
+  @visibleForTesting
+  static String? settingsForTest;
+
+  /// FP-175a: the folder of the port's own settings file (config.ini): the
+  /// app support folder, away from the documents folder and from any Java
+  /// PCGen settings. Under `flutter test` a test folder must be set.
+  static Future<Directory> settings() async {
+    final forTest = settingsForTest;
+    if (forTest != null) return Directory(forTest);
+    if (runningTests) {
+      throw StateError('A test resolved the real settings folder. Set '
+          'UserFolders.settingsForTest (test/flutter_test_config.dart does).');
+    }
+    return getApplicationSupportDirectory();
+  }
 }

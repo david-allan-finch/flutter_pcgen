@@ -21,6 +21,8 @@ import 'dart:convert' show JsonEncoder;
 import 'dart:io';
 import 'package:file_selector/file_selector.dart' as fs;
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/dialog/preferences_dialog.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 import 'package:flutter_pcgen/src/gui2/character_file_groups.dart';
@@ -150,6 +152,14 @@ class PCGenFrameState extends State<PCGenFrame> {
     showSourceSelectionDialog(onLoaded: createNewCharacter);
   }
 
+  /// FP-154: Java PCGenFrame.loadCharacterFromFile from the Companions
+  /// tab's Load Companion: the file opened by the open flow (its sources
+  /// asked for as File > Open does).
+  Future<bool> openCharacterFile(String path) async {
+    final header = PCGCharacterIO.peekHeader(await File(path).readAsString());
+    return _loadCharacterWithSources(path, header);
+  }
+
   /// The open flow, for tests (FP-47): as the open dialog calls it.
   @visibleForTesting
   Future<bool> openCharacterForTest(String path, Map<String, String> header) =>
@@ -185,10 +195,10 @@ class PCGenFrameState extends State<PCGenFrame> {
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         key: const Key('install_problem_dialog'),
-        title: const Text('Install sources'),
-        content: Text('The sources could not be installed or found:\n$error'),
+        title: Text(tr('fp_installSourcesTitle')),
+        content: Text(tr('fp_installSourcesFailed', [error])),
         actions: [
-          TextButton(onPressed: () => closeOwnRoute(ctx), child: const Text('OK')),
+          TextButton(onPressed: () => closeOwnRoute(ctx), child: Text(buttonText('in_ok'))),
         ],
       ),
     );
@@ -282,53 +292,44 @@ class PCGenFrameState extends State<PCGenFrame> {
   /// opening). Asked before the character's sources are loaded.
   Future<MissingSourcesChoice?> _askMissingSources(String name,
       List<String> missing, List<Campaign> found, Campaign? fallback) {
-    final who = name.trim().isEmpty ? 'This character' : name.trim();
+    final who = name.trim().isEmpty ? tr('fp_missingSourcesThisCharacter') : name.trim();
     final String anyway;
     if (found.isNotEmpty) {
-      anyway = 'Open anyway opens it with the sources that are installed: '
-          '${found.map((c) => c.getDisplayName()).join(', ')}.';
+      anyway = tr('fp_missingSourcesAnywayFound', [found.map((c) => c.getDisplayName()).join(', ')]);
     } else if (fallback != null) {
-      anyway = 'Open anyway opens it with "${fallback.getDisplayName()}" '
-          'instead, so some values may be wrong.';
+      anyway = tr('fp_missingSourcesAnywayFallback', [fallback.getDisplayName()]);
     } else {
-      anyway = 'Open anyway opens it without source data, so most values '
-          'will be missing or wrong.';
+      anyway = tr('fp_missingSourcesAnywayNone');
     }
     // FP-69 (auditor, point 8): say which missing sources no pack on offer
     // is known to hold, and that a data set can be installed from a file.
     final notOffered = missingSourcesNotOffered(missing);
     final offer = notOffered.isEmpty
         ? ''
-        : 'No pack on offer is known to hold '
-            '${notOffered.length == missing.length ? 'these' : notOffered.join(', ')}; '
-            'Install Data can also install a data set from a file (.pcglst, '
-            "or Java's .zip or .pcz).\n\n";
+        : '${tr('fp_missingSourcesNotOffered', [notOffered.length == missing.length ? tr('fp_missingSourcesThese') : notOffered.join(', ')])}\n\n';
     return showDialog<MissingSourcesChoice>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         key: const Key('missing_sources_dialog'),
-        title: const Text('Sources not found'),
+        title: Text(tr('fp_missingSourcesTitle')),
         content: Text(
-          '$who uses sources that are not installed here:\n'
-          '${missing.map((m) => '  • $m').join('\n')}\n\n'
-          'Install sources... opens Install Data, then checks again. $offer'
-          '$anyway Its source list is kept and will be saved unchanged.',
+          tr('fp_missingSourcesMessage', [who, missing.map((m) => '  • $m').join('\n'), offer, anyway]),
         ),
         actions: [
           // FP-57: each closes its own dialog.
           TextButton(
               key: const Key('missing_sources_install'),
               onPressed: () => closeOwnRoute(ctx, MissingSourcesChoice.install),
-              child: const Text('Install sources...')),
+              child: Text(tr('fp_missingSourcesInstall'))),
           TextButton(
               key: const Key('missing_sources_open_anyway'),
               onPressed: () => closeOwnRoute(ctx, MissingSourcesChoice.openAnyway),
-              child: const Text('Open anyway')),
+              child: Text(tr('fp_missingSourcesOpenAnyway'))),
           TextButton(
               key: const Key('missing_sources_cancel'),
               onPressed: () => closeOwnRoute(ctx, MissingSourcesChoice.cancel),
-              child: const Text('Cancel')),
+              child: Text(buttonText('in_cancel'))),
         ],
       ),
     );
@@ -381,7 +382,7 @@ class PCGenFrameState extends State<PCGenFrame> {
           content: Row(children: [
             const CircularProgressIndicator(),
             const SizedBox(width: 16),
-            Expanded(child: Text('Loading $gameModeName sources…')),
+            Expanded(child: Text(tr('fp_loadingSources', [gameModeName]))),
           ]),
         ),
       ),
@@ -424,8 +425,8 @@ class PCGenFrameState extends State<PCGenFrame> {
     try { name = (char as dynamic)?.getName() as String?; } catch (_) {}
     setState(() {
       _title = (char != null && name != null && name.isNotEmpty)
-          ? 'PCGen — $name'
-          : 'PCGen';
+          ? '$applicationName — $name'
+          : applicationName;
     });
   }
 
@@ -434,7 +435,7 @@ class PCGenFrameState extends State<PCGenFrame> {
     // character happens to use.
     final ds = dataset ?? lastLoadedDataSet ?? loadedDataSet.value;
     if (ds == null) {
-      _showInfo('Load sources before creating a character.');
+      _showInfo(tr('fp_loadSourcesFirst'));
       return;
     }
     final character = CharacterManager.createNewCharacter(null, ds);
@@ -489,7 +490,7 @@ class PCGenFrameState extends State<PCGenFrame> {
   void _showSaved(String? path) {
     if (path != null && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Saved to $path'),
+        SnackBar(content: Text(tr('fp_savedTo', [path])),
             duration: const Duration(seconds: 3)),
       );
     }
@@ -502,7 +503,7 @@ class PCGenFrameState extends State<PCGenFrame> {
     final impl = character;
 
     // Build a suggested filename: Name_Lx or Name_vN
-    final charName  = impl.getName().trim().isEmpty ? 'unnamed' : impl.getName().trim();
+    final charName  = impl.getName().trim().isEmpty ? tr('fp_unnamedFile') : impl.getName().trim();
     final level     = impl.getTotalCharacterLevel();
     final nextVer   = impl.getSaveVersion() + 1;
     final suggested = level > 0 ? '${charName}_L$level' : '${charName}_v$nextVer';
@@ -516,23 +517,22 @@ class PCGenFrameState extends State<PCGenFrame> {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Save New Version'),
+          title: Text(tr('fp_saveNewVersionTitle')),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Creates a new save file beside this character\'s file.\n'
-                'The original file is kept unchanged.',
-                style: TextStyle(fontSize: 13),
+              Text(
+                tr('fp_saveNewVersionInfo'),
+                style: const TextStyle(fontSize: 13),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: controller,
                 autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'Filename (without .${CharacterSaver.saveExtension})',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  labelText: tr('fp_saveNewVersionFileName', ['.${CharacterSaver.saveExtension}']),
+                  border: const OutlineInputBorder(),
                   isDense: true,
                 ),
                 onSubmitted: (_) => Navigator.pop(ctx, true),
@@ -542,11 +542,11 @@ class PCGenFrameState extends State<PCGenFrame> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
+              child: Text(buttonText('in_cancel')),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Save'),
+              child: Text(buttonText('in_save')),
             ),
           ],
         ),
@@ -559,7 +559,7 @@ class PCGenFrameState extends State<PCGenFrame> {
       if (!mounted) return;
       if (path != null) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Saved: ${path.split(r'\').last.split('/').last}'),
+          content: Text(tr('fp_savedFile', [path.split(r'\').last.split('/').last])),
           duration: const Duration(seconds: 3),
         ));
       }
@@ -582,25 +582,19 @@ class PCGenFrameState extends State<PCGenFrame> {
     if (!mounted) return;
     if (!CharacterFileIO.migrationEnabled) {
       _FrameUIDelegate(context).showErrorMessage(
-          'Update Character Files',
-          'This action is switched off. It re-saved every character file in '
-          'the characters folder, and the character writer does not yet keep '
-          'everything a file holds. Open and save characters one at a time '
-          'instead.');
+          tr('fp_migrateTitle'), tr('fp_migrateSwitchedOff'));
       return;
     }
     final dataset = loadedDataSet.value;
     if (dataset == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Load sources first before migrating character files.')));
+        SnackBar(content: Text(tr('fp_migrateLoadSourcesFirst'))));
       return;
     }
     CharacterFileIO.migrateAllCharacters().then((result) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Migration complete: ${result.migrated} updated, '
-            '${result.skipped} skipped (wrong game mode), '
-            '${result.failed} failed.'),
+        content: Text(tr('fp_migrateDone', [result.migrated, result.skipped, result.failed])),
         duration: const Duration(seconds: 5),
       ));
     });
@@ -612,20 +606,20 @@ class PCGenFrameState extends State<PCGenFrame> {
   }
 
   void showOpenPartyChooser() {
-    _showInfo('Open party file');
+    _showInfo(tr('fp_notPortedOpenParty'));
   }
 
   void showSavePartyChooser() {
-    _showInfo('Save party as...');
+    _showInfo(tr('fp_notPortedSaveParty'));
   }
 
   void showPrintPreviewDialog() {
-    _showInfo('Print preview');
+    _showInfo(tr('fp_notPortedPrintPreview'));
   }
 
   void showExportDialog() {
     final character = currentCharacter.value;
-    if (character == null) { _showInfo('No character open.'); return; }
+    if (character == null) { _showInfo(tr('fp_noCharacterOpen')); return; }
     if (!mounted) return;
     showDialog(
       context: context,
@@ -639,7 +633,7 @@ class PCGenFrameState extends State<PCGenFrame> {
         if (path != null && mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Saved JSON to $path'),
+              content: Text(tr('fp_savedJsonTo', [path])),
               duration: const Duration(seconds: 3),
             ),
           );
@@ -655,46 +649,31 @@ class PCGenFrameState extends State<PCGenFrame> {
   }
 
   void showKitSelectionDialog() {
-    _showInfo('Kit selection');
+    _showInfo(tr('fp_notPortedKits'));
   }
 
   void showPreferencesDialog() => displayPreferencesDialog();
 
   void displayPreferencesDialog() {
     if (!mounted) return;
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Preferences'),
-        content: const SizedBox(
-          width: 400,
-          height: 200,
-          child: Center(child: Text('Preferences dialog — not yet implemented.')),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
-    );
+    // FP-175a: Java's preferences tree; the Language panel is ported.
+    PreferencesDialog.show(context);
   }
 
   void showDebugDialog() {
-    _showInfo('Debug log');
+    _showInfo(tr('fp_notPortedLog'));
   }
 
   void showCalculatorDialog() {
-    _showInfo('Calculator');
+    _showInfo(tr('fp_notPortedCalculator'));
   }
 
   void showCoreViewDialog() {
-    _showInfo('Core View');
+    _showInfo(tr('fp_notPortedCoreView'));
   }
 
   void showSolverViewDialog() {
-    _showInfo('Solver View');
+    _showInfo(tr('fp_notPortedSolverView'));
   }
 
   void showDataInstallerDialog() {
@@ -775,7 +754,7 @@ class PCGenFrameState extends State<PCGenFrame> {
   }
 
   void showHelpDocs() {
-    _showInfo('Opening documentation...');
+    _showInfo(tr('fp_notPortedDocs'));
   }
 
   void showOGLDialog() {
@@ -790,18 +769,12 @@ class PCGenFrameState extends State<PCGenFrame> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('Open Game License v1.0a',
+                Text(tr('in_oglTitle'),
                     style: Theme.of(context).textTheme.titleLarge),
                 const SizedBox(height: 12),
-                const Expanded(
+                Expanded(
                   child: SingleChildScrollView(
-                    child: Text(
-                      'This application is built using content released under the '
-                      'Open Game License v1.0a (OGL). The PCGen data files '
-                      'contain SECTION 15 copyright notices in each .pcc file. '
-                      '\n\nPCGen and its contributors are not affiliated with Wizards '
-                      'of the Coast or Paizo Publishing.',
-                    ),
+                    child: Text(tr('fp_oglText')),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -809,7 +782,7 @@ class PCGenFrameState extends State<PCGenFrame> {
                   alignment: Alignment.centerRight,
                   child: TextButton(
                     onPressed: () => Navigator.pop(context),
-                    child: const Text('Close'),
+                    child: Text(buttonText('in_close')),
                   ),
                 ),
               ],
@@ -822,23 +795,16 @@ class PCGenFrameState extends State<PCGenFrame> {
 
   void showTipsOfTheDay() {
     if (!mounted) return;
-    final tips = [
-      'Use the Point Buy tab to set ability scores using the standard 28-point system.',
-      'Save your character with Ctrl+S. Files are stored in Documents/PCGen/characters/',
-      'The Race tab shows Size, Speed, and CR for each race.',
-      'Class skills are highlighted with ★ in the Skills tab.',
-      'Use File > Export to copy a formatted character sheet to the clipboard.',
-      'Add class levels in the Class tab, then check the Summary for HP.',
-    ];
+    final tips = [for (var i = 1; i <= 6; i++) tr('fp_tip$i')];
     showDialog(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('Tip of the Day'),
+        title: Text(tr('in_tod_title')),
         content: Text(tips[(DateTime.now().day % tips.length)]),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('OK'),
+            child: Text(buttonText('in_ok')),
           ),
         ],
       ),
@@ -849,13 +815,12 @@ class PCGenFrameState extends State<PCGenFrame> {
     if (!mounted) return;
     final ds = loadedDataSet.value;
     final dataLine = ds != null
-        ? '${ds.races.length} races • ${ds.classes.length} classes • '
-          '${ds.skills.length} skills • ${ds.spells.length} spells'
-        : 'No sources loaded';
+        ? tr('fp_aboutDataLine', [ds.races.length, ds.classes.length, ds.skills.length, ds.spells.length])
+        : tr('fp_aboutNoSources');
     showDialog(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('About PCGen Flutter'),
+        title: Text(tr('fp_aboutTitle')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -864,8 +829,8 @@ class PCGenFrameState extends State<PCGenFrame> {
               children: [
                 Image.asset('assets/images/pcgen_logo.png', height: 64, width: 64),
                 const SizedBox(width: 12),
-                const Text('PCGen — Character Generator',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                Text(tr('fp_aboutHeading'),
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
               ],
             ),
             const SizedBox(height: 4),
@@ -886,19 +851,18 @@ class PCGenFrameState extends State<PCGenFrame> {
               ),
             ]),
             const SizedBox(height: 8),
-            const Text('Flutter/Dart port of the Java PCGen application.\n'
-                'Based on PCGen 6.09.08 (Java).'),
+            Text(tr('fp_aboutPort')),
             const SizedBox(height: 8),
             Text(dataLine),
             const SizedBox(height: 8),
-            const Text('Original PCGen: https://pcgen.org',
-                style: TextStyle(color: Colors.blue)),
+            Text(tr('fp_aboutOriginal'),
+                style: const TextStyle(color: Colors.blue)),
           ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('OK'),
+            child: Text(buttonText('in_ok')),
           ),
         ],
       ),
@@ -956,7 +920,7 @@ class PCGenFrameState extends State<PCGenFrame> {
                 children: [
                   Image.asset('assets/images/pcgen_logo.png', height: 28, width: 28),
                   const SizedBox(width: 8),
-                  Text(_title ?? 'PCGen 7 α'),
+                  Text(_title ?? tr('fp_frameTitle')),
                   const SizedBox(width: 8),
                   Text(kVersionBadge, style: const TextStyle(fontSize: 10, color: Colors.white54)),
                 ],
@@ -1002,7 +966,7 @@ class _FrameSaveUi implements SaveUi {
       initialDirectory: initialDirectory,
       suggestedName: suggestedName,
       acceptedTypeGroups: [
-        fs.XTypeGroup(label: '.$extension files', extensions: [extension]),
+        fs.XTypeGroup(label: tr('fp_fileTypeLabel', ['.$extension']), extensions: [extension]),
       ],
     );
     return loc?.path;
@@ -1014,17 +978,15 @@ class _FrameSaveUi implements SaveUi {
     final yes = await showDialog<bool>(
       context: _frame.context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Replace file?'),
-        content: Text('${p.basename(path)} already exists in\n'
-            '${p.dirname(path)}.\n\nReplace it? The old file is kept as '
-            '${p.basename(path)}.bak.'),
+        title: Text(tr('fp_replaceFileTitle')),
+        content: Text(tr('fp_replaceFileMessage', [p.basename(path), p.dirname(path)])),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('No')),
+              child: Text(buttonText('in_no'))),
           FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Replace')),
+              child: Text(tr('fp_replaceFileReplace'))),
         ],
       ),
     );
@@ -1034,7 +996,7 @@ class _FrameSaveUi implements SaveUi {
   @override
   void showError(String message) {
     if (_frame.mounted) {
-      _FrameUIDelegate(_frame.context).showErrorMessage('Save', message);
+      _FrameUIDelegate(_frame.context).showErrorMessage(tr('in_save'), message);
     }
   }
 
@@ -1074,7 +1036,7 @@ class _FrameUIDelegate implements UIDelegate {
           TextButton(
             // FP-57: close this dialog, not whatever is on top of the frame.
             onPressed: () => closeOwnRoute(dialogContext),
-            child: const Text('OK'),
+            child: Text(buttonText('in_ok')),
           ),
         ],
       ),
@@ -1167,7 +1129,7 @@ class _ExportDialogState extends State<_ExportDialog> {
 
   String get _textContent => widget.character is CharacterFacadeImpl
       ? CharacterTextExport.export(widget.character as CharacterFacadeImpl)
-      : 'Cannot export: unsupported character type.';
+      : tr('fp_exportUnsupported');
 
   String get _pcgContent => widget.character is CharacterFacadeImpl
       ? PCGCharacterIO.write(widget.character as CharacterFacadeImpl)
@@ -1188,7 +1150,7 @@ class _ExportDialogState extends State<_ExportDialog> {
       _tab == 0 ? _textContent : _tab == 1 ? _pcgContent : _jsonContent;
 
   String get _currentLabel =>
-      _tab == 0 ? 'Text' : _tab == 1 ? 'PCG' : 'JSON';
+      _tab == 0 ? tr('fp_exportText') : _tab == 1 ? 'PCG' : 'JSON';
 
   @override
   Widget build(BuildContext context) {
@@ -1200,15 +1162,15 @@ class _ExportDialogState extends State<_ExportDialog> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('Export Character',
+              Text(tr('fp_exportTitle'),
                   style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(height: 12),
               // Format tabs
               Row(
                 children: [
-                  _fmtBtn('Plain Text', 0),
+                  _fmtBtn(tr('fp_exportPlainText'), 0),
                   const SizedBox(width: 8),
-                  _fmtBtn('PCG (Java PCGen)', 1),
+                  _fmtBtn(tr('fp_exportPcg'), 1),
                   const SizedBox(width: 8),
                   _fmtBtn('JSON', 2),
                 ],
@@ -1236,7 +1198,7 @@ class _ExportDialogState extends State<_ExportDialog> {
                   if (widget.character is CharacterFacadeImpl) ...[
                     OutlinedButton.icon(
                       icon: const Icon(Icons.save, size: 16),
-                      label: Text('Save as $_currentLabel'),
+                      label: Text(tr('fp_exportSaveAs', [_currentLabel])),
                       onPressed: () {
                         Navigator.pop(context);
                         if (_tab == 1) {
@@ -1247,7 +1209,7 @@ class _ExportDialogState extends State<_ExportDialog> {
                           // Plain text — just copy
                           Clipboard.setData(ClipboardData(text: _currentContent));
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Copied to clipboard')),
+                            SnackBar(content: Text(tr('fp_exportCopied'))),
                           );
                         }
                       },
@@ -1256,13 +1218,13 @@ class _ExportDialogState extends State<_ExportDialog> {
                   ],
                   OutlinedButton.icon(
                     icon: const Icon(Icons.copy, size: 16),
-                    label: const Text('Copy to Clipboard'),
+                    label: Text(tr('fp_exportCopy')),
                     onPressed: () {
                       Clipboard.setData(ClipboardData(text: _currentContent));
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Copied to clipboard'),
-                          duration: Duration(seconds: 2),
+                        SnackBar(
+                          content: Text(tr('fp_exportCopied')),
+                          duration: const Duration(seconds: 2),
                         ),
                       );
                     },
@@ -1270,7 +1232,7 @@ class _ExportDialogState extends State<_ExportDialog> {
                   const Spacer(),
                   TextButton(
                     onPressed: () => Navigator.pop(context),
-                    child: const Text('Close'),
+                    child: Text(buttonText('in_close')),
                   ),
                 ],
               ),
@@ -1395,7 +1357,7 @@ class _LoadCharacterDialogState extends State<_LoadCharacterDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // Title
-              Text('Open Character',
+              Text(tr('fp_openCharacterTitle'),
                   style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(height: 10),
 
@@ -1406,19 +1368,19 @@ class _LoadCharacterDialogState extends State<_LoadCharacterDialog> {
                     child: TextField(
                       controller: _dirController,
                       style: const TextStyle(fontSize: 12),
-                      decoration: const InputDecoration(
-                        labelText: 'Folder',
-                        border: OutlineInputBorder(),
+                      decoration: InputDecoration(
+                        labelText: tr('fp_openCharacterFolder'),
+                        border: const OutlineInputBorder(),
                         isDense: true,
                         contentPadding:
-                            EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                            const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                       ),
                       onSubmitted: (v) => _loadFromDir(v.trim()),
                     ),
                   ),
                   const SizedBox(width: 6),
                   IconButton(
-                    tooltip: 'Reload folder',
+                    tooltip: tr('fp_openCharacterReload'),
                     icon: const Icon(Icons.refresh),
                     onPressed: () => _loadFromDir(_dirController.text.trim()),
                   ),
@@ -1430,13 +1392,13 @@ class _LoadCharacterDialogState extends State<_LoadCharacterDialog> {
               TextField(
                 controller: _search,
                 autofocus: true,
-                decoration: const InputDecoration(
-                  prefixIcon: Icon(Icons.search, size: 18),
-                  hintText: 'Search characters…',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search, size: 18),
+                  hintText: tr('fp_openCharacterSearch'),
+                  border: const OutlineInputBorder(),
                   isDense: true,
                   contentPadding:
-                      EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                 ),
                 onChanged: (_) => setState(() {}),
               ),
@@ -1448,9 +1410,9 @@ class _LoadCharacterDialogState extends State<_LoadCharacterDialog> {
                 final total = g.values.fold(0, (s, v) => s + v.length);
                 return Text(
                   _scanning
-                      ? 'Scanning…'
-                      : '${g.length} character${g.length == 1 ? '' : 's'}'
-                        '${total != g.length ? ' · $total files' : ''}',
+                      ? tr('fp_openCharacterScanning')
+                      : '${tr(g.length == 1 ? 'fp_openCharacterCountOne' : 'fp_openCharacterCount', [g.length])}'
+                        '${total != g.length ? tr('fp_openCharacterFiles', [total]) : ''}',
                   style: const TextStyle(fontSize: 11, color: Colors.grey),
                 );
               }),
@@ -1464,8 +1426,8 @@ class _LoadCharacterDialogState extends State<_LoadCharacterDialog> {
                         ? Center(
                             child: Text(
                               _allFiles.isEmpty
-                                  ? 'No characters found in this folder.'
-                                  : 'No matches for "${_search.text}".',
+                                  ? tr('fp_openCharacterNone')
+                                  : tr('fp_openCharacterNoMatch', [_search.text]),
                               style: const TextStyle(color: Colors.grey),
                               textAlign: TextAlign.center,
                             ),
@@ -1481,7 +1443,7 @@ class _LoadCharacterDialogState extends State<_LoadCharacterDialog> {
                 alignment: Alignment.centerRight,
                 child: TextButton(
                   onPressed: () => Navigator.pop(context),
-                  child: const Text('Cancel'),
+                  child: Text(buttonText('in_cancel')),
                 ),
               ),
             ],
@@ -1501,8 +1463,6 @@ class _LoadCharacterDialogState extends State<_LoadCharacterDialog> {
     final primary      = files.first;
     final header       = _headerCache[primary.path];
     final race         = header?['race'] ?? '';
-    final primaryClass = header?['primaryClass'] ?? '';
-    final totalLevel   = header?['totalLevel'] ?? '';
     final gameMode     = header?['gameMode'] ?? '';
     // Check the registry — any loaded game mode shows green, not just the active one.
     final modeMatch  = gameMode.isNotEmpty &&
@@ -1511,8 +1471,7 @@ class _LoadCharacterDialogState extends State<_LoadCharacterDialog> {
     final mismatched = gameMode.isNotEmpty && !modeMatch && !noSources;
     final summaryParts = <String>[
       if (race.isNotEmpty) race,
-      if (primaryClass.isNotEmpty && totalLevel.isNotEmpty) '$primaryClass $totalLevel'
-      else if (primaryClass.isNotEmpty) primaryClass,
+      if (characterClassLine(header).isNotEmpty) characterClassLine(header),
     ];
     final summary = summaryParts.join(' · ');
     final isOpen  = _expanded.contains(charName);
@@ -1570,7 +1529,7 @@ class _LoadCharacterDialogState extends State<_LoadCharacterDialog> {
                             ),
                             const SizedBox(width: 3),
                             Text(
-                              mismatched ? '$gameMode  ⚠ not loaded' : gameMode,
+                              mismatched ? tr('fp_gameModeNotLoaded', [gameMode]) : gameMode,
                               style: TextStyle(
                                 fontSize: 10,
                                 color: mismatched || noSources ? Colors.orange.shade700
@@ -1587,7 +1546,7 @@ class _LoadCharacterDialogState extends State<_LoadCharacterDialog> {
                   ),
                   // Expand/collapse button — separate from the load tap target
                   IconButton(
-                    tooltip: isOpen ? 'Hide saves' : '${files.length} saves — show all',
+                    tooltip: isOpen ? tr('fp_hideSaves') : tr('fp_showSaves', [files.length]),
                     icon: Row(mainAxisSize: MainAxisSize.min, children: [
                       Text('${files.length}',
                           style: TextStyle(fontSize: 10, color: Colors.grey.shade600)),
@@ -1635,8 +1594,6 @@ class _LoadCharacterDialogState extends State<_LoadCharacterDialog> {
     final fileName     = p.basename(file.path);
     final gameMode     = header?['gameMode'] ?? '';
     final race         = header?['race'] ?? '';
-    final primaryClass = header?['primaryClass'] ?? '';
-    final totalLevel   = header?['totalLevel'] ?? '';
     final ext          = p.extension(file.path);
     final modified     = file.lastModifiedSync();
 
@@ -1648,8 +1605,7 @@ class _LoadCharacterDialogState extends State<_LoadCharacterDialog> {
 
     final summaryParts = <String>[
       if (!indented && race.isNotEmpty) race,
-      if (primaryClass.isNotEmpty && totalLevel.isNotEmpty) '$primaryClass $totalLevel'
-      else if (primaryClass.isNotEmpty) primaryClass,
+      if (characterClassLine(header).isNotEmpty) characterClassLine(header),
     ];
     final summary     = summaryParts.join(' · ');
     final saveVersion = header?['saveVersion'] ?? '';
@@ -1692,7 +1648,7 @@ class _LoadCharacterDialogState extends State<_LoadCharacterDialog> {
               ),
               const SizedBox(width: 3),
               Text(
-                mismatched ? '$gameMode  ⚠ not loaded' : gameMode,
+                mismatched ? tr('fp_gameModeNotLoaded', [gameMode]) : gameMode,
                 style: TextStyle(
                   fontSize: 10,
                   color: mismatched || noSources ? Colors.orange.shade700
@@ -1740,9 +1696,9 @@ class _LoadCharacterDialogState extends State<_LoadCharacterDialog> {
   String _fmtDate(DateTime dt) {
     final now = DateTime.now();
     final diff = now.difference(dt);
-    if (diff.inDays == 0) return 'Today ${dt.hour.toString().padLeft(2,'0')}:${dt.minute.toString().padLeft(2,'0')}';
-    if (diff.inDays == 1) return 'Yesterday';
-    if (diff.inDays < 7)  return '${diff.inDays} days ago';
+    if (diff.inDays == 0) return tr('fp_today', ['${dt.hour.toString().padLeft(2,'0')}:${dt.minute.toString().padLeft(2,'0')}']);
+    if (diff.inDays == 1) return tr('fp_yesterday');
+    if (diff.inDays < 7)  return tr('fp_daysAgo', ['${diff.inDays}']);
     return '${dt.year}-${dt.month.toString().padLeft(2,'0')}-${dt.day.toString().padLeft(2,'0')}';
   }
 }
@@ -1830,7 +1786,7 @@ class _CharacterLauncherDialogState extends State<_CharacterLauncherDialog> {
     final gameMode  = header['gameMode']  ?? '';
     setState(() {
       _loading = true;
-      _loadingMsg = 'Loading sources for $name…';
+      _loadingMsg = tr('fp_loadingSourcesFor', [name]);
     });
     Navigator.of(context).pop();
     await widget.onLoadCharacter(file.path, header);
@@ -1858,8 +1814,8 @@ class _CharacterLauncherDialogState extends State<_CharacterLauncherDialog> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('PCGen', style: theme.textTheme.headlineSmall),
-                        Text('Open a character or create a new one',
+                        Text(applicationName, style: theme.textTheme.headlineSmall),
+                        Text(tr('fp_startOpenOrCreate'),
                             style: theme.textTheme.bodySmall),
                       ],
                     ),
@@ -1873,7 +1829,7 @@ class _CharacterLauncherDialogState extends State<_CharacterLauncherDialog> {
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
               child: OutlinedButton.icon(
                 icon: const Icon(Icons.add, size: 18),
-                label: const Text('New Character…'),
+                label: Text(tr('fp_startNewCharacter')),
                 style: OutlinedButton.styleFrom(
                   alignment: Alignment.centerLeft,
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -1888,7 +1844,7 @@ class _CharacterLauncherDialogState extends State<_CharacterLauncherDialog> {
             const Divider(height: 16),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Text('Recent Characters',
+              child: Text(tr('fp_startRecent'),
                   style: theme.textTheme.labelLarge?.copyWith(color: Colors.grey)),
             ),
             const SizedBox(height: 6),
@@ -1898,12 +1854,12 @@ class _CharacterLauncherDialogState extends State<_CharacterLauncherDialog> {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: TextField(
                 controller: _search,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   isDense: true,
-                  hintText: 'Filter…',
-                  prefixIcon: Icon(Icons.search, size: 18),
-                  border: OutlineInputBorder(),
-                  contentPadding: EdgeInsets.symmetric(vertical: 8),
+                  hintText: tr('fp_startFilter'),
+                  prefixIcon: const Icon(Icons.search, size: 18),
+                  border: const OutlineInputBorder(),
+                  contentPadding: const EdgeInsets.symmetric(vertical: 8),
                 ),
                 onChanged: (_) => setState(() {}),
               ),
@@ -1918,7 +1874,7 @@ class _CharacterLauncherDialogState extends State<_CharacterLauncherDialog> {
                 if (g.isEmpty) {
                   return Center(
                     child: Text(
-                      _files.isEmpty ? 'No saved characters found.' : 'No matches.',
+                      _files.isEmpty ? tr('fp_noSavedCharacters') : tr('fp_noMatches'),
                       style: const TextStyle(color: Colors.grey),
                     ),
                   );
@@ -1938,7 +1894,7 @@ class _CharacterLauncherDialogState extends State<_CharacterLauncherDialog> {
                 children: [
                   TextButton(
                     onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Skip'),
+                    child: Text(tr('fp_startSkip')),
                   ),
                 ],
               ),
@@ -1956,8 +1912,6 @@ class _CharacterLauncherDialogState extends State<_CharacterLauncherDialog> {
     final primary      = files.first;
     final header       = _headers[primary.path];
     final race         = header?['race'] ?? '';
-    final primaryClass = header?['primaryClass'] ?? '';
-    final totalLevel   = header?['totalLevel'] ?? '';
     final gameMode     = header?['gameMode'] ?? '';
     final modeMatch    = gameMode.isNotEmpty &&
         datasetRegistry.containsKey(gameMode.toLowerCase());
@@ -1965,8 +1919,7 @@ class _CharacterLauncherDialogState extends State<_CharacterLauncherDialog> {
     final mismatched   = gameMode.isNotEmpty && !modeMatch && !noSources;
     final summaryParts = <String>[
       if (race.isNotEmpty) race,
-      if (primaryClass.isNotEmpty && totalLevel.isNotEmpty) '$primaryClass $totalLevel'
-      else if (primaryClass.isNotEmpty) primaryClass,
+      if (characterClassLine(header).isNotEmpty) characterClassLine(header),
     ];
     final summary  = summaryParts.join(' · ');
     final isOpen   = _expanded.contains(charName);
@@ -2019,7 +1972,7 @@ class _CharacterLauncherDialogState extends State<_CharacterLauncherDialog> {
                             ),
                             const SizedBox(width: 3),
                             Text(
-                              mismatched ? '$gameMode  ⚠ not loaded' : gameMode,
+                              mismatched ? tr('fp_gameModeNotLoaded', [gameMode]) : gameMode,
                               style: TextStyle(
                                 fontSize: 10,
                                 color: mismatched || noSources ? Colors.orange.shade700
@@ -2035,7 +1988,7 @@ class _CharacterLauncherDialogState extends State<_CharacterLauncherDialog> {
                     ),
                   ),
                   IconButton(
-                    tooltip: isOpen ? 'Hide saves' : '${files.length} saves — show all',
+                    tooltip: isOpen ? tr('fp_hideSaves') : tr('fp_showSaves', [files.length]),
                     icon: Row(mainAxisSize: MainAxisSize.min, children: [
                       Text('${files.length}',
                           style: TextStyle(fontSize: 10, color: Colors.grey.shade600)),
@@ -2069,8 +2022,6 @@ class _CharacterLauncherDialogState extends State<_CharacterLauncherDialog> {
     final fileName     = p.basename(file.path);
     final gameMode     = header?['gameMode'] ?? '';
     final race         = header?['race'] ?? '';
-    final primaryClass = header?['primaryClass'] ?? '';
-    final totalLevel   = header?['totalLevel'] ?? '';
     final ext          = p.extension(file.path);
     final modified     = file.lastModifiedSync();
     final modeMatch    = gameMode.isNotEmpty &&
@@ -2080,8 +2031,7 @@ class _CharacterLauncherDialogState extends State<_CharacterLauncherDialog> {
 
     final summaryParts = <String>[
       if (!indented && race.isNotEmpty) race,
-      if (primaryClass.isNotEmpty && totalLevel.isNotEmpty) '$primaryClass $totalLevel'
-      else if (primaryClass.isNotEmpty) primaryClass,
+      if (characterClassLine(header).isNotEmpty) characterClassLine(header),
     ];
     final summary      = summaryParts.join(' · ');
     final saveVersion  = header?['saveVersion'] ?? '';
@@ -2123,7 +2073,7 @@ class _CharacterLauncherDialogState extends State<_CharacterLauncherDialog> {
               ),
               const SizedBox(width: 3),
               Text(
-                mismatched ? '$gameMode  ⚠ not loaded' : gameMode,
+                mismatched ? tr('fp_gameModeNotLoaded', [gameMode]) : gameMode,
                 style: TextStyle(
                   fontSize: 10,
                   color: mismatched || noSources ? Colors.orange.shade700
@@ -2171,9 +2121,21 @@ class _CharacterLauncherDialogState extends State<_CharacterLauncherDialog> {
   String _fmtDate(DateTime dt) {
     final now  = DateTime.now();
     final diff = now.difference(dt);
-    if (diff.inDays == 0) return 'Today ${dt.hour.toString().padLeft(2,'0')}:${dt.minute.toString().padLeft(2,'0')}';
-    if (diff.inDays == 1) return 'Yesterday';
-    if (diff.inDays < 7)  return '${diff.inDays} days ago';
+    if (diff.inDays == 0) return tr('fp_today', ['${dt.hour.toString().padLeft(2,'0')}:${dt.minute.toString().padLeft(2,'0')}']);
+    if (diff.inDays == 1) return tr('fp_yesterday');
+    if (diff.inDays < 7)  return tr('fp_daysAgo', ['${diff.inDays}']);
     return '${dt.year}-${dt.month.toString().padLeft(2,'0')}-${dt.day.toString().padLeft(2,'0')}';
   }
+}
+
+/// FP-154 (app check N4): a character file's classes in the start list and
+/// File > Open: Java's CLASSLIST ("Sorcerer9 Rogue3", PCG files); for a
+/// file without it (JSON), the highest class with the total level.
+String characterClassLine(Map<String, String>? header) {
+  final list = header?['classList'] ?? '';
+  if (list.isNotEmpty) return list;
+  final primary = header?['primaryClass'] ?? '';
+  final total = header?['totalLevel'] ?? '';
+  if (primary.isNotEmpty && total.isNotEmpty) return '$primary $total';
+  return primary;
 }

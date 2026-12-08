@@ -9,6 +9,7 @@
 // Translation of pcgen.gui2.sources.AdvancedSourceSelectionPanel
 
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
@@ -61,7 +62,7 @@ class _AdvancedSourceSelectionPanelState
     _byGameMode = {};
     for (final c in Globals.getCampaignList()) {
       final modes = c.getSafeListFor<String>(gameModeKey);
-      final mode = modes.isNotEmpty ? modes.first : '(Unknown)';
+      final mode = modes.isNotEmpty ? modes.first : tr('fp_sourcesUnknownMode');
       _byGameMode.putIfAbsent(mode, () => []).add(c);
     }
     _sortedGameModes = _byGameMode.keys.toList()..sort();
@@ -122,11 +123,11 @@ class _AdvancedSourceSelectionPanelState
     final total = Globals.getCampaignList().length;
 
     if (total == 0) {
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(24),
+          padding: const EdgeInsets.all(24),
           child: Text(
-            'No sources found.\n\nMake sure the data/ directory is present next to the application.',
+            tr('fp_sourcesNoneFound'),
             textAlign: TextAlign.center,
           ),
         ),
@@ -140,10 +141,10 @@ class _AdvancedSourceSelectionPanelState
           padding: const EdgeInsets.all(8),
           child: TextField(
             controller: _searchController,
-            decoration: const InputDecoration(
-              prefixIcon: Icon(Icons.search),
-              hintText: 'Filter sources...',
-              border: OutlineInputBorder(),
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search),
+              hintText: tr('fp_sourcesFilter'),
+              border: const OutlineInputBorder(),
               isDense: true,
             ),
             onChanged: (_) => setState(() {}),
@@ -152,7 +153,7 @@ class _AdvancedSourceSelectionPanelState
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
           child: Text(
-            '$total source(s) available — ${_selectedKeys.length} selected',
+            tr('fp_sourcesAvailable', [total, _selectedKeys.length]),
             style: Theme.of(context).textTheme.bodySmall,
           ),
         ),
@@ -252,7 +253,7 @@ class _GameModeSection extends StatelessWidget {
                       minimumSize: const Size(60, 28),
                       padding: const EdgeInsets.symmetric(horizontal: 8),
                     ),
-                    child: Text(allSelected ? 'None' : 'All'),
+                    child: Text(allSelected ? tr('in_none') : tr('fp_sourcesAll')),
                   ),
                 ],
               ),

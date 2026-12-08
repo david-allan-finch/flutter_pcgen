@@ -17,6 +17,7 @@
 //
 // Translation of pcgen.cdom.content.TabInfo
 import 'package:flutter_pcgen/src/cdom/base/loadable.dart';
+import 'package:flutter_pcgen/src/system/language_bundle.dart';
 
 // Defines display settings for a UI tab in the character sheet.
 class TabInfo implements Loadable {
@@ -41,10 +42,10 @@ class TabInfo implements Loadable {
   String getTab() => _tabID;
 
   @override
-  String? getDisplayName() => _tabID.isNotEmpty ? _tabID : null;
+  String getDisplayName() => _tabID;
 
   @override
-  String? getKeyName() => getDisplayName();
+  String getKeyName() => _tabID;
 
   @override
   bool isInternal() => false;
@@ -54,7 +55,9 @@ class TabInfo implements Loadable {
 
   void setTabName(String name) { _tabName = name; }
   String getTabName() => _tabName;
-  String getResolvedName() => _tabName; // i18n lookup omitted
+  /// Java getResolvedName: an `in_` name is read from LanguageBundle
+  /// (FP-175a).
+  String getResolvedName() => LanguageBundle.resolve(_tabName);
 
   void setVisible(bool visible) { _isVisible = visible; }
   bool isVisible() => _isVisible;

@@ -19,6 +19,8 @@
 
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import 'package:flutter_pcgen/src/core/game_mode.dart';
 import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/system/p_c_gen_task.dart';
@@ -29,7 +31,6 @@ import 'package:flutter_pcgen/src/persistence/lst/game_mode_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/stats_and_checks_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/level_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/size_adjustment_loader.dart';
-import 'package:flutter_pcgen/src/core/bio_set.dart';
 import 'package:flutter_pcgen/src/rules/context/runtime_load_context.dart';
 import 'package:flutter_pcgen/src/persistence/lst/bio_set_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/load_info_loader.dart';
@@ -38,7 +39,6 @@ import 'package:flutter_pcgen/src/persistence/lst/trait_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/location_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/equip_slot_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/migration_loader.dart';
-import 'package:flutter_pcgen/src/core/settings_handler.dart';
 
 /// Loads game mode data files (miscinfo.lst, statsandchecks.lst, level.lst,
 /// sizeAdjustment.lst, etc.) from the system/gameModes directory tree.
@@ -142,7 +142,7 @@ class GameModeFileLoader extends PCGenTask {
     final loadLoader = LoadInfoLoader();
     await _loadModeLstFile(gameMode, specDir, gameModeDir, 'load.lst', loadLoader);
     gameMode.loadInfo = loadLoader.info; // FP-105
-    await _loadModeLstFile(gameMode, specDir, gameModeDir, 'bio/biosettings.lst', BioSetLoader(BioSet()), required: false);
+    await _loadModeLstFile(gameMode, specDir, gameModeDir, 'bio/biosettings.lst', BioSetLoader(gameMode.getBioSet()), required: false);
 
     // Point buy
     await _loadPointBuyFile(gameMode, specDir, gameModeDir, gameFile);
@@ -164,16 +164,16 @@ class GameModeFileLoader extends PCGenTask {
       if (type == 'level') {
         xpTable = LevelLoader.parseLine(gameMode, line, i + 1, uri, xpTable);
       } else if (type == 'rules') {
-        _parseRuleCheckLine(line, gameMode);
+        parseRuleCheckLine(line, gameMode);
       }
     }
   }
 
-  /// Parses one line from rules.lst and registers the rule default in
-  /// SettingsHandler unless the user has already overridden it.
+  /// Parses one line from rules.lst: the rule's default, kept on its mode.
   ///
   /// Format: NAME:displayName  VAR:key  DEFAULT:Yes/No  [EXCLUDE:key]  [DESC:...]
-  static void _parseRuleCheckLine(String line, [GameMode? gameMode]) {
+  @visibleForTesting
+  static void parseRuleCheckLine(String line, [GameMode? gameMode]) {
     String? varKey;
     bool? defaultOn;
     for (final tok in line.split('\t')) {
@@ -191,11 +191,10 @@ class GameModeFileLoader extends PCGenTask {
       }
     }
     if (varKey != null && defaultOn != null) {
-      gameMode?.ruleDefaults[varKey] = defaultOn; // FP-105
-      // Only set if the user hasn't already configured this rule
-      if (!SettingsHandler.hasRuleCheck(varKey)) {
-        SettingsHandler.setRuleCheck(varKey, defaultOn);
-      }
+      // FP-105; FP-180 R1: the default stays with its mode (Java
+      // RuleCheck.getDefault). SettingsHandler holds only the user's choices
+      // (Java Globals.checkRule); see Globals.checkRule.
+      gameMode?.ruleDefaults[varKey] = defaultOn;
     }
   }
 
@@ -220,6 +219,9 @@ class GameModeFileLoader extends PCGenTask {
           gameMode.setStatInput(line.substring(c + 1).trim());
         case 'STATMODSAVE':
           gameMode.setStatModSave(line.substring(c + 1).trim());
+        case 'EDR': // FP-143 part 4: Java codecontrol EDRToken
+          final v = line.substring(c + 1).trim();
+          if (v.isNotEmpty) gameMode.setCodeControl(key, v);
       }
     }
   }

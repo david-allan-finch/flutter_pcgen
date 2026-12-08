@@ -77,6 +77,13 @@ void main() {
       expect(pass('PRETOTALAB:1', _Ctx(bab: 0)), isFalse);
       expect(pass('!PRETOTALAB:4', _Ctx(bab: 2)), isTrue);
     });
+
+    test("FP-158: Java's parser: a bad operand is 1, and the part after a comma is not read", () {
+      expect(pass('PRETOTALAB:x', _Ctx(bab: 0)), isFalse, reason: 'bad: 1, not a pass');
+      expect(pass('PRETOTALAB:x', _Ctx(bab: 1)), isTrue);
+      expect(pass('PRETOTALAB:1,8', _Ctx(bab: 1)), isTrue, reason: 'Integer.parseInt("1,8") fails: 1');
+      expect(pass('PRETOTALAB:1,8', _Ctx(bab: 0)), isFalse);
+    });
   });
 
   group('PREVAR', () {

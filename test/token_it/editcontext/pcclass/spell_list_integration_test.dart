@@ -19,15 +19,11 @@ int? _int(String? s) => s == null ? null : int.tryParse(s);
 void main() {
   tearDownIt();
   // Java: ObjectKey.SPELLLIST_CHOICE: "n|list|list" is one choice, put, so the last token wins (isMerge false).
-  // The port ignores the token on a class line.
+  // The port keeps the last token's text (SPELLLIST_CHOICE_TEXT, FP-143 part 3).
   const skips = <String, String>{
-    'testRoundRobinAdd': 'class-line SPELLLIST ignored (Java ObjectKey.SPELLLIST_CHOICE)',
-    'testRoundRobinAddAll': 'class-line SPELLLIST ignored (Java ObjectKey.SPELLLIST_CHOICE)',
-    'testRoundRobinAddSame': 'class-line SPELLLIST ignored (Java ObjectKey.SPELLLIST_CHOICE)',
-    'testRoundRobinNoMod': 'class-line SPELLLIST ignored (Java ObjectKey.SPELLLIST_CHOICE)',
-    'testRoundRobinNoOriginal': 'class-line SPELLLIST ignored (Java ObjectKey.SPELLLIST_CHOICE)',
-    'testRoundRobinStartAll': 'class-line SPELLLIST ignored (Java ObjectKey.SPELLLIST_CHOICE)',
   };
-  listFamily(ItKind.pcClass, 'SPELLLIST', (o) => const <String>[], prefix: '1|', merge: false, overwrite: true,
+  listFamily(ItKind.pcClass, 'SPELLLIST',
+      (o) => [if ((o as dynamic).getObject(CDOMObjectKey.getConstant<String>('SPELLLIST_CHOICE_TEXT')) case final String v) v],
+      prefix: '1|', merge: false, overwrite: true,
       typeLegal: false, allLegal: true, clearLegal: false, clearDotLegal: false, prereqLegal: false, skips: skips);
 }

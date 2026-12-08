@@ -19,6 +19,7 @@
 // Translation of pcgen.core.AbilityCategory
 import 'package:flutter_pcgen/src/cdom/base/category.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
+import 'package:flutter_pcgen/src/system/language_bundle.dart';
 
 // Stores and manages information about Ability categories (e.g., FEAT, SPECIAL_ABILITY).
 class AbilityCategory implements Category<Ability> {
@@ -29,16 +30,24 @@ class AbilityCategory implements Category<Ability> {
 
   static final Map<String, AbilityCategory> _registry = {};
 
-  static AbilityCategory? get(String key) => _registry[key.toUpperCase()];
+  /// FP-158: the built-in categories, made before any other (Dart statics
+  /// are lazy). Before, a game mode's ABILITYCATEGORY:FEAT line could make
+  /// FEAT first, named "FEAT" where Java's AbilityCategory.FEAT is "Feat".
+  static final List<AbilityCategory> _builtIns = [feat, specialAbility, trait, internalVirtualCategory];
+
+  /// The registry, the built-ins made first (reading [_builtIns] makes them).
+  static Map<String, AbilityCategory> get _all => _builtIns.isEmpty ? _registry : _registry;
+
+  static AbilityCategory? get(String key) => _all[key.toUpperCase()];
 
   /// Every category made so far (the game mode's and the data's).
-  static Iterable<AbilityCategory> all() => _registry.values;
+  static Iterable<AbilityCategory> all() => _all.values;
 
   /// Alias for [get] — used by loaders that call AbilityCategory.getCategory().
   static AbilityCategory? getCategory(String key) => get(key);
 
   static AbilityCategory getConstant(String key) {
-    return _registry[key.toUpperCase()] ??
+    return _all[key.toUpperCase()] ??
         (throw ArgumentError('Unknown ability category: $key'));
   }
 
@@ -63,16 +72,18 @@ class AbilityCategory implements Category<Ability> {
   }
 
   factory AbilityCategory(String keyName, {String? displayName, String? pluralName}) {
-    final existing = _registry[keyName.toUpperCase()];
+    final existing = _all[keyName.toUpperCase()];
     if (existing != null) return existing;
     return AbilityCategory._(keyName, displayName ?? keyName, pluralName ?? '$keyName s');
   }
 
   String getKeyName() => _keyName;
-  String getDisplayName() => _displayName;
+  /// Java getDisplayName: an `in_` name is read from LanguageBundle (FP-175a).
+  String getDisplayName() => LanguageBundle.resolve(_displayName);
   void setDisplayName(String name) { _displayName = name; }
 
-  String getPluralName() => _pluralName;
+  /// Java getPluralName: an `in_` name is read from LanguageBundle (FP-175a).
+  String getPluralName() => LanguageBundle.resolve(_pluralName);
   void setPluralName(String name) { _pluralName = name; }
 
   String? getSourceURI() => _sourceURI;
@@ -90,6 +101,17 @@ class AbilityCategory implements Category<Ability> {
   bool isVisible() => _visible;
   void setVisible(bool visible) { _visible = visible; }
 
+  // FP-158: VISIBLE:QUALIFY (Java Visibility.QUALIFY): shown only to a
+  // character with a pool in it or an ability in its pool
+  // (AbilityCategory.isVisibleTo(pc, view)). YES and NO as before.
+  bool _qualify = false;
+  bool isQualifyVisible() => _qualify;
+  void setVisibility(String value) {
+    final v = value.trim().toUpperCase();
+    _qualify = v == 'QUALIFY';
+    _visible = v != 'NO';
+  }
+
   void addAbilityType(String type) { _types.add(type.toUpperCase()); }
   Set<String> getTypes() => Set.unmodifiable(_types);
 
@@ -100,7 +122,10 @@ class AbilityCategory implements Category<Ability> {
 
   // DISPLAYLOCATION: — where this category appears in the UI
   String _displayLocation = '';
-  String getDisplayLocation() => _displayLocation;
+  /// Java getDisplayLocation: DISPLAYLOCATION, else the plural name (FP-158:
+  /// 3.5e's Salient Divine Ability has none, and sorts and shows as
+  /// "Salient Divine Abilities").
+  String getDisplayLocation() => _displayLocation.trim().isEmpty ? getPluralName() : _displayLocation;
   void setDisplayLocation(String v) { _displayLocation = v; }
 
   // ABILITYLIST: — pipe-delimited list of specific ability keys in this category

@@ -1,9 +1,11 @@
 // Translation of pcgen.gui2.tabs.DomainInfoTab
 
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/deity.dart';
 import 'package:flutter_pcgen/src/core/domain.dart';
+import 'package:flutter_pcgen/src/facade/core/character_facade.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
@@ -45,6 +47,11 @@ class DomainInfoTabState extends State<DomainInfoTab> {
     );
   }
 
+  static bool _hasDataDefault(List<Deity> deities) {
+    final def = (loadedDataSet.value?.defaultDeityKey ?? '').toUpperCase();
+    return def.isNotEmpty && deities.any((d) => d.getKeyName().toUpperCase() == def);
+  }
+
   Widget _buildContent(dynamic character, List<Deity> deities, List<Domain> domains) {
     final selectedDomainKeys = character != null ? _getDomainKeys(character) : const <String>[];
     final query = _search.text.trim().toLowerCase();
@@ -66,6 +73,12 @@ class DomainInfoTabState extends State<DomainInfoTab> {
     // Current deity key
     String deityKey = '';
     try { deityKey = (character as dynamic).getDeityKey() as String? ?? ''; } catch (_) {}
+    // FP-156 D3: the deity Java shows: the character's, else the DEITY
+    // channel's default (None), also for a file's deity not in the sources.
+    if (character is CharacterFacade) {
+      final eff = character.effectiveDeity();
+      if (eff != null) deityKey = eff.getKeyName();
+    }
 
     return Column(
       children: [
@@ -75,7 +88,7 @@ class DomainInfoTabState extends State<DomainInfoTab> {
             padding: const EdgeInsets.all(8),
             child: Row(
               children: [
-                const Text('Deity:', style: TextStyle(fontWeight: FontWeight.bold)),
+                Text(tr('in_domDeityLabel'), style: const TextStyle(fontWeight: FontWeight.bold)),
                 const SizedBox(width: 12),
                 Expanded(
                   child: DropdownButton<String>(
@@ -88,9 +101,13 @@ class DomainInfoTabState extends State<DomainInfoTab> {
                     hint: deityKey.isNotEmpty &&
                             !deities.any((d) => d.getKeyName() == deityKey)
                         ? Text(deityKey, overflow: TextOverflow.ellipsis)
-                        : const Text('— Select Deity —'),
+                        : Text(tr('fp_dom_selectDeity')),
                     items: [
-                      const DropdownMenuItem(value: '', child: Text('(None)')),
+                      // FP-156 review N1: the port's own "(None)" only when
+                      // the data has no DEITY default (Java lists the data's
+                      // deities only; RSRD's default is the deity None).
+                      if (!_hasDataDefault(deities))
+                        DropdownMenuItem(value: '', child: Text(tr('fp_dom_none'))),
                       // FP-153 point 5: red when Java's LegalDeityFacet
                       // would not allow it.
                       ...deities.map((d) => DropdownMenuItem(
@@ -109,7 +126,7 @@ class DomainInfoTabState extends State<DomainInfoTab> {
                               // Java setDeity: only a deity canSelectDeity allows.
                               if (!character.selectDeity(d)) {
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(content: Text('${d.getDisplayName()} cannot be selected')));
+                                    SnackBar(content: Text(tr('fp_dom_0CannotBeSelected', [d.getDisplayName()]))));
                               }
                             } else {
                               try { (character as dynamic).setDeityKey(v ?? ''); } catch (_) {}
@@ -128,10 +145,10 @@ class DomainInfoTabState extends State<DomainInfoTab> {
           padding: const EdgeInsets.all(8),
           child: TextField(
             controller: _search,
-            decoration: const InputDecoration(
-              prefixIcon: Icon(Icons.search),
-              hintText: 'Filter domains…',
-              border: OutlineInputBorder(),
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search),
+              hintText: tr('fp_dom_filterDomains'),
+              border: const OutlineInputBorder(),
               isDense: true,
             ),
             onChanged: (_) => setState(() {}),
@@ -147,12 +164,12 @@ class DomainInfoTabState extends State<DomainInfoTab> {
                   children: [
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      child: Text('Available Domains (${filtered.length}) · Remaining: $remaining',
+                      child: Text(tr('fp_dom_availableDomains0Remaining1', [filtered.length, remaining]),
                           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                     ),
                     Expanded(
                       child: filtered.isEmpty
-                          ? const Center(child: Text('No domains available (deity, class).'))
+                          ? Center(child: Text(tr('fp_dom_noDomainsAvailableDeityClass')))
                           : ListView.builder(
                               itemCount: filtered.length,
                               itemBuilder: (context, i) {
@@ -192,14 +209,14 @@ class DomainInfoTabState extends State<DomainInfoTab> {
                   children: [
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      child: Text('Selected Domains (${selectedDomainKeys.length})',
+                      child: Text(tr('fp_dom_selectedDomains0', [selectedDomainKeys.length]),
                           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                     ),
                     Expanded(
                       child: selectedDomainKeys.isEmpty
-                          ? const Center(
-                              child: Text('No domains selected.',
-                                  style: TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)))
+                          ? Center(
+                              child: Text(tr('fp_dom_noDomainsSelected'),
+                                  style: const TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)))
                           : ListView.builder(
                               itemCount: selectedDomainKeys.length,
                               itemBuilder: (context, i) {
@@ -243,9 +260,9 @@ class DomainInfoTabState extends State<DomainInfoTab> {
                                       );
                                     }),
                                     if (spellMap.isNotEmpty) ...[
-                                      const Padding(
-                                        padding: EdgeInsets.only(left: 12, top: 4),
-                                        child: Text('Domain Spells:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                      Padding(
+                                        padding: const EdgeInsets.only(left: 12, top: 4),
+                                        child: Text(tr('fp_dom_domainSpells'), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                                       ),
                                       for (final e in (spellMap.entries.toList()
                                           ..sort((a, b) => (int.tryParse(a.key) ?? 0).compareTo(int.tryParse(b.key) ?? 0))))
@@ -289,7 +306,8 @@ class DomainInfoTabState extends State<DomainInfoTab> {
   }
 
   void _removeDomain(dynamic character, String key) {
-    try { (character as dynamic).removeDomainKey(key); currentCharacter.notifyListeners(); setState(() {}); }
+    // FP-156 D2: Java removeDomain (the list keeps the domain, unticked).
+    try { (character as dynamic).removeChosenDomain(key); currentCharacter.notifyListeners(); setState(() {}); }
     catch (_) {}
   }
 }

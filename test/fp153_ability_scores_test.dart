@@ -137,7 +137,7 @@ void main() {
     expect(c.purchaseCostFor(5), 0, reason: 'below the table: free');
     expect(c.usedStatPool(), 6);
     final t = c.statTotals();
-    expect([t.label, t.text], ["'Standard' Points Spent: ", ' 6 of 25']);
+    expect([t.label, t.text], ["'Standard' Points Spent: ", '6 of 25']);
     expect(t.over, isFalse);
   });
 
@@ -195,7 +195,7 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: SummaryInfoTabWidget())));
     await tester.pump();
     expect(find.text('Purchase: Standard (25)'), findsWidgets);
-    expect(find.text("'Standard' Points Spent:  0 of 25"), findsOneWidget);
+    expect(find.text("'Standard' Points Spent: 0 of 25"), findsOneWidget);
     final roll = tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Roll'));
     expect(roll.onPressed, isNull, reason: 'purchase mode: no Roll, as Java');
 
@@ -212,7 +212,7 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pump();
     expect(score(c, 'STR'), 14);
-    expect(find.text("'Standard' Points Spent:  6 of 25"), findsOneWidget);
+    expect(find.text("'Standard' Points Spent: 6 of 25"), findsOneWidget);
     currentCharacter.value = null;
     loadedDataSet.value = null;
   });
