@@ -1,68 +1,78 @@
+// Copyright 2026 (C) William de'Lara
 //
-// @(#)AbstractTreeTableModel.java    1.2 98/10/27
+// This library is free software; you can redistribute it and/or modify it under
+// the terms of the GNU Lesser General Public License as published by the Free
+// Software Foundation; either version 2.1 of the License, or (at your option)
+// any later version.
 //
-// Copyright 1997, 1998 by Sun Microsystems, Inc.,
-// 901 San Antonio Road, Palo Alto, California, 94303, U.S.A.
-// All rights reserved.
+// This library is distributed in the hope that it will be useful, but WITHOUT
+// ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+// FOR A PARTICULAR PURPOSE. See the GNU Lesser General Public License for more
+// details.
 //
-// This software is the confidential and proprietary information
-// of Sun Microsystems, Inc. ("Confidential Information").  You
-// shall not disclose such Confidential Information and shall use
-// it only in accordance with the terms of the license agreement
-// you entered into with Sun.
-//
-// Translation of pcgen.gui2.util.treetable.AbstractTreeTableModel
+// You should have received a copy of the GNU Lesser General Public License
+// along with this library; if not, write to the Free Software Foundation, Inc.,
+// 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
+
+// FP-190: written for the port, from what its subclasses use.
 
 import 'package:flutter_pcgen/src/gui2/util/treetable/tree_table_model.dart';
 import 'package:flutter_pcgen/src/gui2/util/treetable/tree_table_node.dart';
 
-/// Abstract base for tree table models. Provides default implementations
-/// of listener management and cell editability.
+/// A [TreeTableModel] with the common parts filled in: a read-only table
+/// whose cells are the nodes' own values, and a list of listeners told of
+/// each change through the `fire...` methods.
+///
+/// A subclass gives the columns, and either passes its root here or
+/// overrides [root].
 abstract class AbstractTreeTableModel implements TreeTableModel {
-  final TreeTableNode _root;
-  final List<dynamic> _listeners = [];
+  AbstractTreeTableModel([this._root]);
 
-  AbstractTreeTableModel(this._root);
-
-  @override
-  TreeTableNode get root => _root;
+  final TreeTableNode? _root;
+  final List<TreeTableListener> _listeners = [];
 
   @override
-  bool isCellEditable(TreeTableNode node, int column) => false;
-
-  @override
-  void setValueAt(dynamic value, TreeTableNode node, int column) {}
-
-  @override
-  void addTreeModelListener(dynamic listener) => _listeners.add(listener);
-
-  @override
-  void removeTreeModelListener(dynamic listener) => _listeners.remove(listener);
+  TreeTableNode get root =>
+      _root ?? (throw StateError('$runtimeType: no root given and root not overridden'));
 
   @override
   Type getColumnClass(int column) => Object;
 
-  void fireTreeStructureChanged(TreeTableNode node) {
-    for (final l in _listeners) {
-      try {
-        l.treeStructureChanged(null);
-      } catch (_) {}
-    }
-  }
+  @override
+  dynamic getValueAt(TreeTableNode node, int column) => node.getValueAt(column);
 
-  void fireTreeNodesInserted(TreeTableNode parent, List<int> indices) {
-    for (final l in _listeners) {
-      try {
-        l.treeNodesInserted(null);
-      } catch (_) {}
-    }
-  }
+  @override
+  bool isCellEditable(TreeTableNode node, int column) => false;
 
-  void fireTreeNodesRemoved(TreeTableNode parent, List<int> indices) {
-    for (final l in _listeners) {
-      try {
-        l.treeNodesRemoved(null);
-      } catch (_) {}
+  /// Does nothing: the cells are read-only unless a subclass says otherwise.
+  @override
+  void setValueAt(dynamic value, TreeTableNode node, int column) {}
+
+  @override
+  bool isLeaf(TreeTableNode node) => node.isLeaf();
+
+  @override
+  void addTreeModelListener(TreeTableListener listener) => _listeners.add(listener);
+
+  @override
+  void removeTreeModelListener(TreeTableListener listener) => _listeners.remove(listener);
+
+  /// Tells each listener that anything below [node] may have changed.
+  void fireTreeStructureChanged(TreeTableNode node) =>
+      _tell((kind: TreeTableChangeKind.structure, node: node, indices: const []));
+
+  /// Tells each listener of new children of [parent] at [indices].
+  void fireTreeNodesInserted(TreeTableNode parent, List<int> indices) =>
+      _tell((kind: TreeTableChangeKind.inserted, node: parent, indices: List.unmodifiable(indices)));
+
+  /// Tells each listener that the children of [parent] at [indices] are gone.
+  void fireTreeNodesRemoved(TreeTableNode parent, List<int> indices) =>
+      _tell((kind: TreeTableChangeKind.removed, node: parent, indices: List.unmodifiable(indices)));
+
+  void _tell(TreeTableChange change) {
+    // A copy, so a listener may remove itself while being told.
+    for (final l in [..._listeners]) {
+      l(change);
     }
   }
 }

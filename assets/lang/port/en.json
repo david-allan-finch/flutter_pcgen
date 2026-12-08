@@ -468,6 +468,8 @@
   "fp_inv_customize0": "Customize {0}",
   "fp_inv_customisedCost": "{0}: {1} gp",
   "fp_inv_nothingToChoose0": "{0}: nothing to choose",
+  "fp_inv_noSpellToChoose": "No spell to choose",
+  "fp_inv_next": "Next",
   "fp_spell_effect": "Effect",
   "fp_equip_carried": "Carried",
   "fp_equip_tapToEquipSlot": "Tap to equip…",
