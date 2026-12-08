@@ -122,6 +122,7 @@ Widget a() => Column(children: [
   const _Chip('Chip', tooltipText: 'Chip tip'),
   _box(hint: 'Hint here', id: 'not shown'),
   Text('${_mod('STR')}'),
+  Text(cond ? a : 'Fallback'),
 ]);
 void b() {
   _ask('New set', 'not shown either');
@@ -132,9 +133,9 @@ void b() {
       expect(localDisplayParams(src).keys, unorderedEquals(['_Chip', '_row', '_sectionLabel', '_ask', 'add', '_box']));
       final found = scanUiLiterals('f.dart', src);
       expect(found.map((l) => l.text).toList(),
-          ['Size', 'Good', 'Poor', 'Senses', 'Chip', 'Chip tip', 'Hint here', 'New set', 'Enter a name.']);
+          ['Size', 'Good', 'Poor', 'Senses', 'Chip', 'Chip tip', 'Hint here', 'Fallback', 'New set', 'Enter a name.']);
       expect(found.map((l) => l.where).toSet(),
-          {'_row(', '_sectionLabel(', '_Chip(', '_Chip(tooltipText:', 'hint:', '_ask(', 'add('});
+          {'_row(', '_sectionLabel(', '_Chip(', '_Chip(tooltipText:', 'hint:', 'Text(', '_ask(', 'add('});
     });
 
     test('finds the files reachable from main.dart, and only those', () {

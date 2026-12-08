@@ -143,6 +143,7 @@ List<UiLiteral> scanUiLiterals(String file, String source) {
   final stack = <_Frame>[_Frame(null)];
   var i = 0, line = 1;
   String? lastIdent; // the last identifier read, for "name(" and "name:"
+  var beforeIdent = ''; // the significant token before [lastIdent]
   var lastSignificant = '';
   final n = source.length;
   bool isIdStart(String c) => RegExp(r'[A-Za-z_$]').hasMatch(c);
@@ -281,6 +282,7 @@ List<UiLiteral> scanUiLiterals(String file, String source) {
         i++;
       }
       lastIdent = source.substring(s, i);
+      beforeIdent = lastSignificant;
       lastSignificant = lastIdent;
       continue;
     }
@@ -298,9 +300,9 @@ List<UiLiteral> scanUiLiterals(String file, String source) {
       i++;
       continue;
     }
-    if (c == ':' && lastIdent != null && stack.last.callee != null) {
-      // "name:" inside a call: a named argument (a ternary's ':' follows an
-      // expression, which is not an identifier read just now in practice).
+    if (c == ':' && lastIdent != null && stack.last.callee != null && (beforeIdent == '(' || beforeIdent == ',')) {
+      // "name:" right after "(" or "," inside a call: a named argument.
+      // FP-175b2 R2 N1: not the ':' of a ternary (`cond ? a : 'Text'`).
       stack.last.namedArg = lastIdent;
       lastIdent = null;
       lastSignificant = ':';

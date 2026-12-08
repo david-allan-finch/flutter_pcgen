@@ -1127,8 +1127,8 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
             _spellRow(tr('in_spellRange'),      range),
             _spellRow(tr('in_spellTarget'),     target),
             _spellRow(tr('in_spellDuration'),   duration),
-            _spellRow(tr('fp_spell_save'),       saveInfo),
-            _spellRow(tr('fp_spell_spellRes'), sr),
+            _spellRow(tr('in_spellSavingThrow'), saveInfo),
+            _spellRow(tr('in_spellSpellResist'), sr),
             if (effect.isNotEmpty && effect != desc) _spellRow(tr('fp_spell_effect'), effect),
             if (desc.isNotEmpty) ...[
               const Divider(height: 20),

@@ -361,21 +361,21 @@ class RaceInfoTabState extends State<RaceInfoTab> {
           // Core stats
           if (size.isNotEmpty) _row(tr('in_size'), size),
           if (moveSpeeds.isNotEmpty)
-            _row(tr('fp_race_speed'), moveSpeeds.map((s) {
+            _row(tr('in_movement'), moveSpeeds.map((s) {
               final c = s.indexOf(':');
               return c > 0 ? tr('fp_race_speedValue', [s.substring(0, c), s.substring(c+1)]) : s;
             }).join(', ')),
           if (reach != 5) _row(tr('fp_race_reach'), tr('fp_race_feet', ['$reach'])),
           if (cr.isNotEmpty)      _row(tr('fp_race_cr'), cr),
           if (levelAdj != 0)      _row(tr('fp_race_la'), '+$levelAdj'),
-          if (favoredClass.isNotEmpty) _row(tr('fp_race_favoredClass'), favoredClass),
+          if (favoredClass.isNotEmpty) _row(tr('in_favoredClass'), favoredClass),
           if (sourceShort.isNotEmpty)  _row(tr('in_sourceLabel'), sourceShort),
           if (types.isNotEmpty)        _row(tr('fp_race_types'), types.join(', ')),
 
           // Vision
           if (info.vision.isNotEmpty) ...[
             const SizedBox(height: 6),
-            _sectionLabel(context, tr('fp_race_senses')),
+            _sectionLabel(context, tr('in_vision')),
             _bullet(info.vision.toSet().join(', ')),
           ],
 
