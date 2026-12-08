@@ -7398,12 +7398,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   /// [s]'s caster level as Java's getCasterLevelForSpell for a race-owned
   /// spell (PCCasterLevelRaceTermEvaluator, getTotalCasterLevelWithSpellBonus
-  /// 3732-3950): the token's CASTERLEVEL worked out when given; else, from
-  /// 0, BONUS:CASTERLEVEL to the race's key and CLASS.<race key> (the
-  /// source "RACE:<key>" less its prefix), ALLSPELLS, SPELL.<spell> and the
-  /// spell's SCHOOL./SUBSCHOOL./DESCRIPTOR.; as Java, only ALLSPELLS and
-  /// SCHOOL. may be below 0. Added up: Java's bonus types, .RESET and the
-  /// DOMAIN.<list> bonuses are not applied. Never below 0.
+  /// 3732-3950): the token's CASTERLEVEL worked out when given (not below
+  /// 0); else, from 0, BONUS:CASTERLEVEL to `RACE.<key>`, ALLSPELLS,
+  /// `SPELL.<spell>` and the spell's SCHOOL./SUBSCHOOL./DESCRIPTOR.; as
+  /// Java, only ALLSPELLS and SCHOOL. may be below 0. Added up: Java's
+  /// bonus types, .RESET and the `DOMAIN.<list>` bonuses are not applied.
+  /// At least 1 (tallyCasterlevelBonuses).
   int innateCasterLevel(InnateSpell s) {
     final f = s.casterLevelFormula;
     if (f != null) {
@@ -7439,7 +7439,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// [s]'s DC as Java's getDC(Spell, CharacterSpell, SpellInfo) 8251 for a
   /// race-owned spell: the token's DC worked out when given; else
   /// SPELLBASEDC at level 0 with no class (BASESPELLSTAT 0) and the DC
-  /// bonuses to ALLSPELLS, SPELL.<spell>, TYPE. and the spell's schools
+  /// bonuses to ALLSPELLS, `SPELL.<spell>`, TYPE. and the spell's schools
   /// and descriptors. Not done: the base DC is 10, not the game mode's
   /// SPELLBASEDC, and the spell's own SPELLSTAT (not loaded) is not added.
   int innateDC(InnateSpell s) {
