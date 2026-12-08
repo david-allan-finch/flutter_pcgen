@@ -177,6 +177,17 @@ void main() {
       expect(pass('!PREDEITYALIGN:LN', _Ctx(deityAlignment: 'CN')), isTrue);
     });
 
+    // Java looks the alignment up by key without case: the reference
+    // context's KeyMap is a TreeMap with String.CASE_INSENSITIVE_ORDER
+    // (PreDeityAlignTester.getPCAlignment -> getActiveObject).
+    test('the letter case does not matter, as Java', () {
+      expect(pass('PREDEITYALIGN:lg,ln', _Ctx(deityAlignment: 'LN')), isTrue);
+      expect(pass('PREDEITYALIGN:Ln', _Ctx(deityAlignment: 'LN')), isTrue);
+      expect(pass('PREDEITYALIGN:LN', _Ctx(deityAlignment: 'ln')), isTrue);
+      expect(pass('PREDEITYALIGN:lg,le', _Ctx(deityAlignment: 'LN')), isFalse);
+      expect(pass('!PREDEITYALIGN:ln', _Ctx(deityAlignment: 'LN')), isFalse);
+    });
+
     test('the character: its deity ALIGN', () async {
       expect((await character(deity: 'Law God')).getVariable('DeityLaw'), 1);
       expect((await character(deity: 'Wild God')).getVariable('DeityLaw'), 0);
