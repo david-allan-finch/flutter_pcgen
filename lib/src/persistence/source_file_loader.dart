@@ -82,7 +82,7 @@ class SourceFileLoader extends PCGenTask {
   // Per-filetype lists of source entries collected from selected campaigns.
   final Map<String, List<dynamic>> _fileLists = {};
 
-  // License / OGL text accumulation (FP-192e: filled by _collectLicenses,
+  // License / OGL text accumulation (FP-192e: filled by collectLicenses,
   // as Java readPccFiles)
   final StringBuffer _sec15 = StringBuffer();
   final StringBuffer _licensesToDisplay = StringBuffer();
@@ -161,7 +161,7 @@ class SourceFileLoader extends PCGenTask {
       // Java SourceFileLoader.run: the selected game mode becomes the
       // current one, with its unit set (FP-186).
       SettingsHandler.setGame(_selectedGame.getName());
-      _collectLicenses();
+      collectLicenses();
       await _loadCampaigns();
     } on PersistenceLayerException catch (e) {
       _uiDelegate.showErrorMessage('PCGen', 'Failed to load sources: $e');
@@ -428,8 +428,9 @@ class SourceFileLoader extends PCGenTask {
   /// selected campaigns in Java's order (sortCampaignsByRank 877-880: rank,
   /// highest first, stable): the Section 15 lines (COPYRIGHT) of each, the
   /// OGL / licensed / mature flags, licence texts and files, and the mature
-  /// sources. Java clears the licence files first (462).
-  void _collectLicenses() {
+  /// sources. Java clears the licence files first (462). Called by [run];
+  /// public for tests.
+  void collectLicenses() {
     _licenseFiles.clear();
     final order = {for (var i = 0; i < _selectedCampaigns.length; i++) _selectedCampaigns[i]: i};
     final byRank = List.of(_selectedCampaigns)
@@ -441,7 +442,12 @@ class SourceFileLoader extends PCGenTask {
       final copyright = campaign.getListFor<String>(ListKey.getConstant<String>('COPYRIGHT'));
       if (copyright != null && copyright.isNotEmpty) {
         _sec15.write('<br><b>Source Material:</b>');
-        _sec15.write(SourceFormat.getFormattedString(campaign, SourceFormat.long_, true));
+        // Java SourceFormat.getFormattedString(campaign, LONG, true): a Java
+        // Campaign is its own SOURCE_CAMPAIGN (Campaign.java:47), so the
+        // publisher comes first: "<PUBNAMELONG> - <SOURCELONG>".
+        final pub = SourceFormat.long_.getPublisher(campaign);
+        final src = SourceFormat.long_.getField(campaign) ?? '';
+        _sec15.write(pub.trim().isNotEmpty ? '$pub - $src' : src);
         _sec15.write('<br>');
         _sec15.write('<b>Section 15 Entry in Source Material:</b><br>');
         for (final license in copyright) {
