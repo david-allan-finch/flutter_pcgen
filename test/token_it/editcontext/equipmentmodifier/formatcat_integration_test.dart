@@ -13,13 +13,10 @@ T? _obj<T>(dynamic o, String key) => (o as dynamic).getSafeObject(CDOMObjectKey.
 
 void main() {
   tearDownIt();
-  // Java: ObjectKey.FORMAT (FRONT, MIDDLE, PARENS), the last wins. The loader drops the token.
+  // Java: ObjectKey.FORMAT (FRONT, MIDDLE, PARENS), the last wins. Stored since FP-143 part 3.
   const skips = <String, String>{
-    'testRoundRobinSimple': 'FORMATCAT dropped by the loader (Java ObjectKey.FORMAT)',
-    'testRoundRobinNoSet': 'FORMATCAT dropped by the loader (Java ObjectKey.FORMAT)',
-    'testRoundRobinNoReset': 'FORMATCAT dropped by the loader (Java ObjectKey.FORMAT)',
   };
-  ownCases(ItKind.eqMod, 'FORMATCAT', (o) => null, skips: skips, [
+  ownCases(ItKind.eqMod, 'FORMATCAT', (o) => _obj<String>(o, 'FORMAT'), skips: skips, [
     ('testRoundRobinSimple', ['MIDDLE'], ['PARENS'], 'PARENS'),
     ('testRoundRobinNoSet', null, ['FRONT'], 'FRONT'),
     ('testRoundRobinNoReset', ['MIDDLE'], [], 'MIDDLE'),

@@ -18,11 +18,7 @@ List<String> _read(dynamic o) => _list(o, 'FACTSET_PROPERTY');
 void main() {
   tearDownIt();
   // Java: each value added to the FactSetKey set (no repeat); .CLEARALL first removes the set.
-  const skips = <String, String>{
-    'testRoundRobinSame': 'FACTSET keeps a repeated value (Java adds to a set)',
-    'testRoundRobinNoOriginalClear': 'FACTSET .CLEARALL kept as a value, not a removal (FactSetParser)',
-    'testRoundRobinNoModClear': 'FACTSET .CLEARALL kept as a value, not a removal (FactSetParser)',
-  };
+  const skips = <String, String>{}; // FP-143 part 4: all pass
   ownCases(ItKind.template, 'FACTSET', _read, skips: skips, [
     ('testRoundRobinOne', ["Property|Languedoc-Roussillon"], ["Property|Finger Lakes"], ["Languedoc-Roussillon", "Finger Lakes"]),
     ('testRoundRobinTwo', ["Property|Languedoc-Roussillon"], ["Property|Finger Lakes|Niederösterreich"], ["Languedoc-Roussillon", "Finger Lakes", "Niederösterreich"]),

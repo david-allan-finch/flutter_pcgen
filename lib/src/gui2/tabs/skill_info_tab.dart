@@ -2,6 +2,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/gui2/ui_text.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
@@ -452,8 +453,11 @@ class SkillInfoTabState extends State<SkillInfoTab> {
             // Prefer the structured CLASS_SKILLS list (populated from CSKILL token)
             try {
               // FP-40: with the levels' up to the character's level.
-              final skillList = cls.listUpTo(ListKey.getConstant<String>('CLASS_SKILLS'),
-                  levels.where((x) => x is Map && x['classKey'] == key).length);
+              // FP-170a: a swapped level's from its substitution class.
+              final n = levels.where((x) => x is Map && x['classKey'] == key).length;
+              final skillList = character is CharacterFacadeImpl
+                  ? character.classListUpTo(cls, ListKey.getConstant<String>('CLASS_SKILLS'), n)
+                  : cls.listUpTo(ListKey.getConstant<String>('CLASS_SKILLS'), n);
               if (skillList != null && skillList.isNotEmpty) {
                 for (final s in skillList) {
                   if (s is String && s.isNotEmpty) result.add(s);

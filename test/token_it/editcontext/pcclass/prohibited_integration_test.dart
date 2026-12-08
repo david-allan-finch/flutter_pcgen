@@ -10,6 +10,8 @@ import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:flutter_pcgen/src/core/spell_prohibitor.dart';
+
 import '../../token_it_support.dart';
 
 List<String> _list(dynamic o, String key) =>
@@ -18,20 +20,20 @@ int? _int(String? s) => s == null ? null : int.tryParse(s);
 
 void main() {
   tearDownIt();
-  // Java: each value added to ListKey.PROHIBITED_SPELLS; .CLEAR empties it. Not stored by the port.
+  // Java: each value added to ListKey.PROHIBITED_SPELLS (a SCHOOL and a SUBSCHOOL SpellProhibitor; FP-143
+  // stores them so too). Java ProhibitedToken has no .CLEAR (it would be a school named .CLEAR, and ',' is
+  // its separator, not '|'): the Java test checks only the LST written back, so the clear cases stay skipped.
   const skips = <String, String>{
-    'testRoundRobinAdd': 'PROHIBITED not stored (Java ListKey.PROHIBITED_SPELLS)',
-    'testRoundRobinAddSame': 'PROHIBITED not stored (Java ListKey.PROHIBITED_SPELLS)',
-    'testRoundRobinAppend': 'PROHIBITED not stored (Java ListKey.PROHIBITED_SPELLS)',
-    'testRoundRobinDotClearFirst': 'PROHIBITED not stored (Java ListKey.PROHIBITED_SPELLS); the reader is a constant, so the clear cases cannot fail',
-    'testRoundRobinDotClearJoinedOne': 'PROHIBITED not stored (Java ListKey.PROHIBITED_SPELLS); the reader is a constant, so the clear cases cannot fail',
-    'testRoundRobinDotClearJoinedTwo': 'PROHIBITED not stored (Java ListKey.PROHIBITED_SPELLS); the reader is a constant, so the clear cases cannot fail',
-    'testRoundRobinNoMod': 'PROHIBITED not stored (Java ListKey.PROHIBITED_SPELLS)',
-    'testRoundRobinNoOriginal': 'PROHIBITED not stored (Java ListKey.PROHIBITED_SPELLS)',
-    'testRoundRobinClear': 'PROHIBITED not stored (Java ListKey.PROHIBITED_SPELLS); the reader is a constant, so the clear cases cannot fail',
-    'testRoundRobinDoubleDotClear': 'PROHIBITED not stored (Java ListKey.PROHIBITED_SPELLS); the reader is a constant, so the clear cases cannot fail',
-    'testRoundRobinUselessDotClear': 'PROHIBITED not stored (Java ListKey.PROHIBITED_SPELLS); the reader is a constant, so the clear cases cannot fail',
-    'testRoundRobinDotClearSecond': 'PROHIBITED not stored (Java ListKey.PROHIBITED_SPELLS); the reader is a constant, so the clear cases cannot fail',
+    'testRoundRobinDotClearFirst': 'Java ProhibitedToken has no .CLEAR; the Java test checks only the LST written back',
+    'testRoundRobinDotClearJoinedOne': 'Java ProhibitedToken has no .CLEAR; the Java test checks only the LST written back',
+    'testRoundRobinDotClearJoinedTwo': 'Java ProhibitedToken has no .CLEAR; the Java test checks only the LST written back',
+    'testRoundRobinClear': 'Java ProhibitedToken has no .CLEAR; the Java test checks only the LST written back',
+    'testRoundRobinDoubleDotClear': 'Java ProhibitedToken has no .CLEAR; the Java test checks only the LST written back',
+    'testRoundRobinUselessDotClear': 'Java ProhibitedToken has no .CLEAR; the Java test checks only the LST written back',
+    'testRoundRobinDotClearSecond': 'Java ProhibitedToken has no .CLEAR; the Java test checks only the LST written back',
   };
-  typeSafeListFamily(ItKind.pcClass, 'PROHIBITED', (o) => const <String>[], join: '|', clearLegal: true, clearDotLegal: false, skips: skips);
+  typeSafeListFamily(ItKind.pcClass, 'PROHIBITED', (o) => [
+        for (final sp in (o as dynamic).getSafeListFor(ListKey.getConstant<SpellProhibitor>('PROHIBITED_SPELLS')) as List)
+          if ((sp as SpellProhibitor).type == ProhibitedSpellType.school) ...sp.valueList
+      ], join: '|', clearLegal: true, clearDotLegal: false, skips: skips);
 }

@@ -17,11 +17,7 @@ T? _obj<T>(dynamic o, String key) => (o as dynamic).getSafeObject(CDOMObjectKey.
 void main() {
   tearDownIt();
   // Java: each REPLACES removes ListKey.REPLACED_KEYS, then adds its ','-separated keys: the last token wins.
-  const skips = <String, String>{
-    'testRoundRobinAdd': 'REPLACES adds to the list; Java removes it first, so the last token wins',
-    'testRoundRobinAppend': 'REPLACES adds to the list; Java removes it first, so the last token wins',
-    'testRoundRobinAddSame': 'REPLACES adds to the list; Java removes it first, so the last token wins',
-  };
+  const skips = <String, String>{}; // FP-143 part 4: all pass
   typeSafeListFamily(ItKind.eqMod, 'REPLACES', (o) => _list(o, 'REPLACES_LIST'),
       join: ',', clearLegal: false, clearDotLegal: false, skips: skips, javaOverride: const {
         'testRoundRobinAdd': ['Finger Lakes'],

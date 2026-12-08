@@ -16,14 +16,8 @@ void main() {
   // Java: ObjectKey.COST_DOUBLE (YES true, NO false), the last wins. The port does not store it
   // (EXTRA_TOKENS_MAP, unread).
   const skips = <String, String>{
-    'testRoundRobinSimple': 'COSTDOUBLE not stored (Java ObjectKey.COST_DOUBLE)',
-    'testRoundRobinRemove': 'COSTDOUBLE not stored (Java ObjectKey.COST_DOUBLE)',
-    'testRoundRobinNoSet': 'COSTDOUBLE not stored (Java ObjectKey.COST_DOUBLE)',
-    'testRoundRobinNoReset': 'COSTDOUBLE not stored (Java ObjectKey.COST_DOUBLE)',
-    'testRoundRobinYesSet': 'COSTDOUBLE not stored (Java ObjectKey.COST_DOUBLE)',
-    'testRoundRobinYesReset': 'COSTDOUBLE not stored (Java ObjectKey.COST_DOUBLE)',
   };
-  ownCases(ItKind.eqMod, 'COSTDOUBLE', (o) => null, skips: skips, [
+  ownCases(ItKind.eqMod, 'COSTDOUBLE', (o) => (o as dynamic).getSafeObject(CDOMObjectKey.getConstant<bool>('COST_DOUBLE')), skips: skips, [
     ('testRoundRobinSimple', ['NO'], ['YES'], true),
     ('testRoundRobinRemove', ['YES'], ['NO'], false),
     ('testRoundRobinNoSet', null, ['NO'], false),

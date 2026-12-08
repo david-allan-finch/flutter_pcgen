@@ -14,11 +14,8 @@ List<String> _list(dynamic o, String key) =>
     [for (final s in (o as dynamic).getSafeListFor(ListKey.getConstant<String>(key)) as List) '$s'];
 
 /// The port keeps each token text; spread as Java's ChangeProf list (prof=group).
-List<String> _read(dynamic o) => [
-  for (final t in _list(o, 'CHANGEPROF_LIST'))
-    for (final part in t.split('|'))
-      for (final src in part.split('=').first.split(',')) '$src=${part.split('=').last}',
-];
+// FP-167a: the loader keeps one `source=Type` per source (CHANGE_PROF).
+List<String> _read(dynamic o) => _list(o, 'CHANGE_PROF');
 
 void main() {
   tearDownIt();

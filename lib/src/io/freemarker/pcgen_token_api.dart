@@ -17,7 +17,9 @@ import 'package:flutter_pcgen/src/core/analysis/output_name_formatting.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/source_format.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
+import 'package:flutter_pcgen/src/core/spell_prohibitor.dart';
 import 'package:flutter_pcgen/src/core/pcobject.dart';
 import 'package:flutter_pcgen/src/core/equipment.dart';
 import 'package:flutter_pcgen/src/io/equip_sets.dart';
@@ -542,7 +544,8 @@ class PcgenTokenContext extends FtlContext {
       // ── Special abilities ────────────────────────────────────────────────
       case 'SPECIALABILITY': return _specialAbility(parts);
       case 'SPECIALLIST':    return _specialList(token);
-      case 'PROHIBITEDLIST': return _prohibitedList();
+      case final p when p == 'PROHIBITEDLIST' || p.startsWith('PROHIBITEDLIST,'):
+        return _prohibitedList(token);
 
       // ── Ability lists (comma-separated) ──────────────────────────────────
       case 'ABILITYLIST': return _abilityList(parts);
@@ -2228,7 +2231,8 @@ class PcgenTokenContext extends FtlContext {
   }
 
   String _weaponProfs(List<String> parts) {
-    final profs = _pc.getWeaponProficiencies().toList()..sort();
+    // FP-167a: Java's order, by key with case ignored (WeaponProf.compareTo).
+    final profs = _pc.getSortedWeaponProficiencies();
     if (parts.length < 2) return profs.join(', ');
     final idx = int.tryParse(parts[1]);
     if (idx == null || idx >= profs.length) return '';
@@ -2298,10 +2302,10 @@ class PcgenTokenContext extends FtlContext {
       case 'DESC': {
         final obj = _findAbilityInDataset(ref);
         if (obj != null) {
-          try {
-            final d = (obj as dynamic).getString(StringKey.description) as String?;
-            if (d != null && d.isNotEmpty) return d;
-          } catch (_) {}
+          // FP-180: the DESC entries whose PREs pass, filled (Java
+          // PlayerCharacter.getDescription).
+          final d = _pc.descriptionOf(obj, outputName: _templateOutputName(obj), assocs: _assocsOf(ref));
+          if (d.isNotEmpty) return d;
         }
         // Fall back to DESC stored directly in the PCG ABILITY: line.
         return (_data('abilityDescs') as Map?)?[_displayName(ab)] as String? ?? '';
@@ -2569,8 +2573,9 @@ class PcgenTokenContext extends FtlContext {
       case 'SOURCESHORT': return a == null ? '' : SourceFormat.formatShort(a, 8);
       case 'DESC': {
         if (a != null) {
-          final d = a.getString(StringKey.description);
-          if (d != null && d.isNotEmpty) return d;
+          // FP-180: as Java PlayerCharacter.getDescription.
+          final d = _pc.descriptionOf(a, outputName: _templateOutputName(a), assocs: r.associations);
+          if (d.isNotEmpty) return d;
         }
         return (_data('abilityDescs') as Map?)?[r.key] as String? ?? '';
       }
@@ -2718,6 +2723,13 @@ class PcgenTokenContext extends FtlContext {
   /// FP-70: a key the data set lacks goes through the game mode's ability
   /// migration rules for the file's VERSION, as Java's PCG reader does
   /// (AbilityMigration.getNewAbilityKey).
+  /// FP-180: the choices stored on [ref]'s line ("Key|a,b"), as _AbRow's
+  /// associations.
+  static List<String> _assocsOf(({String category, String key}) ref) {
+    final i = ref.key.indexOf('|');
+    return i < 0 ? const [] : ref.key.substring(i + 1).split(',');
+  }
+
   Ability? _findAbilityInDataset(({String category, String key}) ref) {
     final dataset = _dataset;
     if (dataset is! DataSet) return null;
@@ -2765,10 +2777,10 @@ class PcgenTokenContext extends FtlContext {
       case 'DESC': {
         final obj = _findAbilityInDataset(ref);
         if (obj != null) {
-          try {
-            final d = (obj as dynamic).getString(StringKey.description) as String?;
-            if (d != null && d.isNotEmpty) return d;
-          } catch (_) {}
+          // FP-180: the DESC entries whose PREs pass, filled (Java
+          // PlayerCharacter.getDescription).
+          final d = _pc.descriptionOf(obj, outputName: _templateOutputName(obj), assocs: _assocsOf(ref));
+          if (d.isNotEmpty) return d;
         }
         return (_data('abilityDescs') as Map?)?[_displayName(ab)] as String? ?? '';
       }
@@ -3717,6 +3729,7 @@ class PcgenTokenContext extends FtlContext {
       case 'NOTE':      return item['note'] as String? ?? '';
       case 'QUALITY':   return item['quality'] as String? ?? '';
       case 'SPROP':     return item['sprop'] as String? ?? '';
+      case 'FUMBLERANGE': return _fumbleRange(item);
       // Armor-specific fields — look up Equipment domain object for accurate values
       case 'TOTALAC': {
         final eq = _findEquipmentObj(item);
@@ -3995,7 +4008,7 @@ class PcgenTokenContext extends FtlContext {
       if (n != null) return int.tryParse(n) ?? 0;
       return (_data('gear') as List? ?? []).length;
     }
-    if (w == 'WEAPONPROFS') return _pc.getWeaponProficiencies().length;
+    if (w == 'WEAPONPROFS') return _pc.getSortedWeaponProficiencies().length;
     if (w == 'SAVES') return _saveNames.length;
     if (w == 'SPELLBOOKS') return _countSpellbooks();
     if (w == 'SPELLRACE')  return 0;
@@ -4144,8 +4157,14 @@ class PcgenTokenContext extends FtlContext {
     return _pc.getSpecialAbilityTimesList().join(delim);
   }
 
-  String _prohibitedList() {
-    // PROHIBITEDLIST — comma-separated list of prohibited spell schools from classes
+  /// Java ProhibitedListToken: for each class the character has a level
+  /// in, the values of its PROHIBITED SpellProhibitors (FP-143) and of the
+  /// schools chosen for it (the PCG's CLASS PROHIBITED), sorted as Java's
+  /// TreeSet and joined with the text after the token's last ',' (else
+  /// ","). Before, it read strings nothing stored, and joined with ", ".
+  String _prohibitedList(String token) {
+    final comma = token.lastIndexOf(',');
+    final join = comma >= 0 ? token.substring(comma + 1) : ',';
     final classLevels = _data('classLevels') as List? ?? [];
     final prohibited = <String>{};
     final dataset = _dataset;
@@ -4161,15 +4180,15 @@ class PcgenTokenContext extends FtlContext {
         for (final cls in (dataset as dynamic).classes as List) {
           final key = (cls as dynamic).getKeyName() as String? ?? '';
           if (!counts.contains(key)) continue;
-          final proList = (cls as dynamic).getSafeListFor(
-              ListKey.getConstant<String>('PROHIBITED_SPELLS')) as List?;
-          if (proList != null) {
-            for (final p in proList) { if (p is String) prohibited.add(p); }
+          if (cls is! PCClass) continue;
+          for (final sp in cls.getSafeListFor(ListKey.getConstant<SpellProhibitor>('PROHIBITED_SPELLS'))) {
+            prohibited.addAll(sp.valueList);
           }
+          prohibited.addAll(_pc.prohibitedSchoolsOf(cls));
         }
       } catch (_) {}
     }
-    return prohibited.join(', ');
+    return (prohibited.toList()..sort()).join(join);
   }
 
   String _abilityList(List<String> parts) {
@@ -4248,6 +4267,33 @@ class PcgenTokenContext extends FtlContext {
 
   /// Looks up the Equipment domain object for a gear Map entry.
   /// Returns null if the dataset or item can't be found.
+  /// FP-143: Java EqToken.getFumbleRangeToken (no FUMBLERANGE code
+  /// control): the first of the item's modifiers with a FUMBLERANGE, the
+  /// primary head's then the alternate head's, else the item's own, else
+  /// "". A customised item's modifiers are its saved list.
+  String _fumbleRange(Map item) {
+    final dataset = _dataset;
+    if (dataset is! DataSet) return '';
+    final base = (item['baseItem'] ?? item['dsKey'] ?? item['key'] ?? item['name'])?.toString() ?? '';
+    final eq = dataset.equipment.where((e) => e.getKeyName() == base).firstOrNull;
+    String? fr(dynamic o) => (o as dynamic)?.getString(StringKey.fumbleRange) as String?;
+    final mods = {
+      for (final e in dataset.equipment)
+        if (e is EqModEquipment) e.getKeyName().toUpperCase(): e,
+    };
+    List<String> keys(String listKey) => [
+          for (final k in eq?.getSafeListFor(ListKey.getConstant<String>(listKey)) ?? const []) '$k',
+        ];
+    final primary = item.containsKey('baseItem')
+        ? [for (final k in item['eqmods'] as List? ?? const []) '$k']
+        : keys('EQMOD_KEYS');
+    for (final k in [...primary, ...keys('ALT_EQMOD_KEYS')]) {
+      final v = fr(mods[k.toUpperCase()]);
+      if (v != null) return v;
+    }
+    return fr(eq) ?? '';
+  }
+
   dynamic _findEquipmentObj(Map item) {
     try {
       final dataset = _dataset;

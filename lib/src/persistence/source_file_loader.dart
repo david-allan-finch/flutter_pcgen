@@ -202,6 +202,10 @@ class SourceFileLoader extends PCGenTask {
       return;
     }
 
+    // FP-143 part 4: the game mode's code controls some tokens read (Java
+    // ControlUtilities.hasControlToken on the load context).
+    GenericLoader.edrControlled = _selectedGame.hasCodeControl('EDR');
+
     // Load in dependency order matching Java SourceFileLoader
     await _loadFileType('FILE_DATACTRL', context);
     await _loadFileType('FILE_VARIABLE', context);
@@ -228,6 +232,10 @@ class SourceFileLoader extends PCGenTask {
     await _loadFileType('FILE_SPELL', context);
     await _loadFileType('FILE_LANGUAGE', context);
     await _loadFileType('FILE_WEAPON_PROF', context);
+    // FP-167a: as Java's SourceFileLoader, right after the weapon
+    // proficiencies: when the data has no "Unarmed Strike", one is made, of
+    // TYPE Simple, so a TYPE=Simple grant (and every proficiency list) has it.
+    _addUnarmedStrikeProf(context);
     await _loadFileType('FILE_ARMOR_PROF', context);
     await _loadFileType('FILE_SHIELD_PROF', context);
     await _loadFileType('FILE_EQUIP', context);
@@ -270,6 +278,10 @@ class SourceFileLoader extends PCGenTask {
     final ref = context.getReferenceContext();
     _dataset!.races   .addAll(ref.getAllConstructed<Race>(Race));
     _dataset!.classes .addAll(ref.getAllConstructed<PCClass>(PCClass));
+    // FP-143 part 4: Java's token process step (PreracetypeToken.process).
+    for (final cls in _dataset!.classes) {
+      applyClassPreRaceType(cls, _selectedGame);
+    }
     _dataset!.skills  .addAll(ref.getAllConstructed<Skill>(Skill));
     _dataset!.stats   .addAll(ref.getAllConstructed<PCStat>(PCStat));
     _dataset!.checks  .addAll(ref.getAllConstructed<PCCheck>(PCCheck));
@@ -290,9 +302,8 @@ class SourceFileLoader extends PCGenTask {
     // EQMODs after the items, so a lookup by key finds the item first (FP-22).
     _dataset!.equipment.addAll(ref.getAllConstructed<EqModEquipment>(EqModEquipment));
     _dataset!.spells   .addAll(ref.getAllConstructed<Spell>(Spell));
-    // FP-116: the weapon proficiencies (their TYPEs: AUTO:WEAPONPROF|TYPE=x,
-    // WEAPONPROF=TYPE.x bonuses). The list was left empty.
-    _dataset!.weaponProfs.addAll(ref.getAllConstructed<WeaponProf>(WeaponProf));
+    // FP-116 added the weapon proficiencies here a second time; FP-167a:
+    // once, above, so each is in the list once.
     for (final ability in ref.getAllConstructed<Ability>(Ability)) {
       _dataset!.addAbilityFlat(ability);
     }
@@ -343,6 +354,21 @@ class SourceFileLoader extends PCGenTask {
         }
       }
     }
+  }
+
+  /// FP-167a: Java SourceFileLoader.loadCampaigns: `silentlyGetConstructedCDOMObject(WeaponProf, "Unarmed Strike")`,
+  /// and when there is none a WeaponProf named by Equipment.UnarmedStrike
+  /// ("Unarmed Strike"), key "Unarmed Strike", TYPE Simple, imported.
+  static void _addUnarmedStrikeProf(LoadContext context) {
+    const key = 'Unarmed Strike';
+    final ref = context.getReferenceContext();
+    final have = ref.getAllConstructed<WeaponProf>(WeaponProf).any((w) => w.getKeyName().toLowerCase() == key.toLowerCase());
+    if (have) return;
+    final wp = WeaponProf()
+      ..setName(key)
+      ..setKeyName(key)
+      ..addToListFor(ListKey.getConstant<String>('TYPE'), 'Simple');
+    ref.register<WeaponProf>(wp);
   }
 
   Future<void> _loadFileType(String listKeyName, LoadContext context) async {
