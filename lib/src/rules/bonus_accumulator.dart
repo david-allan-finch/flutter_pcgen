@@ -17,6 +17,7 @@ library;
 import 'package:flutter_pcgen/src/core/globals.dart'; // FP-151 G3, FP-180 R1
 import 'package:flutter_pcgen/src/rules/formula_evaluator.dart';
 import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
+import 'package:flutter_pcgen/src/rules/parsed_choose.dart' show ChooseType;
 
 // ---------------------------------------------------------------------------
 // BonusAccumulator
@@ -291,6 +292,13 @@ class _PrereqCtx implements PrereqContext {
   List<String> abilityTypes(String key, [String? category]) => const [];
   @override
   int countAbilitiesWithFact(String field, String value) => 0;
+  // FP-184: no data set here either: no MULT, SERVESAS or choice types.
+  @override
+  ({bool mult, int select, ChooseType? choose})? abilityChoiceInfo(String key, [String? category]) => null;
+  @override
+  List<String> servesAsAbilityKeys() => const [];
+  @override
+  bool? choiceIsType(ChooseType? kind, String choice, String type) => null;
 
   final CharacterBonusState _state;
   @override final List<String> objectTypes;
