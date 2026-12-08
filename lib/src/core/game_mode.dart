@@ -102,6 +102,60 @@ class UnitSet {
     this.weightFactor = 1.0,
     this.weightPattern = '#.##',
   });
+
+  /// Java UnitSet.getUnit: 'ftin' as it is; a unit starting with '~' without
+  /// the '~' and with no space; any other unit after a space.
+  static String shownUnit(String unit) =>
+      unit == 'ftin' ? unit : unit.startsWith('~') ? unit.substring(1) : ' $unit';
+
+  /// Java getDistanceUnit / getHeightUnit / getWeightUnit.
+  String getDistanceUnit() => shownUnit(distanceUnit);
+  String getHeightUnit() => shownUnit(heightUnit);
+  String getWeightUnit() => shownUnit(weightUnit);
+
+  /// Java displayDistanceInUnitSet: feet times the factor, in the pattern.
+  String displayDistanceInUnitSet(num feet) => formatPattern(feet * distanceFactor, distancePattern);
+
+  /// Java displayHeightInUnitSet: inches times the factor, in the pattern.
+  String displayHeightInUnitSet(num inches) => formatPattern(inches * heightFactor, heightPattern);
+
+  /// Java displayWeightInUnitSet: pounds times the factor, in the pattern.
+  String displayWeightInUnitSet(num pounds) => formatPattern(pounds * weightFactor, weightPattern);
+
+  /// [v] as java.text.DecimalFormat formats it with a UNITSET pattern such as
+  /// "#", "#.#" or "#.###" (or with '0's): as many decimals as the pattern
+  /// has after the '.', '#' ones dropped when zero, rounded half-even.
+  static String formatPattern(num v, String pattern) {
+    final dot = pattern.indexOf('.');
+    final frac = dot < 0 ? '' : pattern.substring(dot + 1);
+    final digits = frac.length, minDigits = '0'.allMatches(frac).length;
+    final scale = _pow10(digits);
+    final scaled = v * scale;
+    var r = scaled.roundToDouble();
+    if ((scaled - scaled.floorToDouble() - 0.5).abs() < 1e-9) {
+      final f = scaled.floorToDouble();
+      r = f % 2 == 0 ? f : f + 1; // half-even
+    }
+    var s = (r / scale).toStringAsFixed(digits);
+    if (digits > 0) {
+      var end = s.length;
+      while (end > s.length - digits + minDigits && s[end - 1] == '0') {
+        end--;
+      }
+      s = s.substring(0, end);
+      if (s.endsWith('.')) s = s.substring(0, s.length - 1);
+    }
+    if (s == '-0') s = '0';
+    return s;
+  }
+
+  static double _pow10(int n) {
+    var p = 1.0;
+    for (var i = 0; i < n; i++) {
+      p *= 10;
+    }
+    return p;
+  }
 }
 
 // ---------------------------------------------------------------------------

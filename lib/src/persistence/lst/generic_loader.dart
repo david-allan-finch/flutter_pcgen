@@ -715,7 +715,17 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
             if (n != null) obj.putObject(CDOMObjectKey.getConstant<int>('LEGS'), n);
           } catch (_) {}
           return;
-        case 'FACE':
+        case 'FACE': {
+          // FP-186: Java race/FaceToken (races and templates): x or x,y in
+          // feet, "x" meaning "x,0"; neither may be negative.
+          final m = RegExp(r'^\s*(\d+(?:\.\d+)?)\s*(?:,\s*(\d+(?:\.\d+)?)\s*)?$').firstMatch(value);
+          if (m != null) {
+            try {
+              obj.putObject(CDOMObjectKey.getConstant<String>('FACE'), '${m.group(1)},${m.group(2) ?? '0'}');
+            } catch (_) {}
+          }
+          return;
+        }
         case 'HANDS':
         case 'ARMS':
         case 'TAIL':
