@@ -1373,7 +1373,7 @@ class _LoadCharacterDialogState extends State<_LoadCharacterDialog> {
                         border: const OutlineInputBorder(),
                         isDense: true,
                         contentPadding:
-                            EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                            const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                       ),
                       onSubmitted: (v) => _loadFromDir(v.trim()),
                     ),
@@ -1398,7 +1398,7 @@ class _LoadCharacterDialogState extends State<_LoadCharacterDialog> {
                   border: const OutlineInputBorder(),
                   isDense: true,
                   contentPadding:
-                      EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                 ),
                 onChanged: (_) => setState(() {}),
               ),

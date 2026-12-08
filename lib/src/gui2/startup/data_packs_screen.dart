@@ -87,7 +87,7 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
     if (forTest != null) return forTest();
     if (Platform.isAndroid || Platform.isIOS) return _showPathDialog();
     final f = await fs.openFile(acceptedTypeGroups: [
-      fs.XTypeGroup(label: tr('fp_packsFileTypes'), extensions: ['pcglst', 'zip', 'pcz']),
+      fs.XTypeGroup(label: tr('fp_packsFileTypes'), extensions: const ['pcglst', 'zip', 'pcz']),
     ]);
     return f?.path;
   }

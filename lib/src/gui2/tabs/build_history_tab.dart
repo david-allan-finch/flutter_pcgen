@@ -303,7 +303,7 @@ class _BuildHistoryTabState extends State<BuildHistoryTab> {
       } else if (si == 0) {
         label = tr('fp_hist_initialCreation', [datePart]);
       } else {
-        label = tr('fp_hist_saveLabel', ['$displayNum', datePart]);
+        label = tr('fp_hist_saveLabel', [displayNum, datePart]);
       }
 
       blocks.add(_SaveBlock(

@@ -167,11 +167,11 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
                 child: equipment.isEmpty
                     ? Center(
                         child: Padding(
-                          padding: EdgeInsets.all(16),
+                          padding: const EdgeInsets.all(16),
                           child: Text(
                             tr('fp_inv_noEquipment'),
                             textAlign: TextAlign.center,
-                            style: TextStyle(color: Colors.grey),
+                            style: const TextStyle(color: Colors.grey),
                           ),
                         ))
                     : ListView.builder(

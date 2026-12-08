@@ -345,7 +345,7 @@ class ClassInfoTabState extends State<ClassInfoTab> {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
           child: Row(
             children: [
-              const SizedBox(width: 28, child: const Text('#', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Colors.grey))),
+              const SizedBox(width: 28, child: Text('#', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Colors.grey))),
               Expanded(child: Text(tr('fp_class_class'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Colors.grey))),
               SizedBox(width: 60, child: Text(tr('fp_class_hpGained'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Colors.grey), textAlign: TextAlign.center)),
               const SizedBox(width: 48),

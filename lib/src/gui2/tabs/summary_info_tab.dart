@@ -589,7 +589,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
       ('same', tr('in_Prefs_abilitiesAllSame')),
       for (final r in c.rollMethodNames()) ('roll:$r', tr('fp_sum_methodNamed', [tr('in_Prefs_rolled'), r])),
       for (final m in c.purchaseMethods())
-        ('buy:${m.name}', tr('fp_sum_purchaseMethod', [tr('in_purchase'), m.name, '${m.points}'])),
+        ('buy:${m.name}', tr('fp_sum_purchaseMethod', [tr('in_purchase'), m.name, m.points])),
     ];
     final current = switch (c.statMethod()) {
       GameMode.statMethodAllTheSame => 'same',
