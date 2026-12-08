@@ -53,6 +53,11 @@ Wee\tDEFINESTAT:MINVALUE|INT|6\tBONUS:STAT|INT|2
 Capped\tDEFINESTAT:MAXVALUE|STR|max(12,TL)
 Golem\tDEFINESTAT:LOCK|DEX|18
 Free\tDEFINESTAT:UNLOCK|DEX
+Armed\tAUTO:WEAPONPROF|Flail|Sling
+''',
+  'FILE_WEAPON_PROF': '''
+Flail\tTYPE:Martial
+Sling\tTYPE:Simple
 ''',
   'FILE_EQUIP': '''
 Circlet\tTYPE:Headgear\tCOST:10\tWT:1
@@ -165,7 +170,9 @@ void main() {
     // (Java's two-weapon -6).
     'EQUIPSET:Carried|ID:0.1.2|VALUE:Sling|QUANTITY:1.0|USETEMPMODS:Y',
     // FP-116: proficient, so no -4 (Java's non-proficiency penalty).
-    'WEAPONPROF:[WEAPON:Flail|WEAPON:Sling]',
+    // FP-167b: granted, as Java adds nothing from a WEAPONPROF line
+    // without a SOURCE.
+    'TEMPLATESAPPLIED:[NAME:Armed]',
   ];
 
   test("a magic weapon's own +1 counts on its own line, not on the attack totals", () {

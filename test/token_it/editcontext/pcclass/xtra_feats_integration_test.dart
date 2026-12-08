@@ -18,13 +18,8 @@ int? _int(String? s) => s == null ? null : int.tryParse(s);
 
 void main() {
   tearDownIt();
-  // Java: IntegerKey.START_FEATS, the last wins. The port does not store it (EXTRA_TOKENS_MAP, unread).
+  // Java: IntegerKey.START_FEATS, the last wins. Stored there since FP-143 part 3.
   const skips = <String, String>{
-    'testRoundRobinIdentical': 'XTRAFEATS not stored (Java IntegerKey.START_FEATS)',
-    'testRoundRobinNoReset': 'XTRAFEATS not stored (Java IntegerKey.START_FEATS)',
-    'testRoundRobinNoSet': 'XTRAFEATS not stored (Java IntegerKey.START_FEATS)',
-    'testRoundRobinSimple': 'XTRAFEATS not stored (Java IntegerKey.START_FEATS)',
-    'testRoundRobinSimpleOverwrite': 'XTRAFEATS not stored (Java IntegerKey.START_FEATS)',
   };
-  integerFamily(ItKind.pcClass, 'XTRAFEATS', (o) => null, zero: false, negative: false, positive: true, overwrite: true, clear: false, skips: skips);
+  integerFamily(ItKind.pcClass, 'XTRAFEATS', (o) => (o as dynamic).getInt(IntegerKey.startFeats) as int?, zero: false, negative: false, positive: true, overwrite: true, clear: false, skips: skips);
 }

@@ -25,6 +25,7 @@ import 'package:flutter_pcgen/src/io/migration/migration_utils.dart';
 import 'package:flutter_pcgen/src/io/migration/ability_migration.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/settings_handler.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/gender.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/entity_encoder.dart';
 import 'package:flutter_pcgen/src/io/equip_sets.dart';
@@ -137,7 +138,9 @@ class PCGCharacterIO {
     buf.writeln('HEIGHT:${data['height'] ?? 0}');
     buf.writeln('WEIGHT:${data['weight'] ?? 0}');
     buf.writeln('AGE:${data['age'] ?? 0}');
-    buf.writeln('GENDER:${enc('gender')}');
+    // FP-164: Java's appendGenderLine writes getGenderObject().name(), so
+    // never an empty value (a new character is Male).
+    buf.writeln('GENDER:${EntityEncoder.encode(character.getGender())}');
     final handed = data['handed']?.toString() ?? '';
     buf.writeln('HANDED:${EntityEncoder.encode(handed.isEmpty ? 'Right' : handed)}');
     buf.writeln('SKINCOLOR:${enc('skinColor')}');
@@ -435,21 +438,33 @@ class PCGCharacterIO {
     }
     buf.writeln();
 
-    // Weapon proficiencies
-    final weaponProfs = data['weaponProfs'] as List? ?? [];
+    // Weapon proficiencies. FP-167b: as Java's appendWeaponProficiencyLines:
+    // the keys of the proficiencies held (getSortedWeaponProfs), encoded, 10
+    // a line; then each source's bonus weapon picks (race, templates,
+    // classes) with its SOURCE. Before, both were written back as read, so
+    // stale names stayed. Without data (nothing worked out), as read.
+    final heldKeys = character.sortedWeaponProfKeys();
+    final weaponProfs = heldKeys ?? (data['weaponProfs'] as List? ?? []);
+    String profEnc(Object w) => heldKeys == null ? '$w' : EntityEncoder.encode('$w');
     buf.writeln('# Character Weapon proficiencies');
-    if (weaponProfs.isNotEmpty) {
-      // Write in chunks of 10 (matching Java PCGen style)
-      for (int i = 0; i < weaponProfs.length; i += 10) {
-        final chunk = weaponProfs.skip(i).take(10);
-        buf.writeln('WEAPONPROF:[${chunk.map((w) => 'WEAPON:$w').join('|')}]');
-      }
+    for (int i = 0; i < weaponProfs.length; i += 10) {
+      final chunk = weaponProfs.skip(i).take(10);
+      buf.writeln('WEAPONPROF:[${chunk.map((w) => 'WEAPON:${profEnc(w)}').join('|')}]');
     }
-    // FP-150: a race's, template's or class's chosen bonus weapons
-    // (WEAPONPROF:[...]|SOURCE:[TYPE:PCTEMPLATE|NAME:x]), after the full
-    // list, as Java's appendWeaponProficiencyLines; written back as read.
-    for (final l in (data['weaponProfSourceLines'] as List?) ?? const []) {
-      buf.writeln('WEAPONPROF:$l');
+    if (heldKeys == null) {
+      for (final l in (data['weaponProfSourceLines'] as List?) ?? const []) {
+        buf.writeln('WEAPONPROF:$l');
+      }
+    } else {
+      // Java writes `size / 10 + 1` lines a source, so an empty extra line
+      // after exactly 10; that empty line is not written here.
+      for (final p in character.bonusWeaponProfPicks()) {
+        for (int i = 0; i < p.profs.length; i += 10) {
+          final chunk = p.profs.skip(i).take(10);
+          buf.writeln('WEAPONPROF:[${chunk.map((w) => 'WEAPON:${EntityEncoder.encode(w.getKeyName())}').join('|')}]'
+              '|SOURCE:[TYPE:${p.type}|NAME:${p.key}]');
+        }
+      }
     }
     buf.writeln();
 
@@ -903,7 +918,9 @@ class PCGCharacterIO {
           data['age'] = int.tryParse(value.trim()) ?? 0;
           break;
         case 'GENDER':
-          data['gender'] = EntityEncoder.decode(value).trim();
+          // FP-164: Java's parseGenderLine: M, F or a gender's name, else
+          // Male (Java also warns "Gender could not be found").
+          data['gender'] = Gender.fromPcg(EntityEncoder.decode(value)).javaName;
           break;
         case 'HANDED':
           data['handed'] = EntityEncoder.decode(value).trim();
@@ -1613,9 +1630,16 @@ class PCGCharacterIO {
     if (parts.isEmpty) return;
     final featName = parts[0].trim();
     if (featName.isEmpty) return;
+    // FP-167a: the APPLIEDTO choice too, as an ABILITY line's (Java
+    // parseFeatsHandleAppliedToAndSaveTags gives a MULT:YES feat a selection
+    // per choice), so `FEAT:Exotic Weapon Proficiency|APPLIEDTO:Flail (Dire)`
+    // keeps its %LIST pick. Before, the choice was dropped.
+    final applied = parts.skip(1).where((p) => p.toUpperCase().startsWith('APPLIEDTO:')).firstOrNull;
+    final appliedTo = applied == null ? '' : EntityEncoder.decode(applied.substring(10).trim());
+    final storeKey = appliedTo.isEmpty ? featName : '$featName|$appliedTo';
     final abilities = data['selectedAbilities'] as Map;
     final feats = (abilities['FEAT'] ??= <String>[]) as List;
-    if (!feats.contains(featName)) feats.add(featName);
+    if (!feats.contains(storeKey)) feats.add(storeKey);
   }
 
   static void _readEquip(Map<String, dynamic> data, String value) {

@@ -19,15 +19,12 @@ String? _str(dynamic o, StringKey k) => (o as dynamic).getString(k) as String?;
 void main() {
   tearDownIt();
   // Java: one proficiency per kind (WEAPON_PROF, ARMOR_PROF, SHIELD_PROF), the last of a kind wins.
-  // The port keeps the last name only, in StringKey.targetArea, without its kind; a case
-  // with one kind wants that name, Simple (two kinds) wants both.
-  const skips = <String, String>{
-    'testRoundRobinSimple': 'PROFICIENCY keeps one name without its kind; Java keeps one per WEAPON, ARMOR, SHIELD',
-  };
-  ownCases(ItKind.equipment, 'PROFICIENCY', (o) => _str(o, StringKey.targetArea), skips: skips, [
+  // Read as Java's three keys (FP-143 part 4: WEAPON_PROF, ARMOR_PROF, SHIELD_PROF), the kinds set.
+  const skips = <String, String>{}; // FP-143 part 4: all pass
+  ownCases(ItKind.equipment, 'PROFICIENCY', (o) => {for (final k in const ['WEAPON', 'ARMOR', 'SHIELD']) k: ?_obj<String>(o, '${k}_PROF')}, skips: skips, [
     ('testRoundRobinSimple', ['ARMOR|TestWP1'], ['SHIELD|TestWP2'], {'ARMOR': 'TestWP1', 'SHIELD': 'TestWP2'}),
-    ('testRoundRobinRemove', ['ARMOR|TestWP1'], ['ARMOR|TestWP2'], 'TestWP2'),
-    ('testRoundRobinNoSet', null, ['WEAPON|TestWP1'], 'TestWP1'),
-    ('testRoundRobinNoReset', ['ARMOR|TestWP1'], [], 'TestWP1'),
+    ('testRoundRobinRemove', ['ARMOR|TestWP1'], ['ARMOR|TestWP2'], {'ARMOR': 'TestWP2'}),
+    ('testRoundRobinNoSet', null, ['WEAPON|TestWP1'], {'WEAPON': 'TestWP1'}),
+    ('testRoundRobinNoReset', ['ARMOR|TestWP1'], [], {'ARMOR': 'TestWP1'}),
   ]);
 }

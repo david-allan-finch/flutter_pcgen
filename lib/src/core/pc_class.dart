@@ -86,6 +86,7 @@ class PCClass extends PObject {
     }
     cl._castSlots.forEach((k, v) => _castSlots[k] = v.toList());
     cl._knownSlots.forEach((k, v) => _knownSlots[k] = v.toList());
+    cl._specialtyKnown.forEach((k, v) => _specialtyKnown[k] = v.toList());
     cl._levelAbilities.forEach((k, v) => _levelAbilities[k] = v.toList());
     cl._levelAbilityCategories.forEach((k, v) => _levelAbilityCategories[k] = v.toList());
     cl._spellcasterAdvancements.forEach((k, v) => _spellcasterAdvancements[k] = v.toList());
@@ -100,6 +101,9 @@ class PCClass extends PObject {
   // Stored as Map<int, List<int>> — level → slots per spell level
   final Map<int, List<int>> _castSlots  = {};
   final Map<int, List<int>> _knownSlots = {};
+  // FP-143 part 4: SPECIALTYKNOWN per class level, as Java's
+  // ListKey.SPECIALTYKNOWN on the PCClassLevel: one formula per spell level.
+  final Map<int, List<String>> _specialtyKnown = {};
   // Abilities granted at each class level: level → [abilityName, ...]
   final Map<int, List<String>> _levelAbilities = {};
   // ADD:SPELLCASTER advancements: level → [spellcasterType, ...]
@@ -114,6 +118,21 @@ class PCClass extends PObject {
 
   /// Spells known at [level] (the KNOWN: table row).
   List<int> getKnownSlotsAt(int level) => _knownSlots[level] ?? const [];
+
+  /// FP-143 part 4: the SPECIALTYKNOWN row set on class level [level]
+  /// (Java's SpecialtyknownToken replaces the level's list), or null.
+  void setSpecialtyKnown(int level, List<String> formulas) => _specialtyKnown[level] = formulas;
+  List<String>? getSpecialtyKnownAt(int level) => _specialtyKnown[level];
+
+  /// The SPECIALTYKNOWN row Java's SpellProgressionCache gives for
+  /// [level]: that level's, else the highest set level below it.
+  List<String>? specialtyKnownFor(int level) {
+    int? key;
+    for (final k in _specialtyKnown.keys) {
+      if (k <= level && (key == null || k > key)) key = k;
+    }
+    return key == null ? null : _specialtyKnown[key];
+  }
 
   /// The highest spell level this class casts at class level [clsLevel]:
   /// the last column of its CAST (or KNOWN) row for that level, -1 if none
@@ -166,8 +185,11 @@ class PCClass extends PObject {
 
   bool get hasSpellcasterAdvancements => _spellcasterAdvancements.isNotEmpty;
 
-  /// FP-170a: the ADD:SPELLCASTER types of exactly [level]'s line.
-  List<String> spellcasterAdvancementsAt(int level) => List.unmodifiable(_spellcasterAdvancements[level] ?? const []);
+  /// FP-129: the ADD:SPELLCASTER values on class level [level], as written
+  /// after `SPELLCASTER|` (a count first when the data gives one: `1|Sorcerer`).
+  /// FP-170a: exactly [level]'s line; the facade asks the level's owner.
+  List<String> spellcasterAdvancementsAt(int level) =>
+      _spellcasterAdvancements[level] ?? const [];
 
   /// Add an ability name granted at [level], in [category] (the category of
   /// its `ABILITY:<category>|AUTOMATIC|<key>` token).

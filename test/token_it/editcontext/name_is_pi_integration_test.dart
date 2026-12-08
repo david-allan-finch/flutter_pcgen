@@ -19,12 +19,6 @@ void main() {
   tearDownIt();
   // Java: ObjectKey.NAME_PI (YES/NO), the last wins; read with its default false.
   const skips = <String, String>{
-    'testRoundRobinSimple': 'NAMEISPI not stored (loader ignores it; Java ObjectKey.NAME_PI); NO passes only by the default',
-    'testRoundRobinRemove': 'NAMEISPI not stored (loader ignores it; Java ObjectKey.NAME_PI); NO passes only by the default',
-    'testRoundRobinNoSet': 'NAMEISPI not stored (loader ignores it; Java ObjectKey.NAME_PI); NO passes only by the default',
-    'testRoundRobinNoReset': 'NAMEISPI not stored (loader ignores it; Java ObjectKey.NAME_PI); NO passes only by the default',
-    'testRoundRobinYesSet': 'NAMEISPI not stored (loader ignores it; Java ObjectKey.NAME_PI); NO passes only by the default',
-    'testRoundRobinYesReset': 'NAMEISPI not stored (loader ignores it; Java ObjectKey.NAME_PI); NO passes only by the default',
   };
   ownCases(ItKind.pcClass, 'NAMEISPI', _read, skips: skips, [
     ('testRoundRobinSimple', ["NO"], ["YES"], true),

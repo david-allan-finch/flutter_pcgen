@@ -17,6 +17,7 @@
 //
 // Translation of pcgen.core.DataSet
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/core/bio_set.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/ability_category.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
@@ -94,6 +95,10 @@ class DataSet {
 
   Skill? speakLanguageSkill;
   String gameModeStr = '';
+  /// FP-128: the game mode's bio set with the sources' BIOSET files (age
+  /// sets and their bonuses, the races' BASEAGE lists). Null when the data
+  /// set was not made by a source load: the game mode's own is used then.
+  BioSet? bioSet;
 
   /// The game mode's GAMEMODEKEY (e.g. Pathfinder_RPG for the Pathfinder
   /// folder), empty if it has none. Java's GAMEMODEKEY token sets the game

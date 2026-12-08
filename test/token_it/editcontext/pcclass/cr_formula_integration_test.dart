@@ -7,6 +7,7 @@
 import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/formula_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -20,12 +21,6 @@ void main() {
   tearDownIt();
   // Java: FormulaKey.CR, the last wins. The port does not store it (EXTRA_TOKENS_MAP, unread).
   const skips = <String, String>{
-    'testRoundRobinFormula': 'CRFORMULA not stored (Java FormulaKey.CR)',
-    'testRoundRobinIdentical': 'CRFORMULA not stored (Java FormulaKey.CR)',
-    'testRoundRobinNoReset': 'CRFORMULA not stored (Java FormulaKey.CR)',
-    'testRoundRobinNoSet': 'CRFORMULA not stored (Java FormulaKey.CR)',
-    'testRoundRobinOverwrite': 'CRFORMULA not stored (Java FormulaKey.CR)',
-    'testRoundRobinSimple': 'CRFORMULA not stored (Java FormulaKey.CR)',
   };
-  formulaFamily(ItKind.pcClass, 'CRFORMULA', (o) => null, negative: false, skips: skips);
+  formulaFamily(ItKind.pcClass, 'CRFORMULA', (o) => (o as dynamic).getFormula(FormulaKey.cr) as String?, negative: false, skips: skips);
 }
