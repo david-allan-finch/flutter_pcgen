@@ -18,6 +18,7 @@
 // The chooser and the questions are behind [SaveUi], so the logic is tested
 // with temp folders and never touches a real characters folder.
 
+import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -230,6 +231,8 @@ class CharacterSaver {
     }
     try {
       final file = File(path);
+      // FP-192a: never into a Java install's folders the app reads.
+      ConfigurationSettings.checkWritable(file.path);
       if (createBackup) backupFor(file);
       await file.parent.create(recursive: true);
       await file.writeAsString(text, flush: true);

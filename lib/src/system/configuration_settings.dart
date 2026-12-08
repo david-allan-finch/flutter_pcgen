@@ -64,7 +64,7 @@ class ConfigurationSettings extends PropertyContext {
 
   /// Call this during app startup on platforms where the data files are not
   /// bundled next to the executable (e.g. Android/iOS after download).
-  static void setDataRoot(String path) => _dataRoot = path;
+  static void setDataRoot(String? path) => _dataRoot = path;
 
   static String? get dataRoot => _dataRoot;
 
@@ -272,7 +272,10 @@ class ConfigurationSettings extends PropertyContext {
       // ignore: avoid_print
       print('PCGen: "$relative" not found in ${roots.map((r) => r.$1).join(', ')}');
     }
-    return p.join(roots.isEmpty ? _cwd : roots.first.$1, relative);
+    // Not found: a path under the app's own data folder (once set at start),
+    // else the working folder as before; never the executable's folder,
+    // which holds Flutter's own data folder.
+    return p.join(_packRoot ?? _cwd, relative);
   }
 
   /// FP-192a: true when the app has data to load: the game modes folder

@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'package:flutter_pcgen/src/system/configuration_settings.dart';
+import 'package:flutter_pcgen/src/gui2/startup/first_run_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:flutter_pcgen/src/gui2/pc_gen_frame.dart';
@@ -62,6 +64,7 @@ bool Function(BuildContext context)? debugOnStartUp;
 class _PCGenRootState extends State<_PCGenRoot> {
   bool _ready = false;
   bool _needsDownload = false;
+  bool _needsFirstRun = false; // FP-192a
 
   final _dataMgr = DataManager();
 
@@ -100,6 +103,12 @@ class _PCGenRootState extends State<_PCGenRoot> {
         // ignore: avoid_print
         print('PCGen: no data packs folder ($e); installed packs are not scanned');
       }
+      // FP-192a (FP-192 criterion 6): no game data: the first-run screen,
+      // not an empty app.
+      if (!ConfigurationSettings.hasData()) {
+        if (mounted) setState(() => _needsFirstRun = true);
+        return;
+      }
     }
     _initialise();
   }
@@ -125,6 +134,15 @@ class _PCGenRootState extends State<_PCGenRoot> {
       return DataDownloadScreen(
         onComplete: () {
           setState(() => _needsDownload = false);
+          _initialise();
+        },
+      );
+    }
+
+    if (_needsFirstRun) {
+      return FirstRunScreen(
+        onComplete: () {
+          setState(() => _needsFirstRun = false);
           _initialise();
         },
       );

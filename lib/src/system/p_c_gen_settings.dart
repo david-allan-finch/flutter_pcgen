@@ -57,8 +57,8 @@ final class PCGenSettings extends PropertyContext {
   static const String customDataDir = 'pcgen.files.customPath';
 
   /// Java's constructor defaults (PCGenSettings.java:104-113). The character
-  /// folders' default (Java defaultCharactersDir, `<Documents>/PCGen/
-  /// characters`) needs the documents folder, so [getPcgDir] and the others
+  /// folders' default (Java defaultCharactersDir,
+  /// `<Documents>/PCGen/characters`) needs the documents folder, so [getPcgDir] and the others
   /// give it when the key is unset.
   PCGenSettings._() : super(fileName) {
     setProperty(vendorDataDir, '@vendordata');
@@ -121,12 +121,13 @@ final class PCGenSettings extends PropertyContext {
 
   /// Java getCustomDir, `@` resolved; when that is a read-only folder (the
   /// default `@data/customsources` of a Java install), the app's own
-  /// `customsources` folder instead (FP-192 D7: the install is never
-  /// written).
-  static Future<String> getCustomDir() async {
+  /// `customsources` folder instead ([ConfigurationSettings.packRoot], the
+  /// app data folder; FP-192 D7: the install is never written).
+  static String getCustomDir() {
     final dir = ConfigurationSettings.resolve(_instance.getProperty(customDataDir) ?? '@data/customsources');
-    if (!ConfigurationSettings.isReadOnlyPath(dir)) return dir;
-    return p.join((await UserFolders.appData()).path, 'customsources');
+    final own = ConfigurationSettings.packRoot;
+    if (!ConfigurationSettings.isReadOnlyPath(dir) || own == null) return dir;
+    return p.join(own, 'customsources');
   }
 
   /// FP-192a: vendor and homebrew data read from the Java install [dir]

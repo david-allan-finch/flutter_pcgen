@@ -5,6 +5,8 @@
 //   *.pcg            — individual character files in PCG v2 format
 
 import 'package:flutter_pcgen/src/system/user_folders.dart';
+import 'package:flutter_pcgen/src/system/configuration_settings.dart';
+import 'package:flutter_pcgen/src/system/p_c_gen_settings.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:archive/archive_io.dart';
@@ -18,9 +20,12 @@ class CharacterArchiveManager {
   // ── Character directory ───────────────────────────────────────────────────
 
   static Future<Directory> get charDir async {
-    final docs = await UserFolders.documents();
-    final dir = Directory(p.join(docs.path, 'PCGen', 'characters'));
-    if (!dir.existsSync()) await dir.create(recursive: true);
+    // FP-192a: Java's character folder setting (PCGenSettings.getPcgDir).
+    final dir = Directory(await PCGenSettings.getPcgDir());
+    if (!dir.existsSync()) {
+      ConfigurationSettings.checkWritable(dir.path);
+      await dir.create(recursive: true);
+    }
     return dir;
   }
 

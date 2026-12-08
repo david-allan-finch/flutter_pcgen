@@ -1,0 +1,184 @@
+// FP-192a (FP-192 criterion 6): on a desktop with no game data, the app
+// shows this screen instead of starting empty. Three ways to get data:
+//   - install a data file (.pcglst, or Java's .zip/.pcz) into the app's own
+//     data folder (DataManager.installFromFile);
+//   - use an existing Java PCGen install, read only (FP-192 D7);
+//   - choose a folder that holds system/ and data/.
+// The download choice is hidden until FP-192c (the leader, 2026-12-08: no
+// button that leads to a list that does not exist). Java has no such
+// screen: it ships its data. The texts are the port's own fp_ keys.
+
+import 'dart:io';
+
+import 'package:file_selector/file_selector.dart' as fs;
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/startup/data_manager.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
+import 'package:flutter_pcgen/src/system/configuration_settings.dart';
+import 'package:flutter_pcgen/src/system/p_c_gen_settings.dart';
+
+class FirstRunScreen extends StatefulWidget {
+  /// Called once data is in place; the app then loads it.
+  final VoidCallback onComplete;
+
+  const FirstRunScreen({super.key, required this.onComplete});
+
+  /// Tests answer the file and folder dialogs.
+  @visibleForTesting
+  static Future<String?> Function()? pickFileForTest, pickFolderForTest;
+
+  /// Uses the Java PCGen install [dir] read only, and saves the settings.
+  /// Returns false when [dir] is not one.
+  static Future<bool> useJavaInstall(String dir) async {
+    if (!ConfigurationSettings.isJavaInstall(dir)) return false;
+    ConfigurationSettings.useJavaInstall(dir);
+    PCGenSettings.useJavaInstall(dir);
+    await _save();
+    return true;
+  }
+
+  /// Uses [dir], which holds system/gameModes and data, as the data folder,
+  /// and saves the settings. Returns false when it does not hold them.
+  static Future<bool> useDataFolder(String dir) async {
+    if (!ConfigurationSettings.isJavaInstall(dir)) return false;
+    ConfigurationSettings.useDataFolder(dir);
+    await _save();
+    return true;
+  }
+
+  static Future<void> _save() async {
+    await ConfigurationSettings.save();
+    await PCGenSettings.save();
+  }
+
+  @override
+  State<FirstRunScreen> createState() => _FirstRunScreenState();
+}
+
+class _FirstRunScreenState extends State<FirstRunScreen> {
+  bool _busy = false;
+  String? _status;
+  String? _error;
+  String? _olderPacks;
+
+  @override
+  void initState() {
+    super.initState();
+    DataManager.olderPacksFolder().then((p) {
+      if (mounted && p != null) setState(() => _olderPacks = p);
+    }, onError: (_) {});
+  }
+
+  Future<String?> _pickFolder(String title) async {
+    final forTest = FirstRunScreen.pickFolderForTest;
+    if (forTest != null) return forTest();
+    return fs.getDirectoryPath(confirmButtonText: tr('fp_firstRunChoose'), initialDirectory: null);
+  }
+
+  Future<String?> _pickFile() async {
+    final forTest = FirstRunScreen.pickFileForTest;
+    if (forTest != null) return forTest();
+    final f = await fs.openFile(acceptedTypeGroups: [
+      fs.XTypeGroup(label: tr('fp_packsFileTypes'), extensions: const ['pcglst', 'zip', 'pcz']),
+    ]);
+    return f?.path;
+  }
+
+  void _done() {
+    if (ConfigurationSettings.hasData()) {
+      widget.onComplete();
+    } else {
+      setState(() => _error = tr('fp_firstRunNoGameModes'));
+    }
+  }
+
+  Future<void> _installFile() async {
+    final path = await _pickFile();
+    if (path == null || path.isEmpty) return;
+    if (!File(path).existsSync()) {
+      setState(() => _error = tr('fp_fileNotFoundPath', [path]));
+      return;
+    }
+    setState(() { _busy = true; _error = null; });
+    try {
+      final mgr = DataManager();
+      await mgr.installFromFile(path, onProgress: (_, s) {
+        if (mounted) setState(() => _status = s);
+      });
+      await mgr.configurePackRoot();
+      if (mounted) setState(() { _busy = false; _status = null; });
+      if (mounted) _done();
+    } catch (e) {
+      if (mounted) setState(() { _busy = false; _status = null; _error = tr('fp_importFailed', [e]); });
+    }
+  }
+
+  Future<void> _javaInstall() async {
+    final dir = await _pickFolder(tr('fp_firstRunJava'));
+    if (dir == null || dir.isEmpty) return;
+    if (await FirstRunScreen.useJavaInstall(dir)) {
+      if (mounted) _done();
+    } else if (mounted) {
+      setState(() => _error = tr('fp_firstRunNotInstall', [dir]));
+    }
+  }
+
+  Future<void> _folder() async {
+    final dir = await _pickFolder(tr('fp_firstRunFolder'));
+    if (dir == null || dir.isEmpty) return;
+    if (await FirstRunScreen.useDataFolder(dir)) {
+      if (mounted) _done();
+    } else if (mounted) {
+      setState(() => _error = tr('fp_firstRunNotInstall', [dir]));
+    }
+  }
+
+  Widget _choice(String key, IconData icon, String title, String detail, VoidCallback onTap) => Card(
+        child: ListTile(
+          key: ValueKey(key),
+          leading: Icon(icon),
+          title: Text(title),
+          subtitle: Text(detail),
+          enabled: !_busy,
+          onTap: onTap,
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 640),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.all(24),
+            children: [
+              Text(tr('fp_welcome'), style: Theme.of(context).textTheme.headlineSmall),
+              const SizedBox(height: 12),
+              Text(tr('fp_firstRunIntro')),
+              const SizedBox(height: 16),
+              _choice('firstRunFile', Icons.archive_outlined, tr('fp_firstRunFile'), tr('fp_firstRunFileDetail'), _installFile),
+              _choice('firstRunJava', Icons.folder_special_outlined, tr('fp_firstRunJava'), tr('fp_firstRunJavaDetail'), _javaInstall),
+              _choice('firstRunFolder', Icons.folder_open, tr('fp_firstRunFolder'), tr('fp_firstRunFolderDetail'), _folder),
+              if (_busy) ...[const SizedBox(height: 12), const LinearProgressIndicator()],
+              if (_status != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_status!)),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text(_error!, key: const ValueKey('firstRunError'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                ),
+              if (_olderPacks != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 16),
+                  child: Text(tr('fp_firstRunOlderPacks', [_olderPacks]), key: const ValueKey('firstRunOlderPacks'),
+                      style: Theme.of(context).textTheme.bodySmall),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

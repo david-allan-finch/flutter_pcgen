@@ -520,5 +520,18 @@
   "fp_equip_slotPrimaryHand": "Primary Hand",
   "fp_equip_slotOffHand": "Off Hand",
   "fp_equip_slotFeet": "Feet",
-  "fp_equip_slotAmmunition": "Ammunition"
+  "fp_equip_slotAmmunition": "Ammunition",
+  "fp_firstRunIntro": "PCGen has no game data yet. Choose where it comes from:",
+  "fp_firstRunFile": "Install a data file",
+  "fp_firstRunFileDetail": "A data set file (.pcglst, or a Java PCGen .zip or .pcz). It is copied into this app's own data folder.",
+  "fp_firstRunJava": "Use an existing Java PCGen install",
+  "fp_firstRunJavaDetail": "Choose the folder Java PCGen is installed in. Its data is only read; nothing is written there.",
+  "fp_firstRunFolder": "Choose a data folder",
+  "fp_firstRunFolderDetail": "A folder that holds PCGen's system and data folders.",
+  "fp_firstRunChoose": "Choose",
+  "fp_firstRunNotInstall": "{0} does not hold PCGen''s system/gameModes and data folders.",
+  "fp_firstRunNoGameModes": "The data is installed, but there are still no game modes (system/gameModes). A Java .zip or .pcz holds data sets only: also use a Java install or a folder with the system folder.",
+  "fp_firstRunOlderPacks": "An older version of this app kept data packs in {0}. That folder is no longer used and has not been changed; you may remove it yourself if you wish.",
+  "fp_locationDefaults": "Defaults",
+  "fp_locationRefused": "Not stored: {0} would be in the Java PCGen install, which this app only reads. Choose another folder."
 }

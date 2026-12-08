@@ -95,6 +95,7 @@ class DataManager {
 
   Future<void> _saveInstalledPacks(List<InstalledPack> packs) async {
     final f = await _manifestFile;
+    ConfigurationSettings.checkWritable(f.path); // FP-192a
     await f.writeAsString(jsonEncode({
       'installedPacks': packs.map((p) => p.toJson()).toList(),
     }));
@@ -287,6 +288,7 @@ class DataManager {
       final entries = archive.files
           .where((f) => f.name != 'pack.json' && (only == null || only(f.name)));
       checkArchiveEntries(dest.path, entries.map((f) => f.name));
+      ConfigurationSettings.checkWritable(dest.path); // FP-192a: never into a Java install
       final characters = p.join(p.normalize(p.absolute(dest.path)), 'characters');
       final intoCharacters = [
         for (final f in entries)
