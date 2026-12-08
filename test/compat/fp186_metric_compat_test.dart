@@ -18,6 +18,7 @@ library;
 import 'dart:io';
 
 import 'package:flutter_pcgen/src/core/globals.dart';
+import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/character_file_io.dart';
@@ -80,6 +81,9 @@ void main() {
   final javaDir = Platform.environment['FP186_JAVA'];
   late Directory tmp;
   final sheets = <String, List<String>>{}; // '<unit>/<file>' -> lines
+  // R1 F1: Pathfinder and Starfinder take the face from MODIFY:Face|SET (the
+  // FACE code control); each with its mode's unit set.
+  const faceFiles = {'pf_Cleric': 'Imperial', 'sf_soldier': 'Starfinder'};
 
   setUpAll(() async {
     tmp = Directory.systemTemp.createTempSync('fp186_compat_');
@@ -98,6 +102,11 @@ void main() {
           sheets['$u/$f'] = _trimmed(xml);
         }
       }
+      for (final e in faceFiles.entries) {
+        final c = await _open('${e.key}.pcg', tmp, e.value);
+        sheets['face/${e.key}'] = _trimmed(CharacterExportAction(c, dataset: loadedDataSet.value)
+            .executeFromTemplate('${pcgenJavaDir()}/code/testsuite/base-xml.ftl'));
+      }
     }, printed: printed, refused: refused);
     expect(refused, isEmpty, reason: 'the check touched a real user folder');
   });
@@ -106,6 +115,27 @@ void main() {
       tmp.deleteSync(recursive: true);
     } on FileSystemException {/* a load may still hold a file */}
   });
+
+  test('the FACE code control: Pathfinder and Starfinder have it, 3.5e not (codeControl.lst FACE:Face)', () {
+    for (final m in ['Pathfinder', 'Starfinder']) {
+      expect(SystemCollections.getGameModeNamed(m)!.hasCodeControl('FACE'), isTrue, reason: m);
+      expect(SystemCollections.getGameModeNamed(m)!.getFaceLabel(), 'Face', reason: m);
+    }
+    expect(SystemCollections.getGameModeNamed('35e')!.hasCodeControl('FACE'), isFalse);
+  });
+
+  for (final f in faceFiles.keys) {
+    test("$f: the face block as Java's csheet", () {
+      List<String> block(List<String> lines) {
+        final i = lines.indexOf('<face>');
+        return i < 0 ? const [] : lines.sublist(i, i + 5);
+      }
+
+      final java = block(_trimmed(File('${pcgenJavaDir()}/code/testsuite/csheets/$f.xml').readAsStringSync()));
+      expect(java, hasLength(5));
+      expect(block(sheets['face/$f']!), java);
+    });
+  }
 
   for (final f in files) {
     test('$f: Metric as Java', () {
