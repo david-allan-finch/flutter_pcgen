@@ -19,6 +19,7 @@
 // Translation of pcgen.core.AbilityCategory
 import 'package:flutter_pcgen/src/cdom/base/category.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
+import 'package:flutter_pcgen/src/system/language_bundle.dart';
 
 // Stores and manages information about Ability categories (e.g., FEAT, SPECIAL_ABILITY).
 class AbilityCategory implements Category<Ability> {
@@ -77,10 +78,12 @@ class AbilityCategory implements Category<Ability> {
   }
 
   String getKeyName() => _keyName;
-  String getDisplayName() => _displayName;
+  /// Java getDisplayName: an `in_` name is read from LanguageBundle (FP-175a).
+  String getDisplayName() => LanguageBundle.resolve(_displayName);
   void setDisplayName(String name) { _displayName = name; }
 
-  String getPluralName() => _pluralName;
+  /// Java getPluralName: an `in_` name is read from LanguageBundle (FP-175a).
+  String getPluralName() => LanguageBundle.resolve(_pluralName);
   void setPluralName(String name) { _pluralName = name; }
 
   String? getSourceURI() => _sourceURI;

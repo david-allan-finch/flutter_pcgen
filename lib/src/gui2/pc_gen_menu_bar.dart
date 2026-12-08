@@ -20,6 +20,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/gui2/ui_context.dart';
 import 'package:flutter_pcgen/src/gui2/pc_gen_action_map.dart';
+import 'package:flutter_pcgen/src/gui2/tools/common_menu_text.dart';
 
 /// The menu bar displayed in PCGen's main window.
 class PCGenMenuBar extends StatefulWidget {
@@ -49,86 +50,93 @@ class _PCGenMenuBarState extends State<PCGenMenuBar> {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        _buildMenu(context, 'File', _buildFileItems(context)),
-        _buildMenu(context, 'Edit', _buildEditItems(context)),
-        _buildMenu(context, 'Sources', _buildSourcesItems(context)),
-        _buildMenu(context, 'Tools', _buildToolsItems(context)),
-        _buildMenu(context, 'Help', _buildHelpItems(context)),
+        // As Java's PCGenMenuBar: each menu's text from the bundle.
+        _buildMenu(context, 'mnuFile', _buildFileItems(context)),
+        _buildMenu(context, 'mnuEdit', _buildEditItems(context)),
+        _buildMenu(context, 'mnuSources', _buildSourcesItems(context)),
+        _buildMenu(context, 'mnuTools', _buildToolsItems(context)),
+        _buildMenu(context, 'mnuHelp', _buildHelpItems(context)),
       ],
     );
   }
 
-  Widget _buildMenu(BuildContext context, String label, List<PopupMenuEntry<String>> items) {
+  Widget _buildMenu(BuildContext context, String prop, List<PopupMenuEntry<String>> items) {
     return PopupMenuButton<String>(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        child: Text(label),
-      ),
+      key: Key('menu_$prop'),
+      tooltip: CommonMenuText.getShortDesc(prop),
       onSelected: _performAction,
       itemBuilder: (_) => items,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        child: Text(CommonMenuText.getName(prop)),
+      ),
     );
   }
 
   List<PopupMenuEntry<String>> _buildFileItems(BuildContext context) => [
-        _item(PCGenActionMap.newCommand, 'New'),
-        _item(PCGenActionMap.openCommand, 'Open...'),
+        _item(PCGenActionMap.newCommand),
+        _item(PCGenActionMap.openCommand),
         const PopupMenuDivider(),
-        _item(PCGenActionMap.closeCommand, 'Close'),
-        _item(PCGenActionMap.closeAllCommand, 'Close All'),
+        _item(PCGenActionMap.closeCommand),
+        _item(PCGenActionMap.closeAllCommand),
         const PopupMenuDivider(),
-        _item(PCGenActionMap.saveCommand, 'Save'),
-        _item(PCGenActionMap.saveAsCommand, 'Save As...'),
-        _item(PCGenActionMap.saveNewVersionCommand, 'Save New Version…'),
-        _item(PCGenActionMap.saveAllCommand, 'Save All'),
-        _item(PCGenActionMap.revertCommand, 'Revert to Saved'),
+        _item(PCGenActionMap.saveCommand),
+        _item(PCGenActionMap.saveAsCommand),
+        _item(PCGenActionMap.saveNewVersionCommand),
+        _item(PCGenActionMap.saveAllCommand),
+        _item(PCGenActionMap.revertCommand),
         const PopupMenuDivider(),
-        _item(PCGenActionMap.printCommand, 'Print...'),
-        _item(PCGenActionMap.exportCommand, 'Export...'),
+        _item(PCGenActionMap.printCommand),
+        _item(PCGenActionMap.exportCommand),
         const PopupMenuDivider(),
-        _item(PCGenActionMap.exitCommand, 'Exit'),
+        _item(PCGenActionMap.exitCommand),
       ];
 
   List<PopupMenuEntry<String>> _buildEditItems(BuildContext context) => [
-        _item(PCGenActionMap.addKitCommand, 'Add Kit'),
+        _item(PCGenActionMap.addKitCommand),
         const PopupMenuDivider(),
-        _item(PCGenActionMap.tempBonusCommand, 'Temp Bonus'),
+        _item(PCGenActionMap.tempBonusCommand),
       ];
 
   List<PopupMenuEntry<String>> _buildSourcesItems(BuildContext context) => [
-        _item(PCGenActionMap.sourcesLoadSelectCommand, 'Load Sources...'),
+        _item(PCGenActionMap.sourcesLoadSelectCommand),
         const PopupMenuDivider(),
-        _item(PCGenActionMap.sourcesReloadCommand, 'Reload Sources'),
-        _item(PCGenActionMap.sourcesUnloadCommand, 'Unload Sources'),
+        _item(PCGenActionMap.sourcesReloadCommand),
+        _item(PCGenActionMap.sourcesUnloadCommand),
         const PopupMenuDivider(),
-        _item(PCGenActionMap.installDataCommand, 'Install Data...'),
+        _item(PCGenActionMap.installDataCommand),
       ];
 
   List<PopupMenuEntry<String>> _buildToolsItems(BuildContext context) => [
-        _item(PCGenActionMap.preferencesCommand, 'Preferences...'),
+        _item(PCGenActionMap.preferencesCommand),
         const PopupMenuDivider(),
-        _item(PCGenActionMap.characterArchiveCommand, 'Character Archive (.pcgch)…'),
+        _item(PCGenActionMap.characterArchiveCommand),
         const PopupMenuDivider(),
-        _item(PCGenActionMap.logCommand, 'Log'),
-        _item(PCGenActionMap.calculatorCommand, 'Calculator'),
-        _item(PCGenActionMap.coreviewCommand, 'Core View'),
-        _item(PCGenActionMap.solverviewCommand, 'Solver View'),
+        _item(PCGenActionMap.logCommand),
+        _item(PCGenActionMap.calculatorCommand),
+        _item(PCGenActionMap.coreviewCommand),
+        _item(PCGenActionMap.solverviewCommand),
       ];
 
   List<PopupMenuEntry<String>> _buildHelpItems(BuildContext context) => [
-        _item(PCGenActionMap.helpDocsCommand, 'Documentation'),
+        _item(PCGenActionMap.helpDocsCommand),
         const PopupMenuDivider(),
-        _item(PCGenActionMap.helpOglCommand, 'OGL'),
-        _item(PCGenActionMap.helpTipOfTheDayCommand, 'Tip of the Day'),
+        _item(PCGenActionMap.helpOglCommand),
+        _item(PCGenActionMap.helpTipOfTheDayCommand),
         const PopupMenuDivider(),
-        _item(PCGenActionMap.helpAboutCommand, 'About'),
+        _item(PCGenActionMap.helpAboutCommand),
       ];
 
-  PopupMenuItem<String> _item(String command, String label) {
-    final action = _actionMap.get(command);
+  /// An item showing the action's name, and its tooltip, from the bundle.
+  PopupMenuItem<String> _item(String command) {
+    final action = _actionMap.get(command)!;
+    final tip = action.tooltip;
+    final label = Text(action.label);
     return PopupMenuItem<String>(
+      key: Key('menuitem_$command'),
       value: command,
-      enabled: action?.isEnabled ?? true,
-      child: Text(label),
+      enabled: action.isEnabled,
+      child: tip == null ? label : Tooltip(message: tip, child: label),
     );
   }
 }

@@ -5,6 +5,7 @@
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_pcgen/src/core/ability_category.dart';
 import 'package:flutter_pcgen/src/persistence/lst/lst_line_file_loader.dart';
+import 'package:flutter_pcgen/src/system/language_bundle.dart';
 
 /// Parses ABILITYCATEGORY lines from game-mode miscinfo.lst or campaign LST files.
 ///
@@ -84,7 +85,9 @@ class AbilityCategoryLoader extends LstLineFileLoader {
         cat.setPoolVarName(value);
         break;
       case 'DISPLAYLOCATION':
-        cat.setDisplayLocation(value);
+        // FP-175a: Java DisplayLocationToken reads an `in_` value from
+        // LanguageBundle as it loads.
+        cat.setDisplayLocation(LanguageBundle.resolve(value));
         break;
       case 'ABILITYLIST':
         for (final entry in value.split('|')) {

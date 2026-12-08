@@ -3,6 +3,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/csheet/ftl_widget_renderer.dart';
@@ -14,8 +15,8 @@ import 'package:flutter_pcgen/src/system/character_manager.dart';
 import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 import 'package:path/path.dart' as p;
 
-/// Java in_companionLoadCompanionMessage.
-const companionLoadMessage = 'Load the companion to view their details here.';
+/// Java's in_companionLoadCompanionMessage, without its HTML.
+String get companionLoadMessage => plainText(tr('in_companionLoadCompanionMessage'));
 
 /// Tab panel for managing character companions (animal companion, familiar, etc.).
 class CompanionInfoTab extends StatefulWidget {
@@ -48,12 +49,12 @@ class CompanionInfoTabState extends State<CompanionInfoTab> {
         if (!identical(_selectedFor, character) || _selected >= companions.length) _selected = -1;
         final list = Column(
           children: [
-            const Padding(
-              padding: EdgeInsets.all(8),
+            Padding(
+              padding: const EdgeInsets.all(8),
               child: Row(
                 children: [
-                  Text('Companions',
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                  Text(tr('fp_comp_companions'),
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                 ],
               ),
             ),
@@ -73,7 +74,7 @@ class CompanionInfoTabState extends State<CompanionInfoTab> {
                         TextButton.icon(
                           key: ValueKey('companion-create-$type'),
                           icon: const Icon(Icons.add, size: 16),
-                          label: const Text('Create New'),
+                          label: Text(tr('in_companionCreateNew')),
                           onPressed: () => _showAddCompanionDialog(context, character, type),
                         ),
                     ],
@@ -90,8 +91,8 @@ class CompanionInfoTabState extends State<CompanionInfoTab> {
                           const SizedBox(height: 8),
                           Text(
                             character == null
-                                ? 'No character selected.'
-                                : 'No companions yet.\nAdd an animal companion, familiar, or mount.',
+                                ? tr('fp_comp_noCharacterSelected')
+                                : tr('fp_comp_noCompanions'),
                             textAlign: TextAlign.center,
                             style: const TextStyle(
                                 color: Colors.grey, fontStyle: FontStyle.italic),
@@ -103,8 +104,8 @@ class CompanionInfoTabState extends State<CompanionInfoTab> {
                       itemCount: companions.length,
                       itemBuilder: (context, i) {
                         final comp = companions[i];
-                        final name = comp['name'] as String? ?? 'Companion';
-                        final type = comp['type'] as String? ?? 'Companion';
+                        final name = comp['name'] as String? ?? tr('fp_comp_companion');
+                        final type = comp['type'] as String? ?? tr('fp_comp_companion');
                         return Card(
                           margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                           child: ListTile(
@@ -119,7 +120,7 @@ class CompanionInfoTabState extends State<CompanionInfoTab> {
                             }),
                             trailing: IconButton(
                               key: ValueKey('companion-remove-$i'),
-                              tooltip: 'Remove',
+                              tooltip: tr('in_remove'),
                               icon: const Icon(Icons.delete_outline, color: Colors.red),
                               onPressed: character == null
                                   ? null
@@ -152,7 +153,7 @@ class CompanionInfoTabState extends State<CompanionInfoTab> {
                     child: ElevatedButton(
                       key: const ValueKey('companion-load'),
                       onPressed: comp == null ? null : () => _loadOrSwitch(context, comp),
-                      child: Text(open != null ? 'Switch To' : 'Load Companion'),
+                      child: Text(open != null ? tr('in_companionSwitchTo') : tr('in_companionLoadComp')),
                     ),
                   ),
                   const Divider(height: 1),
@@ -161,9 +162,9 @@ class CompanionInfoTabState extends State<CompanionInfoTab> {
                         ? const SizedBox.shrink()
                         : open != null
                             ? _CompanionPreview(key: ValueKey(open), character: open)
-                            : const Padding(
-                                padding: EdgeInsets.all(12),
-                                child: Text(companionLoadMessage, key: ValueKey('companion-message')),
+                            : Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Text(companionLoadMessage, key: const ValueKey('companion-message')),
                               ),
                   ),
                 ],
@@ -210,7 +211,7 @@ class CompanionInfoTabState extends State<CompanionInfoTab> {
     final path = comp['path'] as String?;
     final messenger = ScaffoldMessenger.maybeOf(context);
     void notFound() => messenger?.showSnackBar(SnackBar(
-        content: Text('The file of ${comp['name'] ?? 'the companion'} was not found.')));
+        content: Text(tr('fp_comp_fileNotFound', [comp['name'] ?? tr('fp_comp_theCompanion')]))));
     if (path == null || path.isEmpty) {
       notFound();
       return;
@@ -235,11 +236,11 @@ class CompanionInfoTabState extends State<CompanionInfoTab> {
     final yes = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Confirm Removal'),
-        content: Text('Are you sure you want to remove $name as a companion?'),
+        title: Text(tr('in_companionConfirmRemoval')),
+        content: Text(tr('fp_comp_areYouSureYouWant', [name])),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Yes')),
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('No')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('in_yes'))),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('in_no'))),
         ],
       ),
     );
@@ -286,16 +287,16 @@ class CompanionInfoTabState extends State<CompanionInfoTab> {
       context: context,
       builder: (_) => StatefulBuilder(
         builder: (ctx, setS) => AlertDialog(
-          title: Text('New $type'),
+          title: Text(tr('fp_comp_new0', [type])),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(
                 controller: nameController,
                 autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'Companion name (e.g. Rex)',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  labelText: tr('fp_comp_companionNameEGRex'),
+                  border: const OutlineInputBorder(),
                 ),
               ),
             ],
@@ -303,7 +304,7 @@ class CompanionInfoTabState extends State<CompanionInfoTab> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
+              child: Text(buttonText('in_cancel')),
             ),
             ElevatedButton(
               onPressed: () {
@@ -312,7 +313,7 @@ class CompanionInfoTabState extends State<CompanionInfoTab> {
                   Navigator.pop(ctx);
                 }
               },
-              child: const Text('Add'),
+              child: Text(tr('in_add')),
             ),
           ],
         ),

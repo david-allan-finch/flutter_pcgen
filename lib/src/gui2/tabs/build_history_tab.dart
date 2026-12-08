@@ -14,6 +14,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/facade/core/character_facade.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
@@ -32,7 +33,7 @@ class BuildHistoryTab extends StatefulWidget {
 class _BuildHistoryTabState extends State<BuildHistoryTab> {
   List<_SaveBlock> _blocks = [];
   bool _loading = true;
-  String _statusMsg = 'Scanning save files…';
+  String _statusMsg = tr('fp_hist_scanningSaves');
   final Set<int> _collapsed = {};
 
   void _setStatus(String msg) {
@@ -58,7 +59,7 @@ class _BuildHistoryTabState extends State<BuildHistoryTab> {
       if (mounted) setState(() { _blocks = []; _loading = false; _statusMsg = ''; });
       return;
     }
-    if (mounted) setState(() { _loading = true; _statusMsg = 'Scanning save files…'; });
+    if (mounted) setState(() { _loading = true; _statusMsg = tr('fp_hist_scanningSaves'); });
     _load(char).then((blocks) {
       if (mounted) setState(() { _blocks = blocks; _loading = false; _statusMsg = ''; });
     });
@@ -86,14 +87,14 @@ class _BuildHistoryTabState extends State<BuildHistoryTab> {
             .where((f) => CharacterSaver.isCharacterFile(f.path))
             .toList();
 
-        _setStatus('Scanning ${candidates.length} file${candidates.length == 1 ? "" : "s"}…');
+        _setStatus(candidates.length == 1 ? tr('fp_hist_scanningOneFile') : tr('fp_hist_scanningFiles', [candidates.length]));
 
         final matches = <(int version, String savedAt, DateTime mtime, Map<String, dynamic> data)>[];
         int scanned = 0;
         for (final file in candidates) {
           scanned++;
           final fname = p.basename(file.path);
-          _setStatus('Reading $fname ($scanned/${candidates.length})…');
+          _setStatus(tr('fp_hist_reading', [fname, scanned, candidates.length]));
           try {
             final content = await file.readAsString();
             final header  = PCGCharacterIO.peekHeader(content);
@@ -111,7 +112,7 @@ class _BuildHistoryTabState extends State<BuildHistoryTab> {
             }
 
             if (isMatch) {
-              _setStatus('Loading $fname…');
+              _setStatus(tr('fp_hist_loading', [fname]));
               final data    = PCGCharacterIO.parseHistoryData(content);
               final version = data['saveVersion'] as int? ?? 0;
               final mtime   = file.lastModifiedSync();
@@ -126,9 +127,9 @@ class _BuildHistoryTabState extends State<BuildHistoryTab> {
         }
 
         if (matches.isNotEmpty) {
-          _setStatus('Found ${matches.length} save${matches.length == 1 ? "" : "s"} — building history…');
+          _setStatus(matches.length == 1 ? tr('fp_hist_foundOneSave') : tr('fp_hist_foundSaves', [matches.length]));
         } else {
-          _setStatus('No matching saves found — using current character data…');
+          _setStatus(tr('fp_hist_noMatchingSaves'));
         }
 
         matches.sort((a, b) {
@@ -139,7 +140,7 @@ class _BuildHistoryTabState extends State<BuildHistoryTab> {
         orderedData.addAll(matches.map((e) => e.$4));
       }
     } catch (_) {
-      _setStatus('Error scanning save directory.');
+      _setStatus(tr('fp_hist_scanError'));
     }
 
     if (orderedData.isEmpty) orderedData.add(charData);
@@ -298,11 +299,11 @@ class _BuildHistoryTabState extends State<BuildHistoryTab> {
 
       final String label;
       if (saves.length == 1) {
-        label = 'History$datePart';
+        label = tr('fp_hist_historyLabel', [datePart]);
       } else if (si == 0) {
-        label = 'Initial creation$datePart';
+        label = tr('fp_hist_initialCreation', [datePart]);
       } else {
-        label = 'Save $displayNum$datePart';
+        label = tr('fp_hist_saveLabel', [displayNum, datePart]);
       }
 
       blocks.add(_SaveBlock(
@@ -335,7 +336,7 @@ class _BuildHistoryTabState extends State<BuildHistoryTab> {
       }
     }
     blocks.add(_SaveBlock(
-      label: 'Draft (unsaved)',
+      label: tr('fp_hist_draftUnsaved'),
       saveVersion: 0,
       savedAt: '',
       levels: const [],
@@ -407,9 +408,9 @@ class _BuildHistoryTabState extends State<BuildHistoryTab> {
     if (dt == null) return '';
     final now  = DateTime.now();
     final diff = now.difference(dt);
-    if (diff.inDays == 0) return 'Today ${dt.hour.toString().padLeft(2,'0')}:${dt.minute.toString().padLeft(2,'0')}';
-    if (diff.inDays == 1) return 'Yesterday';
-    if (diff.inDays < 7)  return '${diff.inDays} days ago';
+    if (diff.inDays == 0) return tr('fp_hist_today', ['${dt.hour.toString().padLeft(2,'0')}:${dt.minute.toString().padLeft(2,'0')}']);
+    if (diff.inDays == 1) return tr('fp_hist_yesterday');
+    if (diff.inDays < 7)  return tr('fp_hist_daysAgo', [diff.inDays]);
     return '${dt.year}-${dt.month.toString().padLeft(2,'0')}-${dt.day.toString().padLeft(2,'0')}';
   }
 
@@ -420,7 +421,7 @@ class _BuildHistoryTabState extends State<BuildHistoryTab> {
     return ValueListenableBuilder<CharacterFacade?>(
       valueListenable: currentCharacter,
       builder: (context, char, _) {
-        if (char == null) return const Center(child: Text('No character loaded.'));
+        if (char == null) return Center(child: Text(tr('fp_hist_noCharacterLoaded')));
         if (_loading) {
           return Center(
             child: Column(
@@ -435,7 +436,7 @@ class _BuildHistoryTabState extends State<BuildHistoryTab> {
           );
         }
         if (_blocks.isEmpty) {
-          return const Center(child: Text('No level history found in character file.'));
+          return Center(child: Text(tr('fp_hist_noLevelHistoryFoundIn')));
         }
         return _HistoryView(
           blocks: _blocks,
@@ -540,10 +541,10 @@ class _HistoryView extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
           child: Row(children: [
-            Text('Build History — ${character.getName()}',
+            Text(tr('fp_hist_buildHistory0', [character.getName()]),
                 style: theme.textTheme.titleSmall),
             const Spacer(),
-            Text('$_totalLevels levels · $_saveCount ${_saveCount == 1 ? "save" : "saves"}',
+            Text(tr(_saveCount == 1 ? 'fp_hist_levelsSavesOne' : 'fp_hist_levelsSaves', [_totalLevels, _saveCount]),
                 style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
           ]),
         ),
@@ -563,8 +564,7 @@ class _HistoryView extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
           child: Text(
-            'Feat assignment estimated from standard 3.5e slot rules. '
-            'Skills and items shown are changes since the previous save.',
+            tr('fp_hist_estimateNote'),
             style: TextStyle(fontSize: 10, color: Colors.grey.shade500,
                 fontStyle: FontStyle.italic),
           ),
@@ -636,7 +636,7 @@ class _BlockCard extends StatelessWidget {
                         )),
                   ),
                   if (!block.isDraft) ...[
-                    Text('$levelCount ${levelCount == 1 ? "level" : "levels"}',
+                    Text(tr(levelCount == 1 ? 'fp_hist_levelOne' : 'fp_hist_levels', [levelCount]),
                         style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
                     const SizedBox(width: 4),
                     Icon(isCollapsed ? Icons.expand_more : Icons.expand_less,
@@ -671,7 +671,7 @@ class _BlockCard extends StatelessWidget {
             if (block.isDraft && block.previewVarChanges.isEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-                child: Text('No unsaved changes.',
+                child: Text(tr('fp_hist_noUnsavedChanges'),
                     style: TextStyle(fontSize: 11, color: Colors.grey.shade500,
                         fontStyle: FontStyle.italic)),
               ),
@@ -721,7 +721,7 @@ class _CreationSummaryRow extends StatelessWidget {
               Icon(Icons.person_outline, size: 13,
                   color: theme.colorScheme.primary),
               const SizedBox(width: 5),
-              Text('Race: ',
+              Text(tr('fp_hist_race'),
                   style: TextStyle(fontSize: 11,
                       fontWeight: FontWeight.w600,
                       color: theme.colorScheme.primary)),
@@ -734,7 +734,7 @@ class _CreationSummaryRow extends StatelessWidget {
               Icon(Icons.fitness_center, size: 13,
                   color: theme.colorScheme.primary),
               const SizedBox(width: 5),
-              Text('Base stats: ',
+              Text(tr('fp_hist_baseStats'),
                   style: TextStyle(fontSize: 11,
                       fontWeight: FontWeight.w600,
                       color: theme.colorScheme.primary)),
@@ -780,16 +780,16 @@ class _HeaderRow extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       child: Row(children: [
-        SizedBox(width: 34, child: Text('Lvl', style: s, textAlign: TextAlign.center)),
+        SizedBox(width: 34, child: Text(tr('fp_hist_lvl'), style: s, textAlign: TextAlign.center)),
         const SizedBox(width: 4),
-        Expanded(flex: 3, child: Text('Class', style: s)),
-        SizedBox(width: 28, child: Text('Cl', style: s, textAlign: TextAlign.center)),
-        SizedBox(width: 36, child: Text('HP', style: s, textAlign: TextAlign.center)),
-        SizedBox(width: 40, child: Text('Skills', style: s, textAlign: TextAlign.center)),
-        Expanded(flex: 2, child: Text('Abilities', style: s)),
-        Expanded(flex: 3, child: Text('Skill Ranks', style: s)),
-        Expanded(flex: 4, child: Text('Feats', style: s)),
-        Expanded(flex: 3, child: Text('Items', style: s)),
+        Expanded(flex: 3, child: Text(tr('fp_hist_class'), style: s)),
+        SizedBox(width: 28, child: Text(tr('fp_hist_cl'), style: s, textAlign: TextAlign.center)),
+        SizedBox(width: 36, child: Text(tr('fp_hist_hp'), style: s, textAlign: TextAlign.center)),
+        SizedBox(width: 40, child: Text(tr('fp_hist_skills'), style: s, textAlign: TextAlign.center)),
+        Expanded(flex: 2, child: Text(tr('fp_hist_abilities'), style: s)),
+        Expanded(flex: 3, child: Text(tr('fp_hist_skillRanks'), style: s)),
+        Expanded(flex: 4, child: Text(tr('fp_hist_feats'), style: s)),
+        Expanded(flex: 3, child: Text(tr('fp_hist_items'), style: s)),
       ]),
     );
   }
@@ -977,20 +977,20 @@ class _PreviewVarChangesRow extends StatelessWidget {
   const _PreviewVarChangesRow({required this.changes, required this.isDraft});
 
   String _labelFor(String key) {
-    if (key == 'PC.HP') return 'HP';
+    if (key == 'PC.HP') return tr('fp_hist_hp');
     // Spell slot: SpellName_N  →  "SpellName (slot N)"
     final slotMatch = RegExp(r'^(.+)_(\d+)$').firstMatch(key);
-    if (slotMatch != null) return '${slotMatch.group(1)} slot ${slotMatch.group(2)}';
+    if (slotMatch != null) return tr('fp_hist_spellSlot', [slotMatch.group(1), slotMatch.group(2)]);
     // Spellbook slot: Book_SpellName+N
     final bookMatch = RegExp(r'^(.+)\+(\d+)$').firstMatch(key);
     if (bookMatch != null) {
       final inner = bookMatch.group(1)!;
       final sep   = inner.lastIndexOf('_');
-      if (sep > 0) return '${inner.substring(sep + 1)} slot ${bookMatch.group(2)} (${inner.substring(0, sep)})';
+      if (sep > 0) return tr('fp_hist_bookSlot', [inner.substring(sep + 1), bookMatch.group(2), inner.substring(0, sep)]);
     }
     // Ammo: WeaponName_ammo_R_C
     final ammoMatch = RegExp(r'^(.+)_ammo_(\d+)_(\d+)$').firstMatch(key);
-    if (ammoMatch != null) return '${ammoMatch.group(1)} ammo [${ammoMatch.group(2)},${ammoMatch.group(3)}]';
+    if (ammoMatch != null) return tr('fp_hist_ammo', [ammoMatch.group(1), ammoMatch.group(2), ammoMatch.group(3)]);
     return key;
   }
 
@@ -1015,7 +1015,7 @@ class _PreviewVarChangesRow extends StatelessWidget {
           Row(children: [
             Icon(Icons.tune, size: 12, color: accent),
             const SizedBox(width: 5),
-            Text(isDraft ? 'Unsaved session changes' : 'Sheet variable changes',
+            Text(isDraft ? tr('fp_hist_unsavedSessionChanges') : tr('fp_hist_sheetVariableChanges'),
                 style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: accent)),
           ]),
           const SizedBox(height: 4),

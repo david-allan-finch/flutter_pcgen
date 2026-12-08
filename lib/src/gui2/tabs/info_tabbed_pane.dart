@@ -18,6 +18,12 @@
 // Translation of pcgen.gui2.tabs.InfoTabbedPane
 
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/game_mode.dart';
+import 'package:flutter_pcgen/src/core/system_collections.dart';
+import 'package:flutter_pcgen/src/gui2/app_state.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
+import 'package:flutter_pcgen/src/util/enumeration/tab.dart' as pcg;
 
 import 'package:flutter_pcgen/src/gui2/tabs/character_info_tab.dart';
 import 'package:flutter_pcgen/src/gui2/tabs/tab_title.dart';
@@ -94,21 +100,23 @@ class InfoTabbedPaneState extends State<InfoTabbedPane>
 
   void _buildTabList() {
     _tabs.addAll([
-      _TabEntry(label: 'Summary',     type: SummaryInfoTabWidget, builder: () => const SummaryInfoTabWidget()),
-      _TabEntry(label: 'Race',        type: RaceInfoTab,          builder: () => const RaceInfoTab()),
-      _TabEntry(label: 'Templates',   type: TemplateInfoTab,      builder: () => const TemplateInfoTab()),
-      _TabEntry(label: 'Class',       type: ClassInfoTab,         builder: () => const ClassInfoTab()),
-      _TabEntry(label: 'Skills',      type: SkillInfoTab,         builder: () => const SkillInfoTab()),
-      _TabEntry(label: 'Feats',       type: AbilitiesInfoTab,     builder: () => const AbilitiesInfoTab()),
-      _TabEntry(label: 'Domains',     type: DomainInfoTab,        builder: () => const DomainInfoTab()),
-      _TabEntry(label: 'Spells',      type: SpellsInfoTab,        builder: () => const SpellsInfoTab()),
-      _TabEntry(label: 'Inventory',   type: InventoryInfoTab,     builder: () => const InventoryInfoTab()),
-      _TabEntry(label: 'Equip',       type: EquipInfoTab,         builder: () => const EquipInfoTab()),
-      _TabEntry(label: 'Description', type: DescriptionInfoTab,   builder: () => const DescriptionInfoTab()),
-      _TabEntry(label: 'Temp Bonus',  type: TempBonusInfoTab,     builder: () => const TempBonusInfoTab()),
-      _TabEntry(label: 'Companions',  type: CompanionInfoTab,     builder: () => const CompanionInfoTab()),
-      _TabEntry(label: 'Sheet',       type: CharacterSheetInfoTab,builder: () => const CharacterSheetInfoTab()),
-      _TabEntry(label: 'History',     type: BuildHistoryTab,      builder: () => const BuildHistoryTab()),
+      _TabEntry(tab: pcg.Tab.summary,        type: SummaryInfoTabWidget, builder: () => const SummaryInfoTabWidget()),
+      _TabEntry(tab: pcg.Tab.race,           type: RaceInfoTab,          builder: () => const RaceInfoTab()),
+      _TabEntry(tab: pcg.Tab.templates,      type: TemplateInfoTab,      builder: () => const TemplateInfoTab()),
+      _TabEntry(tab: pcg.Tab.classes,        type: ClassInfoTab,         builder: () => const ClassInfoTab()),
+      _TabEntry(tab: pcg.Tab.skills,         type: SkillInfoTab,         builder: () => const SkillInfoTab()),
+      _TabEntry(tab: pcg.Tab.abilities,      type: AbilitiesInfoTab,     builder: () => const AbilitiesInfoTab()),
+      _TabEntry(tab: pcg.Tab.domains,        type: DomainInfoTab,        builder: () => const DomainInfoTab()),
+      _TabEntry(tab: pcg.Tab.spells,         type: SpellsInfoTab,        builder: () => const SpellsInfoTab()),
+      _TabEntry(tab: pcg.Tab.inventory,      type: InventoryInfoTab,     builder: () => const InventoryInfoTab()),
+      // Java's Equipping is a sub-tab of Inventory, titled in_equipment.
+      _TabEntry(tab: pcg.Tab.equipping, key: 'in_equipment', type: EquipInfoTab,         builder: () => const EquipInfoTab()),
+      _TabEntry(tab: pcg.Tab.description,    type: DescriptionInfoTab,   builder: () => const DescriptionInfoTab()),
+      _TabEntry(tab: pcg.Tab.tempBonus,      type: TempBonusInfoTab,     builder: () => const TempBonusInfoTab()),
+      _TabEntry(tab: pcg.Tab.companions,     type: CompanionInfoTab,     builder: () => const CompanionInfoTab()),
+      _TabEntry(tab: pcg.Tab.characterSheet, type: CharacterSheetInfoTab,builder: () => const CharacterSheetInfoTab()),
+      // The port's own tab: Java has no Tab for it.
+      _TabEntry(key: 'fp_tabs_history',       type: BuildHistoryTab,      builder: () => const BuildHistoryTab()),
     ]);
   }
 
@@ -171,26 +179,25 @@ class InfoTabbedPaneState extends State<InfoTabbedPane>
 
   /// Switch to the tab specified in [dest] and optionally advise a todo field.
   ///
-  /// [dest] mirrors the Java `dest` array: `[tabName, fieldName, subTabName?]`.
+  /// [dest] mirrors the Java `dest` array: `[TAB_NAME, fieldName, subTabName?]`,
+  /// where TAB_NAME is the name of Java's Tab constant (`SUMMARY`, `CLASSES`).
   void switchTabsAndAdviseTodo(List<String> dest) {
     if (dest.isEmpty) return;
-    final tabName = dest[0];
     final fieldName = dest.length > 1 ? dest[1] : '';
 
-    // Find the tab by name.
-    for (int i = 0; i < _tabs.length; i++) {
-      final label = _tabs[i].label;
-      if (label == tabName) {
-        _tabController.animateTo(i);
-        // If the widget implements TodoHandler, call adviseTodo.
-        // (Handled in the build tree via GlobalKey lookups in a full impl.)
-        break;
-      }
+    // Java: Tab.valueOf(dest[0]), then the tab with that tab's title.
+    final i = _tabs.indexWhere((e) => e.tab?.javaName == dest[0]);
+    if (i < 0) {
+      debugPrint('Failed to find tab ${dest[0]}');
+      return;
     }
+    _tabController.animateTo(i);
+    // If the widget implements TodoHandler, call adviseTodo.
+    // (Handled in the build tree via GlobalKey lookups in a full impl.)
     // Fallback: show a SnackBar when the tab cannot handle the advice itself.
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Action required in field: $fieldName')),
+        SnackBar(content: Text(tr('fp_tabs_actionRequiredInField0', [fieldName]))),
       );
     }
   }
@@ -206,12 +213,17 @@ class InfoTabbedPaneState extends State<InfoTabbedPane>
   Widget build(BuildContext context) {
     return Column(
       children: [
-        TabBar(
-          controller: _tabController,
-          isScrollable: true,
-          tabs: _tabs
-              .map((e) => Tab(text: e.label))
-              .toList(),
+        // Java's updateTabsForCharacter: each title is the game mode's.
+        ValueListenableBuilder<DataSet?>(
+          valueListenable: loadedDataSet,
+          builder: (context, ds, _) {
+            final gm = ds == null ? null : SystemCollections.getGameModeNamed(ds.gameModeStr);
+            return TabBar(
+              controller: _tabController,
+              isScrollable: true,
+              tabs: _tabs.map((e) => Tab(text: e.title(gm))).toList(),
+            );
+          },
         ),
         Expanded(
           child: TabBarView(
@@ -227,8 +239,18 @@ class InfoTabbedPaneState extends State<InfoTabbedPane>
 class _TabEntry {
   final Type type;
   final Widget Function() builder;
-  String label;
 
-  _TabEntry({required this.type, required this.builder, String? label})
-      : label = label ?? type.toString().replaceAll('Widget', '');
+  /// Java's Tab for this tab, or null for a tab of the port's own.
+  final pcg.Tab? tab;
+
+  /// A fixed title key, for a tab the game mode does not name.
+  final String? key;
+
+  _TabEntry({required this.type, required this.builder, this.tab, this.key})
+      : assert(tab != null || key != null);
+
+  /// The title: the fixed key's text, else the game mode's name for the tab,
+  /// else (no game mode) the tab's own label.
+  String title(GameMode? gm) =>
+      key != null ? tr(key!) : gm?.getTabTitle(tab!) ?? tr(tab!.label);
 }

@@ -25,12 +25,12 @@ enum Tab {
   abilities('Feats', 'in_featsAbilities'),
   domains('Domains', 'in_domains'),
   spells('Spells', 'in_spells'),
-  knownSpells('Known', 'in_InfoKnown', index: 0),
-  preparedSpells('Prepared', 'in_InfoPrepared', index: 1),
-  spellbooks('Spellbooks', 'in_InfoSpellbooks', index: 2),
+  knownSpells('Known', 'in_InfoKnown', tabIndex: 0),
+  preparedSpells('Prepared', 'in_InfoPrepared', tabIndex: 1),
+  spellbooks('Spellbooks', 'in_InfoSpellbooks', tabIndex: 2),
   inventory('Inventory', 'in_inventory'),
-  purchase('Purchase', 'in_purchase', index: 0),
-  equipping('Equipping', 'in_equipping', index: 1),
+  purchase('Purchase', 'in_purchase', tabIndex: 0),
+  equipping('Equipping', 'in_equipping', tabIndex: 1),
   description('Description', 'in_descrip'),
   tempBonus('TempMod', 'in_InfoTempMod'),
   companions('Companions', 'in_companions'),
@@ -38,13 +38,21 @@ enum Tab {
 
   final String text;
   final String label;
-  final int index;
+  /// Java's Tab.getIndex(): the place of a sub-tab in its tabbed pane.
+  final int tabIndex;
 
-  const Tab(this.text, String label, {this.index = 0})
-      : label = label.isEmpty ? text : label;
+  const Tab(this.text, String label, {this.tabIndex = 0})
+      : label = label == '' ? text : label;
 
   @override
   String toString() => text;
+
+  /// The name of Java's constant for this tab (`KNOWN_SPELLS`, `TEMPBONUS`).
+  String get javaName => switch (this) {
+        tempBonus => 'TEMPBONUS',
+        characterSheet => 'CHARACTERSHEET',
+        _ => name.replaceAllMapped(RegExp('[A-Z]'), (m) => '_${m[0]}').toUpperCase(),
+      };
 
   static bool exists(String name) => getTab(name) != null;
 

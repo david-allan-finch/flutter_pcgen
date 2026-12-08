@@ -18,41 +18,93 @@
 // Translation of pcgen.gui2.prefs.LanguagePanel
 
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/system/configuration_settings.dart';
+import 'package:flutter_pcgen/src/system/language_bundle.dart';
 
-/// Preferences panel for interface language/locale settings.
+/// FP-175a: Java LanguagePanel.LanguageChoice: the stored short name and the
+/// label's bundle key, in Java's order. Java stores French as "fre" and
+/// German as "ger" (read as fr and de: [LanguageBundle.fileCodeFor], JB-23).
+/// Java offers no Japanese choice, though a Japanese file exists.
+enum LanguageChoice {
+  system('system', 'in_Prefs_langSystem'),
+  english('en', 'in_Prefs_langEnglish'),
+  french('fre', 'in_Prefs_langFrench'),
+  german('ger', 'in_Prefs_langGerman'),
+  italian('it', 'in_Prefs_langItalian'),
+  spanish('es', 'in_Prefs_langSpanish'),
+  portuguese('pt', 'in_Prefs_langPortuguese');
+
+  const LanguageChoice(this.shortName, this.labelKey);
+
+  final String shortName;
+  final String labelKey;
+
+  String get longName => LanguageBundle.getString(labelKey);
+}
+
+/// The Language panel's state, kept by the preferences dialog so that its
+/// OK and Apply can store it (Java setOptionsBasedOnControls).
+class LanguagePrefs {
+  /// Java: ConfigurationSettings.getLanguage() when the panel is made.
+  final String originalLanguage;
+
+  /// The choice selected; null when none matches the stored language.
+  LanguageChoice? selected;
+
+  LanguagePrefs() : originalLanguage = ConfigurationSettings.getLanguage() ?? '' {
+    // Java applyOptionValuesToControls: an empty language selects "system".
+    final orig = originalLanguage.isEmpty ? 'system' : originalLanguage;
+    selected = LanguageChoice.values.where((c) => c.shortName == orig).firstOrNull;
+  }
+
+  /// Stores the selected choice (language = its short name, country = the
+  /// same in upper case, as Java) and says whether a restart is needed (the
+  /// language changed).
+  bool apply() {
+    final s = selected;
+    if (s == null) return false;
+    ConfigurationSettings.setLanguage(s.shortName);
+    ConfigurationSettings.setCountry(s.shortName.toUpperCase());
+    return s.shortName != originalLanguage;
+  }
+}
+
 class LanguagePanel extends StatefulWidget {
-  const LanguagePanel({super.key});
+  const LanguagePanel(this.prefs, {super.key});
+
+  final LanguagePrefs prefs;
+
+  /// Java getTitle.
+  static String get title => LanguageBundle.getString('in_Prefs_language');
 
   @override
   State<LanguagePanel> createState() => _LanguagePanelState();
 }
 
 class _LanguagePanelState extends State<LanguagePanel> {
-  String _language = 'en_US';
-
   @override
   Widget build(BuildContext context) {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Text('Language', style: Theme.of(context).textTheme.titleMedium),
-        const Divider(),
-        DropdownButtonFormField<String>(
-          value: _language,
-          decoration: const InputDecoration(labelText: 'Interface Language'),
-          items: const [
-            DropdownMenuItem(value: 'en_US', child: Text('English (US)')),
-            DropdownMenuItem(value: 'de_DE', child: Text('Deutsch')),
-            DropdownMenuItem(value: 'fr_FR', child: Text('Français')),
-            DropdownMenuItem(value: 'es_ES', child: Text('Español')),
-          ],
-          onChanged: (v) => setState(() => _language = v ?? 'en_US'),
+        RadioGroup<LanguageChoice>(
+          groupValue: widget.prefs.selected,
+          onChanged: (v) => setState(() => widget.prefs.selected = v),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final c in LanguageChoice.values)
+                RadioListTile<LanguageChoice>(
+                  key: ValueKey('lang_${c.shortName}'),
+                  value: c,
+                  title: Text(c.longName),
+                  dense: true,
+                ),
+            ],
+          ),
         ),
         const SizedBox(height: 8),
-        const Text(
-          'Restart PCGen to apply language changes.',
-          style: TextStyle(fontStyle: FontStyle.italic, fontSize: 12),
-        ),
+        Text(LanguageBundle.getString('in_Prefs_restartInfo')),
       ],
     );
   }

@@ -2,6 +2,7 @@
 
 import 'package:flutter_pcgen/src/core/description.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
@@ -73,7 +74,7 @@ class ClassInfoTabState extends State<ClassInfoTab> {
         if (part.isNotEmpty) return part;
       }
     } catch (_) {}
-    return 'Other';
+    return tr('in_other');
   }
 
   Widget _buildList(CharacterFacadeImpl? c) {
@@ -104,10 +105,10 @@ class ClassInfoTabState extends State<ClassInfoTab> {
             Expanded(
               child: TextField(
                 controller: _search,
-                decoration: const InputDecoration(
-                  prefixIcon: Icon(Icons.search),
-                  hintText: 'Filter classes…',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search),
+                  hintText: tr('fp_class_filterClasses'),
+                  border: const OutlineInputBorder(),
                   isDense: true,
                 ),
                 onChanged: (_) => setState(() {}),
@@ -115,11 +116,11 @@ class ClassInfoTabState extends State<ClassInfoTab> {
             ),
             const SizedBox(width: 6),
             FilterChip(
-              label: const Text('Qualified', style: TextStyle(fontSize: 11)),
+              label: Text(tr('fp_class_qualified'), style: const TextStyle(fontSize: 11)),
               selected: _qualifiedOnly,
               onSelected: (v) => setState(() => _qualifiedOnly = v),
               visualDensity: VisualDensity.compact,
-              tooltip: 'Show only classes the character qualifies for',
+              tooltip: tr('fp_class_showOnlyClassesTheCharacter'),
             ),
           ]),
         ),
@@ -127,13 +128,13 @@ class ClassInfoTabState extends State<ClassInfoTab> {
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
           child: Align(
             alignment: Alignment.centerLeft,
-            child: Text('${filtered.length} classes in ${categories.length} types',
+            child: Text(tr('fp_class_0ClassesIn1Types', [filtered.length, categories.length]),
                 style: Theme.of(context).textTheme.bodySmall),
           ),
         ),
         Expanded(
           child: classes.isEmpty
-              ? const Center(child: Text('No classes loaded.'))
+              ? Center(child: Text(tr('fp_class_noClassesLoaded')))
               : ListView.builder(
                   itemCount: categories.length,
                   itemBuilder: (context, ci) {
@@ -182,10 +183,10 @@ class ClassInfoTabState extends State<ClassInfoTab> {
         if (cls != null)
           _buildClassInfo(cls, character)
         else
-          const Padding(
-            padding: EdgeInsets.all(16),
-            child: Text('Select a class on the left to see details.',
-                style: TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(tr('fp_class_selectAClassOnThe'),
+                style: const TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)),
           ),
         const Divider(height: 1),
         // Level history (bottom half)
@@ -203,7 +204,11 @@ class ClassInfoTabState extends State<ClassInfoTab> {
     List<String> types = [];
     try {
       hd = cls.getHD();
-      desc = Description.plainText(cls.getSafeListFor(ListKey.getConstant<Description>('DESCRIPTION')), cls.getDisplayName()); // FP-143
+      // FP-180: the DESC entries whose PREs pass, filled (Java getDescription);
+      // FP-143: with no character, every entry (Description.plainText).
+      desc = character is CharacterFacadeImpl
+          ? character.descriptionOf(cls)
+          : Description.plainText(Description.of(cls), cls.getDisplayName());
       sourceShort = cls.getString(StringKey.sourceShort) ??
           cls.getString(StringKey.sourceLong) ?? '';
       abbrev = cls.getString(StringKey.abbKr) ?? '';
@@ -236,13 +241,13 @@ class ClassInfoTabState extends State<ClassInfoTab> {
                   children: [
                     ElevatedButton.icon(
                       icon: const Icon(Icons.add, size: 16),
-                      label: const Text('Add Level'),
+                      label: Text(tr('fp_class_addLevel')),
                       onPressed: () => _addLevel(character, cls),
                     ),
                     const SizedBox(width: 8),
                     OutlinedButton.icon(
                       icon: const Icon(Icons.remove, size: 16),
-                      label: const Text('Remove'),
+                      label: Text(tr('in_remove')),
                       style: OutlinedButton.styleFrom(
                           foregroundColor: Colors.red),
                       onPressed: currentLevel == 0
@@ -257,15 +262,15 @@ class ClassInfoTabState extends State<ClassInfoTab> {
           Wrap(
             spacing: 16,
             children: [
-              if (abbrev.isNotEmpty) _chip('Abbr', abbrev),
-              if (hd.isNotEmpty) _chip('HD', 'd$hd'),
-              if (classType.isNotEmpty) _chip('Type', classType),
-              _chip('Skill pts/lvl', '${cls.getSkillPtsPerLevel()}'),
-              _chip('BAB', cls.getBabProgression().isEmpty ? '?' : cls.getBabProgression()),
-              _chip('Fort', cls.isSaveGood('Fortitude') ? 'Good' : 'Poor'),
-              _chip('Ref', cls.isSaveGood('Reflex') ? 'Good' : 'Poor'),
-              _chip('Will', cls.isSaveGood('Will') ? 'Good' : 'Poor'),
-              if (sourceShort.isNotEmpty) _chip('Source', sourceShort),
+              if (abbrev.isNotEmpty) _chip(tr('fp_class_abbr'), abbrev),
+              if (hd.isNotEmpty) _chip(tr('in_clInfoHD'), tr('fp_class_hitDie', [hd])),
+              if (classType.isNotEmpty) _chip(tr('in_clInfoType'), classType),
+              _chip(tr('fp_class_skillPtsPerLevel'), '${cls.getSkillPtsPerLevel()}'),
+              _chip(tr('fp_class_bab'), cls.getBabProgression().isEmpty ? '?' : cls.getBabProgression()),
+              _chip(tr('fp_class_fort'), tr(cls.isSaveGood('Fortitude') ? 'fp_class_good' : 'fp_class_poor')),
+              _chip(tr('fp_class_ref'), tr(cls.isSaveGood('Reflex') ? 'fp_class_good' : 'fp_class_poor')),
+              _chip(tr('fp_class_will'), tr(cls.isSaveGood('Will') ? 'fp_class_good' : 'fp_class_poor')),
+              if (sourceShort.isNotEmpty) _chip(tr('in_sourceLabel'), sourceShort),
             ],
           ),
           if (desc.isNotEmpty)
@@ -301,9 +306,9 @@ class ClassInfoTabState extends State<ClassInfoTab> {
 
   Widget _buildLevelHistory(dynamic character, DataSet? dataset) {
     if (character == null) {
-      return const Center(
-        child: Text('No character selected.',
-            style: TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)),
+      return Center(
+        child: Text(tr('fp_class_noCharacterSelected'),
+            style: const TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)),
       );
     }
 
@@ -314,8 +319,8 @@ class ClassInfoTabState extends State<ClassInfoTab> {
     } catch (_) {}
 
     if (classLevels.isEmpty) {
-      return const Center(
-        child: Text('No class levels yet.\nSelect a class and press Add Level.',
+      return Center(
+        child: Text(tr('fp_class_noLevels'),
             textAlign: TextAlign.center,
             style: TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)),
       );
@@ -332,8 +337,7 @@ class ClassInfoTabState extends State<ClassInfoTab> {
           child: Row(
             children: [
               Text(
-                'Class Levels  (${classLevels.length} total'
-                '  •  Max HP: $maxHp)',
+                tr('fp_class_levelsHeading', [classLevels.length, maxHp]),
                 style: const TextStyle(
                     fontWeight: FontWeight.bold, fontSize: 13),
               ),
@@ -345,11 +349,11 @@ class ClassInfoTabState extends State<ClassInfoTab> {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
           child: Row(
-            children: const [
-              SizedBox(width: 28, child: Text('#', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Colors.grey))),
-              Expanded(child: Text('Class', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Colors.grey))),
-              SizedBox(width: 60, child: Text('HP gained', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Colors.grey), textAlign: TextAlign.center)),
-              SizedBox(width: 48),
+            children: [
+              const SizedBox(width: 28, child: Text('#', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Colors.grey))),
+              Expanded(child: Text(tr('fp_class_class'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Colors.grey))),
+              SizedBox(width: 60, child: Text(tr('fp_class_hpGained'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Colors.grey), textAlign: TextAlign.center)),
+              const SizedBox(width: 48),
             ],
           ),
         ),
@@ -410,7 +414,7 @@ class ClassInfoTabState extends State<ClassInfoTab> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Tooltip(
-                              message: 'Max (d$hd = $hd)',
+                              message: tr('fp_class_maxD01', [hd, hd]),
                               child: InkWell(
                                 onTap: () {
                                   try {
@@ -427,7 +431,7 @@ class ClassInfoTabState extends State<ClassInfoTab> {
                               ),
                             ),
                             Tooltip(
-                              message: 'Roll d$hd',
+                              message: tr('fp_class_rollD0', [hd]),
                               child: InkWell(
                                 onTap: () {
                                   try {
@@ -437,7 +441,7 @@ class ClassInfoTabState extends State<ClassInfoTab> {
                                     setState(() {});
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       SnackBar(
-                                        content: Text('Rolled d$hd: $rolled'),
+                                        content: Text(tr('fp_class_rolledD01', [hd, rolled])),
                                         duration: const Duration(seconds: 1),
                                       ),
                                     );
@@ -492,7 +496,7 @@ class ClassInfoTabState extends State<ClassInfoTab> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error adding level: $e')),
+          SnackBar(content: Text(tr('fp_class_errorAddingLevel0', [e]))),
         );
       }
     }
@@ -514,7 +518,7 @@ class ClassInfoTabState extends State<ClassInfoTab> {
         context: context,
         barrierDismissible: c.baseClassAllowed(cls),
         builder: (d) => SimpleDialog(
-          title: const Text('School of Specialization'),
+          title: Text(tr('fp_class_schoolOfSpecialization')),
           children: [
             for (final o in choices)
               SimpleDialogOption(onPressed: () => Navigator.pop(d, o), child: Text(o.getDisplayName())),
@@ -535,7 +539,7 @@ class ClassInfoTabState extends State<ClassInfoTab> {
         barrierDismissible: false,
         builder: (d) => StatefulBuilder(
           builder: (d, setD) => AlertDialog(
-            title: Text('Prohibited School(s): choose $n'),
+            title: Text(tr('fp_class_prohibitedSchoolSChoose0', [n])),
             content: SizedBox(
               width: 320,
               child: ListView(shrinkWrap: true, children: [
@@ -549,7 +553,7 @@ class ClassInfoTabState extends State<ClassInfoTab> {
               ]),
             ),
             actions: [
-              TextButton(onPressed: picked.length == n ? () => Navigator.pop(d, true) : null, child: const Text('OK')),
+              TextButton(onPressed: picked.length == n ? () => Navigator.pop(d, true) : null, child: Text(buttonText('in_ok'))),
             ],
           ),
         ),
@@ -576,7 +580,7 @@ class ClassInfoTabState extends State<ClassInfoTab> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error removing level: $e')),
+          SnackBar(content: Text(tr('fp_class_errorRemovingLevel0', [e]))),
         );
       }
     }

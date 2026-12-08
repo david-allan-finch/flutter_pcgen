@@ -5,6 +5,7 @@
 import 'dart:io';
 import 'package:file_selector/file_selector.dart' as fs;
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/globals.dart';
 import 'package:flutter_pcgen/src/gui2/startup/data_manager.dart';
@@ -62,7 +63,7 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
   }
 
   Future<void> _download(CatalogueEntry entry) async {
-    setState(() => _downloadStates[entry.metadata.id] = _DownloadState(null, 'Starting…'));
+    setState(() => _downloadStates[entry.metadata.id] = _DownloadState(null, tr('fp_starting')));
     try {
       await _mgr.downloadAndInstall(
         entry.url,
@@ -74,7 +75,7 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _downloadStates.remove(entry.metadata.id));
-        _showError('Download failed: $e');
+        _showError(tr('fp_downloadFailed', [e]));
       }
     }
   }
@@ -85,8 +86,8 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
     final forTest = DataPacksScreen.pickFileForTest;
     if (forTest != null) return forTest();
     if (Platform.isAndroid || Platform.isIOS) return _showPathDialog();
-    final f = await fs.openFile(acceptedTypeGroups: const [
-      fs.XTypeGroup(label: 'Data sets (.pcglst, .zip, .pcz)', extensions: ['pcglst', 'zip', 'pcz']),
+    final f = await fs.openFile(acceptedTypeGroups: [
+      fs.XTypeGroup(label: tr('fp_packsFileTypes'), extensions: const ['pcglst', 'zip', 'pcz']),
     ]);
     return f?.path;
   }
@@ -95,7 +96,7 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
     final path = await _pickFile();
     if (path == null || path.isEmpty) return;
     final f = File(path);
-    if (!f.existsSync()) { _showError('File not found: $path'); return; }
+    if (!f.existsSync()) { _showError(tr('fp_fileNotFoundPath', [path])); return; }
 
     setState(() => _downloadStates['_import'] = _DownloadState(null, 'Reading…'));
     try {
@@ -106,13 +107,13 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
       await _reload();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text('Installed ${meta.name}'
-                '${meta.description != null && meta.id.startsWith('java-data-set:') ? ' (${meta.description})' : ''}')));
+            content: Text(tr('fp_packsInstalledName', [meta.name])
+                + (meta.description != null && meta.id.startsWith('java-data-set:') ? ' (${meta.description})' : ''))));
       }
     } catch (e) {
       if (mounted) {
         setState(() => _downloadStates.remove('_import'));
-        _showError('Import failed: $e');
+        _showError(tr('fp_importFailed', [e]));
       }
     }
   }
@@ -121,13 +122,12 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('Remove Pack'),
-        content: Text('Remove "${pack.metadata.name}"?\n\n'
-            'Note: extracted files are kept — reinstall to refresh them.'),
+        title: Text(tr('fp_packsRemoveTitle')),
+        content: Text(tr('fp_packsRemoveMessage', [pack.metadata.name])),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(buttonText('in_cancel'))),
           TextButton(onPressed: () => Navigator.pop(context, true),
-              child: const Text('Remove', style: TextStyle(color: Colors.red))),
+              child: Text(tr('in_remove'), style: const TextStyle(color: Colors.red))),
         ],
       ),
     );
@@ -140,11 +140,11 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Data Packs'),
+        title: Text(tr('fp_packsTitle')),
         actions: [
           IconButton(
             icon: const Icon(Icons.folder_open),
-            tooltip: 'Install a data set from a file (.pcglst, .zip, .pcz)',
+            tooltip: tr('fp_packsInstallFileTip'),
             onPressed: _importFile,
           ),
         ],
@@ -159,24 +159,22 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
                   key: const Key('packs_folder_note'),
                   leading: const Icon(Icons.info_outline),
                   title: Text(_installDir == null
-                      ? 'Packs are installed in the documents folder (pcgen).'
-                      : 'Packs are installed into $_installDir'),
-                  subtitle: Text('Sources are read from there and from the '
-                      "app's data folder (${ConfigurationSettings.getPccFilesDir()})."),
+                      ? tr('fp_packsFolderDefault')
+                      : tr('fp_packsFolder', [_installDir])),
+                  subtitle: Text(tr('fp_packsReadFrom', [ConfigurationSettings.getPccFilesDir()])),
                 ),
                 ListTile(
                   key: const Key('install_from_file'),
                   leading: const Icon(Icons.folder_open),
-                  title: const Text('Install from a file...'),
-                  subtitle: const Text(
-                      "A .pcglst pack, or a Java PCGen data set (.zip or .pcz with install.lst)"),
+                  title: Text(tr('fp_packsInstallFile')),
+                  subtitle: Text(tr('fp_packsInstallFileInfo')),
                   onTap: _importFile,
                 ),
                 if (_installed.isNotEmpty) ...[
-                  _sectionHeader('Installed Packs'),
+                  _sectionHeader(tr('fp_packsInstalled')),
                   ..._installed.map(_buildInstalledTile),
                 ],
-                _sectionHeader('Available Packs'),
+                _sectionHeader(tr('fp_packsAvailable')),
                 ...DataManager.catalogue.map(_buildCatalogueTile),
                 if (_downloadStates.containsKey('_import'))
                   _buildProgressTile('Importing…', _downloadStates['_import']!),
@@ -198,10 +196,10 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
     return ListTile(
       leading: const Icon(Icons.check_circle, color: Colors.green),
       title: Text(m.name),
-      subtitle: Text('v${m.version}  •  installed ${_fmtDate(pack.installedAt)}'),
+      subtitle: Text(tr('fp_packsVersionInstalled', [m.version, _fmtDate(pack.installedAt)])),
       trailing: IconButton(
         icon: const Icon(Icons.delete_outline, color: Colors.red),
-        tooltip: 'Remove',
+        tooltip: tr('in_remove'),
         onPressed: () => _removePack(pack),
       ),
     );
@@ -220,8 +218,8 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
         key: Key('pack_present_${m.id}'),
         leading: const Icon(Icons.check_circle, color: Colors.green),
         title: Text(m.name),
-        subtitle: Text('Installed: ${m.gameMode} data is already here'),
-        trailing: const Text('Installed'),
+        subtitle: Text(tr('fp_packsPresent', [m.gameMode])),
+        trailing: Text(tr('fp_packsInstalledShort')),
       );
     }
 
@@ -235,14 +233,14 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (m.description != null) Text(m.description!, maxLines: 2),
-          Text('${entry.sizeMb}  •  v${m.version}',
+          Text(tr('fp_packSizeVersion', [entry.sizeMb, m.version]),
               style: const TextStyle(fontSize: 11, color: Colors.grey)),
         ],
       ),
       isThreeLine: m.description != null,
       trailing: TextButton(
         onPressed: () => _download(entry),
-        child: Text(installed ? 'Update' : 'Install'),
+        child: Text(installed ? tr('fp_packsUpdate') : tr('in_diInstall')),
       ),
     );
   }
@@ -278,18 +276,18 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
     return showDialog<String>(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('Import .pcglst File'),
+        title: Text(tr('fp_packsImportTitle')),
         content: TextField(
           controller: ctrl,
-          decoration: const InputDecoration(
-            labelText: 'File path',
-            hintText: '/path/to/pack.pcglst',
+          decoration: InputDecoration(
+            labelText: tr('fp_filePath'),
+            hintText: tr('fp_packsImportHint'),
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(buttonText('in_cancel'))),
           TextButton(onPressed: () => Navigator.pop(context, ctrl.text),
-              child: const Text('Import')),
+              child: Text(tr('fp_packsImport'))),
         ],
       ),
     );
