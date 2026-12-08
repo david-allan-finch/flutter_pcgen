@@ -6380,7 +6380,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     try {
       final ctx = _buildFormulaCtx();
       ctx.variables['CASTERLEVEL'] = casterLevel.toDouble();
-      final v = FormulaEvaluator.evaluate(formula, ctx);
+      // FP-139: the whole text must be a formula (Java JEP, else the legacy
+      // parser): "(1 pint)" is 0, printed "[1 pint]".
+      final v = FormulaEvaluator.evaluateWhole(formula, ctx);
       return v.isFinite ? v : 0;
     } catch (_) {
       return 0;
@@ -6412,7 +6414,14 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       final inner = s.substring(start + 1, end);
       final v = evalSpellFormula(inner, casterLevel);
       final up = inner.toUpperCase();
-      final found = v != 0 || up.contains('MIN') || up.contains('MAX');
+      // Java PlayerCharacter.parseSpellString 5522-5524: MIN/MAX as written
+      // (upper case), or MIN(/MAX( in any case, so "(maximum 10d6)" is
+      // no formula and prints [maximum 10d6] (FP-139 R1 N1).
+      final found = v != 0 ||
+          inner.contains('MIN') ||
+          inner.contains('MAX') ||
+          up.contains('MIN(') ||
+          up.contains('MAX(');
       s = s.substring(0, start) + (found ? '${v.toInt()}' : '[$inner]') + s.substring(end + 1);
     }
     return s;
@@ -6446,16 +6455,53 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// classes and domains the spell is on, the class abbreviation or domain
   /// key then the level (`<key><level>`), sorted (a TreeSet) and joined
   /// with ", ".
+  ///
+  /// FP-139: the lists are Java's (AvailableSpellFacet.getSpellLevelInfo
+  /// over the character's spell lists): every class the character has,
+  /// also one held at level 0 (a race's ADD:SPELLCASTER), and for a class
+  /// the lists its saved `SPELLLIST:` line chose (ClassSpellListFacet
+  /// .process: SPELLLIST_CHOICE's chosen lists; PCG SPELLLIST line), else
+  /// its own. Each list prints its own key's abbreviation (SpellMemToken
+  /// 501-513: the list's class), so the Sorcerer/Cleric (Arcane) of a gold
+  /// dragon gives "Clr1, Sor1". Before, a level-0 class gave nothing.
   String spellSourceLevel(Spell spell) {
     final out = <String>{};
     final ds = _dataset;
     if (ds is DataSet) {
       final keys = <String>{
+        ...spellcasterZeroLevelClasses,
         for (final l in (_data['classLevels'] as List? ?? const []))
           if (l is Map) (l['classKey'] ?? '').toString(),
       };
+      final chosen = savedSpellLists();
+      final lists = <PCClass>{};
+      final domains = <String>{};
       for (final c in ds.classes) {
         if (!keys.contains(c.getKeyName())) continue;
+        final saved = chosen[c.getKeyName().toLowerCase()];
+        if (saved == null) {
+          lists.add(c);
+          continue;
+        }
+        for (final ref in saved) {
+          final up = ref.toUpperCase();
+          if (up.startsWith('CLASS.')) {
+            final lc = ds.findClass(ref.substring(6));
+            if (lc != null) lists.add(lc);
+          } else if (up.startsWith('DOMAIN.')) {
+            domains.add(ref.substring(7));
+          } else {
+            // the 5.14 form: a class list of that key, else a domain list
+            final lc = ds.findClass(ref);
+            if (lc != null) {
+              lists.add(lc);
+            } else {
+              domains.add(ref);
+            }
+          }
+        }
+      }
+      for (final c in lists) {
         // FP-169: each level on the list (a TreeSet of "<abb><level>").
         for (final lvl in classSpellLevels(spell, c)) {
           final abb = c.getAbbrev() ?? '';
@@ -6464,12 +6510,32 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           out.add('${abb.isEmpty ? name.substring(0, name.length < 3 ? name.length : 3) : abb}$lvl');
         }
       }
+      for (final d in domains) {
+        final lvl = domainSpellLevel(spell, d);
+        if (lvl != null) out.add('$d$lvl');
+      }
     }
     for (final d in (_data['selectedDomains'] as List? ?? const [])) {
       final lvl = domainSpellLevel(spell, d.toString());
       if (lvl != null) out.add('$d$lvl');
     }
     return (out.toList()..sort()).join(', ');
+  }
+
+  /// FP-139: the PCG's `SPELLLIST:<class>|CLASS.x|DOMAIN.y|...` lines (Java
+  /// PCGVer2Parser.parseSpellListLines 4141: the lists the class's
+  /// SPELLLIST choice took), by class key lower-cased.
+  Map<String, List<String>> savedSpellLists() {
+    final out = <String, List<String>>{};
+    final raw = (_data['pcgRaw'] as Map?)?['SPELLLIST'];
+    if (raw is List) {
+      for (final line in raw) {
+        final parts = line.toString().split('|');
+        if (parts.length < 2) continue;
+        (out[parts.first.trim().toLowerCase()] ??= []).addAll(parts.skip(1).map((p) => p.trim()).where((p) => p.isNotEmpty));
+      }
+    }
+    return out;
   }
 
   /// The fields of [spell] as Java's SpellMemToken prints them, for the
