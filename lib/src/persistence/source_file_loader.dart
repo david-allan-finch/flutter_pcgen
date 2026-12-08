@@ -52,7 +52,11 @@ import 'package:flutter_pcgen/src/system/p_c_gen_task.dart';
 import 'package:flutter_pcgen/src/system/language_bundle.dart';
 import 'package:flutter_pcgen/src/persistence/lst/bio_set_loader.dart';
 import 'package:flutter_pcgen/src/persistence/persistence_layer_exception.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/source_format.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/persistence/lst/ability_category_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/ability_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_loader.dart';
@@ -78,11 +82,12 @@ class SourceFileLoader extends PCGenTask {
   // Per-filetype lists of source entries collected from selected campaigns.
   final Map<String, List<dynamic>> _fileLists = {};
 
-  // License / OGL text accumulation
+  // License / OGL text accumulation (FP-192e: filled by _collectLicenses,
+  // as Java readPccFiles)
   final StringBuffer _sec15 = StringBuffer();
   final StringBuffer _licensesToDisplay = StringBuffer();
   final StringBuffer _matureCampaigns = StringBuffer();
-  final List<dynamic> _licenseFiles = [];
+  final List<CampaignSourceEntry> _licenseFiles = [];
 
   bool _showLicensed = true;
   bool _showMature = false;
@@ -156,6 +161,7 @@ class SourceFileLoader extends PCGenTask {
       // Java SourceFileLoader.run: the selected game mode becomes the
       // current one, with its unit set (FP-186).
       SettingsHandler.setGame(_selectedGame.getName());
+      _collectLicenses();
       await _loadCampaigns();
     } on PersistenceLayerException catch (e) {
       _uiDelegate.showErrorMessage('PCGen', 'Failed to load sources: $e');
@@ -396,6 +402,71 @@ class SourceFileLoader extends PCGenTask {
   String getOGL() => _sec15.toString();
   String getLicenses() => _licensesToDisplay.toString();
   String getMatureInfo() => _matureCampaigns.toString();
+
+  /// Java getOtherLicenses (SourceFileLoader.java:255-271): the text of each
+  /// licence file (campaign LICENSE:FILE=); an unreadable one is left out.
+  Future<List<String>> getOtherLicenses() async {
+    final out = <String>[];
+    for (final cse in _licenseFiles) {
+      try {
+        final s = await LstFileLoader.readFromURI(cse.getURI());
+        if (s != null) out.add(s);
+      } catch (e) {
+        // ignore: avoid_print
+        print('Could not read license at ${cse.getURI()}: $e');
+      }
+    }
+    return out;
+  }
+
+  bool hasOGLCampaign() => _showOGL;
+  bool hasLicensedCampaign() => _showLicensed;
+  bool hasMatureCampaign() => _showMature;
+
+  /// FP-192e: Java readPccFiles (SourceFileLoader.java:896-941) over the
+  /// selected campaigns in Java's order (sortCampaignsByRank 877-880: rank,
+  /// highest first, stable): the Section 15 lines (COPYRIGHT) of each, the
+  /// OGL / licensed / mature flags, licence texts and files, and the mature
+  /// sources. Java clears the licence files first (462).
+  void _collectLicenses() {
+    _licenseFiles.clear();
+    final order = {for (var i = 0; i < _selectedCampaigns.length; i++) _selectedCampaigns[i]: i};
+    final byRank = List.of(_selectedCampaigns)
+      ..sort((a, b) {
+        final r = b.getSafeInt(IntegerKey.campaignRank) - a.getSafeInt(IntegerKey.campaignRank);
+        return r != 0 ? r : order[a]! - order[b]!;
+      });
+    for (final campaign in byRank) {
+      final copyright = campaign.getListFor<String>(ListKey.getConstant<String>('COPYRIGHT'));
+      if (copyright != null && copyright.isNotEmpty) {
+        _sec15.write('<br><b>Source Material:</b>');
+        _sec15.write(SourceFormat.getFormattedString(campaign, SourceFormat.long_, true));
+        _sec15.write('<br>');
+        _sec15.write('<b>Section 15 Entry in Source Material:</b><br>');
+        for (final license in copyright) {
+          _sec15.write(license);
+          _sec15.write('<br>');
+        }
+      }
+      bool flag(String k) => campaign.getObject(CDOMObjectKey.getConstant<bool>(k)) ?? false;
+      _showOGL |= flag('IS_OGL');
+      _showLicensed |= flag('IS_LICENSED');
+      if (flag('IS_LICENSED')) {
+        // Java appends the list itself (List.toString, "[a, b]": JB-27);
+        // the port writes the texts one after the other.
+        for (final l in campaign.getSafeListFor<String>(ListKey.getConstant<String>('LICENSE'))) {
+          _licensesToDisplay.write(l);
+        }
+        _licenseFiles.addAll(campaign.getSafeListFor<CampaignSourceEntry>(
+            ListKey.getConstant<CampaignSourceEntry>('LICENSE_FILE')));
+      }
+      _showMature |= flag('IS_MATURE');
+      if (flag('IS_MATURE')) {
+        _matureCampaigns.write('${SourceFormat.long_.getField(campaign) ?? ''} '
+            '(${campaign.getSafeString(StringKey.pubNameLong)})<br>');
+      }
+    }
+  }
 
   DataSet? getDataSetFacade() => _dataset;
 

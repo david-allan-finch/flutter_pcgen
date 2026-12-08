@@ -17,8 +17,9 @@
 //
 // Translation of pcgen.system.PropertyContext
 
-/// Hierarchical property storage. Child contexts share a parent's properties
-/// but write into a namespaced sub-tree.
+/// Hierarchical property storage. As Java's PropertyContext, a child
+/// context keeps nothing itself: it reads and writes its parent's
+/// `<child name>.<key>`, so its settings are saved in the parent's file.
 class PropertyContext {
   final String name;
   final PropertyContext? parent;
@@ -27,12 +28,36 @@ class PropertyContext {
   PropertyContext(this.name, [this.parent]);
 
   String? getProperty(String key) =>
-      _properties[key] ?? parent?.getProperty(key);
+      parent != null ? parent!.getProperty('$name.$key') : _properties[key];
 
-  void setProperty(String key, String value) => _properties[key] = value;
+  void setProperty(String key, String value) {
+    if (parent != null) {
+      parent!.setProperty('$name.$key', value);
+    } else {
+      _properties[key] = value;
+    }
+  }
 
   bool hasProperty(String key) =>
-      _properties.containsKey(key) || (parent?.hasProperty(key) ?? false);
+      parent != null ? parent!.hasProperty('$name.$key') : _properties.containsKey(key);
+
+  /// Java initProperty: the value, after setting [defaultValue] when there is none.
+  String initProperty(String key, String defaultValue) {
+    final v = getProperty(key);
+    if (v != null) return v;
+    setProperty(key, defaultValue);
+    return defaultValue;
+  }
+
+  /// Java getBoolean (Boolean.parseBoolean: only "true", any case).
+  bool getBoolean(String key, [bool defaultValue = false]) =>
+      (getProperty(key) ?? '$defaultValue').toLowerCase() == 'true';
+
+  void setBoolean(String key, bool value) => setProperty(key, '$value');
+
+  /// Java initBoolean.
+  bool initBoolean(String key, bool defaultValue) =>
+      initProperty(key, '$defaultValue').toLowerCase() == 'true';
 
   PropertyContext createChildContext(String childName) =>
       PropertyContext(childName, this);

@@ -251,8 +251,14 @@ class CampaignLoader {
             ListKey.getConstant<String>('COPYRIGHT'), value);
 
       case 'LICENSE':
-        campaign.addToListFor(
-            ListKey.getConstant<String>('LICENSE'), value);
+        // Java campaign LicenseToken: FILE=<path> is a licence file
+        // (ListKey.LICENSE_FILE), anything else the licence text.
+        if (value.startsWith('FILE=')) {
+          if (value.length > 5) _addFileEntry(campaign, 'LICENSE_FILE', value.substring(5), source);
+        } else {
+          campaign.addToListFor(
+              ListKey.getConstant<String>('LICENSE'), value);
+        }
 
       case 'URL':
         // Format: WEBSITE|url|description  or  SURVEY|url|description
