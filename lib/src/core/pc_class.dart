@@ -187,6 +187,7 @@ class PCClass extends PObject {
 
   /// FP-129: the ADD:SPELLCASTER values on class level [level], as written
   /// after `SPELLCASTER|` (a count first when the data gives one: `1|Sorcerer`).
+  /// FP-170a: exactly [level]'s line; the facade asks the level's owner.
   List<String> spellcasterAdvancementsAt(int level) =>
       _spellcasterAdvancements[level] ?? const [];
 

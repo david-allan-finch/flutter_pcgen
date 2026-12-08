@@ -460,7 +460,20 @@ class PCClassLoader extends GenericLoader<PCClass> {
           // it was also copied onto the class and counted from level 1.
           break;
         case 'DONOTADD':
-          break; // monster classes that skip HD/skill points — no effect needed
+          // FP-170a: Java DonotaddToken (pcclass/level): HITDIE and
+          // SKILLPOINTS, separated by '|' (its separator(); case as written),
+          // put DONTADD_HITDIE / DONTADD_SKILLPOINTS on the level object. Any
+          // other value (an empty one too, so a leading, trailing or doubled
+          // '|', as AbstractTokenWithSeparator) fails the whole token. Before,
+          // dropped.
+          {
+            final parts = value.split('|');
+            if (parts.any((s) => s != 'HITDIE' && s != 'SKILLPOINTS')) break;
+            for (final s in parts) {
+              levelObj.putObject(CDOMObjectKey.getConstant<dynamic>(s == 'HITDIE' ? 'DONTADD_HITDIE' : 'DONTADD_SKILLPOINTS'), true);
+            }
+          }
+          break;
         // FP-165b: SPELLLEVEL is Java's global SpelllevelLst on this level's
         // object (above, through the generic token path); the facade reads it
         // from that level on. The raw class-wide copy SPELL_LEVEL_ADDS was

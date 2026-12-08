@@ -415,9 +415,13 @@ class _CharacterSheetView extends StatelessWidget {
       for (final cls in (dataset as dynamic).classes as List) {
         final lvl = counts[(cls as dynamic).getKeyName()] ?? 0;
         if (lvl == 0) continue;
-        // FP-40: with the levels' up to the character's level.
+        // FP-40: with the levels' up to the character's level; FP-170a:
+        // a swapped level's from its substitution class.
+        final pc = character;
         final cskills = cls is PCClass
-            ? cls.listUpTo(ListKey.getConstant<String>('CLASS_SKILLS'), lvl)
+            ? (pc is CharacterFacadeImpl
+                ? pc.classListUpTo(cls, ListKey.getConstant<String>('CLASS_SKILLS'), lvl)
+                : cls.listUpTo(ListKey.getConstant<String>('CLASS_SKILLS'), lvl))
             : (cls as dynamic).getSafeListFor(ListKey.getConstant<String>('CLASS_SKILLS')) as List?;
         if (cskills != null) {
           for (final s in cskills) { if (s is String) names.add(s.toLowerCase()); }

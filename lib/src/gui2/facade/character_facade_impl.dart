@@ -46,6 +46,8 @@ import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/core/deity.dart';
 import 'package:flutter_pcgen/src/io/entity_encoder.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
+import 'package:flutter_pcgen/src/core/substitution_class.dart';
+import 'package:flutter_pcgen/src/cdom/inst/pc_class_level.dart';
 import 'package:flutter_pcgen/src/core/hit_die_lock.dart';
 import 'package:flutter_pcgen/src/cdom/helper/follower_limit.dart';
 import 'package:flutter_pcgen/src/core/character/companion_mod.dart';
@@ -470,7 +472,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       // a class level (PCClassLevel owner): the level's ADD choice adds no
       // bonus and no level-0 class; its saved SAVE:BONUS is what counts. The
       // choice still marks the level as saved, so the guess skips it.
-      final picked = cls == null ? const <String>[] : choices(parts, cls.spellcasterAdvancementsAt(lv));
+      // FP-170a: the level's own line (a substitution level's when swapped).
+      final picked = cls is! PCClass ? const <String>[] : choices(parts, levelOwner(cls, lv).spellcasterAdvancementsAt(lv));
       for (final p in parts) {
         if (!p.toUpperCase().startsWith('SAVES:[') || !p.endsWith(']')) continue;
         for (final sv in _splitTopLevel(p.substring(7, p.length - 1))) {
@@ -2607,6 +2610,16 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     } else {
       sp *= gm?.getSkillMultiplierForLevel(characterLevel) ?? 1;
     }
+    // FP-170a: Java PCClass.getSkillPointsForLevel: none for a level object
+    // ([levelOwner]: a substitution level when swapped) with
+    // DONOTADD:SKILLPOINTS.
+    if (cls != null) {
+      final owner = levelOwner(cls, classLevel);
+      if (owner.hasOriginalClassLevel(classLevel) &&
+          owner.getOriginalClassLevel(classLevel).getObject(CDOMObjectKey.getConstant<dynamic>('DONTADD_SKILLPOINTS')) != null) {
+        sp = 0;
+      }
+    }
     // PCLevelInfo.getBonusSkillPool
     if (classLevel == 1) sp += bonus('SKILLPOOL', 'CLASS.$classKey');
     sp += bonus('SKILLPOOL', 'CLASS.$classKey;LEVEL.$classLevel');
@@ -4544,7 +4557,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       // in it (Java: the PCClassLevels 1..n; a level line's SPELLLEVEL counts
       // from that level on). A class line's tokens are on the class itself.
       final levels = [
-        for (final e in _saClassLevels(ds).entries) ...e.key.levelsUpTo(e.value),
+        // FP-170a (trap M2): the swapped levels' objects, as Java.
+        for (final e in _saClassLevels(ds).entries) ...classLevelsUpTo(e.key, e.value),
       ];
       for (final o in [..._grantRoots(ds), ...getShownGrantedAbilities(), ...levels]) {
         if (o is! CDOMObject || !seen.add(o)) continue;
@@ -5098,7 +5112,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         if (n == 0) continue;
         final lvl = n + _bonusAcc.totalInt('UDAM', 'CLASS.${c.getKeyName().toUpperCase()}');
         var dmg = adjustForPCSize ? adjustDamage('1d3', pcSize - medium) : '1d3';
-        final levels = [for (final l in c.levelsUpTo(lvl)) l].reversed;
+        final levels = [for (final l in classLevelsUpTo(c, lvl)) l].reversed;
         for (final o in [...levels, c]) {
           final u = _udamAt(o, pcSize);
           if (u != null) { dmg = u; break; }
@@ -6781,7 +6795,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
             walk(cls, const []);
             if (cls is PCClass) {
               final lvl = classLevels.where((x) => x is Map && x['classKey'] == key).length;
-              for (final cl in cls.levelsUpTo(lvl)) {
+              for (final cl in classLevelsUpTo(cls, lvl)) {
                 walk(cl, const []);
               }
             }
@@ -8099,7 +8113,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     if (level <= 0) return 0;
     final ctx = _grantPrereqCtx(ds);
     var total = 0.0;
-    for (final b in cls.listUpTo(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'), level - 1)) {
+    for (final b in classListUpTo(cls, ListKey.getConstant<ParsedBonus>('PARSED_BONUS'), level - 1)) {
       if (b.category.toUpperCase() != 'HD') continue;
       if (!b.targets.any((t) => t.toUpperCase() == 'MAX')) continue;
       if (!b.prereqs.every((p) => judgePre(p, ctx, _operand()))) continue;
@@ -8129,7 +8143,15 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     for (final t in _walkedTemplates ?? const <PCTemplate>[]) {
       die = apply(t);
     }
-    if (cls.hasOriginalClassLevel(level)) die = apply(cls.getOriginalClassLevel(level));
+    // FP-170a: the character's level object ([levelOwner]: a substitution
+    // level when swapped); DONOTADD:HITDIE on it is no die (Java
+    // HitDie.ZERO).
+    final owner = levelOwner(cls, level);
+    if (owner.hasOriginalClassLevel(level)) {
+      final lvlObj = owner.getOriginalClassLevel(level);
+      if (lvlObj.getObject(CDOMObjectKey.getConstant<dynamic>('DONTADD_HITDIE')) != null) return 0;
+      die = apply(lvlObj);
+    }
     return die;
   }
 
@@ -8441,7 +8463,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         final lvl = counts[key] ?? 0;
         if (lvl == 0) continue;
         if (cls is! PCClass) continue;
-        final bonuses = cls.listUpTo(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'), lvl);
+        final bonuses = classListUpTo(cls, ListKey.getConstant<ParsedBonus>('PARSED_BONUS'), lvl);
         if (bonuses.isNotEmpty) classBonuses[key] = bonuses;
       }
     } catch (_) {}
@@ -8876,7 +8898,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final hd = monsterLevelCount(); // FP-132 R1: Java's HD
     void addDefines(Object? o, [int classLevel = 0]) {
       if (o is! CDOMObject || !defineSeen.add(o)) return;
-      for (final d in definesOf(o, classLevel: classLevel)) {
+      for (final d in definesOf(o,
+          classLevel: classLevel,
+          levelSources: o is PCClass ? levelSourcesOf(o) : null,
+          levelCounts: o is PCClass ? (s, n) => s is PCClass && levelEntryCounts(o, s, n) : null)) {
         final e = defines[d.name.toUpperCase()] ??= (name: d.name, formulas: []);
         e.formulas.add((formula: d.formula, classLevel: classLevel,
             nonEpic: o is PCClass ? nonEpic[o.getKeyName()] ?? -1 : -1));
@@ -9018,7 +9043,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         if (clsLvl == 0) continue;
         if (cls is! PCClass) continue;
         // FP-40: with the levels' up to the character's level.
-        for (final b in cls.listUpTo(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'), clsLvl)) {
+        for (final b in classListUpTo(cls, ListKey.getConstant<ParsedBonus>('PARSED_BONUS'), clsLvl)) {
           if (b.category == 'VAR') {
             classVarBonuses.add((bonus: b, classLevel: clsLvl));
             varNonEpic[b] = nonEpic[clsKey] ?? -1;
@@ -9223,7 +9248,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         // From CSKILL token → CLASS_SKILLS list; FP-40: with the levels'
         // up to the character's level (before, a level line's was dropped).
         final skillList = cls is PCClass
-            ? cls.listUpTo(ListKey.getConstant<String>('CLASS_SKILLS'), counts[key] ?? 0)
+            ? classListUpTo(cls, ListKey.getConstant<String>('CLASS_SKILLS'), counts[key] ?? 0)
             : (cls as dynamic).getSafeListFor(ListKey.getConstant<String>('CLASS_SKILLS')) as List?;
         if (skillList != null) {
           for (final s in skillList) { if (s is String) classSkillSet.add(s.toLowerCase()); }
@@ -9315,7 +9340,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       for (final cls in dataset.classes) {
         if ((counts[cls.getKeyName()] ?? 0) == 0) continue;
         // FP-40: the class line's and its levels' up to the character's.
-        for (final v in cls.listUpTo(ListKey.getConstant<String>('CROSS_CLASS_SKILLS'), counts[cls.getKeyName()] ?? 0)) {
+        for (final v in classListUpTo(cls, ListKey.getConstant<String>('CROSS_CLASS_SKILLS'), counts[cls.getKeyName()] ?? 0)) {
           crossClassSet.add(v.toLowerCase());
         }
       }
@@ -9617,18 +9642,19 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         final cls    = entry.value;
         final charLvl = counts[clsKey] ?? 0;
         if (charLvl == 0) continue;
-        if (!(cls as dynamic).hasSpellcasterAdvancements) continue;
+        if (cls is! PCClass) continue;
+        final sources = levelSourcesOf(cls);
+        if (!sources.any((s) => s.hasSpellcasterAdvancements)) continue;
 
         // Tally advancements for levels 1..charLvl. FP-129: not a level whose
         // choice the file saved (ADD:[SPELLCASTER:..|CHOICE:..] or SAVES):
         // that choice counts instead (_savedSpellcasterGrants), as Java.
+        // FP-170a: each level's from its level object's class ([levelOwner]).
         final totals = <String, int>{};
-        if (cls is PCClass) {
-          for (var lv = 1; lv <= charLvl; lv++) {
-            if (_savedSpellcasterLevels.contains('$clsKey|$lv')) continue;
-            for (final t in cls.spellcasterAdvancementsAt(lv)) {
-              totals[t] = (totals[t] ?? 0) + 1;
-            }
+        for (var lv = 1; lv <= charLvl; lv++) {
+          if (_savedSpellcasterLevels.contains('$clsKey|$lv')) continue;
+          for (final t in levelOwner(cls, lv).spellcasterAdvancementsAt(lv)) {
+            totals[t] = (totals[t] ?? 0) + 1;
           }
         }
         if (totals.isEmpty) continue;
@@ -9854,9 +9880,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       if (o is PCTemplate) _templateConditionals(o).forEach(add);
       final keys = [
         ...o.getSafeListFor(ListKey.getConstant<String>('AUTO_TEMPLATES')),
-        if (o is PCClass)
-          for (final e in o.getSafeListFor(ListKey.getConstant<String>('LEVEL_TEMPLATES')))
-            if ((int.tryParse(e.split(':').first) ?? 99) <= (_saClassLevels(ds)[o] ?? 0)) e.substring(e.indexOf(':') + 1),
+        if (o is PCClass) ..._levelTemplateKeys(o, _saClassLevels(ds)[o] ?? 0),
       ];
       for (final k in keys) {
         for (final t in ds.templates) {
@@ -9909,6 +9933,107 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return out;
   }
 
+  // ---- FP-170a: substitution class levels (Java SubstitutionLevelSupport) ----
+
+  /// The level objects swapped in, cached by [_substitutionSig].
+  Map<String, Map<int, SubstitutionClass>>? _substitutions;
+  String? _substitutionSig;
+  bool _inSubstitutions = false;
+
+  /// FP-170a: each class's levels that are its substitution classes'
+  /// (class key in lower case → level → the SubstitutionClass). Java
+  /// PCGVer2Parser reads `CLASSABILITIESLEVEL:C=n|SUBSTITUTIONLEVEL:<key>`
+  /// and calls SubstitutionLevelSupport.applyLevelArrayModsToLevel: when a
+  /// SUBSTITUTIONLEVEL line of level n qualifies (levelArrayQualifies: its
+  /// PREs), PlayerCharacter.setSubstitutionLevel puts a clone of the
+  /// substitution class's level n in place of the class's
+  /// (classFacet.setClassLevel). Java judges this once, at the load; so the
+  /// port judges it once for each set of levels. A key the class does not
+  /// have, or a level that does not qualify, keeps the class's own level.
+  Map<String, Map<int, SubstitutionClass>> _substitutedLevels() {
+    final ds = _dataset;
+    final levels = (_data['classLevels'] as List?) ?? const [];
+    final sig = StringBuffer('${identityHashCode(ds)}');
+    var any = false;
+    for (final l in levels) {
+      if (l is! Map) continue;
+      final sub = l['subLevel'];
+      if (sub != null) any = true;
+      sig.write('|${l['classKey']}=${sub ?? ''}');
+    }
+    if (!any || ds is! DataSet) return const {};
+    if (_substitutionSig == sig.toString() && _substitutions != null) return _substitutions!;
+    // A PRE judged below may ask for the class levels again: those see the
+    // class's own levels.
+    if (_inSubstitutions) return const {};
+    _inSubstitutions = true;
+    final out = <String, Map<int, SubstitutionClass>>{};
+    try {
+      final counts = <String, int>{};
+      for (final l in levels) {
+        if (l is! Map) continue;
+        final k = (l['classKey'] as String? ?? '').toLowerCase();
+        final n = counts[k] = (counts[k] ?? 0) + 1;
+        final sub = l['subLevel'] as String?;
+        if (sub == null) continue;
+        final scKey = EntityEncoder.decode(sub.substring(sub.indexOf(':') + 1).trim());
+        final cls = ds.classes.where((c) => c.getKeyName().toLowerCase() == k).firstOrNull;
+        final sc = cls?.getSubstitutionClassKeyed(scKey);
+        if (sc == null || !sc.hasOriginalClassLevel(n)) continue;
+        // Java judges each SUBSTITUTIONLEVEL line of level n on its own and
+        // swaps when any one qualifies; the port's loader merges those lines
+        // into one level object, so here all their PREs must pass. No data
+        // line has a PRE (review N2), so the two agree today.
+        if (!_objectQualifies(sc.getOriginalClassLevel(n))) continue;
+        (out[k] ??= {})[n] = sc;
+      }
+    } finally {
+      _inSubstitutions = false;
+    }
+    _substitutionSig = sig.toString();
+    return _substitutions = out;
+  }
+
+  /// FP-170a: the class whose level object is the character's level [n] of
+  /// [cls]: its substitution class when that level was swapped, else [cls].
+  /// The one place that decides it; every level reader goes through it.
+  PCClass levelOwner(PCClass cls, int n) => _substitutedLevels()[cls.getKeyName().toLowerCase()]?[n] ?? cls;
+
+  /// FP-170a: the level objects a character with [lvl] levels in [cls] has
+  /// (Java: the PlayerCharacter's active PCClassLevels 1..lvl), each from
+  /// [levelOwner]. Creates none.
+  Iterable<PCClassLevel> classLevelsUpTo(PCClass cls, int lvl) {
+    final subs = _substitutedLevels()[cls.getKeyName().toLowerCase()];
+    if (subs == null) return cls.levelsUpTo(lvl);
+    final ns = {for (final l in cls.levelsUpTo(lvl)) l.getSafeInt(IntegerKey.level), ...subs.keys.where((n) => n <= lvl)}.toList()
+      ..sort();
+    return [
+      for (final n in ns)
+        if (levelOwner(cls, n).hasOriginalClassLevel(n)) levelOwner(cls, n).getOriginalClassLevel(n),
+    ];
+  }
+
+  /// FP-170a: [key]'s list on the class line, then on each of
+  /// [classLevelsUpTo] (as [PCClass.listUpTo], with the swapped levels).
+  List<T> classListUpTo<T>(PCClass cls, ListKey<T> key, int lvl) => [
+        ...cls.getSafeListFor(key),
+        for (final l in classLevelsUpTo(cls, lvl)) ...l.getSafeListFor(key),
+      ];
+
+  /// FP-170a: the classes whose level-tagged entries (kept beside the level
+  /// objects: LEVEL_SAB, LEVEL_ABILITY_TOKEN_ENTRIES, LEVEL_VAR_DEFINES,
+  /// LEVEL_TEMPLATES, ADD:SPELLCASTER) [cls]'s levels read: [cls] and the
+  /// substitution classes in use. An entry of level n from one of them
+  /// counts only when [levelOwner] of n is that class.
+  List<PCClass> levelSourcesOf(PCClass cls) => [
+        cls,
+        ...{...?_substitutedLevels()[cls.getKeyName().toLowerCase()]?.values},
+      ];
+
+  /// FP-170a: whether [source]'s entry of level [n] is [cls]'s (see
+  /// [levelSourcesOf]).
+  bool levelEntryCounts(PCClass cls, PCClass source, int n) => identical(levelOwner(cls, n), source);
+
   /// The subclass the character took in [cls] (PCG `SUBCLASS:`), or null
   /// for none (absent, '' or "None", as Java's ClassToken).
   SubClass? getSubClassOf(PCClass cls) {
@@ -9931,9 +10056,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     out.addAll(obj.getSafeListFor(ListKey.getConstant<SpecialAbility>('SAB')));
     if (obj is PCClass) {
       final sub = getSubClassOf(obj);
-      for (final c in [obj, ?sub]) {
+      // FP-170a: a level's SABs are its level object's: a swapped level's
+      // come from its substitution class ([levelEntryCounts]).
+      for (final c in [...levelSourcesOf(obj), ?sub]) {
         for (final sa in c.getSafeListFor(ListKey.getConstant<SpecialAbility>('LEVEL_SAB'))) {
-          if ((sa.classLevel ?? 0) <= level) out.add(sa);
+          final n = sa.classLevel ?? 0;
+          if (n > level) continue;
+          if (identical(c, sub) || levelEntryCounts(obj, c, n)) out.add(sa);
         }
       }
     }
@@ -10046,7 +10175,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// stores them: one formula per name per object (a later DEFINE of the
   /// name replaces it). A class's level-line DEFINEs count up to
   /// [classLevel] (each level is its own object in Java, so each counts).
-  static List<({String name, String formula})> definesOf(CDOMObject o, {int classLevel = 0}) {
+  /// FP-170a: with [levelSources], the level DEFINEs of each of those whose
+  /// level [levelCounts] accepts (a swapped level's are its substitution
+  /// class's).
+  static List<({String name, String formula})> definesOf(CDOMObject o,
+      {int classLevel = 0, List<CDOMObject>? levelSources, bool Function(CDOMObject source, int level)? levelCounts}) {
     ({String name, String formula})? split(String d) {
       final pipe = d.indexOf('|');
       if (pipe <= 0) return null;
@@ -10058,11 +10191,14 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       if (x != null) own[x.name.toUpperCase()] = x;
     }
     final out = [...own.values];
-    for (final d in o.getSafeListFor(ListKey.getConstant<String>('LEVEL_VAR_DEFINES'))) {
-      final pipe = d.indexOf('|');
-      if (pipe <= 0 || (int.tryParse(d.substring(0, pipe)) ?? 99) > classLevel) continue;
-      final x = split(d.substring(pipe + 1));
-      if (x != null) out.add(x);
+    for (final src in levelSources ?? [o]) {
+      for (final d in src.getSafeListFor(ListKey.getConstant<String>('LEVEL_VAR_DEFINES'))) {
+        final pipe = d.indexOf('|');
+        final n = pipe <= 0 ? 99 : int.tryParse(d.substring(0, pipe)) ?? 99;
+        if (n > classLevel || (levelCounts != null && !levelCounts(src, n))) continue;
+        final x = split(d.substring(pipe + 1));
+        if (x != null) out.add(x);
+      }
     }
     return out;
   }
@@ -10622,7 +10758,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         nonEpicClassLevel: nonEpicClassLevels()[cls.getKeyName()] ?? -1,
       );
       // FP-40: with the levels' up to the character's level.
-      for (final b in cls.listUpTo(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'), lvl)) {
+      for (final b in classListUpTo(cls, ListKey.getConstant<ParsedBonus>('PARSED_BONUS'), lvl)) {
         if (b.category.toUpperCase() != category) continue;
         if (!b.targets.any((t) => t.toUpperCase() == classKey.toUpperCase())) continue;
         if (!b.checkPrereqs(ctx)) continue;
@@ -10736,9 +10872,15 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       // (`<level>|<category>|AUTOMATIC|<key>|PRE...`).
       if (obj is PCClass) {
         final lvl = classLevels[obj] ?? 0;
-        for (final entry in obj.getSafeListFor(ListKey.getConstant<String>('LEVEL_ABILITY_TOKEN_ENTRIES'))) {
+        // FP-170a: a swapped level's grants are its substitution class's
+        // ([levelEntryCounts]).
+        for (final (src, entry) in [
+          for (final s in levelSourcesOf(obj))
+            for (final e in s.getSafeListFor(ListKey.getConstant<String>('LEVEL_ABILITY_TOKEN_ENTRIES'))) (s, e),
+        ]) {
           final p = entry.split('|');
           if (p.length < 4 || (int.tryParse(p[0]) ?? 99) > lvl) continue;
+          if (!levelEntryCounts(obj, src, int.parse(p[0]))) continue;
           final nature = p[2].toUpperCase();
           if (nature != 'AUTOMATIC' && nature != 'VIRTUAL') continue; // FP-130
           final ref = '${p[1]}|${p[3]}';
@@ -10784,13 +10926,21 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// [obj] grants: its TEMPLATE: entries, a class's level-line ones up to
   /// its level, and a template's conditional templates at the character's
   /// level.
+  /// The template keys [cls]'s level lines grant up to [lvl]
+  /// (`<level>:<key>`); FP-170a: a swapped level's are its substitution
+  /// class's ([levelEntryCounts]).
+  List<String> _levelTemplateKeys(PCClass cls, int lvl) => [
+        for (final s in levelSourcesOf(cls))
+          for (final e in s.getSafeListFor(ListKey.getConstant<String>('LEVEL_TEMPLATES')))
+            if ((int.tryParse(e.split(':').first) ?? 99) case final n when n <= lvl && levelEntryCounts(cls, s, n))
+              e.substring(e.indexOf(':') + 1),
+      ];
+
   List<PCTemplate> _templatesGrantedBy(DataSet ds, Object obj, Map<PCClass, int> classLevels) {
     if (obj is! CDOMObject) return const [];
     final keys = [
       ...obj.getSafeListFor(ListKey.getConstant<String>('AUTO_TEMPLATES')),
-      if (obj is PCClass)
-        for (final e in obj.getSafeListFor(ListKey.getConstant<String>('LEVEL_TEMPLATES')))
-          if ((int.tryParse(e.split(':').first) ?? 99) <= (classLevels[obj] ?? 0)) e.substring(e.indexOf(':') + 1),
+      if (obj is PCClass) ..._levelTemplateKeys(obj, classLevels[obj] ?? 0),
     ];
     return [
       for (final k in keys)
@@ -10924,7 +11074,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   Set<Object> _followerLimitSources(DataSet ds) {
     final objects = <Object>{..._grantRoots(ds), ...getShownGrantedAbilities()};
     for (final e in _saClassLevels(ds).entries) {
-      objects.addAll(e.key.levelsUpTo(e.value));
+      objects.addAll(classLevelsUpTo(e.key, e.value));
     }
     return objects;
   }
