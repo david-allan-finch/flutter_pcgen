@@ -10,7 +10,7 @@ library;
 
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_pcgen/src/rules/formula_evaluator.dart';
-import 'package:flutter_pcgen/src/core/settings_handler.dart';
+import 'package:flutter_pcgen/src/core/globals.dart';
 
 // ---------------------------------------------------------------------------
 // ParsedPrereq
@@ -140,21 +140,35 @@ class ParsedPrereq {
       case 'PRESPELLCAST':    result = _evalPreSpellCast(ctx);   break;
       case 'PRELEVEL':        result = _evalPreLevel(ctx, false); break;
       case 'PRELEVELMAX':     result = _evalPreLevel(ctx, true);  break;
-      case 'PREHANDSEQ':
-      case 'PREHANDSGTEQ':
-      case 'PREHANDSLT':
+      // FP-168: Java's PreHandsTester (PreHandsParser: PREHANDS alone is GTEQ).
+      // Before, PREHANDSEQ/GTEQ/LT fell through into PRESPELL's test.
+      case 'PREHANDS':
+      case 'PREHANDSGTEQ':    result = _evalPreHands(ctx, (a, b) => a >= b); break;
+      case 'PREHANDSEQ':      result = _evalPreHands(ctx, (a, b) => a == b); break;
+      case 'PREHANDSNEQ':     result = _evalPreHands(ctx, (a, b) => a != b); break;
+      case 'PREHANDSGT':      result = _evalPreHands(ctx, (a, b) => a > b);  break;
+      case 'PREHANDSLT':      result = _evalPreHands(ctx, (a, b) => a < b);  break;
+      case 'PREHANDSLTEQ':    result = _evalPreHands(ctx, (a, b) => a <= b); break;
       case 'PRESPELL':          result = _evalPreSpell(ctx);            break;
       case 'PRESPELLSCHOOL':    result = _evalPreSpellSchool(ctx);      break;
       case 'PRESPELLSCHOOLSUB': result = _evalPreSpellSchoolSub(ctx);   break;
       case 'PRESPELLDESCRIPTOR':result = _evalPreSpellDescriptor(ctx);  break;
       case 'PRECHARACTERTYPE': result = _evalPreCharacterType(ctx); break;
       case 'PREFACT':          result = _evalPreFact(ctx);          break;
-      case 'PRESPELLBOOK':
-      case 'PRECAMPAIGN':
+      // FP-168: these fell through into PREEQUIPPRIMARY's test (since FP-87).
+      // Each is now its own Java tester or an explicit pass.
+      case 'PREGENDER':       result = _evalPreGender(ctx); break;
+      case 'PREDEITYALIGN':   result = _evalPreDeityAlign(ctx); break;
+      case 'PRESPELLBOOK':    result = _evalPreSpellBook(ctx); break;
+      // Not supported: passes both ways (FP-168 R1: returned before the
+      // negation, so !PRECAMPAIGN passes too, even when the book is loaded).
+      // PRECAMPAIGN needs the loaded campaigns in the context (Java
+      // PreCampaignTester); FP-179.
+      case 'PRECAMPAIGN':     return true;
+      // Not supported: no Java tester or parser handles these kinds (Java
+      // has only PREAGESET), and no data uses them.
       case 'PREAGEGTEQ':
-      case 'PREAGERANGE':
-      case 'PREGENDER':
-      case 'PREDEITYALIGN':
+      case 'PREAGERANGE':     return true; // both ways, as PRECAMPAIGN
       // FP-87: Java's PreEquippedTester for the weapon locations.
       case 'PREEQUIPPRIMARY':   result = _evalPreEquipAt(ctx, 'PRIMARY'); break;
       case 'PREEQUIPSECONDARY': result = _evalPreEquipAt(ctx, 'SECONDARY'); break;
@@ -169,8 +183,10 @@ class ParsedPrereq {
       case 'PRESREQ':
       case 'PREREGION':
       case 'PRESUBCLASS':
-      case 'PRETEXT':         result = true; break;
-      default:                result = true; break;
+      // Not judged: pass both ways (FP-168 R1), so a negated one does not
+      // always fail.
+      case 'PRETEXT':         return true;
+      default:                return true;
     }
     return negated ? !result : result;
   }
@@ -412,6 +428,10 @@ class ParsedPrereq {
         names.add(p.toLowerCase());
       }
     }
+    // FP-182: Java PreAbilityParser.extractCategory (798: 131) makes a lone
+    // CATEGORY= entry the key ANY; ANY itself is that key too.
+    final keyIsAny = names.remove('any') ||
+        (names.isEmpty && types.isEmpty && withChoice.isEmpty && category != null);
     int matched = 0;
     for (final storedKey in ctx.selectedAbilityKeys(category)) {
       // storedKey may be "AbilityName|Choice" — compare using base key only
@@ -445,10 +465,14 @@ class ParsedPrereq {
         return choices.any((c) => c == choice || c.endsWith('|$choice'));
       })) {
         matched++;
-      } else if (names.any((n) =>
-          baseKey == n ||
-          baseKey.startsWith(n) ||
-          n.startsWith(baseKey))) {
+      } else if (keyIsAny || names.contains(baseKey)) {
+        // FP-182: the key exactly, case ignored, as Java
+        // PrerequisiteUtilities.passesAbilityTest (798: 195,
+        // abilityKey.equalsIgnoreCase(strippedKey)); ANY counts every
+        // ability of the category (179). Before, a prefix either way also
+        // counted: the Special Ability "Cleric" passed
+        // PREABILITY:1,CATEGORY=Special Ability,Cleric ~ Channel Negative
+        // Energy (pf_Cleric's Spontaneous Casting showed both texts).
         matched++;
       } else if (types.isNotEmpty) {
         final base = storedKey.contains('|')
@@ -722,6 +746,48 @@ class ParsedPrereq {
     return op(ctx.getVariable('LEGS').toInt(), n);
   }
 
+  /// FP-168: PREHANDSx:N as Java's PreHandsTester: the character's hands
+  /// (HandsFacet: the race's HANDS, 2 when it does not say, a template's in
+  /// its place) against N. A context that does not know the hands passes,
+  /// as before.
+  bool _evalPreHands(PrereqContext ctx, bool Function(int, int) op) {
+    final n = int.tryParse(raw.trim());
+    if (n == null) return false; // Java: PrerequisiteException
+    final hands = ctx.hands;
+    return hands == null || op(hands, n);
+  }
+
+  /// FP-168: PREGENDER:x as Java's PreGenderTester: the character's gender
+  /// (Gender.toString: Male, Female, Neuter...; Male when none is set,
+  /// GenderFacet's default) starts with x, case kept ("PREGENDER:F" is
+  /// Female; Java's "PREGENDER:1,Female" never passes). A context that does
+  /// not know the gender passes, as before.
+  bool _evalPreGender(PrereqContext ctx) {
+    final g = ctx.gender;
+    return g == null || g.startsWith(raw);
+  }
+
+  /// FP-168: PREDEITYALIGN:a,b,... as Java's PreDeityAlignParser (one test
+  /// per alignment, any one passes) and PreDeityAlignTester: the deity's
+  /// alignment is one of them; with no deity, or a deity with no
+  /// alignment, it fails; a game mode with no alignment passes. A context
+  /// that does not know the deity passes, as before.
+  bool _evalPreDeityAlign(PrereqContext ctx) {
+    final a = ctx.deityAlignment;
+    if (a == null) return true;
+    if (a.isEmpty) return false;
+    return raw.split(',').any((s) => s.trim().toUpperCase() == a.toUpperCase());
+  }
+
+  /// FP-168: PRESPELLBOOK:x as Java's PreSpellBookParser (simple: key x,
+  /// operator EQ, operand 1) and PreSpellBookTester: the number of the
+  /// character's classes whose SPELLBOOK is x (x starting with Y: YES)
+  /// equals 1. A context that does not know the classes passes, as before.
+  bool _evalPreSpellBook(PrereqContext ctx) {
+    final n = ctx.spellBookClassCount(raw.trim().toUpperCase().startsWith('Y'));
+    return n == null || n == 1;
+  }
+
   /// PREAGESETx:N,Name (FP-64, Java PreAgeSetTester): the character's age
   /// set index against the named set's index. A name the bio set does not
   /// know fails, as Java's PrerequisiteException does.
@@ -899,7 +965,7 @@ class ParsedPrereq {
 
   bool _evalPreRule(PrereqContext ctx) {
     // PRERULE:N,RuleKey1,RuleKey2 — passes if N of the listed rules are enabled.
-    // Rules are registered from rules.lst DEFAULT values via SettingsHandler.
+    // Java PreRuleTester: Globals.checkRule (the mode default, or the user choice).
     final parts = raw.split(',');
     if (parts.isEmpty) return true;
     final needed = int.tryParse(parts[0].trim()) ?? 1;
@@ -1046,8 +1112,26 @@ class PrereqCharacterHooks {
   final double? Function(String term) exportVariable;
   final int Function()? baseAttackTotal;
   final List<String>? Function()? deityWeapons;
+
+  /// FP-168: PREGENDER's gender (Java's Gender name, Male by default).
+  final String Function()? gender;
+
+  /// FP-168: PREHANDS's hands (HandsFacet).
+  final int Function()? hands;
+
+  /// FP-168: PREDEITYALIGN's deity alignment key: '' with no deity or none
+  /// set, null when the game mode has no alignment (the PRE passes).
+  final String? Function()? deityAlignment;
+
+  /// FP-168: PRESPELLBOOK's count of classes whose SPELLBOOK is [usesBook].
+  final int Function(bool usesBook)? spellBookClassCount;
+
   const PrereqCharacterHooks({
     this.deityWeapons,
+    this.gender,
+    this.hands,
+    this.deityAlignment,
+    this.spellBookClassCount,
     required this.weaponProfs,
     required this.weaponProfIsType,
     required this.exportVariable,
@@ -1122,9 +1206,25 @@ abstract class PrereqContext {
   /// the speeds, and PREMOVE passes as before.
   int? moveOf(String kind) => null;
 
+  /// FP-168: the character's gender for PREGENDER (Java's Gender name);
+  /// null when not known here (PREGENDER passes, as before).
+  String? get gender => null;
+
+  /// FP-168: the character's hands for PREHANDS; null when not known here.
+  int? get hands => null;
+
+  /// FP-168: the deity's alignment key for PREDEITYALIGN ('' with no deity
+  /// or none set); null when not known here or the game mode has no
+  /// alignment (PREDEITYALIGN passes).
+  String? get deityAlignment => null;
+
+  /// FP-168: how many of the character's classes have SPELLBOOK [usesBook],
+  /// for PRESPELLBOOK; null when not known here.
+  int? spellBookClassCount(bool usesBook) => null;
+
   /// FP-151 G3: whether rule [key] is on for PRERULE, in the character's own
-  /// game mode (Java Globals.checkRule). The default is the shared setting.
-  bool ruleCheck(String key) => SettingsHandler.getRuleCheck(key);
+  /// game mode (Java Globals.checkRule). With no mode here: see Globals.checkRule.
+  bool ruleCheck(String key) => Globals.checkRule(key);
 
   /// FP-151 review N1: the monster class levels (Java's HD), for PREPCLEVEL's
   /// non-monster levels. 0 where not known.

@@ -6,6 +6,7 @@
 // ignore_for_file: unused_import, unused_element
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/formula_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 
 import '../../token_it_support.dart';
@@ -18,12 +19,6 @@ void main() {
   tearDownIt();
   // Java: FormulaKey.BASECOST, the last wins. The port does not store it (EXTRA_TOKENS_MAP, unread).
   const skips = <String, String>{
-    'testRoundRobinSimple': 'COSTPRE not stored (Java FormulaKey.BASECOST)',
-    'testRoundRobinOverwrite': 'COSTPRE not stored (Java FormulaKey.BASECOST)',
-    'testRoundRobinIdentical': 'COSTPRE not stored (Java FormulaKey.BASECOST)',
-    'testRoundRobinFormula': 'COSTPRE not stored (Java FormulaKey.BASECOST)',
-    'testRoundRobinNoSet': 'COSTPRE not stored (Java FormulaKey.BASECOST)',
-    'testRoundRobinNoReset': 'COSTPRE not stored (Java FormulaKey.BASECOST)',
   };
-  formulaFamily(ItKind.eqMod, 'COSTPRE', (o) => null, negative: false, skips: skips);
+  formulaFamily(ItKind.eqMod, 'COSTPRE', (o) => (o as dynamic).getFormula(FormulaKey.basecost) as String?, negative: false, skips: skips);
 }

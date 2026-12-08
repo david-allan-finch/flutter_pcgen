@@ -19,16 +19,6 @@ void main() {
   tearDownIt();
   // Java: each vision added to VISIONLIST; .CLEAR empties it, .CLEAR.x removes vision type x.
   const skips = <String, String>{
-    'testRoundRobinclearMod': 'VISION:.CLEAR kept as a vision, not a clear (VisionLst)',
-    'testRoundRobinClearBase': 'VISION:.CLEAR kept as a vision, not a clear (VisionLst)',
-    'testRoundRobinClearBoth': 'VISION:.CLEAR kept as a vision, not a clear (VisionLst)',
-    'testRoundRobinClearNoSet': 'VISION:.CLEAR kept as a vision, not a clear (VisionLst)',
-    'testRoundRobinClearNoReset': 'VISION:.CLEAR kept as a vision, not a clear (VisionLst)',
-    'testRoundRobinClearDotMod': 'VISION:.CLEAR.x kept as a vision, not a removal of type x (VisionLst)',
-    'testRoundRobinClearDotBase': 'VISION:.CLEAR.x kept as a vision, not a removal of type x (VisionLst)',
-    'testRoundRobinClearDotBoth': 'VISION:.CLEAR.x kept as a vision, not a removal of type x (VisionLst)',
-    'testRoundRobinClearDotNoSet': 'VISION:.CLEAR.x kept as a vision, not a removal of type x (VisionLst)',
-    'testRoundRobinClearDotNoReset': 'VISION:.CLEAR.x kept as a vision, not a removal of type x (VisionLst)',
   };
   ownCases(ItKind.feat, 'VISION', _read, skips: skips, [
     ('testRoundRobinSimple', ["Normal (30')"], ["Darkvision (20')"], ["Normal (30')", "Darkvision (20')"]),
@@ -40,7 +30,10 @@ void main() {
     ('testRoundRobinClearBoth', [".CLEAR"], [".CLEAR"], []),
     ('testRoundRobinClearNoSet', null, [".CLEAR"], []),
     ('testRoundRobinClearNoReset', [".CLEAR"], [], []),
-    ('testRoundRobinClearDotMod', ["Normal (30')"], [".CLEAR.Normal"], []),
+    // Java's runtime result: .CLEAR.Normal removes Vision(Normal, 0), and
+    // Vision.equals also compares the distance, so Normal (30') stays
+    // (Java's own test checks only the written LST).
+    ('testRoundRobinClearDotMod', ["Normal (30')"], [".CLEAR.Normal"], ["Normal (30')"]),
     ('testRoundRobinClearDotBase', [".CLEAR.Normal"], ["Normal (30')"], ["Normal (30')"]),
     ('testRoundRobinClearDotBoth', [".CLEAR.Normal"], [".CLEAR.Normal"], []),
     ('testRoundRobinClearDotNoSet', null, [".CLEAR.Normal"], []),

@@ -1,5 +1,7 @@
 // Translation of pcgen.gui2.tabs.SpellsInfoTab
 
+import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/core/description.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/core/analysis/output_name_formatting.dart';
@@ -1076,7 +1078,12 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
     final saveInfo   = field('SAVEINFO', StringKey.convertName);
     final sr         = fields['SR'] ?? '';
     final effect     = fields['EFFECT'] ?? '';
-    final desc       = strFor(StringKey.description);
+    // FP-143: the DESC list, for the character when there is one.
+    final desc = character is CharacterFacadeImpl && spell is Spell
+        ? character.descriptionOf(spell)
+        : Description.plainText(
+            ((spell as dynamic).getSafeListFor(ListKey.getConstant<Description>('DESCRIPTION')) as List).cast<Description>(),
+            name);
     final classEntries = <String>[
       if (spell is Spell)
         for (final e in spell.getClassLevels())

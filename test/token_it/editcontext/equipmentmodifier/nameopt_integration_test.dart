@@ -13,14 +13,12 @@ T? _obj<T>(dynamic o, String key) => (o as dynamic).getSafeObject(CDOMObjectKey.
 
 void main() {
   tearDownIt();
-  // Java: ObjectKey.NAME_OPT (and StringKey.NAME_TEXT for TEXT=x), the last wins. The loader
-  // drops the token.
+  // Java: ObjectKey.NAME_OPT (and StringKey.NAME_TEXT for TEXT=x), the last wins. Stored since
+  // FP-143 part 3.
   const skips = <String, String>{
-    'testRoundRobinSimple': 'NAMEOPT dropped by the loader (Java ObjectKey.NAME_OPT)',
-    'testRoundRobinNoSet': 'NAMEOPT dropped by the loader (Java ObjectKey.NAME_OPT)',
-    'testRoundRobinNoReset': 'NAMEOPT dropped by the loader (Java ObjectKey.NAME_OPT)',
   };
-  ownCases(ItKind.eqMod, 'NAMEOPT', (o) => null, skips: skips, [
+  ownCases(ItKind.eqMod, 'NAMEOPT',
+      (o) => _obj<String>(o, 'NAME_OPT') == 'TEXT' ? 'TEXT=${_obj<String>(o, 'EQMOD_NAME_TEXT')}' : _obj<String>(o, 'NAME_OPT'), skips: skips, [
     ('testRoundRobinSimple', ['NORMAL'], ['TEXT=This Text'], 'TEXT=This Text'),
     ('testRoundRobinNoSet', null, ['NONAME'], 'NONAME'),
     ('testRoundRobinNoReset', ['SPELL'], [], 'SPELL'),

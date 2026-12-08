@@ -1,5 +1,6 @@
 // Translation of pcgen.gui2.tabs.RaceInfoTab
 
+import 'package:flutter_pcgen/src/core/description.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
@@ -273,7 +274,11 @@ class RaceInfoTabState extends State<RaceInfoTab> {
     final info = _RaceInfo();
 
     try {
-      desc = race.getString(StringKey.description) ?? '';
+      // FP-180: the DESC entries whose PREs pass, filled (Java getDescription);
+      // FP-143: with no character, every entry (Description.plainText).
+      desc = character is CharacterFacadeImpl
+          ? character.descriptionOf(race)
+          : Description.plainText(Description.of(race), race.getDisplayName());
       sourceShort = race.getString(StringKey.sourceShort) ??
                     race.getString(StringKey.sourceLong) ?? '';
       size = race.getSafeObject(CDOMObjectKey.getConstant<String>('RACE_SIZE')) ?? '';

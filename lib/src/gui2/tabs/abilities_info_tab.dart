@@ -1,5 +1,6 @@
 // Translation of pcgen.gui2.tabs.AbilitiesInfoTab
 
+import 'package:flutter_pcgen/src/core/description.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/source_format.dart';
@@ -377,7 +378,22 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
     }
 
     String? desc;
-    try { desc = ability.getString(StringKey.description); } catch (_) {}
+    // FP-180: the DESC entries whose PREs pass, filled (Java getDescription);
+    // FP-143: with no character, every entry (Description.plainText).
+    try {
+      // FP-180 R1 (review N1): the choices of every selection of this
+      // ability, as Java Gui2InfoFactory.getDescription(AbilityFacade)
+      // passes the character's CNAbilities.
+      final key = ability.getKeyName();
+      final choices = [
+        for (final k in selectedKeys)
+          if (k.split('|').first == key && k.contains('|'))
+            for (final c in k.substring(k.indexOf('|') + 1).split(',')) if (c.isNotEmpty) c,
+      ];
+      desc = character is CharacterFacadeImpl
+          ? character.descriptionOf(ability, assocs: choices)
+          : Description.plainText(Description.of(ability), ability.getDisplayName());
+    } catch (_) {}
     String? benefit;
     try { benefit = ability.getString(StringKey.benefit); } catch (_) {}
     List<String> saList = [];

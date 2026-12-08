@@ -4,7 +4,7 @@
 // N/A here (the port does not write LST); each case checks the runtime
 // result of the same base and .MOD lines. See token_it_support.dart.
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
-import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
+import 'package:flutter_pcgen/src/core/description.dart' as pd;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../token_it_support.dart';
@@ -13,10 +13,11 @@ import '../token_it_support.dart';
 
 /// Java ListKey.DESCRIPTION: each DESC is one Description, written back as
 /// its PCC text ("text|var"). The port keeps one description string.
-List<String> _read(dynamic o) {
-  final d = (o as dynamic).getString(StringKey.description) as String?;
-  return d == null || d.isEmpty ? const [] : [d];
-}
+// FP-143: ListKey.DESCRIPTION, each entry's PCC text (Java's unparse).
+List<String> _read(dynamic o) => [
+      for (final d in (o as dynamic).getSafeListFor(ListKey.getConstant<pd.Description>('DESCRIPTION')) as List)
+        (d as pd.Description).getPCCText()
+    ];
 
 void main() {
   tearDownIt();
@@ -24,20 +25,7 @@ void main() {
   // empties the list; .CLEAR.x removes each entry its text matches (regex
   // find, ConsolidatedObjectCommitStrategy.removePatternFromList).
   typeSafeListFamily(ItKind.feat, 'DESC', _read,
-      join: '|', clearLegal: true, clearDotLegal: true, skips: const {
-        'testRoundRobinAdd': 'DESC is one string, not Java list of Descriptions (.CLEAR, .CLEAR.x, each DESC added)',
-        'testRoundRobinAppend': 'DESC is one string, not Java list of Descriptions (.CLEAR, .CLEAR.x, each DESC added)',
-        'testRoundRobinClear': 'DESC is one string, not Java list of Descriptions (.CLEAR, .CLEAR.x, each DESC added)',
-        'testRoundRobinAddSame': 'DESC is one string, not Java list of Descriptions (.CLEAR, .CLEAR.x, each DESC added)',
-        'testRoundRobinDotClearJoinedOne': 'DESC is one string, not Java list of Descriptions (.CLEAR, .CLEAR.x, each DESC added)',
-        'testRoundRobinDotClearJoinedTwo': 'DESC is one string, not Java list of Descriptions (.CLEAR, .CLEAR.x, each DESC added)',
-        'testRoundRobinDotClearSecond': 'DESC is one string, not Java list of Descriptions (.CLEAR, .CLEAR.x, each DESC added)',
-        'testRoundRobinDoubleDotClear': 'DESC is one string, not Java list of Descriptions (.CLEAR, .CLEAR.x, each DESC added)',
-        'testRoundRobinUselessDotClear': 'DESC is one string, not Java list of Descriptions (.CLEAR, .CLEAR.x, each DESC added)',
-        'testRoundRobinDotClearDot': 'DESC is one string, not Java list of Descriptions (.CLEAR, .CLEAR.x, each DESC added)',
-        'testRoundRobinUselessDotClearDot': 'DESC is one string, not Java list of Descriptions (.CLEAR, .CLEAR.x, each DESC added)',
-        'testRoundRobinDotClearDotAll': 'DESC is one string, not Java list of Descriptions (.CLEAR, .CLEAR.x, each DESC added)',
-      },
+      join: '|', clearLegal: true, clearDotLegal: true, skips: const {}, // FP-143: all pass
       javaOverride: const {
         'testRoundRobinDotClearJoinedOne': ['.CLEAR|TestWP2', 'TestWP1'],
         'testRoundRobinDotClearJoinedTwo': ['TestWP1', '.CLEAR|TestWP2'],

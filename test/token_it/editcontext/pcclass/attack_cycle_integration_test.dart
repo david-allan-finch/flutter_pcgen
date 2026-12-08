@@ -13,7 +13,7 @@ import '../../token_it_support.dart';
 List<String> _list(dynamic o, String key) =>
     [for (final s in (o as dynamic).getSafeListFor(ListKey.getConstant<String>(key)) as List) '$s'];
 
-/// The port keeps the last token text (StringKey.attackCycle), read as type -> cycle.
+/// The port keeps the pairs as text (StringKey.attackCycle), merged per type (FP-143 part 4), read as type -> cycle.
 Map<String, String> _read(dynamic o) {
   final t = ((o as dynamic).getString(StringKey.attackCycle) as String?)?.split('|') ?? const [];
   return {for (var i = 0; i + 1 < t.length; i += 2) t[i]: t[i + 1]};
@@ -22,9 +22,7 @@ Map<String, String> _read(dynamic o) {
 void main() {
   tearDownIt();
   // Java: MapKey.ATTACK_CYCLE, one put per attack type ("BAB|3|RAB|4"), so types from both lines stay.
-  const skips = <String, String>{
-    'testRoundRobinSimple': 'ATTACKCYCLE keeps the last token text; Java puts each attack type, so types from an earlier line stay',
-  };
+  const skips = <String, String>{}; // FP-143 part 4: all pass
   ownCases(ItKind.pcClass, 'ATTACKCYCLE', _read, skips: skips, [
     ('testRoundRobinSimple', ["BAB|3"], ["RAB|4"], {"BAB": "3", "RAB": "4"}),
     ('testRoundRobinRemove', ["BAB|3"], ["BAB|2|RAB|4"], {"BAB": "2", "RAB": "4"}),

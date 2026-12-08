@@ -16,16 +16,7 @@ void main() {
   tearDownIt();
   // Java CskillLst: each skill reference added in order; TYPE=, ALL and LIST
   // (a choice) too; .CLEAR empties, .CLEAR.x removes x.
-  const skips = <String, String>{
-    'testRoundRobinDotClear': 'CSKILL:.CLEAR is kept as a skill name, not an emptied list (Java CskillLst)',
-    'testRoundRobinDotClearDot': 'CSKILL:.CLEAR.x is kept as a skill name, not a removal of x',
-    'testRoundRobinDotClearDotType': 'CSKILL:.CLEAR.x is kept as a skill name, not a removal of x',
-    'testRoundRobinDotClearDotAll': 'CSKILL:.CLEAR.x is kept as a skill name, not a removal of x',
-    'testRoundRobinDotClearDotComplete': 'CSKILL:.CLEAR.x is kept as a skill name, not a removal of x',
-    'testRoundRobinNoOriginalClear': 'CSKILL:.CLEAR is kept as a skill name, not an emptied list (Java CskillLst)',
-    'testRoundRobinNoModClear': 'CSKILL:.CLEAR is kept as a skill name, not an emptied list (Java CskillLst)',
-    'testRoundRobinDotClearDotList': 'CSKILL:.CLEAR.x is kept as a skill name, not a removal of x',
-  };
+  const skips = <String, String>{}; // FP-143: all pass
   List<String> read(dynamic o) => _list(o, 'CLASS_SKILLS');
   listFamily(ItKind.template, 'CSKILL', read,
       typeLegal: true, allLegal: true, clearLegal: true, clearDotLegal: true, prereqLegal: false, skips: skips);

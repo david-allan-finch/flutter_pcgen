@@ -416,7 +416,11 @@ class PCGCharacterIO {
         final appliedEmpty = (data['abilityAppliedEmpty'] as List?)?.contains('$category|$s') ?? false;
         final mult = appliedTo.isEmpty && !appliedEmpty &&
             (character.dataSet?.findAbility(category, abilKey)?.isMult() ?? false);
-        final appliedToPart = appliedTo.isNotEmpty || appliedEmpty || mult ? '|APPLIEDTO:$appliedTo' : '';
+        // FP-171: each choice through EntityEncoder.encode, joined by
+        // commas (PCGVer2Creator.writeAbilityToBuffer); the comma is not
+        // encoded, so encoding the joined choices is the same.
+        final appliedToPart =
+            appliedTo.isNotEmpty || appliedEmpty || mult ? '|APPLIEDTO:${EntityEncoder.encode(appliedTo)}' : '';
         final abilType = abilityTypes[abilKey] as String? ?? '';
         final abilDesc = abilityDescs[abilKey] as String? ?? '';
         final typePart = abilType.isNotEmpty ? '|TYPE:$abilType' : '|TYPE:';
@@ -438,21 +442,33 @@ class PCGCharacterIO {
     }
     buf.writeln();
 
-    // Weapon proficiencies
-    final weaponProfs = data['weaponProfs'] as List? ?? [];
+    // Weapon proficiencies. FP-167b: as Java's appendWeaponProficiencyLines:
+    // the keys of the proficiencies held (getSortedWeaponProfs), encoded, 10
+    // a line; then each source's bonus weapon picks (race, templates,
+    // classes) with its SOURCE. Before, both were written back as read, so
+    // stale names stayed. Without data (nothing worked out), as read.
+    final heldKeys = character.sortedWeaponProfKeys();
+    final weaponProfs = heldKeys ?? (data['weaponProfs'] as List? ?? []);
+    String profEnc(Object w) => heldKeys == null ? '$w' : EntityEncoder.encode('$w');
     buf.writeln('# Character Weapon proficiencies');
-    if (weaponProfs.isNotEmpty) {
-      // Write in chunks of 10 (matching Java PCGen style)
-      for (int i = 0; i < weaponProfs.length; i += 10) {
-        final chunk = weaponProfs.skip(i).take(10);
-        buf.writeln('WEAPONPROF:[${chunk.map((w) => 'WEAPON:$w').join('|')}]');
-      }
+    for (int i = 0; i < weaponProfs.length; i += 10) {
+      final chunk = weaponProfs.skip(i).take(10);
+      buf.writeln('WEAPONPROF:[${chunk.map((w) => 'WEAPON:${profEnc(w)}').join('|')}]');
     }
-    // FP-150: a race's, template's or class's chosen bonus weapons
-    // (WEAPONPROF:[...]|SOURCE:[TYPE:PCTEMPLATE|NAME:x]), after the full
-    // list, as Java's appendWeaponProficiencyLines; written back as read.
-    for (final l in (data['weaponProfSourceLines'] as List?) ?? const []) {
-      buf.writeln('WEAPONPROF:$l');
+    if (heldKeys == null) {
+      for (final l in (data['weaponProfSourceLines'] as List?) ?? const []) {
+        buf.writeln('WEAPONPROF:$l');
+      }
+    } else {
+      // Java writes `size / 10 + 1` lines a source, so an empty extra line
+      // after exactly 10; that empty line is not written here.
+      for (final p in character.bonusWeaponProfPicks()) {
+        for (int i = 0; i < p.profs.length; i += 10) {
+          final chunk = p.profs.skip(i).take(10);
+          buf.writeln('WEAPONPROF:[${chunk.map((w) => 'WEAPON:${EntityEncoder.encode(w.getKeyName())}').join('|')}]'
+              '|SOURCE:[TYPE:${p.type}|NAME:${p.key}]');
+        }
+      }
     }
     buf.writeln();
 
@@ -1453,7 +1469,9 @@ class PCGCharacterIO {
       if (up.startsWith('SAVE:')) saves.add(p.substring(5));
       if (up.startsWith('CATEGORY:'))  category   = p.substring(9).trim();
       if (up.startsWith('KEY:'))       abilityKey = p.substring(4).trim();
-      if (up.startsWith('APPLIEDTO:')) appliedTo  = p.substring(10).trim();
+      // FP-171: decoded (PCGVer2Parser.parseAbilityLine:
+      // EntityEncoder.decode, then split at the commas into choices).
+      if (up.startsWith('APPLIEDTO:')) appliedTo  = EntityEncoder.decode(p.substring(10).trim());
       if (up.startsWith('DESC:'))      abilDesc   = p.substring(5);
       // The first TYPE: after CATEGORY is the ability type (General, Fighter, etc.)
       // TYPE:NORMAL is the selection type, not the ability category type — skip it.
@@ -1618,9 +1636,16 @@ class PCGCharacterIO {
     if (parts.isEmpty) return;
     final featName = parts[0].trim();
     if (featName.isEmpty) return;
+    // FP-167a: the APPLIEDTO choice too, as an ABILITY line's (Java
+    // parseFeatsHandleAppliedToAndSaveTags gives a MULT:YES feat a selection
+    // per choice), so `FEAT:Exotic Weapon Proficiency|APPLIEDTO:Flail (Dire)`
+    // keeps its %LIST pick. Before, the choice was dropped.
+    final applied = parts.skip(1).where((p) => p.toUpperCase().startsWith('APPLIEDTO:')).firstOrNull;
+    final appliedTo = applied == null ? '' : EntityEncoder.decode(applied.substring(10).trim());
+    final storeKey = appliedTo.isEmpty ? featName : '$featName|$appliedTo';
     final abilities = data['selectedAbilities'] as Map;
     final feats = (abilities['FEAT'] ??= <String>[]) as List;
-    if (!feats.contains(featName)) feats.add(featName);
+    if (!feats.contains(storeKey)) feats.add(storeKey);
   }
 
   static void _readEquip(Map<String, dynamic> data, String value) {

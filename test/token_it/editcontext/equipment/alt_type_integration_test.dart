@@ -20,16 +20,6 @@ void main() {
   // Java: the alternate head's ListKey.TYPE: each type added (a repeat too); .CLEAR empties it;
   // REMOVE.x removes x; ADD. adds.
   const skips = <String, String>{
-    'testRoundRobinClear': 'ALTTYPE:.CLEAR kept as a type CLEAR, not an emptied list (AlttypeToken)',
-    'testRoundRobinDotClearJoinedOne': 'ALTTYPE:.CLEAR kept as a type CLEAR, not an emptied list (AlttypeToken)',
-    'testRoundRobinDotClearJoinedTwo': 'ALTTYPE:.CLEAR kept as a type CLEAR, not an emptied list (AlttypeToken)',
-    'testRoundRobinDotClearSecond': 'ALTTYPE:.CLEAR kept as a type CLEAR, not an emptied list (AlttypeToken)',
-    'testRoundRobinDotClearFirst': 'ALTTYPE:.CLEAR kept as a type CLEAR, not an emptied list (AlttypeToken)',
-    'testRoundRobinDoubleDotClear': 'ALTTYPE:.CLEAR kept as a type CLEAR, not an emptied list (AlttypeToken)',
-    'testRoundRobinUselessDotClear': 'ALTTYPE:.CLEAR kept as a type CLEAR, not an emptied list (AlttypeToken)',
-    'testRoundRobinRemove': 'ALTTYPE REMOVE.x kept as types, not a removal (AlttypeToken)',
-    'testRoundRobinAddRemove': 'ALTTYPE REMOVE.x kept as types, not a removal (AlttypeToken)',
-    'testRoundRobinInsert': 'ALTTYPE REMOVE.x kept as types, not a removal (AlttypeToken)',
   };
   typeSafeListFamily(ItKind.equipment, 'ALTTYPE', _read, join: '.', clearLegal: true, clearDotLegal: false, skips: skips);
   // AltTypeIntegrationTest's own cases.

@@ -45,7 +45,7 @@ T withTokens<T extends CDOMObject>(T obj, List<String> toks) {
   return obj;
 }
 
-Future<CharacterFacadeImpl> character({List<String> feats = const [], int str = 16, bool buckler = false, bool shieldBorn = false, bool bothHands = false, bool sizeMod = false}) async {
+Future<CharacterFacadeImpl> character({List<String> feats = const [], int str = 16, bool buckler = false, bool clumsy = false, bool shieldBorn = false, bool bothHands = false, bool sizeMod = false}) async {
   final ds = DataSet()..gameModeStr = 'FP121';
   final ctx = RuntimeLoadContext();
   final loader = PCClassLoader();
@@ -56,6 +56,9 @@ Future<CharacterFacadeImpl> character({List<String> feats = const [], int str = 
   }
   ds.addRace(withTokens(Race()..setName('Human'), [
     'SIZE:M', 'BONUS:COMBAT|BASEAB|6|TYPE=Base.REPLACE',
+    // FP-167b: the proficiencies granted (Java adds nothing from a
+    // WEAPONPROF line without a SOURCE).
+    'AUTO:WEAPONPROF|Longsword|Greatsword|Dagger|Club|Javelin|Sling',
     // FP-150: SIZEMOD reads category TOHIT (Java getSizeAdjustmentBonusTo("TOHIT", "TOHIT")),
     // so the COMBAT one does not count.
     if (sizeMod) ...['BONUS:TOHIT|TOHIT|1|TYPE=Size', 'BONUS:COMBAT|TOHIT|2|TYPE=Size'],
@@ -95,7 +98,7 @@ Future<CharacterFacadeImpl> character({List<String> feats = const [], int str = 
         'WIELD:TwoHanded', 'QUALITY:Bulk|2']),
     ('Dagger', ['TYPE:Weapon.Melee.Simple.Standard.Piercing', 'PROFICIENCY:WEAPON|Dagger', 'DAMAGE:1d4', 'WIELD:Light']),
     ('Club', ['TYPE:Weapon.Melee.Simple.Standard.Bludgeoning', 'PROFICIENCY:WEAPON|Club', 'DAMAGE:1d6', 'WIELD:OneHanded',
-        'BONUS:WEAPON|ATTACKS|1']),
+        'BONUS:WEAPON|ATTACKS|1', 'FUMBLERANGE:1']),
     ('Flask', ['TYPE:Weapon.Ranged.Thrown.Splash', 'DAMAGE:1d6', 'RANGE:10']),
     // No PROFICIENCY, though the character has a proficiency of its name.
     ('Sling', ['TYPE:Weapon.Ranged.Simple.Standard.Bludgeoning', 'DAMAGE:1d4', 'RANGE:50']),
@@ -103,6 +106,7 @@ Future<CharacterFacadeImpl> character({List<String> feats = const [], int str = 
   ]) {
     ds.addEquipment(withTokens(Equipment()..setName(name), toks));
   }
+  ds.addEquipment(withTokens(EqModEquipment()..setName('Clumsy'), ['KEY:CLUMSY', 'TYPE:Weapon', 'FUMBLERANGE:1-2']));
   ds.addEquipment(withTokens(EqModEquipment()..setName('Plus One'), ['KEY:PLUS1W', 'TYPE:Weapon', 'BONUS:WEAPON|TOHIT|1']));
   ds.addEquipment(withTokens(EqModEquipment()..setName('Silvered'),
       ['KEY:SILV', 'TYPE:Weapon', 'BONUS:WEAPON|DAMAGE|-1|PRETYPE:1,Piercing,Slashing']));
@@ -116,7 +120,6 @@ Future<CharacterFacadeImpl> character({List<String> feats = const [], int str = 
     'STAT:STR|SCORE:$str',
     'CLASS:Fighter|LEVEL:1',
     'CLASSABILITIESLEVEL:Fighter=1|HITPOINTS:10',
-    'WEAPONPROF:[WEAPON:Longsword|WEAPON:Greatsword|WEAPON:Dagger|WEAPON:Club|WEAPON:Javelin|WEAPON:Sling]',
     if (shieldBorn) 'TEMPLATESAPPLIED:[NAME:Shield Born]',
     for (final f in feats) 'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:$f|TYPE:x',
     gear('Longsword', 1),
@@ -132,12 +135,14 @@ Future<CharacterFacadeImpl> character({List<String> feats = const [], int str = 
     if (buckler) gear('Buckler', 11),
     gear('Longsword +1', 13, 'BASEITEM:Longsword|DATA:NAME=Longsword +1\$EQMOD=PLUS1W'),
     gear('Greatsword (Large)', 12, 'BASEITEM:Greatsword|DATA:NAME=Greatsword (Large)\$SIZE=L'),
+    if (clumsy) gear('Club (Clumsy)', 14, 'BASEITEM:Club|DATA:NAME=Club (Clumsy)\$EQMOD=CLUMSY'),
     'EQUIPSET:Default Set|ID:0.1|USETEMPMODS:Y',
     'EQUIPSET:${bothHands ? 'Both Hands' : 'Primary Hand'}|ID:0.1.1|VALUE:Longsword|QUANTITY:1.0|USETEMPMODS:Y',
     'EQUIPSET:Secondary Hand|ID:0.1.2|VALUE:Dagger|QUANTITY:1.0|USETEMPMODS:Y',
     for (final (i, n) in ['Greatsword', 'Dagger (Small)', 'Longsword (Silver)', 'Club (Silver)', 'Flask', 'Javelin',
         'Javelin (Large)', 'Sling', 'Greatsword (Large)', 'Longsword +1'].indexed)
       'EQUIPSET:Carried|ID:0.1.${i + 3}|VALUE:$n|QUANTITY:1.0|USETEMPMODS:Y',
+    if (clumsy) 'EQUIPSET:Carried|ID:0.1.21|VALUE:Club (Clumsy)|QUANTITY:1.0|USETEMPMODS:Y',
     if (buckler) 'EQUIPSET:Shield|ID:0.1.20|VALUE:Buckler|QUANTITY:1.0|USETEMPMODS:Y',
     'CALCEQUIPSET:0.1',
   ].join('\n'), dataset: ds)
@@ -160,6 +165,8 @@ void main() {
   setUpAll(() {
     tmp = Directory.systemTemp.createTempSync('fp121_');
     SystemCollections.addToGameModeList(GameMode('FP121')
+      // FP-180 R1: the rule as the modes' rules.lst give it (Java checkRule: none is off).
+      ..ruleDefaults['SYS_35WP'] = true
       // FP-150 (FP-116's tests): the game mode's own penalty and categories.
       ..nonProfPenalty = -5
       ..addWeaponCategoryName('Simple')
@@ -331,5 +338,21 @@ void main() {
     final hit = first(w('TOTALHIT'));
     expect(first(w('RANGELIST.0.TOTALHIT')), hit + 1, reason: '30 ft.: WEAPONPROF=TYPE.Simple|TOHIT-SHORTRANGE');
     expect(first(w('RANGELIST.1.TOTALHIT')), hit - 2, reason: '60 ft.: no short-range bonus, one increment');
+  });
+
+  // FP-143: FUMBLERANGE stored (StringKey.fumbleRange) and read by EQ.x.FUMBLERANGE as Java's
+  // EqToken.getFumbleRangeToken: a modifier's first, else the item's own, else empty.
+  test("EQ.x.FUMBLERANGE: the item's modifier's, else its own, else empty", () async {
+    final c = await character(clumsy: true);
+    final t = PcgenTokenContext(c, c.dataSet);
+    String eq(String name) {
+      for (var i = 0; i < 40; i++) {
+        if (t.pcstring('EQ.$i.NAME') == name) return t.pcstring('EQ.$i.FUMBLERANGE');
+      }
+      fail('no EQ row $name');
+    }
+    expect(eq('Club (Silver)'), '1', reason: 'its modifier has none: the item\'s own');
+    expect(eq('Club (Clumsy)'), '1-2');
+    expect(eq('Dagger'), '');
   });
 }

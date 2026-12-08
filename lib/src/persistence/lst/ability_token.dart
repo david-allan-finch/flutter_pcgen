@@ -33,6 +33,16 @@ AbilityTokenParts? parseAbilityToken(String value) {
   return (category: parts[0].trim(), nature: parts[1].trim().toUpperCase(), items: items, prereqs: prereqs);
 }
 
+/// Java AbilityLst's rules for `.CLEAR`: only as the first item, never
+/// `.CLEAR.` with nothing after it, and not with PRExxx. False: the token
+/// is refused.
+bool abilityClearsValid(AbilityTokenParts t) {
+  if (!t.items.any((i) => i.startsWith('.CLEAR'))) return true;
+  if (t.prereqs.isNotEmpty) return false;
+  if (t.items.indexOf('.CLEAR') > 0) return false;
+  return !t.items.any((i) => i == '.CLEAR.');
+}
+
 /// The items of [t] that name abilities (not `%LIST`, `.CLEAR...` or a
 /// `TYPE=` group).
 List<String> abilityKeysOf(AbilityTokenParts t) => [
