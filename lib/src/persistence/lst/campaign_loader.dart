@@ -254,7 +254,9 @@ class CampaignLoader {
         // Java campaign LicenseToken: FILE=<path> is a licence file
         // (ListKey.LICENSE_FILE), anything else the licence text.
         if (value.startsWith('FILE=')) {
-          if (value.length > 5) _addFileEntry(campaign, 'LICENSE_FILE', value.substring(5), source);
+          // Java LicenseToken (LicenseToken.java:48-55) passes value.substring(5)
+          // as written, untrimmed, to getCampaignSourceEntry (FP-192e R1 N3).
+          if (value.length > 5) _addFileEntry(campaign, 'LICENSE_FILE', value.substring(5), source, trim: false);
         } else {
           campaign.addToListFor(
               ListKey.getConstant<String>('LICENSE'), value);
@@ -360,9 +362,9 @@ class CampaignLoader {
   // ---------------------------------------------------------------------------
 
   void _addFileEntry(
-      Campaign campaign, String listKeyName, String value, Uri source) {
+      Campaign campaign, String listKeyName, String value, Uri source, {bool trim = true}) {
     final cse = CampaignSourceEntry.getNewCSE(
-        campaign, source.toString(), value.trim());
+        campaign, source.toString(), trim ? value.trim() : value);
     if (cse == null) return;
     campaign.addToListFor(
         ListKey.getConstant<CampaignSourceEntry>(listKeyName), cse);

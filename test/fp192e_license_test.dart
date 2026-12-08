@@ -99,6 +99,28 @@ void main() {
       expect(l.hasMatureCampaign(), isTrue);
       expect(l.getMatureInfo(), 'Dark Book (Grim Press)<br>');
     });
+
+    // R1 N2: SourceFormat.getFormattedString (SourceFormat.java:205-208) puts
+    // "in_custom - " first only when cdo.isType("Custom"), which reads
+    // ListKey.TYPE (PObject.java:171-200). A .pcc's TYPE: is the campaign
+    // TypeToken (plugin/lsttokens/campaign/TypeToken.java), which sets
+    // DATA_PRODUCER and DATA_FORMAT, never ListKey.TYPE; so a campaign is
+    // never of type Custom and Java's Section 15 heading has no prefix.
+    test('a .pcc with TYPE:Custom gets no "Custom - " prefix, as Java (its TYPE is not ListKey.TYPE)', () async {
+      final l = await collected([
+        pcc('custom.pcc', 'CAMPAIGN:Mine\nSOURCELONG:My Book\nPUBNAMELONG:Home Press\nTYPE:Custom\nISOGL:YES\nCOPYRIGHT:My line\n'),
+      ]);
+      expect(l.getOGL(), startsWith('<br><b>Source Material:</b>Home Press - My Book<br>'));
+    });
+
+    test('a LICENSE:FILE= path is used as written, not trimmed (LicenseToken.java:48-55, R1 N3)', () async {
+      // A leading blank is part of the file name in Java (substring(5), no trim).
+      File('${tmp.path}/ lic4.html').writeAsStringSync('<p>Blank-named</p>');
+      final l = await collected([
+        pcc('lic4.pcc', 'CAMPAIGN:Lic4\nSOURCELONG:Lic4 Book\nISLICENSED:YES\nLICENSE:FILE= lic4.html\n'),
+      ]);
+      expect(await l.getOtherLicenses(), ['<p>Blank-named</p>']);
+    });
   });
 
   group('which dialogs show (Java PCGenFrame.showLicenses)', () {
@@ -204,5 +226,16 @@ void main() {
     expect(text, 'The OGL & more.\nSource Material:Book\n\nPara\n');
     final bold = spans.where((s) => (s as TextSpan).style?.fontWeight == FontWeight.bold).map((s) => (s as TextSpan).text);
     expect(bold, ['Source Material:']);
+  });
+
+  test('a bad numeric entity never throws: shown as a browser shows it (WebView, RememberingChoiceDialog.java:67-68; R1 N1)', () {
+    String text(String html) => htmlSpans(html).map((s) => (s as TextSpan).text).join();
+    expect(text('a&#99999999;b'), 'a\uFFFDb', reason: 'above U+10FFFF');
+    expect(text('a&#x110000;b'), 'a\uFFFDb');
+    expect(text('a&#xFFFFFFFFFFFFFFFFFF;b'), 'a\uFFFDb', reason: 'overlong hex');
+    expect(text('a&#xD800;b'), 'a\uFFFDb', reason: 'a surrogate');
+    expect(text('a&#0;b'), 'a\uFFFDb');
+    expect(text('a&#150;b'), 'a\u2013b', reason: '0x80-0x9F read as Windows-1252');
+    expect(text('a&#0000000065;&#xA9;b'), 'aA\u00a9b', reason: 'leading zeros are fine');
   });
 }

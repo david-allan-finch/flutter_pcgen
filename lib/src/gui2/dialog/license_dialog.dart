@@ -202,8 +202,28 @@ List<InlineSpan> htmlSpans(String html) {
 
 String _decodeEntities(String s) => s.replaceAllMapped(RegExp(r'&(#\d+|#x[0-9A-Fa-f]+|[A-Za-z]+);'), (m) {
       final e = m.group(1)!;
-      if (e.startsWith('#x')) return String.fromCharCode(int.parse(e.substring(2), radix: 16));
-      if (e.startsWith('#')) return String.fromCharCode(int.parse(e.substring(1)));
+      if (e.startsWith('#x')) return _numericEntity(e.substring(2), 16);
+      if (e.startsWith('#')) return _numericEntity(e.substring(1), 10);
       return const {'amp': '&', 'lt': '<', 'gt': '>', 'quot': '"', 'apos': "'", 'nbsp': '\u00a0', 'copy': '\u00a9'}[e] ??
           m.group(0)!;
     });
+
+/// FP-192e R1 N1: a numeric character reference as Java's dialog shows it.
+/// Java renders the licence in a JavaFX WebView (RememberingChoiceDialog
+/// .java:67-68), which follows the HTML rules for a numeric reference
+/// (HTML Living Standard, "numeric character reference end state"): 0, a
+/// surrogate or a value above U+10FFFF (an overlong one included) gives
+/// U+FFFD; 0x80-0x9F are read as Windows-1252. Bad data never throws.
+String _numericEntity(String digits, int radix) {
+  final t = digits.replaceFirst(RegExp('^0+'), '');
+  final v = t.isEmpty ? 0 : t.length > 8 ? null : int.tryParse(t, radix: radix);
+  if (v == null || v == 0 || v > 0x10FFFF || (v >= 0xD800 && v <= 0xDFFF)) return '�';
+  return String.fromCharCode(_windows1252[v] ?? v);
+}
+
+const Map<int, int> _windows1252 = {
+  0x80: 0x20AC, 0x82: 0x201A, 0x83: 0x0192, 0x84: 0x201E, 0x85: 0x2026, 0x86: 0x2020, 0x87: 0x2021,
+  0x88: 0x02C6, 0x89: 0x2030, 0x8A: 0x0160, 0x8B: 0x2039, 0x8C: 0x0152, 0x8E: 0x017D, 0x91: 0x2018,
+  0x92: 0x2019, 0x93: 0x201C, 0x94: 0x201D, 0x95: 0x2022, 0x96: 0x2013, 0x97: 0x2014, 0x98: 0x02DC,
+  0x99: 0x2122, 0x9A: 0x0161, 0x9B: 0x203A, 0x9C: 0x0153, 0x9E: 0x017E, 0x9F: 0x0178,
+};
