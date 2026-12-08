@@ -3156,14 +3156,22 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return choose?.type == ChooseType.number ? mod : null;
   }
 
+  /// The highest strength rating offered. David's decision Q28
+  /// (2026-12-08): the list stops at +10, where Java lists to the data's
+  /// MAX (+100 for BOWSTR). A deliberate difference from Java; the only
+  /// items with this choice are composite bows.
+  static const int strengthRatingMax = 10;
+
   /// The strength ratings [item] can be bought with, as Java's number
   /// choice lists them (EquipmentChoice with SignedInteger): MIN to MAX,
-  /// "+4", "0", "-1". Empty when [item] has no such choice.
+  /// "+4", "0", "-1", but no higher than [strengthRatingMax] (Q28). Empty
+  /// when [item] has no such choice.
   List<String> strengthRatingChoices(Equipment item) {
     final mod = strengthRatingModFor(item);
     final c = mod?.getSafeObject(CDOMObjectKey.getConstant<ParsedChoose>('PARSED_CHOOSE'));
     if (c == null) return const [];
-    return [for (var j = c.numberMin; j <= c.numberMax; j++) j > 0 ? '+$j' : '$j'];
+    final max = c.numberMax < strengthRatingMax ? c.numberMax : strengthRatingMax;
+    return [for (var j = c.numberMin; j <= max; j++) j > 0 ? '+$j' : '$j'];
   }
 
   /// Java Equipment.getItemNameFromModifiers for a base item with one

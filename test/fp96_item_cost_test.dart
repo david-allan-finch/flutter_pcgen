@@ -267,14 +267,17 @@ void main() {
       // JEP reads a unary plus: 100*%CHOICE with "+4" is 400.
       expect(FormulaEvaluator.evaluate('100*+4', const FormulaContext()), 400);
       final ratings = c.strengthRatingChoices(longbow);
-      expect(ratings.length, 106);
-      expect([ratings.first, ratings[5], ratings[9], ratings.last], ['-5', '0', '+4', '+100'],
+      // FP-191, David's Q28: -5 to +10, where Java lists to MAX=100.
+      expect(ratings.length, 16);
+      expect([ratings.first, ratings[5], ratings[9], ratings.last], ['-5', '0', '+4', '+10'],
           reason: "Java's SignedInteger: +4, 0, -5");
       // Other MODS:REQUIRED items stay refused until FP-159.
       expect(c.strengthRatingChoices(item('Hat')), isEmpty);
       expect(c.strengthRatingChoices(item('Longsword')), isEmpty);
       expect(c.strengthRatingChoices(item('Great Composite Bow')), isEmpty, reason: 'no MODS:REQUIRED: bought as it is');
       expect(c.buyWithStrengthRating(item('Hat'), '+1', 1), CharacterFacadeImpl.mustCustomizeMessage);
+      expect(c.buyWithStrengthRating(longbow, '+11', 1), isNotNull, reason: 'above the Q28 cap of +10');
+      expect(c.buyWithStrengthRating(longbow, '+100', 1), isNotNull, reason: "Java's MAX, but above the Q28 cap");
       expect(c.buyWithStrengthRating(longbow, '+101', 1), isNotNull);
       expect(c.buyWithStrengthRating(longbow, '-6', 1), isNotNull, reason: 'below MIN=-5 (it would cost 100)');
       expect(c.toJson()['gear'], isEmpty);
@@ -310,6 +313,21 @@ void main() {
       final g2 = (back.toJson()['gear'] as List).first as Map;
       expect([g2['name'], g2['cost'], g2['eqmods'], g2['eqmodArgs'], g2['dsKey']],
           ['Longbow (Composite/+4)', 500, ['WOOD', 'BOWSTR'], {'BOWSTR': '+4'}, 'Longbow (Composite)']);
+    });
+
+    // FP-191, David's Q28: the top of the capped list still buys, priced
+    // and named as before (100 + 100 x 10).
+    test('Q28: +10 is the top rating; it prices and names as before, +11 is refused', () {
+      final c = character('1100.00');
+      final longbow = item('Longbow (Composite)');
+      expect(c.strengthRatingChoices(longbow).last, '+10');
+      expect(c.strengthRatingChoices(longbow), isNot(contains('+11')));
+      expect(c.buyWithStrengthRating(longbow, '+11', 1), isNotNull);
+      expect(c.getFunds(), 1100, reason: 'nothing bought');
+      expect(c.buyWithStrengthRating(longbow, '+10', 1), isNull);
+      expect(c.getFunds(), 0);
+      final g = (c.toJson()['gear'] as List).single as Map;
+      expect([g['name'], g['cost'], g['eqmodArgs']], ['Longbow (Composite/+10)', 1100, {'BOWSTR': '+10'}]);
     });
   });
 
