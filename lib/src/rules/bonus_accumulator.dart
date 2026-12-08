@@ -14,7 +14,7 @@
 /// So two classes' TYPE=Base.REPLACE base attack bonuses add up, as in Java.
 library;
 
-import 'package:flutter_pcgen/src/core/settings_handler.dart'; // FP-151 G3
+import 'package:flutter_pcgen/src/core/globals.dart'; // FP-151 G3, FP-180 R1
 import 'package:flutter_pcgen/src/rules/formula_evaluator.dart';
 import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 
@@ -299,7 +299,7 @@ class _PrereqCtx implements PrereqContext {
   int get monsterLevels => _state.monsterLevels < 0 ? 0 : _state.monsterLevels; // FP-151 review N1
 
   @override
-  bool ruleCheck(String key) => _state.ruleCheck?.call(key) ?? SettingsHandler.getRuleCheck(key);
+  bool ruleCheck(String key) => _state.ruleCheck?.call(key) ?? Globals.checkRule(key);
 
   _PrereqCtx(this._state, {List<String>? objectTypes})
       : objectTypes = objectTypes ?? const [];

@@ -2243,8 +2243,9 @@ class PcgenTokenContext extends FtlContext {
       case 'DESC': {
         final obj = _findAbilityInDataset(ref);
         if (obj != null) {
-          // FP-143: the DESC list for this character (descriptionOf).
-          final d = _pc.descriptionOf(obj);
+          // FP-180: the DESC entries whose PREs pass, filled (Java
+          // PlayerCharacter.getDescription).
+          final d = _pc.descriptionOf(obj, outputName: _templateOutputName(obj), assocs: _assocsOf(ref));
           if (d.isNotEmpty) return d;
         }
         // Fall back to DESC stored directly in the PCG ABILITY: line.
@@ -2513,8 +2514,8 @@ class PcgenTokenContext extends FtlContext {
       case 'SOURCESHORT': return a == null ? '' : SourceFormat.formatShort(a, 8);
       case 'DESC': {
         if (a != null) {
-          // FP-143: the DESC list for this character, %CHOICE its choices.
-          final d = _pc.descriptionOf(a, choices: r.associations.toList());
+          // FP-180: as Java PlayerCharacter.getDescription.
+          final d = _pc.descriptionOf(a, outputName: _templateOutputName(a), assocs: r.associations);
           if (d.isNotEmpty) return d;
         }
         return (_data('abilityDescs') as Map?)?[r.key] as String? ?? '';
@@ -2663,6 +2664,13 @@ class PcgenTokenContext extends FtlContext {
   /// FP-70: a key the data set lacks goes through the game mode's ability
   /// migration rules for the file's VERSION, as Java's PCG reader does
   /// (AbilityMigration.getNewAbilityKey).
+  /// FP-180: the choices stored on [ref]'s line ("Key|a,b"), as _AbRow's
+  /// associations.
+  static List<String> _assocsOf(({String category, String key}) ref) {
+    final i = ref.key.indexOf('|');
+    return i < 0 ? const [] : ref.key.substring(i + 1).split(',');
+  }
+
   Ability? _findAbilityInDataset(({String category, String key}) ref) {
     final dataset = _dataset;
     if (dataset is! DataSet) return null;
@@ -2710,8 +2718,9 @@ class PcgenTokenContext extends FtlContext {
       case 'DESC': {
         final obj = _findAbilityInDataset(ref);
         if (obj != null) {
-          // FP-143: the DESC list for this character (descriptionOf).
-          final d = _pc.descriptionOf(obj);
+          // FP-180: the DESC entries whose PREs pass, filled (Java
+          // PlayerCharacter.getDescription).
+          final d = _pc.descriptionOf(obj, outputName: _templateOutputName(obj), assocs: _assocsOf(ref));
           if (d.isNotEmpty) return d;
         }
         return (_data('abilityDescs') as Map?)?[_displayName(ab)] as String? ?? '';

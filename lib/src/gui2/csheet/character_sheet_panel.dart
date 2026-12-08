@@ -14,6 +14,7 @@ import 'package:flutter_pcgen/src/io/character_text_export.dart';
 import 'package:flutter_pcgen/src/io/freemarker/character_export_action.dart';
 import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
 import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
+import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 
 /// Rendered character sheet panel.
 /// Shows a formatted, printable-style character sheet using live character data.
@@ -739,7 +740,12 @@ class _CharacterSheetView extends StatelessWidget {
       String? desc, benefit;
       try {
         displayName = (ab as dynamic).getDisplayName() as String? ?? base;
-        desc    = Description.plainText((ab as dynamic).getSafeListFor(ListKey.getConstant<Description>('DESCRIPTION')) as List<Description>, displayName); // FP-143
+        // FP-180: the DESC entries whose PREs pass, filled (Java getDescription);
+        // FP-143: with no character, every entry (Description.plainText).
+        final ch = character;
+        desc    = ch is CharacterFacadeImpl && ab is CDOMObject
+            ? ch.descriptionOf(ab, assocs: choice.isEmpty ? const [] : choice.split(','))
+            : Description.plainText(Description.of(ab as CDOMObject), displayName);
         benefit = (ab as dynamic).getString(StringKey.benefit) as String?;
       } catch (_) {}
       final title = choice.isNotEmpty ? '$displayName ($choice)' : displayName;

@@ -17,7 +17,6 @@
 // Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 //
 // Translation of pcgen.persistence.lst.GenericLoader
-import 'package:flutter_pcgen/src/io/entity_encoder.dart';
 import 'package:flutter_pcgen/src/core/description.dart';
 import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
 import 'package:flutter_pcgen/src/core/equipment_modifier.dart';
@@ -2242,59 +2241,12 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
     }
   }
   /// FP-143: Java DescLst (plugin/lsttokens/DescLst.java): each DESC adds
-  /// a Description to ListKey.DESCRIPTION: "text|var1|var2|PRExxx|...", the
-  /// variables up to the first PRE, then the PREs (judged per character
-  /// when shown). .CLEAR empties the list; .CLEAR.x removes each entry whose
-  /// PCC text x finds (a regular expression, as
-  /// ConsolidatedObjectCommitStrategy.removePatternFromList). Refused (and
-  /// nothing changed): a PRE alone, unbalanced brackets, .CLEAR in the
-  /// middle, a variable after a PRE. Before, one description string: a
-  /// .MOD's DESC replaced it (Java adds one), .CLEAR was kept as text, and
-  /// the PREs were dropped (416 DESC:.CLEAR lines; 7,815 .MOD lines).
-  static void applyDescToken(CDOMObject obj, String value) {
-    final key = ListKey.getConstant<Description>('DESCRIPTION');
-    void fail(String why) => PCGenLogging.lstError('DESC: $why: $value');
-    if (value == '.CLEAR') {
-      obj.removeListFor(key);
-      return;
-    }
-    if (value.startsWith('.CLEAR.')) {
-      final pattern = value.substring(7);
-      RegExp re;
-      try {
-        re = RegExp(pattern);
-      } on FormatException {
-        re = RegExp(RegExp.escape(pattern));
-      }
-      for (final d in [...obj.getSafeListFor(key)]) {
-        if (re.hasMatch(d.getPCCText())) obj.removeFromListFor(key, d);
-      }
-      return;
-    }
-    bool isPre(String t) => t.startsWith('PRE') || t.startsWith('!PRE');
-    final parts = [for (final t in value.split('|')) if (t.isNotEmpty) t];
-    if (parts.isEmpty) return fail('empty');
-    if (isPre(parts.first)) return fail('only a PRExxx');
-    final text = EntityEncoder.decode(parts.first);
-    var depth = 0;
-    for (final ch in text.split('')) {
-      if (ch == '(') depth++;
-      if (ch == ')' && --depth < 0) break;
-    }
-    if (depth != 0) return fail('unbalanced brackets');
-    final desc = Description(text);
-    var i = 1;
-    for (; i < parts.length && !isPre(parts[i]); i++) {
-      if (parts[i] == '.CLEAR') return fail(".CLEAR as a middle token");
-      desc.addVariable(parts[i]);
-    }
-    for (; i < parts.length; i++) {
-      final p = ParsedPrereq.parse(parts[i]);
-      if (p == null || !isPre(parts[i])) return fail('a variable after the PRExxx');
-      desc.parsedPrereqs.add(p);
-    }
-    obj.addToListFor(key, desc);
-  }
+  /// a Description to ListKey.DESCRIPTION, its PREs judged per character
+  /// when shown. FP-180 fold: one parser, Description.applyLstToken.
+  /// Before FP-143, one description string: a .MOD's DESC replaced it (Java
+  /// adds one), .CLEAR was kept as text, and the PREs were dropped (416
+  /// DESC:.CLEAR lines; 7,815 .MOD lines).
+  static void applyDescToken(CDOMObject obj, String value) => Description.applyLstToken(obj, value);
 }
 
 /// FP-63 N5: Java's FollowersLst.parseToken: [value] is

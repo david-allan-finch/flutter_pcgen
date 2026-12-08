@@ -17,7 +17,7 @@ import 'package:flutter_pcgen/src/persistence/lst/ability_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/lst/load_drop_report.dart';
 import 'package:flutter_pcgen/src/rules/context/runtime_load_context.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_test/flutter_test.dart' hide Description;
 import 'package:logging/logging.dart';
 
 late Directory tmp;

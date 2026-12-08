@@ -105,7 +105,7 @@ void main() {
   });
 
   test('%CHOICE is the first choice, %LIST them all', () {
-    expect(pc('Wizard').descriptionOf(feat('Chosen'), choices: ['B', 'A']), 'On B. All: A and B.');
+    expect(pc('Wizard').descriptionOf(feat('Chosen'), assocs: ['B', 'A']), 'On B. All: A and B.');
   });
 
   test('a PRE alone and unbalanced brackets are refused; the rest is kept', () {

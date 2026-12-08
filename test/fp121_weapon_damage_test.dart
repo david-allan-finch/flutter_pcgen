@@ -163,6 +163,8 @@ void main() {
   setUpAll(() {
     tmp = Directory.systemTemp.createTempSync('fp121_');
     SystemCollections.addToGameModeList(GameMode('FP121')
+      // FP-180 R1: the rule as the modes' rules.lst give it (Java checkRule: none is off).
+      ..ruleDefaults['SYS_35WP'] = true
       // FP-150 (FP-116's tests): the game mode's own penalty and categories.
       ..nonProfPenalty = -5
       ..addWeaponCategoryName('Simple')
