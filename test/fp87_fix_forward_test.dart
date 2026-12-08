@@ -61,6 +61,8 @@ Future<CharacterFacadeImpl> character({String gameMode = 'FP87FF', List<String> 
     ('Sword Focus', ['BONUS:WEAPONPROF=Longsword|TOHIT|1', 'BONUS:WEAPONPROF=Longsword|DAMAGE|2']),
     ('Improved Critical', ['BONUS:WEAPONPROF=Longsword|CRITRANGEDOUBLE|1']),
     ('Brutal Blows', ['BONUS:WEAPONPROF=Longsword|CRITMULTADD|1']),
+    // FP-167b: a grant (Java adds nothing from a WEAPONPROF line without a SOURCE).
+    ('Unarmed Training', ['AUTO:WEAPONPROF|Unarmed Strike']),
   ]) {
     ds.addAbility(AbilityCategory.feat, withTokens(Ability()
       ..setName(name)
@@ -153,7 +155,7 @@ void main() {
 
   test('FP-116: the unarmed strike (WEAPONH) takes the non-proficiency penalty without its proficiency', () async {
     final without = PcgenTokenContext(await character(), null);
-    final c = await character(extra: ['WEAPONPROF:[WEAPON:Unarmed Strike]']);
+    final c = await character(feats: ['Unarmed Training']);
     final withProf = PcgenTokenContext(c, c.dataSet);
     int first(String hit) => int.parse(hit.split('/').first.replaceAll('+', ''));
     expect(first(withProf.pcstring('WEAPONH.TOTALHIT')) - first(without.pcstring('WEAPONH.TOTALHIT')), 4);

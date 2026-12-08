@@ -204,7 +204,11 @@ class ClassInfoTabState extends State<ClassInfoTab> {
     List<String> types = [];
     try {
       hd = cls.getHD();
-      desc = Description.plainText(cls.getSafeListFor(ListKey.getConstant<Description>('DESCRIPTION')), cls.getDisplayName()); // FP-143
+      // FP-180: the DESC entries whose PREs pass, filled (Java getDescription);
+      // FP-143: with no character, every entry (Description.plainText).
+      desc = character is CharacterFacadeImpl
+          ? character.descriptionOf(cls)
+          : Description.plainText(Description.of(cls), cls.getDisplayName());
       sourceShort = cls.getString(StringKey.sourceShort) ??
           cls.getString(StringKey.sourceLong) ?? '';
       abbrev = cls.getString(StringKey.abbKr) ?? '';

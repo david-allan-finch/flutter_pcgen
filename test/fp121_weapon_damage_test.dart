@@ -56,6 +56,9 @@ Future<CharacterFacadeImpl> character({List<String> feats = const [], int str = 
   }
   ds.addRace(withTokens(Race()..setName('Human'), [
     'SIZE:M', 'BONUS:COMBAT|BASEAB|6|TYPE=Base.REPLACE',
+    // FP-167b: the proficiencies granted (Java adds nothing from a
+    // WEAPONPROF line without a SOURCE).
+    'AUTO:WEAPONPROF|Longsword|Greatsword|Dagger|Club|Javelin|Sling',
     // FP-150: SIZEMOD reads category TOHIT (Java getSizeAdjustmentBonusTo("TOHIT", "TOHIT")),
     // so the COMBAT one does not count.
     if (sizeMod) ...['BONUS:TOHIT|TOHIT|1|TYPE=Size', 'BONUS:COMBAT|TOHIT|2|TYPE=Size'],
@@ -117,7 +120,6 @@ Future<CharacterFacadeImpl> character({List<String> feats = const [], int str = 
     'STAT:STR|SCORE:$str',
     'CLASS:Fighter|LEVEL:1',
     'CLASSABILITIESLEVEL:Fighter=1|HITPOINTS:10',
-    'WEAPONPROF:[WEAPON:Longsword|WEAPON:Greatsword|WEAPON:Dagger|WEAPON:Club|WEAPON:Javelin|WEAPON:Sling]',
     if (shieldBorn) 'TEMPLATESAPPLIED:[NAME:Shield Born]',
     for (final f in feats) 'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:$f|TYPE:x',
     gear('Longsword', 1),
@@ -163,6 +165,8 @@ void main() {
   setUpAll(() {
     tmp = Directory.systemTemp.createTempSync('fp121_');
     SystemCollections.addToGameModeList(GameMode('FP121')
+      // FP-180 R1: the rule as the modes' rules.lst give it (Java checkRule: none is off).
+      ..ruleDefaults['SYS_35WP'] = true
       // FP-150 (FP-116's tests): the game mode's own penalty and categories.
       ..nonProfPenalty = -5
       ..addWeaponCategoryName('Simple')

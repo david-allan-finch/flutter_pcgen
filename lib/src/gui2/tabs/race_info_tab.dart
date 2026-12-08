@@ -274,7 +274,11 @@ class RaceInfoTabState extends State<RaceInfoTab> {
     final info = _RaceInfo();
 
     try {
-      desc = Description.plainText(race.getSafeListFor(ListKey.getConstant<Description>('DESCRIPTION')), race.getDisplayName()); // FP-143
+      // FP-180: the DESC entries whose PREs pass, filled (Java getDescription);
+      // FP-143: with no character, every entry (Description.plainText).
+      desc = character is CharacterFacadeImpl
+          ? character.descriptionOf(race)
+          : Description.plainText(Description.of(race), race.getDisplayName());
       sourceShort = race.getString(StringKey.sourceShort) ??
                     race.getString(StringKey.sourceLong) ?? '';
       size = race.getSafeObject(CDOMObjectKey.getConstant<String>('RACE_SIZE')) ?? '';

@@ -23,6 +23,7 @@ import 'package:flutter_pcgen/src/core/qualified_object.dart';
 import 'package:flutter_pcgen/src/core/qualified_domain.dart';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_pcgen/src/core/globals.dart';
 import 'package:flutter_pcgen/src/core/settings_handler.dart';
 import 'package:flutter_pcgen/src/core/spell/prepared_spells.dart' as prep;
 import 'package:flutter_pcgen/src/io/equip_sets.dart';
@@ -33,6 +34,7 @@ import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/gear_buy_sell_scheme.dart';
 import 'package:flutter_pcgen/src/core/analysis/eq_mod_choice.dart';
+import 'package:flutter_pcgen/src/core/analysis/eq_mod_spell_choice.dart';
 import 'package:flutter_pcgen/src/core/analysis/item_cost.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/ability_category.dart';
@@ -45,6 +47,8 @@ import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/core/deity.dart';
 import 'package:flutter_pcgen/src/io/entity_encoder.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
+import 'package:flutter_pcgen/src/core/substitution_class.dart';
+import 'package:flutter_pcgen/src/cdom/inst/pc_class_level.dart';
 import 'package:flutter_pcgen/src/core/hit_die_lock.dart';
 import 'package:flutter_pcgen/src/cdom/helper/follower_limit.dart';
 import 'package:flutter_pcgen/src/core/character/companion_mod.dart';
@@ -81,7 +85,7 @@ import 'package:flutter_pcgen/src/gui2/facade/companion_support_facade_impl.dart
 import 'package:flutter_pcgen/src/gui2/facade/spell_support_facade_impl.dart';
 import 'package:flutter_pcgen/src/gui2/facade/temp_bonus_facade_impl.dart';
 import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
-import 'package:flutter_pcgen/src/core/game_mode.dart' show ACType, ACControl, GameMode;
+import 'package:flutter_pcgen/src/core/game_mode.dart' show ACType, ACControl, GameMode, UnitSet;
 import 'package:flutter_pcgen/src/core/age_set.dart';
 import 'package:flutter_pcgen/src/core/bio_set.dart';
 import 'package:flutter_pcgen/src/core/rolling_methods.dart';
@@ -469,7 +473,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       // a class level (PCClassLevel owner): the level's ADD choice adds no
       // bonus and no level-0 class; its saved SAVE:BONUS is what counts. The
       // choice still marks the level as saved, so the guess skips it.
-      final picked = cls == null ? const <String>[] : choices(parts, cls.spellcasterAdvancementsAt(lv));
+      // FP-170a: the level's own line (a substitution level's when swapped).
+      final picked = cls is! PCClass ? const <String>[] : choices(parts, levelOwner(cls, lv).spellcasterAdvancementsAt(lv));
       for (final p in parts) {
         if (!p.toUpperCase().startsWith('SAVES:[') || !p.endsWith(']')) continue;
         for (final sv in _splitTopLevel(p.substring(7, p.length - 1))) {
@@ -601,14 +606,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     _keptAvailableDomains = null; // FP-156 D2: Java setDeity rebuilds the domain list
     if (deity != null) {
       _data['deityKey'] = (deity as dynamic).getKeyName() as String? ?? '';
-      // Auto-grant proficiency with the deity's favoured weapon (DEITYWEAP token)
-      try {
-        final weap = (deity as dynamic).getString(StringKey.nameText) as String?;
-        if (weap != null && weap.isNotEmpty && weap.toUpperCase() != 'ANY') {
-          final profs = (_data['deityWeaponProfs'] ??= <String>[]) as List;
-          if (!profs.contains(weap)) profs.add(weap);
-        }
-      } catch (_) {}
+      // FP-167a: the deity's weapons are no longer granted here: Java gives
+      // them only with an AUTO:WEAPONPROF|DEITYWEAPONS ([getWeaponProficiencies]).
     }
     _deityRef.set(deity);
     notifyListeners();
@@ -828,18 +827,14 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   // ---- Carried load, FP-105 (Java LoadFacet) ------------------------------
 
-  /// Java Globals.checkRule: false when the game mode's rules.lst does not
-  /// define [key]; else the setting, its default unless changed. (The port
-  /// keeps one setting per key for every game mode.)
+  /// Java Globals.checkRule for this character's game mode (FP-180 R1:
+  /// the mode's own default unless the user chose otherwise).
   bool checkRule(String key) {
-    dynamic gm;
+    GameMode? gm;
     try {
       gm = SystemCollections.getGameModeNamed(getGameMode());
     } catch (_) {}
-    if (gm == null) return SettingsHandler.getRuleCheck(key);
-    final d = (gm.ruleDefaults as Map<String, bool>)[key];
-    if (d == null) return false;
-    return SettingsHandler.hasRuleCheck(key) ? SettingsHandler.getRuleCheck(key) : d;
+    return Globals.checkRule(key, gm);
   }
 
   /// The data set's items by key and by name, lower-cased (FP-105).
@@ -960,14 +955,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// displayWeightInUnitSet (pattern "#.##"), with the unit ("98 lbs.") when
   /// [unit] is set, as getWeightUnit.
   String weightText(num lbs, {bool unit = false}) {
-    var factor = 1.0, u = 'lbs.';
-    try {
-      final us = SystemCollections.getGameModeNamed(getGameMode())?.getUnitSet();
-      if (us != null) {
-        factor = us.weightFactor;
-        u = us.weightUnit;
-      }
-    } catch (_) {}
+    // FP-186: the unit set's own pattern (Java displayWeightInUnitSet).
+    final us = unitSet();
+    if (us != null) return unit ? '${us.displayWeightInUnitSet(lbs)}${us.getWeightUnit()}' : us.displayWeightInUnitSet(lbs);
+    const factor = 1.0, u = 'lbs.';
     final v = lbs * factor;
     final n = v.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
     if (!unit) return n;
@@ -2616,6 +2607,16 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     } else {
       sp *= gm?.getSkillMultiplierForLevel(characterLevel) ?? 1;
     }
+    // FP-170a: Java PCClass.getSkillPointsForLevel: none for a level object
+    // ([levelOwner]: a substitution level when swapped) with
+    // DONOTADD:SKILLPOINTS.
+    if (cls != null) {
+      final owner = levelOwner(cls, classLevel);
+      if (owner.hasOriginalClassLevel(classLevel) &&
+          owner.getOriginalClassLevel(classLevel).getObject(CDOMObjectKey.getConstant<dynamic>('DONTADD_SKILLPOINTS')) != null) {
+        sp = 0;
+      }
+    }
     // PCLevelInfo.getBonusSkillPool
     if (classLevel == 1) sp += bonus('SKILLPOOL', 'CLASS.$classKey');
     sp += bonus('SKILLPOOL', 'CLASS.$classKey;LEVEL.$classLevel');
@@ -3156,14 +3157,36 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return choose?.type == ChooseType.number ? mod : null;
   }
 
+  /// The highest strength rating offered. David's decision Q28
+  /// (2026-12-08), Q28 follow-up: +20, anything based on a stat modifier.
+  /// Java lists to the data's MAX (+100 for 3.5e BOWSTR, Pathfinder's
+  /// Composite Bow Strength Rating and the spear-sling's Spear Sling
+  /// Strength Rating, rtt_equipmods 12). A deliberate difference from Java,
+  /// for every strength rating. It caps every path:
+  /// [strengthRatingChoices] and the customiser ([customChoiceFor], so
+  /// [customChoiceMods] and [buyCustomised] too).
+  static const int strengthRatingMax = 20;
+
+  /// Whether [mod] is a strength rating (Q28): the 3.5e BOWSTR, or any
+  /// modifier with ITYPE:StrengthRating (Pathfinder's "Special Quality ~
+  /// Composite Bow Strength Rating" and "Special Quality ~ Spear Sling
+  /// Strength Rating").
+  static bool isStrengthRatingMod(Equipment mod) =>
+      mod.getKeyName().toUpperCase() == 'BOWSTR' ||
+      mod
+          .getSafeListFor<String>(ListKey.getConstant<String>('ITYPE_LIST'))
+          .any((t) => t.toUpperCase() == 'STRENGTHRATING');
+
   /// The strength ratings [item] can be bought with, as Java's number
   /// choice lists them (EquipmentChoice with SignedInteger): MIN to MAX,
-  /// "+4", "0", "-1". Empty when [item] has no such choice.
+  /// "+4", "0", "-1", but no higher than [strengthRatingMax] (Q28). Empty
+  /// when [item] has no such choice.
   List<String> strengthRatingChoices(Equipment item) {
     final mod = strengthRatingModFor(item);
     final c = mod?.getSafeObject(CDOMObjectKey.getConstant<ParsedChoose>('PARSED_CHOOSE'));
     if (c == null) return const [];
-    return [for (var j = c.numberMin; j <= c.numberMax; j++) j > 0 ? '+$j' : '$j'];
+    final max = c.numberMax < strengthRatingMax ? c.numberMax : strengthRatingMax;
+    return [for (var j = c.numberMin; j <= max; j++) j > 0 ? '+$j' : '$j'];
   }
 
   /// Java Equipment.getItemNameFromModifiers for a base item with one
@@ -3248,13 +3271,152 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     if (calc == null || !_mustCustomise(item, calc)) return const [];
     final mods = [
       for (final m in calc.availableMods(item))
-        if (m is EqModEquipment &&
-            !m.getSafeListFor<String>(ListKey.getConstant<String>('TYPE')).any((t) => t.toUpperCase() == 'BASEMATERIAL') &&
-            (_choiceString(m).isEmpty || customChoiceFor(m) != null))
-          m,
+        if (m is EqModEquipment && _offerable(m)) m,
     ];
     mods.sort((a, b) => a.getDisplayName().toLowerCase().compareTo(b.getDisplayName().toLowerCase()));
     return mods;
+  }
+
+  /// A modifier the customise step can offer: not a base material, and
+  /// its choice (if any) handled.
+  bool _offerable(EqModEquipment m) =>
+      !m.getSafeListFor<String>(ListKey.getConstant<String>('TYPE')).any((t) => t.toUpperCase() == 'BASEMATERIAL') &&
+      (_choiceString(m).isEmpty || customChoiceFor(m) != null || _isSpellMod(m));
+
+  /// FP-159 2b app check S1: the modifiers the next step offers once
+  /// [picks] (modifier, association) are on [item]: those the last pick
+  /// made available and not available before it (Java's customiser list
+  /// refreshed after each added modifier: a scroll's Arcane (ITYPE:Arcane)
+  /// shows Minor, Medium and Major (PRETYPE:1,Arcane,Divine), and Minor the
+  /// "|Spell Effect (Single Use/Completion)" (PRETYPE:3,Scroll,Arcane,Minor)).
+  /// With no picks, [customChoiceMods]. Empty: nothing more is needed.
+  List<EqModEquipment> customStepMods(Equipment item, List<(EqModEquipment, String)> picks) {
+    if (picks.isEmpty) return customChoiceMods(item);
+    final calc = _itemCostCalc();
+    if (calc == null || !_mustCustomise(item, calc)) return const [];
+    Set<EqModEquipment> offered(List<(EqModEquipment, String)> p) => {
+          for (final m in calc.availableMods(item, eqModInfo: _customInfoAll(item, p)))
+            if (m is EqModEquipment && _offerable(m)) m,
+        };
+    final before = offered(picks.sublist(0, picks.length - 1));
+    final chosen = {for (final p in picks) p.$1};
+    final mods = [
+      for (final m in offered(picks))
+        if (!before.contains(m) && !chosen.contains(m)) m,
+    ];
+    mods.sort((a, b) => a.getDisplayName().toLowerCase().compareTo(b.getDisplayName().toLowerCase()));
+    return mods;
+  }
+
+  /// FP-159 2b app check S5 (leader's decision B, 2026-12-07): whether
+  /// [item] can be bought with [picks] as they are (the customiser's OK).
+  /// Java's OK is always on (EquipCustomizerDialog.doOK) and
+  /// addPurchasedEquipment (~3005) asks only for one modifier that is not a
+  /// base material, so Java buys a scroll with no spell ("Scroll (Arcane)",
+  /// 0 gp; JB entry in pcgen-bugs.md). Here: once a pick with a choice (a
+  /// spell, a bonus) is on the item, every later step is optional (a
+  /// scroll's Intelligent Item); before that, OK is withheld only while
+  /// EVERY next step leads to a modifier with a choice (re-review F1: a
+  /// scroll's Arcane leads only to Minor, Minor only to the spell). Where
+  /// some next step does not (a +1 composite bow: Flaming and others, not
+  /// only Bane), Java's rule for MODS:REQUIRED items holds: any one
+  /// modifier, then OK.
+  bool customCanFinish(Equipment item, List<(EqModEquipment, String)> picks) {
+    if (picks.isEmpty) return false;
+    if (picks.any((p) => _choiceString(p.$1).isNotEmpty)) return true;
+    return !_choiceRequired(item, picks, 4);
+  }
+
+  /// Whether every step after [picks] leads to a modifier with a choice
+  /// (up to [depth] steps on): false when there is no next step.
+  bool _choiceRequired(Equipment item, List<(EqModEquipment, String)> picks, int depth) {
+    if (depth == 0) return false;
+    final next = customStepMods(item, picks);
+    if (next.isEmpty) return false;
+    return next.every((m) => _choiceString(m).isNotEmpty || _choiceRequired(item, [...picks, (m, '')], depth - 1));
+  }
+
+  /// FP-159 2b app check S3: [g]'s name in the gear list, as Java's
+  /// Equipment.toString(true): with "(n)" for the charges left when there
+  /// are some but fewer than the most (getRemainingCharges: CHARGES[n] in
+  /// the association of the modifier with MIN charges above 0;
+  /// getMaxCharges: its MAX). "Wand (Magic Missile/Wizard/1st)(25)".
+  String gearListName(Map g) {
+    final name = '${g['name'] ?? ''}';
+    final calc = _itemCostCalc();
+    if (calc == null) return name;
+    final args = (g['eqmodArgs'] as Map?) ?? const {};
+    for (final k in (g['eqmods'] as List?) ?? const []) {
+      final mod = calc.eqMods['$k'.toUpperCase()];
+      if (mod is! EqModEquipment) continue;
+      final range = chargesRange(mod);
+      if (range == null) continue;
+      final m = RegExp(r'CHARGES\[(\d+)\]').firstMatch('${args['$k'.toUpperCase()] ?? ''}');
+      final rem = m == null ? 0 : int.parse(m.group(1)!);
+      return rem > 0 && rem < range.$2 ? '$name($rem)' : name;
+    }
+    return name;
+  }
+
+  static bool _isSpellMod(Equipment mod) => _choiceString(mod).startsWith('EQBUILDER.SPELL');
+
+  /// Phase 2b: the spell choice of [mod] (CHOOSE:EQBUILDER.SPELL) for
+  /// [item], as Java's SpellBuilderFacadeImpl: the casters, the spell
+  /// levels (a potion's and a wand's capped by the settings), the spells
+  /// each can put in the item and the caster levels. Null for any other
+  /// modifier.
+  EqModSpellChoice? spellChoiceFor(Equipment item, EqModEquipment mod) {
+    final ds = _dataset;
+    if (!_isSpellMod(mod) || ds is! DataSet) return null;
+    return EqModSpellChoice.parse(_choiceString(mod), item.getSafeListFor<String>(ListKey.getConstant<String>('TYPE')).toList(),
+        classes: ds.classes,
+        domains: ds.domains,
+        spells: ds.spells,
+        maxPotionLevel: SettingsHandler.maxPotionSpellLevel(),
+        maxWandLevel: SettingsHandler.maxWandSpellLevel());
+  }
+
+  /// Phase 2b: the charges [mod] asks for (Java getNumCharges: CHARGES
+  /// MIN to MAX when MIN is above 0, the default MAX); null when none.
+  /// The loader keeps them as Java's IntegerKey.MIN_CHARGES and
+  /// MAX_CHARGES (FP-143 part 4).
+  (int, int)? chargesRange(EqModEquipment mod) {
+    final min = mod.getSafeInt(IntegerKey.minCharges);
+    final max = mod.getSafeInt(IntegerKey.maxCharges);
+    return min > 0 ? (min, max) : null;
+  }
+
+  /// Whether [association] is a spell [spellChoiceFor] offers for [item]
+  /// with [mod]: a spell of that caster at that level the item can hold,
+  /// a caster level offered, the charges within [chargesRange].
+  bool _spellAssociationOk(Equipment item, EqModEquipment mod, String association) {
+    final sc = spellChoiceFor(item, mod);
+    if (sc == null) return false;
+    String tag(String t) {
+      final i = association.indexOf('$t[');
+      final j = i < 0 ? -1 : association.indexOf(']', i);
+      return j < 0 ? '' : association.substring(i + t.length + 1, j);
+    }
+
+    final caster = sc.casters().where((c) => c.key == tag('CASTER')).firstOrNull;
+    final level = int.tryParse(tag('SPELLLEVEL'));
+    final cl = int.tryParse(tag('CASTERLEVEL'));
+    if (caster == null || level == null || cl == null || !sc.levels().contains(level)) return false;
+    if (!sc.spellsFor(caster, level).any((s) => s.getKeyName() == tag('SPELLNAME'))) return false;
+    if (!sc.casterLevels(caster, level).contains(cl) || tag('SPELLTYPE') != caster.spellType) return false;
+    final range = chargesRange(mod);
+    final charges = int.tryParse(tag('CHARGES'));
+    if (range == null) return charges == null;
+    return charges != null && charges >= range.$1 && charges <= range.$2;
+  }
+
+  /// Whether [association] is a choice [mod] offers on [item]: a spell
+  /// ([spellChoiceFor]), one of its choice's entries, or nothing when it
+  /// has no choice.
+  bool customChoiceAccepts(Equipment item, EqModEquipment mod, String association) {
+    if (_isSpellMod(mod)) return _spellAssociationOk(item, mod, association);
+    final choice = customChoiceFor(mod);
+    return choice == null ? association.isEmpty : choice.accepts(association);
   }
 
   /// [mod]'s choice as Java's EquipmentChoice builds it (the stats and
@@ -3263,14 +3425,38 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final cs = _choiceString(mod);
     if (cs.isEmpty) return null;
     final ds = _dataset;
-    return EqModChoice.parse(cs,
+    final choice = EqModChoice.parse(cs,
         stats: ds is DataSet ? [for (final s in ds.stats) s.getKeyName()] : const [],
         skills: ds is DataSet
             ? [
                 for (final sk in ds.skills)
                   (sk.getKeyName(), sk.getSafeListFor<String>(ListKey.getConstant<String>('TYPE')).toList()),
               ]
+            : const [],
+        // Phase 2b: EquipmentChoice.addSelectableEquipment (the items, by
+        // name) and addSelectableAbilities (default visibility, no CHOOSE
+        // of their own, by key).
+        equipment: ds is DataSet
+            ? [
+                for (final e in ds.equipment)
+                  if (e is! EqModEquipment)
+                    (e.getName(), e.getSafeListFor<String>(ListKey.getConstant<String>('TYPE')).toList()),
+              ]
+            : const [],
+        abilities: ds is DataSet
+            ? [
+                for (final a in ds.getAllAbilities())
+                  if ((a.getSafeObject(CDOMObjectKey.getConstant<String>('VISIBLE')) ?? 'YES') == 'YES' &&
+                      a.getSafeObject(CDOMObjectKey.getConstant<ParsedChoose>('PARSED_CHOOSE')) == null)
+                    (a.getKeyName(), a.getCategory(), a.getSafeListFor<String>(ListKey.getConstant<String>('TYPE')).toList()),
+              ]
             : const []);
+    if (choice == null || choice.kind != 'NUMBER' || !isStrengthRatingMod(mod)) return choice;
+    // Q28: a strength rating stops at [strengthRatingMax].
+    return EqModChoice(choice.kind, choice.title, [
+      for (final o in choice.options)
+        if ((int.tryParse(o.startsWith('+') ? o.substring(1) : o) ?? 0) <= strengthRatingMax) o,
+    ], choice.numbers);
   }
 
   /// Java EqModNameOpt.returnName for [mod] with its [assocs]: the
@@ -3282,6 +3468,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final name = mod.getDisplayName();
     final s = switch (opt) {
       'NOTHING' => '',
+      'SPELL' => assocs.map(EqModSpellChoice.namePart).join(', '),
       'NONAME' => list,
       'NOLIST' => name,
       'TEXT' => mod.getSafeObject(CDOMObjectKey.getConstant<String>('EQMOD_NAME_TEXT')) ?? '',
@@ -3295,22 +3482,38 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// associations): the FRONT parts, the name less its parentheses, the
   /// MIDDLE parts, its parentheses, then the PARENS parts after a '/'
   /// (FORMATCAT, PARENS when not given). Modifiers with VISIBLE:NO are
-  /// left out; each part's modifiers are sorted by name and joined by '/'.
+  /// left out. FP-159 2b app check S6: as Java's buildEqModDesc for a
+  /// one-headed item, each part is the head's own modifiers, then '/', then
+  /// the ASSIGNTOALL ones (extractListFromCommon); each list is sorted by
+  /// KEY, case ignored (getNameFromModifiers: Globals.sortPObjectList,
+  /// CDOMObject.P_OBJECT_COMP), and joined by '/'. A scroll's spell
+  /// (A_1USEMI) comes before Arcane (SCROLL_ARCANE) and Minor
+  /// (SCROLL_MINOR): "Scroll (Alarm/Wizard/1st/Arcane/Minor)".
   static String customisedNameFor(String baseName, List<(Equipment, List<String>)> mods) {
+    String names(List<(Equipment, List<String>)> list) {
+      list.sort((a, b) => a.$1.getKeyName().toLowerCase().compareTo(b.$1.getKeyName().toLowerCase()));
+      final b = StringBuffer();
+      for (final (mod, assocs) in list) {
+        final part = _modNamePart(mod, assocs);
+        if (b.isNotEmpty && part.isNotEmpty) b.write('/');
+        b.write(part);
+      }
+      return b.toString();
+    }
+
+    bool toAll(Equipment m) => m.getSafeObject(CDOMObjectKey.assignToAll) == true;
+
     String desc(String cat) {
       final these = [
         for (final m in mods)
           if (m.$1.getSafeObject(CDOMObjectKey.getConstant<String>('VISIBLE')) != 'NO' &&
               (m.$1.getSafeObject(CDOMObjectKey.getConstant<String>('FORMAT')) ?? 'PARENS') == cat)
             m,
-      ]..sort((a, b) => a.$1.getDisplayName().compareTo(b.$1.getDisplayName()));
-      final b = StringBuffer();
-      for (final (mod, assocs) in these) {
-        final part = _modNamePart(mod, assocs);
-        if (b.isNotEmpty && part.isNotEmpty) b.write('/');
-        b.write(part);
-      }
-      return b.toString();
+      ];
+      final own = [for (final m in these) if (!toAll(m.$1)) m];
+      final common = [for (final m in these) if (toAll(m.$1)) m];
+      if (own.isEmpty) return names(common);
+      return '${names(own)}${common.isEmpty ? '' : '/'}${names(common)}';
     }
 
     final name = StringBuffer(desc('FRONT'));
@@ -3333,7 +3536,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   /// The name [item] has once [mod] is added with [association].
   String customisedName(Equipment item, EqModEquipment mod, String association) =>
-      customisedNameFor(item.getName(), [(mod, association.isEmpty ? const <String>[] : [association])]);
+      customisedNameAll(item, [(mod, association)]);
+
+  /// FP-159 2b app check S1: the name [item] has once every one of [picks]
+  /// is added.
+  String customisedNameAll(Equipment item, List<(EqModEquipment, String)> picks) => customisedNameFor(
+      item.getName(), [for (final (m, a) in picks) (m, a.isEmpty ? const <String>[] : [a])]);
 
   /// Java's saved form of one association (getEqModifierString): each '|'
   /// in it as '=' ("STR|+2" is "STR=+2"); the associations of a modifier
@@ -3341,18 +3549,23 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// a loaded CUSTOMIZATION does (the bonuses turn '=' back into '|').
   static String _savedAssociation(String association) => association.replaceAll('|', '=');
 
-  List<String> _customInfo(Equipment item, EqModEquipment mod, String association) => [
+  List<String> _customInfoAll(Equipment item, List<(EqModEquipment, String)> picks) => [
         for (final s in item.getSafeListFor<String>(ListKey.getConstant<String>('EQMOD_INFO'))) s,
-        association.isEmpty ? mod.getKeyName() : '${mod.getKeyName()}|${_savedAssociation(association)}',
+        for (final (mod, a) in picks) a.isEmpty ? mod.getKeyName() : '${mod.getKeyName()}|${_savedAssociation(a)}',
       ];
 
   /// Java getCost for [item] once [mod] is added with [association].
-  double customisedCost(Equipment item, EqModEquipment mod, String association) {
+  double customisedCost(Equipment item, EqModEquipment mod, String association) =>
+      customisedCostAll(item, [(mod, association)]);
+
+  /// FP-159 2b app check S1: Java getCost once every one of [picks] is on
+  /// [item].
+  double customisedCostAll(Equipment item, List<(EqModEquipment, String)> picks) {
     final calc = _itemCostCalc();
     if (calc == null) return itemCost(item);
     // ItemCost reads a modifier's arguments with '=' for the '|' inside one
     // (as the data's EQMOD:BNS_ENHC_AB|CHA=+2).
-    return calc.getCost(item, eqModInfo: _customInfo(item, mod, association));
+    return calc.getCost(item, eqModInfo: _customInfoAll(item, picks));
   }
 
   /// Buy [quantity] of [item] customised with [mod] (one of
@@ -3362,18 +3575,29 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// named from its modifiers, at Java's cost, kept as a customised item
   /// (base item, EQMOD with the choice; saved as Java's CUSTOMIZATION).
   /// Null when bought, else why not.
-  String? buyCustomised(Equipment item, EqModEquipment mod, String association, int quantity, {bool free = false}) {
+  String? buyCustomised(Equipment item, EqModEquipment mod, String association, int quantity, {bool free = false}) =>
+      buyCustomisedAll(item, [(mod, association)], quantity, free: free);
+
+  /// FP-159 2b app check S1: buy [item] with every one of [picks], each
+  /// offered at its step ([customStepMods]) with a choice it accepts, once
+  /// [customCanFinish] (a scroll: Arcane, Minor, then its spell; Intelligent
+  /// Item after it is optional).
+  String? buyCustomisedAll(Equipment item, List<(EqModEquipment, String)> picks, int quantity, {bool free = false}) {
     if (quantity <= 0) return null;
     final calc = _itemCostCalc();
-    if (calc == null || !customChoiceMods(item).contains(mod)) return mustCustomizeMessage;
-    final choice = customChoiceFor(mod);
-    if (choice == null ? association.isNotEmpty : !choice.accepts(association)) {
-      return 'No choice $association for ${mod.getDisplayName()}';
+    if (calc == null || picks.isEmpty) return mustCustomizeMessage;
+    for (var i = 0; i < picks.length; i++) {
+      final (mod, association) = picks[i];
+      if (!customStepMods(item, picks.sublist(0, i)).contains(mod)) return mustCustomizeMessage;
+      if (!customChoiceAccepts(item, mod, association)) {
+        return 'No choice $association for ${mod.getDisplayName()}';
+      }
     }
-    final info = _customInfo(item, mod, association);
-    final unit = customisedCost(item, mod, association);
+    if (!customCanFinish(item, picks)) return mustCustomizeMessage;
+    final info = _customInfoAll(item, picks);
+    final unit = customisedCostAll(item, picks);
     final cost = calcItemCost(unit, quantity.toDouble());
-    final name = customisedName(item, mod, association);
+    final name = customisedNameAll(item, picks);
     if (!free && !isAllowDebt() && _cents(cost) > _cents(getFunds())) {
       return 'Insufficient funds for purchase of $quantity $name';
     }
@@ -3394,7 +3618,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         'baseItem': item.getKeyName(),
         'customName': name,
         'eqmods': keys,
-        'eqmodArgs': {if (association.isNotEmpty) mod.getKeyName().toUpperCase(): _savedAssociation(association)},
+        'eqmodArgs': {
+          for (final (mod, association) in picks)
+            if (association.isNotEmpty) mod.getKeyName().toUpperCase(): _savedAssociation(association),
+        },
         'customization': _customization(item.getKeyName(), name, info),
       });
     }
@@ -4553,7 +4780,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       // in it (Java: the PCClassLevels 1..n; a level line's SPELLLEVEL counts
       // from that level on). A class line's tokens are on the class itself.
       final levels = [
-        for (final e in _saClassLevels(ds).entries) ...e.key.levelsUpTo(e.value),
+        // FP-170a (trap M2): the swapped levels' objects, as Java.
+        for (final e in _saClassLevels(ds).entries) ...classLevelsUpTo(e.key, e.value),
       ];
       for (final o in [..._grantRoots(ds), ...getShownGrantedAbilities(), ...levels]) {
         if (o is! CDOMObject || !seen.add(o)) continue;
@@ -5107,7 +5335,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         if (n == 0) continue;
         final lvl = n + _bonusAcc.totalInt('UDAM', 'CLASS.${c.getKeyName().toUpperCase()}');
         var dmg = adjustForPCSize ? adjustDamage('1d3', pcSize - medium) : '1d3';
-        final levels = [for (final l in c.levelsUpTo(lvl)) l].reversed;
+        final levels = [for (final l in classLevelsUpTo(c, lvl)) l].reversed;
         for (final o in [...levels, c]) {
           final u = _udamAt(o, pcSize);
           if (u != null) { dmg = u; break; }
@@ -6375,7 +6603,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     try {
       final ctx = _buildFormulaCtx();
       ctx.variables['CASTERLEVEL'] = casterLevel.toDouble();
-      final v = FormulaEvaluator.evaluate(formula, ctx);
+      // FP-139: the whole text must be a formula (Java JEP, else the legacy
+      // parser): "(1 pint)" is 0, printed "[1 pint]".
+      final v = FormulaEvaluator.evaluateWhole(formula, ctx);
       return v.isFinite ? v : 0;
     } catch (_) {
       return 0;
@@ -6407,7 +6637,14 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       final inner = s.substring(start + 1, end);
       final v = evalSpellFormula(inner, casterLevel);
       final up = inner.toUpperCase();
-      final found = v != 0 || up.contains('MIN') || up.contains('MAX');
+      // Java PlayerCharacter.parseSpellString 5522-5524: MIN/MAX as written
+      // (upper case), or MIN(/MAX( in any case, so "(maximum 10d6)" is
+      // no formula and prints [maximum 10d6] (FP-139 R1 N1).
+      final found = v != 0 ||
+          inner.contains('MIN') ||
+          inner.contains('MAX') ||
+          up.contains('MIN(') ||
+          up.contains('MAX(');
       s = s.substring(0, start) + (found ? '${v.toInt()}' : '[$inner]') + s.substring(end + 1);
     }
     return s;
@@ -6441,16 +6678,53 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// classes and domains the spell is on, the class abbreviation or domain
   /// key then the level (`<key><level>`), sorted (a TreeSet) and joined
   /// with ", ".
+  ///
+  /// FP-139: the lists are Java's (AvailableSpellFacet.getSpellLevelInfo
+  /// over the character's spell lists): every class the character has,
+  /// also one held at level 0 (a race's ADD:SPELLCASTER), and for a class
+  /// the lists its saved `SPELLLIST:` line chose (ClassSpellListFacet
+  /// .process: SPELLLIST_CHOICE's chosen lists; PCG SPELLLIST line), else
+  /// its own. Each list prints its own key's abbreviation (SpellMemToken
+  /// 501-513: the list's class), so the Sorcerer/Cleric (Arcane) of a gold
+  /// dragon gives "Clr1, Sor1". Before, a level-0 class gave nothing.
   String spellSourceLevel(Spell spell) {
     final out = <String>{};
     final ds = _dataset;
     if (ds is DataSet) {
       final keys = <String>{
+        ...spellcasterZeroLevelClasses,
         for (final l in (_data['classLevels'] as List? ?? const []))
           if (l is Map) (l['classKey'] ?? '').toString(),
       };
+      final chosen = savedSpellLists();
+      final lists = <PCClass>{};
+      final domains = <String>{};
       for (final c in ds.classes) {
         if (!keys.contains(c.getKeyName())) continue;
+        final saved = chosen[c.getKeyName().toLowerCase()];
+        if (saved == null) {
+          lists.add(c);
+          continue;
+        }
+        for (final ref in saved) {
+          final up = ref.toUpperCase();
+          if (up.startsWith('CLASS.')) {
+            final lc = ds.findClass(ref.substring(6));
+            if (lc != null) lists.add(lc);
+          } else if (up.startsWith('DOMAIN.')) {
+            domains.add(ref.substring(7));
+          } else {
+            // the 5.14 form: a class list of that key, else a domain list
+            final lc = ds.findClass(ref);
+            if (lc != null) {
+              lists.add(lc);
+            } else {
+              domains.add(ref);
+            }
+          }
+        }
+      }
+      for (final c in lists) {
         // FP-169: each level on the list (a TreeSet of "<abb><level>").
         for (final lvl in classSpellLevels(spell, c)) {
           final abb = c.getAbbrev() ?? '';
@@ -6459,12 +6733,32 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           out.add('${abb.isEmpty ? name.substring(0, name.length < 3 ? name.length : 3) : abb}$lvl');
         }
       }
+      for (final d in domains) {
+        final lvl = domainSpellLevel(spell, d);
+        if (lvl != null) out.add('$d$lvl');
+      }
     }
     for (final d in (_data['selectedDomains'] as List? ?? const [])) {
       final lvl = domainSpellLevel(spell, d.toString());
       if (lvl != null) out.add('$d$lvl');
     }
     return (out.toList()..sort()).join(', ');
+  }
+
+  /// FP-139: the PCG's `SPELLLIST:<class>|CLASS.x|DOMAIN.y|...` lines (Java
+  /// PCGVer2Parser.parseSpellListLines 4141: the lists the class's
+  /// SPELLLIST choice took), by class key lower-cased.
+  Map<String, List<String>> savedSpellLists() {
+    final out = <String, List<String>>{};
+    final raw = (_data['pcgRaw'] as Map?)?['SPELLLIST'];
+    if (raw is List) {
+      for (final line in raw) {
+        final parts = line.toString().split('|');
+        if (parts.length < 2) continue;
+        (out[parts.first.trim().toLowerCase()] ??= []).addAll(parts.skip(1).map((p) => p.trim()).where((p) => p.isNotEmpty));
+      }
+    }
+    return out;
   }
 
   /// The fields of [spell] as Java's SpellMemToken prints them, for the
@@ -6518,11 +6812,18 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// every one, %LIST the granting ability's choices; names as the data's
   /// WEAPONPROF lines. Before, TYPE= and %LIST were dropped and the level
   /// lines' abilities not walked, so "all martial" gave nothing.
+  /// FP-167b: the PCG's full WEAPONPROF list is no longer added: Java adds
+  /// nothing from it (PCGVer2Parser acts only on a line with a SOURCE), and it
+  /// kept stale names (35e Quasvin's old key Spells(Ray)).
   Set<String> getWeaponProficiencies() {
     final profs = <String>{};
     try {
       final dataset = _dataset;
-      final grants = _autoProfGrants('AUTO_WEAPONPROF');
+      final grants = _autoProfGrants('AUTO_WEAPONPROF', templates: true); // FP-167a: templates too (Java AutoWeaponProfFacet: every object)
+      final changes = dataset is DataSet ? _changeProfs(dataset) : const <(String, String)>[];
+      // FP-167a: Java HasDeityWeaponProfFacet: an AUTO:WEAPONPROF|DEITYWEAPONS
+      // on any object the character has.
+      var deityWeapons = false;
       final all = dataset is DataSet ? dataset.weaponProfs : const <WeaponProf>[];
       String nameOf(String key) {
         for (final w in all) {
@@ -6536,9 +6837,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         if (u == 'ALL') {
           profs.addAll(all.map((w) => w.getDisplayName()));
         } else if (u.startsWith('TYPE=') || u.startsWith('TYPE.')) {
-          profs.addAll(_ofTypes(all, g.substring(5)).map((w) => w.getDisplayName()));
+          profs.addAll(_weaponProfsInTarget(all, g.substring(5), changes).map((w) => w.getDisplayName()));
         } else if (u == 'DEITYWEAPONS') {
-          // the deity's weapons, below
+          deityWeapons = true; // the deity's weapons, below
         } else {
           profs.add(nameOf(g));
         }
@@ -6560,12 +6861,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           }
         }
       }
-      // Deity weapon
-      final deityProfs = _data['deityWeaponProfs'] as List? ?? [];
-      profs.addAll(deityProfs.cast<String>());
-      // Explicit proficiency list stored in the PCG file (WEAPONPROF: line)
-      final pcgProfs = _data['weaponProfs'] as List? ?? [];
-      profs.addAll(pcgProfs.cast<String>());
+      // FP-167a: the bonus weapons a race, template or class chose (the PCG's
+      // WEAPONPROF lines with a SOURCE), as Java's BonusWeaponProfFacet.
+      profs.addAll(bonusWeaponProfChoices());
       // FP-116: what every granted ability gives (a class level's Special
       // Ability grants "Weapon Prof ~ Auto" in turn), as Java's
       // WeaponProfFacet.
@@ -6575,8 +6873,53 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           // loop above works those out, so only names and TYPE= are taken here.
           for (final p in a.getSafeListFor(ListKey.getConstant<String>('AUTO_WEAPONPROF'))) {
             final u = p.toUpperCase();
+            if (u == 'DEITYWEAPONS') deityWeapons = true;
             if (u == 'ALL' || u == 'DEITYWEAPONS' || u.startsWith('%')) continue;
             profs.add(u.startsWith('TYPE=') || u.startsWith('TYPE.') ? p : nameOf(p)); // FP-85: names
+          }
+        }
+      }
+      // FP-167a: the deity's weapons, as Java's WeaponProfModelFacet: the
+      // DeityWeaponProfFacet (the deity's DEITYWEAP; ALL or ANY is every
+      // weapon proficiency) when HasDeityWeaponProfFacet says so. Before, the
+      // deity's whole DEITYWEAP text was one name, given with no grant.
+      // FP-167b review N1: Java's facet skips a proficiency of TYPE Natural,
+      // for ALL/ANY and for a named one alike.
+      bool natural(WeaponProf w) =>
+          w.getSafeListFor(ListKey.getConstant<String>('TYPE')).any((t) => t.toString().toUpperCase() == 'NATURAL');
+      if (deityWeapons) {
+        for (final w in deityWeaponsForPrereq() ?? const <String>[]) {
+          final u = w.toUpperCase();
+          if (u == '.CLEAR') continue;
+          if (u == 'ALL' || u == 'ANY') {
+            profs.addAll([for (final x in all) if (!natural(x)) x.getDisplayName()]);
+          } else {
+            final named = [for (final x in all) if (x.getKeyName().toUpperCase() == u) x];
+            if (named.isNotEmpty && named.every(natural)) continue;
+            profs.add(nameOf(w));
+          }
+        }
+      }
+      // FP-167a: the natural weapons' proficiencies, as Java's
+      // NaturalWeaponProfFacet (fed by CDOMObjectFacet, so every object the
+      // character has): NATURALATTACKS makes a WeaponProf keyed by each
+      // attack's name (NaturalattacksLst), so a race's, a template's or a
+      // granted ability's Bite is held.
+      // FP-167b: NaturalattacksLst puts IMPLIED_WEAPONPROF on the natural
+      // weapon (an Equipment), and NaturalWeaponProfFacet reads it from the
+      // active equipment (FacetInitialization: equipped + natural equipment
+      // -> activeEquipmentFacet -> eqObjectFacet -> cdomObjectFacet). So with
+      // set lines, an attack whose item is in the gear counts only when the
+      // active set holds it (any location): Java 798 gives 35e
+      // CloudGiantHalfDragon's Slam (Carried) but not its Thrown Rock (in no
+      // set) until it is equipped (per-auditor). See [_inactiveNaturalItems].
+      final inactive = _inactiveNaturalItems();
+      if (dataset is DataSet) {
+        for (final o in _saSources(dataset)) {
+          if (o is! CDOMObject) continue;
+          for (final a in o.getSafeListFor(ListKey.getConstant<String>('NATURAL_ATTACKS'))) {
+            final n = _naturalAttackName(a);
+            if (n.isNotEmpty && !inactive.contains(n.toLowerCase())) profs.add(nameOf(n));
           }
         }
       }
@@ -6588,16 +6931,72 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         profs.removeAll(byType);
         if (dataset is DataSet) {
           for (final t in byType) {
-            final want = t.substring(5).split('.').map((x) => x.toUpperCase()).toList();
-            for (final wp in dataset.weaponProfs) {
-              final types = {for (final x in wp.getSafeListFor(ListKey.getConstant<String>('TYPE'))) x.toString().toUpperCase()};
-              if (want.every(types.contains)) profs.add(wp.getDisplayName()); // FP-85: names
-            }
+            // FP-85: names; FP-167a: with the CHANGEPROFs.
+            profs.addAll(_weaponProfsInTarget(dataset.weaponProfs, t.substring(5), changes).map((w) => w.getDisplayName()));
           }
         }
       }
     } catch (_) {}
     return profs;
+  }
+
+  /// FP-167a: the bonus weapons the PCG's sourced WEAPONPROF lines restore,
+  /// as Java's PCGVer2Parser.parseWeaponProficienciesLine: the SOURCE is
+  /// the character's race (TYPE RACE), a template it has (PCTEMPLATE, by
+  /// key) or a class it has (PCCLASS, by key); its WEAPONBONUS choice (Java
+  /// ListKey.ADD of WeaponProf, from the race, template or class
+  /// WeaponbonusToken) takes each WEAPON named that is a weapon
+  /// proficiency of the data (by key), into BonusWeaponProfFacet. Names, as
+  /// the data's lines.
+  List<String> bonusWeaponProfChoices() {
+    final ds = _dataset;
+    if (ds is! DataSet) return const [];
+    return [
+      for (final p in bonusWeaponProfPicks())
+        for (final w in p.profs) w.getDisplayName(),
+    ];
+  }
+
+  /// FP-167b: the bonus weapon picks per source, as Java's getBonusWeaponProfs
+  /// for the race, each template and each class, in that order (Java's
+  /// appendWeaponProficiencyLines): the source's tag (RACE, PCTEMPLATE or
+  /// PCCLASS), its key and the weapon proficiencies picked, from the PCG's
+  /// sourced lines ([bonusWeaponProfChoices]' rules). Empty without data.
+  List<({String type, String key, List<WeaponProf> profs})> bonusWeaponProfPicks() {
+    final ds = _dataset;
+    if (ds is! DataSet) return const [];
+    final lines = _data['weaponProfSourceLines'] as List? ?? const [];
+    if (lines.isEmpty) return const [];
+    final sources = _saSources(ds);
+    final picks = <CDOMObject, List<WeaponProf>>{};
+    for (final l in lines) {
+      final text = '$l';
+      final close = text.indexOf(']');
+      if (close < 0) continue;
+      final src = RegExp(r'SOURCE:\[TYPE:([^|\]]*)\|NAME:([^\]]*)\]', caseSensitive: false).firstMatch(text.substring(close));
+      if (src == null) continue;
+      final type = src.group(1)!.toUpperCase(), name = src.group(2)!;
+      final Object? owner = switch (type) {
+        'RACE' => sources.whereType<Race>().firstOrNull,
+        'PCTEMPLATE' => sources.whereType<PCTemplate>().where((t) => t.getKeyName().toLowerCase() == name.toLowerCase()).firstOrNull,
+        'PCCLASS' => sources.whereType<PCClass>().where((c) => c.getKeyName().toLowerCase() == name.toLowerCase()).firstOrNull,
+        _ => null,
+      };
+      if (owner is! CDOMObject || owner.getSafeListFor(ListKey.getConstant<String>('WEAPON_BONUS_LIST')).isEmpty) continue;
+      final list = picks.putIfAbsent(owner, () => <WeaponProf>[]);
+      for (final m in RegExp(r'WEAPON:([^|\]]+)').allMatches(text.substring(0, close))) {
+        final key = EntityEncoder.decode(m.group(1)!.trim()).toLowerCase();
+        final wp = ds.weaponProfs.where((w) => w.getKeyName().toLowerCase() == key).firstOrNull;
+        if (wp != null && !list.contains(wp)) list.add(wp);
+      }
+    }
+    String tag(Object o) => o is Race ? 'RACE' : o is PCTemplate ? 'PCTEMPLATE' : 'PCCLASS';
+    return [
+      for (final kind in const ['RACE', 'PCTEMPLATE', 'PCCLASS'])
+        for (final o in sources)
+          if (o is CDOMObject && picks.containsKey(o) && tag(o) == kind && picks[o]!.isNotEmpty)
+            (type: kind, key: o.getKeyName(), profs: picks[o]!),
+    ];
   }
 
   /// FP-85: the armour proficiencies granted (AUTO:ARMORPROF): names of
@@ -6685,7 +7084,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
             walk(cls, const []);
             if (cls is PCClass) {
               final lvl = classLevels.where((x) => x is Map && x['classKey'] == key).length;
-              for (final cl in cls.levelsUpTo(lvl)) {
+              for (final cl in classLevelsUpTo(cls, lvl)) {
                 walk(cl, const []);
               }
             }
@@ -6725,6 +7124,42 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       };
       return want.isNotEmpty && want.every(have.contains);
     });
+  }
+
+  /// FP-167a: the CHANGEPROFs of every object the character has (Java
+  /// ChangeProfFacet), as (source, type): a source is a proficiency's key or
+  /// `TYPE.x` / `TYPE=x`.
+  List<(String, String)> _changeProfs(DataSet ds) => [
+        for (final o in _saSources(ds))
+          if (o is CDOMObject)
+            for (final c in o.getSafeListFor(ListKey.getConstant<String>('CHANGE_PROF')))
+              if (c.contains('=')) (c.substring(0, c.lastIndexOf('=')), c.substring(c.lastIndexOf('=') + 1)),
+      ];
+
+  /// FP-167a: Java ChangeProfFacet.getWeaponProfsInTarget for a TYPE grant
+  /// ([types] as `a.b`): the proficiencies of those types, less the sources
+  /// of every CHANGEPROF to another type, plus the sources of those to this
+  /// one (a CHANGEPROF's type is a single type, so only a single-type grant
+  /// can match it). So `CHANGEPROF:Longsword=Simple` makes AUTO:WEAPONPROF|
+  /// TYPE=Simple give Longsword and TYPE=Martial not.
+  static List<CDOMObject> _weaponProfsInTarget(
+      List<CDOMObject> all, String types, List<(String, String)> changes) {
+    final out = _ofTypes(all, types).toList();
+    if (changes.isEmpty) return out;
+    final want = [for (final t in types.split('.')) if (t.isNotEmpty) t.toUpperCase()];
+    final added = <CDOMObject>[];
+    for (final (src, type) in changes) {
+      final u = src.toUpperCase();
+      final contained = u.startsWith('TYPE.') || u.startsWith('TYPE=')
+          ? _ofTypes(all, src.substring(5)).toList()
+          : [for (final w in all) if (w.getKeyName().toLowerCase() == src.toLowerCase()) w];
+      if (want.length == 1 && want.single == type.toUpperCase()) {
+        added.addAll(contained);
+      } else {
+        out.removeWhere(contained.contains);
+      }
+    }
+    return [...added, ...out];
   }
 
   /// Whether the character is proficient with [weaponTypes] (TYPE list from the item).
@@ -6957,6 +7392,34 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return [for (final s in w.split('|')) if (s.trim().isNotEmpty) s.trim()];
   }
 
+  /// FP-167a: the weapon proficiencies as Java's WEAPONPROFS export
+  /// (CharacterDisplay.getSortedWeaponProfs: a TreeSet by WeaponProf.compareTo,
+  /// the key with case ignored), as names. Two names with keys equal but for
+  /// case are one proficiency, as in the TreeSet.
+  List<String> getSortedWeaponProficiencies() => [for (final r in _sortedWeaponProfRows()) r.name];
+
+  /// FP-167b: the keys of [getSortedWeaponProficiencies], in its order, for
+  /// the PCG's WEAPONPROF lines (Java appendWeaponProficiencyLines writes
+  /// getSortedWeaponProfs' keys); a name with no data line is its own key.
+  /// Null without data.
+  List<String>? sortedWeaponProfKeys() =>
+      _dataset is DataSet ? [for (final r in _sortedWeaponProfRows()) r.key] : null;
+
+  List<({String key, String name})> _sortedWeaponProfRows() {
+    final ds = _dataset;
+    final keyOf = <String, String>{
+      if (ds is DataSet)
+        for (final w in ds.weaponProfs) w.getDisplayName().toLowerCase(): w.getKeyName(),
+    };
+    final byKey = <String, ({String key, String name})>{};
+    for (final n in getWeaponProficiencies()) {
+      final k = keyOf[n.toLowerCase()] ?? n;
+      byKey.putIfAbsent(k.toLowerCase(), () => (key: k, name: n));
+    }
+    return byKey.values.toList()
+      ..sort((a, b) => a.key.toLowerCase().compareTo(b.key.toLowerCase()));
+  }
+
   bool _inPrereqProfs = false;
   List<String> _lastPrereqProfs = const [];
 
@@ -6986,6 +7449,40 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     } finally {
       _inPrereqProfs = false;
     }
+  }
+
+  /// FP-167b: the natural weapons the character holds as gear but not in
+  /// the active equip set (lower case base items). Java adds a race's
+  /// natural weapons to the equipment (NaturalEquipmentFacet, active with
+  /// the equipped ones: FacetInitialization 123-125), so a natural attack
+  /// loses its proficiency only when its item is in the gear and the active
+  /// set does not hold it (35e CloudGiantHalfDragon's Thrown Rock). The
+  /// port puts no natural weapon into a new character's gear, so one with
+  /// no such item keeps it (review F1). Empty without set lines. A base
+  /// item is the CUSTOMIZATION BASEITEM, else the name without its
+  /// "(Natural/...)" part.
+  Set<String> _inactiveNaturalItems() {
+    if (EquipSets.entries(_data).isEmpty) return const {};
+    String baseOf(Map g, String name) {
+      final b = g['baseItem'] as String?;
+      return ((b != null && b.isNotEmpty) ? b : name.replaceFirst(RegExp(r'\s*\(Natural/[^)]*\)$', caseSensitive: false), ''))
+          .toLowerCase();
+    }
+    final byName = <String, Map>{};
+    final inGear = <String>{};
+    for (final g in (_data['gear'] as List? ?? const [])) {
+      if (g is! Map) continue;
+      for (final k in [g['key'], g['name']]) {
+        if (k is String && k.isNotEmpty) byName[k.toLowerCase()] = g;
+      }
+      final n = (g['name'] ?? g['key'] ?? '') as String;
+      if (n.isNotEmpty) inGear.add(baseOf(g, n));
+    }
+    for (final e in EquipSets.activeLines(_data)) {
+      final v = (e['value'] as String? ?? '').trim();
+      if (v.isNotEmpty) inGear.remove(baseOf(byName[v.toLowerCase()] ?? const {}, v));
+    }
+    return inGear;
   }
 
   /// The weapon's name in a [getNaturalAttacks] entry. The loader keeps
@@ -7153,7 +7650,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final gm = SystemCollections.getGameModeNamed(getGameMode());
     final texts = gm?.getEqSizePenaltyBonuses() ?? const <String>[];
     if (state == null || texts.isEmpty) return 0;
-    if (SettingsHandler.hasRuleCheck('SYS_35WP') && !SettingsHandler.getRuleCheck('SYS_35WP')) return 0;
+    if (!checkRule('SYS_35WP')) return 0; // Java Equipment 2537
     String letter(String s) => s.isEmpty ? 'M' : s.substring(0, 1).toUpperCase();
     final eq = sizeLetters.indexOf(letter(eqSize));
     final pc = sizeLetters.indexOf(letter(getRaceSize()));
@@ -7186,6 +7683,95 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
     }
     return reach + _bonusAcc.totalInt('COMBAT', 'REACH');
+  }
+
+  /// FP-186: the game mode's unit set (Java Globals.getGameModeUnitSet): the
+  /// one chosen for the mode, else its default; null with no game mode.
+  UnitSet? unitSet() {
+    try {
+      return SystemCollections.getGameModeNamed(getGameMode())?.getUnitSet();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// FP-186: the character's face (Java FaceToken.getFace: the Face
+  /// variable, set by the FACE token of the race, then of each applied
+  /// template), in feet; (0, 0) when none sets it.
+  (double, double) characterFace() {
+    (double, double)? read(Object? o) {
+      try {
+        final s = (o as dynamic).getSafeObject(CDOMObjectKey.getConstant<String>('FACE')) as String?;
+        if (s == null) return null;
+        final p = s.split(',');
+        return (double.parse(p[0]), double.parse(p[1]));
+      } catch (_) {
+        return null;
+      }
+    }
+    final ds = _dataset;
+    final gm = SystemCollections.getGameModeNamed(getGameMode());
+    if (gm != null && gm.hasCodeControl('FACE')) return _controlledFace(gm.getFaceLabel(), ds);
+    var face = read(_raceRef.get()) ?? (0.0, 0.0);
+    if (ds is DataSet) {
+      final byKey = {for (final t in ds.templates) t.getKeyName(): t};
+      for (final k in getAppliedTemplateKeys()) {
+        face = read(byKey[k]) ?? face;
+      }
+    }
+    return face;
+  }
+
+  /// FP-186 R1 F1: with the FACE code control (Pathfinder, Starfinder:
+  /// codeControl.lst `FACE:Face`), Java's FaceToken.getFace (176-188) reads the
+  /// control's variable, which only `MODIFY:<var>|SET|x,y` sets (race
+  /// FaceToken is refused then). The SETs the character has: the global
+  /// modifiers, the current size line (ce__sizes `M.MOD
+  /// MODIFY:Face|SET|5,5|PRIORITY=100`), the race and the applied templates.
+  /// Java applies modifiers by priority, lowest first (PRIORITY=n, 0 when
+  /// unset: SetModifierFactory 173), so the highest SET wins; at equal
+  /// priority the later one here.
+  (double, double) _controlledFace(String varName, Object? ds) {
+    final sets = <String>[];
+    void from(Object? o) {
+      try {
+        for (final v in (o as dynamic).getSafeListFor(ListKey.getConstant<String>('MODIFY_TOKENS')) as Iterable) {
+          sets.add('$v');
+        }
+      } catch (_) {}
+    }
+    if (ds is DataSet) {
+      sets.addAll(ds.globalModifies);
+      final size = getRaceSize().toUpperCase();
+      for (final z in ds.sizeAdjustments) {
+        if (z.getKeyName().toUpperCase() == size) from(z);
+      }
+    }
+    from(_raceRef.get());
+    if (ds is DataSet) {
+      final byKey = {for (final t in ds.templates) t.getKeyName(): t};
+      for (final k in getAppliedTemplateKeys()) {
+        from(byKey[k]);
+      }
+    }
+    (double, double) face = (0.0, 0.0);
+    var best = -1 << 31;
+    for (final m in sets) {
+      final p = m.split('|');
+      if (p.length < 3 || p[0].toLowerCase() != varName.toLowerCase() || p[1].toUpperCase() != 'SET') continue;
+      final xy = p[2].split(',');
+      final x = double.tryParse(xy[0].trim()), y = xy.length > 1 ? double.tryParse(xy[1].trim()) : 0.0;
+      if (x == null || y == null) continue;
+      var prio = 0;
+      for (final a in p.skip(3)) {
+        if (a.startsWith('PRIORITY=')) prio = int.tryParse(a.substring(9)) ?? 0;
+      }
+      if (prio >= best) {
+        best = prio;
+        face = (x, y);
+      }
+    }
+    return face;
   }
 
   /// FP-120: Java's output sub-index of a natural weapon
@@ -7779,14 +8365,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// displayDistanceInUnitSet + getDistanceUnit ("60 ft."); feet if the game
   /// mode has none.
   String distanceText(num feet) {
-    var factor = 1.0, unit = 'ft.';
-    try {
-      final us = SystemCollections.getGameModeNamed(getGameMode())?.getUnitSet();
-      if (us != null) {
-        factor = us.distanceFactor;
-        unit = us.distanceUnit;
-      }
-    } catch (_) {}
+    // FP-186: the unit set's own pattern (Java displayDistanceInUnitSet).
+    final us = unitSet();
+    if (us != null) return '${us.displayDistanceInUnitSet(feet)}${us.getDistanceUnit()}';
+    const factor = 1.0, unit = 'ft.';
     final v = feet * factor;
     final n = v == v.roundToDouble()
         ? v.round().toString()
@@ -7905,7 +8487,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     if (level <= 0) return 0;
     final ctx = _grantPrereqCtx(ds);
     var total = 0.0;
-    for (final b in cls.listUpTo(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'), level - 1)) {
+    for (final b in classListUpTo(cls, ListKey.getConstant<ParsedBonus>('PARSED_BONUS'), level - 1)) {
       if (b.category.toUpperCase() != 'HD') continue;
       if (!b.targets.any((t) => t.toUpperCase() == 'MAX')) continue;
       if (!b.prereqs.every((p) => judgePre(p, ctx, _operand()))) continue;
@@ -7935,7 +8517,15 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     for (final t in _walkedTemplates ?? const <PCTemplate>[]) {
       die = apply(t);
     }
-    if (cls.hasOriginalClassLevel(level)) die = apply(cls.getOriginalClassLevel(level));
+    // FP-170a: the character's level object ([levelOwner]: a substitution
+    // level when swapped); DONOTADD:HITDIE on it is no die (Java
+    // HitDie.ZERO).
+    final owner = levelOwner(cls, level);
+    if (owner.hasOriginalClassLevel(level)) {
+      final lvlObj = owner.getOriginalClassLevel(level);
+      if (lvlObj.getObject(CDOMObjectKey.getConstant<dynamic>('DONTADD_HITDIE')) != null) return 0;
+      die = apply(lvlObj);
+    }
     return die;
   }
 
@@ -8128,7 +8718,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // item's size and PC.SIZE.INT the character's (a Medium flask of oil
     // thrown by a Small rogue: -2).
     final sizePenalty = SystemCollections.getGameModeNamed(getGameMode())?.getEqSizePenaltyBonuses() ?? const <String>[];
-    final sizePenaltyOn = !SettingsHandler.hasRuleCheck('SYS_35WP') || SettingsHandler.getRuleCheck('SYS_35WP');
+    final sizePenaltyOn = checkRule('SYS_35WP'); // Java Equipment 2537
     List<ParsedBonus> sizePenaltyFor(Map? g, dynamic item) {
       if (sizePenalty.isEmpty || !sizePenaltyOn) return const [];
       String letter(Object? s) => s is String && s.isNotEmpty ? s.substring(0, 1).toUpperCase() : 'M';
@@ -8247,7 +8837,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         final lvl = counts[key] ?? 0;
         if (lvl == 0) continue;
         if (cls is! PCClass) continue;
-        final bonuses = cls.listUpTo(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'), lvl);
+        final bonuses = classListUpTo(cls, ListKey.getConstant<ParsedBonus>('PARSED_BONUS'), lvl);
         if (bonuses.isNotEmpty) classBonuses[key] = bonuses;
       }
     } catch (_) {}
@@ -8682,7 +9272,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final hd = monsterLevelCount(); // FP-132 R1: Java's HD
     void addDefines(Object? o, [int classLevel = 0]) {
       if (o is! CDOMObject || !defineSeen.add(o)) return;
-      for (final d in definesOf(o, classLevel: classLevel)) {
+      for (final d in definesOf(o,
+          classLevel: classLevel,
+          levelSources: o is PCClass ? levelSourcesOf(o) : null,
+          levelCounts: o is PCClass ? (s, n) => s is PCClass && levelEntryCounts(o, s, n) : null)) {
         final e = defines[d.name.toUpperCase()] ??= (name: d.name, formulas: []);
         e.formulas.add((formula: d.formula, classLevel: classLevel,
             nonEpic: o is PCClass ? nonEpic[o.getKeyName()] ?? -1 : -1));
@@ -8824,7 +9417,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         if (clsLvl == 0) continue;
         if (cls is! PCClass) continue;
         // FP-40: with the levels' up to the character's level.
-        for (final b in cls.listUpTo(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'), clsLvl)) {
+        for (final b in classListUpTo(cls, ListKey.getConstant<ParsedBonus>('PARSED_BONUS'), clsLvl)) {
           if (b.category == 'VAR') {
             classVarBonuses.add((bonus: b, classLevel: clsLvl));
             varNonEpic[b] = nonEpic[clsKey] ?? -1;
@@ -9029,7 +9622,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         // From CSKILL token → CLASS_SKILLS list; FP-40: with the levels'
         // up to the character's level (before, a level line's was dropped).
         final skillList = cls is PCClass
-            ? cls.listUpTo(ListKey.getConstant<String>('CLASS_SKILLS'), counts[key] ?? 0)
+            ? classListUpTo(cls, ListKey.getConstant<String>('CLASS_SKILLS'), counts[key] ?? 0)
             : (cls as dynamic).getSafeListFor(ListKey.getConstant<String>('CLASS_SKILLS')) as List?;
         if (skillList != null) {
           for (final s in skillList) { if (s is String) classSkillSet.add(s.toLowerCase()); }
@@ -9121,7 +9714,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       for (final cls in dataset.classes) {
         if ((counts[cls.getKeyName()] ?? 0) == 0) continue;
         // FP-40: the class line's and its levels' up to the character's.
-        for (final v in cls.listUpTo(ListKey.getConstant<String>('CROSS_CLASS_SKILLS'), counts[cls.getKeyName()] ?? 0)) {
+        for (final v in classListUpTo(cls, ListKey.getConstant<String>('CROSS_CLASS_SKILLS'), counts[cls.getKeyName()] ?? 0)) {
           crossClassSet.add(v.toLowerCase());
         }
       }
@@ -9423,18 +10016,19 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         final cls    = entry.value;
         final charLvl = counts[clsKey] ?? 0;
         if (charLvl == 0) continue;
-        if (!(cls as dynamic).hasSpellcasterAdvancements) continue;
+        if (cls is! PCClass) continue;
+        final sources = levelSourcesOf(cls);
+        if (!sources.any((s) => s.hasSpellcasterAdvancements)) continue;
 
         // Tally advancements for levels 1..charLvl. FP-129: not a level whose
         // choice the file saved (ADD:[SPELLCASTER:..|CHOICE:..] or SAVES):
         // that choice counts instead (_savedSpellcasterGrants), as Java.
+        // FP-170a: each level's from its level object's class ([levelOwner]).
         final totals = <String, int>{};
-        if (cls is PCClass) {
-          for (var lv = 1; lv <= charLvl; lv++) {
-            if (_savedSpellcasterLevels.contains('$clsKey|$lv')) continue;
-            for (final t in cls.spellcasterAdvancementsAt(lv)) {
-              totals[t] = (totals[t] ?? 0) + 1;
-            }
+        for (var lv = 1; lv <= charLvl; lv++) {
+          if (_savedSpellcasterLevels.contains('$clsKey|$lv')) continue;
+          for (final t in levelOwner(cls, lv).spellcasterAdvancementsAt(lv)) {
+            totals[t] = (totals[t] ?? 0) + 1;
           }
         }
         if (totals.isEmpty) continue;
@@ -9579,52 +10173,37 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return text;
   }
 
-  /// Java Aspect.parseAspectString + getAspectText.
+  /// Java Aspect.parseAspectString + getAspectText. FP-180: the `%n` fill
+  /// is Description.fill's (one copy), with %CHOICE read as a variable, as
+  /// Java's Aspect has no %CHOICE.
   String _aspectFill(String s, List<String> vars, String outputName, List<String> assocs) {
-    String varText(int n) {
-      if (n < 1 || n > vars.length) return '';
-      final v = vars[n - 1];
-      if (v == '%NAME') return outputName;
-      if (v == '%LIST') {
-        final l = [...assocs]..sort();
-        return l.join(l.length == 2 ? ' and ' : ', ');
-      }
-      if (v.startsWith('"')) return v.length >= 2 ? v.substring(1, v.length - 1) : '';
-      return _saVariable(v).toString();
+    final d = Description(s);
+    for (final v in vars) {
+      d.addVariable(v);
     }
+    return d.fill(_FacadeDescCtx(this, null, outputName, assocs), choiceVar: false);
+  }
 
-    bool digit(String c) => c.codeUnitAt(0) >= 48 && c.codeUnitAt(0) <= 57;
-    final b = StringBuffer();
-    var i = 0;
-    while (true) {
-      final p = s.indexOf('%', i);
-      if (p < 0) break;
-      b.write(s.substring(i, p));
-      if (p == s.length - 1) return (b..write('%')).toString();
-      final c = s[p + 1];
-      if (c == '{') {
-        // Java takes "%{n}" but then fails on it; the port reads n.
-        final e = s.indexOf('}', p + 1);
-        if (e < 0) {
-          i = p;
-          break;
-        }
-        b.write(varText(int.tryParse(s.substring(p + 2, e)) ?? -1));
-        i = e + 1;
-      } else if (c == '%') {
-        b.write('%');
-        i = p + 2;
-      } else {
-        var j = p + 1;
-        while (j < s.length && digit(s[j])) {
-          j++;
-        }
-        b.write(j > p + 1 ? varText(int.parse(s.substring(p + 1, j))) : '%');
-        i = j;
-      }
-    }
-    b.write(s.substring(i));
-    return b.toString();
+  /// FP-180: Java PlayerCharacter.getDescription(List) (8081) for [obj]:
+  /// each of its DESC entries (Description.of) whose PREs pass, filled
+  /// (Description.getDescription, 165), the non-empty ones joined by one
+  /// space. [outputName] is %NAME (default: the output name); [assocs] are
+  /// the choices for %CHOICE and %LIST. Java first looks for an INFO named
+  /// DESC (8090); no data has one, so the port does not. An object with no
+  /// DESC entry gives '', as Java. FP-180 fold: the one per-character path
+  /// (FP-143 had a second copy, on its own PRE list).
+  String descriptionOf(CDOMObject obj, {String? outputName, List<String> assocs = const []}) {
+    // FP-180 R1 (review N2): no entry gives '', as Java (no fall back to
+    // the plain string). N1: %NAME is the output name (Java Description
+    // 204, getOutputName), unless the caller gives it.
+    final descs = Description.of(obj);
+    if (descs.isEmpty) return '';
+    final ds = _dataset;
+    final ctx = _FacadeDescCtx(this, ds is DataSet ? _grantPrereqCtx(ds) : null,
+        outputName ?? OutputNameFormatting.getOutputName(obj), assocs);
+    return [
+      for (final d in descs) d.getDescription(ctx),
+    ].where((t) => t.isNotEmpty).join(' ');
   }
 
   // ---- Special abilities (SAB), FP-74 ---------------------------------------
@@ -9675,9 +10254,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       if (o is PCTemplate) _templateConditionals(o).forEach(add);
       final keys = [
         ...o.getSafeListFor(ListKey.getConstant<String>('AUTO_TEMPLATES')),
-        if (o is PCClass)
-          for (final e in o.getSafeListFor(ListKey.getConstant<String>('LEVEL_TEMPLATES')))
-            if ((int.tryParse(e.split(':').first) ?? 99) <= (_saClassLevels(ds)[o] ?? 0)) e.substring(e.indexOf(':') + 1),
+        if (o is PCClass) ..._levelTemplateKeys(o, _saClassLevels(ds)[o] ?? 0),
       ];
       for (final k in keys) {
         for (final t in ds.templates) {
@@ -9730,6 +10307,107 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return out;
   }
 
+  // ---- FP-170a: substitution class levels (Java SubstitutionLevelSupport) ----
+
+  /// The level objects swapped in, cached by [_substitutionSig].
+  Map<String, Map<int, SubstitutionClass>>? _substitutions;
+  String? _substitutionSig;
+  bool _inSubstitutions = false;
+
+  /// FP-170a: each class's levels that are its substitution classes'
+  /// (class key in lower case → level → the SubstitutionClass). Java
+  /// PCGVer2Parser reads `CLASSABILITIESLEVEL:C=n|SUBSTITUTIONLEVEL:<key>`
+  /// and calls SubstitutionLevelSupport.applyLevelArrayModsToLevel: when a
+  /// SUBSTITUTIONLEVEL line of level n qualifies (levelArrayQualifies: its
+  /// PREs), PlayerCharacter.setSubstitutionLevel puts a clone of the
+  /// substitution class's level n in place of the class's
+  /// (classFacet.setClassLevel). Java judges this once, at the load; so the
+  /// port judges it once for each set of levels. A key the class does not
+  /// have, or a level that does not qualify, keeps the class's own level.
+  Map<String, Map<int, SubstitutionClass>> _substitutedLevels() {
+    final ds = _dataset;
+    final levels = (_data['classLevels'] as List?) ?? const [];
+    final sig = StringBuffer('${identityHashCode(ds)}');
+    var any = false;
+    for (final l in levels) {
+      if (l is! Map) continue;
+      final sub = l['subLevel'];
+      if (sub != null) any = true;
+      sig.write('|${l['classKey']}=${sub ?? ''}');
+    }
+    if (!any || ds is! DataSet) return const {};
+    if (_substitutionSig == sig.toString() && _substitutions != null) return _substitutions!;
+    // A PRE judged below may ask for the class levels again: those see the
+    // class's own levels.
+    if (_inSubstitutions) return const {};
+    _inSubstitutions = true;
+    final out = <String, Map<int, SubstitutionClass>>{};
+    try {
+      final counts = <String, int>{};
+      for (final l in levels) {
+        if (l is! Map) continue;
+        final k = (l['classKey'] as String? ?? '').toLowerCase();
+        final n = counts[k] = (counts[k] ?? 0) + 1;
+        final sub = l['subLevel'] as String?;
+        if (sub == null) continue;
+        final scKey = EntityEncoder.decode(sub.substring(sub.indexOf(':') + 1).trim());
+        final cls = ds.classes.where((c) => c.getKeyName().toLowerCase() == k).firstOrNull;
+        final sc = cls?.getSubstitutionClassKeyed(scKey);
+        if (sc == null || !sc.hasOriginalClassLevel(n)) continue;
+        // Java judges each SUBSTITUTIONLEVEL line of level n on its own and
+        // swaps when any one qualifies; the port's loader merges those lines
+        // into one level object, so here all their PREs must pass. No data
+        // line has a PRE (review N2), so the two agree today.
+        if (!_objectQualifies(sc.getOriginalClassLevel(n))) continue;
+        (out[k] ??= {})[n] = sc;
+      }
+    } finally {
+      _inSubstitutions = false;
+    }
+    _substitutionSig = sig.toString();
+    return _substitutions = out;
+  }
+
+  /// FP-170a: the class whose level object is the character's level [n] of
+  /// [cls]: its substitution class when that level was swapped, else [cls].
+  /// The one place that decides it; every level reader goes through it.
+  PCClass levelOwner(PCClass cls, int n) => _substitutedLevels()[cls.getKeyName().toLowerCase()]?[n] ?? cls;
+
+  /// FP-170a: the level objects a character with [lvl] levels in [cls] has
+  /// (Java: the PlayerCharacter's active PCClassLevels 1..lvl), each from
+  /// [levelOwner]. Creates none.
+  Iterable<PCClassLevel> classLevelsUpTo(PCClass cls, int lvl) {
+    final subs = _substitutedLevels()[cls.getKeyName().toLowerCase()];
+    if (subs == null) return cls.levelsUpTo(lvl);
+    final ns = {for (final l in cls.levelsUpTo(lvl)) l.getSafeInt(IntegerKey.level), ...subs.keys.where((n) => n <= lvl)}.toList()
+      ..sort();
+    return [
+      for (final n in ns)
+        if (levelOwner(cls, n).hasOriginalClassLevel(n)) levelOwner(cls, n).getOriginalClassLevel(n),
+    ];
+  }
+
+  /// FP-170a: [key]'s list on the class line, then on each of
+  /// [classLevelsUpTo] (as [PCClass.listUpTo], with the swapped levels).
+  List<T> classListUpTo<T>(PCClass cls, ListKey<T> key, int lvl) => [
+        ...cls.getSafeListFor(key),
+        for (final l in classLevelsUpTo(cls, lvl)) ...l.getSafeListFor(key),
+      ];
+
+  /// FP-170a: the classes whose level-tagged entries (kept beside the level
+  /// objects: LEVEL_SAB, LEVEL_ABILITY_TOKEN_ENTRIES, LEVEL_VAR_DEFINES,
+  /// LEVEL_TEMPLATES, ADD:SPELLCASTER) [cls]'s levels read: [cls] and the
+  /// substitution classes in use. An entry of level n from one of them
+  /// counts only when [levelOwner] of n is that class.
+  List<PCClass> levelSourcesOf(PCClass cls) => [
+        cls,
+        ...{...?_substitutedLevels()[cls.getKeyName().toLowerCase()]?.values},
+      ];
+
+  /// FP-170a: whether [source]'s entry of level [n] is [cls]'s (see
+  /// [levelSourcesOf]).
+  bool levelEntryCounts(PCClass cls, PCClass source, int n) => identical(levelOwner(cls, n), source);
+
   /// The subclass the character took in [cls] (PCG `SUBCLASS:`), or null
   /// for none (absent, '' or "None", as Java's ClassToken).
   SubClass? getSubClassOf(PCClass cls) {
@@ -9752,9 +10430,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     out.addAll(obj.getSafeListFor(ListKey.getConstant<SpecialAbility>('SAB')));
     if (obj is PCClass) {
       final sub = getSubClassOf(obj);
-      for (final c in [obj, ?sub]) {
+      // FP-170a: a level's SABs are its level object's: a swapped level's
+      // come from its substitution class ([levelEntryCounts]).
+      for (final c in [...levelSourcesOf(obj), ?sub]) {
         for (final sa in c.getSafeListFor(ListKey.getConstant<SpecialAbility>('LEVEL_SAB'))) {
-          if ((sa.classLevel ?? 0) <= level) out.add(sa);
+          final n = sa.classLevel ?? 0;
+          if (n > level) continue;
+          if (identical(c, sub) || levelEntryCounts(obj, c, n)) out.add(sa);
         }
       }
     }
@@ -9787,47 +10469,6 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     } catch (_) {
       return 0;
     }
-  }
-
-  /// FP-143: [obj]'s description for this character, as Java's
-  /// PlayerCharacter.getDescription: each DESC entry whose PREs pass, its
-  /// variables filled (Description.getDescription: %NAME the output name,
-  /// %CHOICE the first of [choices], %LIST them sorted and joined, a
-  /// "literal" its text, else the variable's whole value; %FEAT= is not
-  /// ported and gives ''), joined with a space. Before, one string with
-  /// the PREs dropped and the variables left as "text|var".
-  String descriptionOf(CDOMObject obj, {List<String> choices = const []}) {
-    final list = obj.getSafeListFor(ListKey.getConstant<Description>('DESCRIPTION'));
-    if (list.isEmpty) return '';
-    final ds = _dataset;
-    final ctx = ds is DataSet ? _grantPrereqCtx(ds) : null;
-    final operand = _operand();
-    final out = <String>[];
-    for (final d in list) {
-      if (ctx != null &&
-          !d.parsedPrereqs.every((p) {
-            try {
-              return judgePre(p, ctx, operand);
-            } catch (_) {
-              return false; // Java PrereqHandler.passes
-            }
-          })) {
-        continue;
-      }
-      final s = d.resolve((v) {
-        if (v == '%NAME') return OutputNameFormatting.getOutputName(obj);
-        if (v == '%CHOICE') return choices.isEmpty ? '' : choices.first;
-        if (v == '%LIST') {
-          final l = [...choices]..sort();
-          return l.join(l.length == 2 ? ' and ' : ', ');
-        }
-        if (v.startsWith('%FEAT=')) return '';
-        if (v.length > 1 && v.startsWith('"') && v.endsWith('"')) return v.substring(1, v.length - 1);
-        return '${_saVariable(v)}';
-      });
-      if (s.isNotEmpty) out.add(s);
-    }
-    return out.join(' ');
   }
 
   /// Java SAProcessor: `%CHOICE` becomes the source's choices. The port
@@ -9908,7 +10549,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// stores them: one formula per name per object (a later DEFINE of the
   /// name replaces it). A class's level-line DEFINEs count up to
   /// [classLevel] (each level is its own object in Java, so each counts).
-  static List<({String name, String formula})> definesOf(CDOMObject o, {int classLevel = 0}) {
+  /// FP-170a: with [levelSources], the level DEFINEs of each of those whose
+  /// level [levelCounts] accepts (a swapped level's are its substitution
+  /// class's).
+  static List<({String name, String formula})> definesOf(CDOMObject o,
+      {int classLevel = 0, List<CDOMObject>? levelSources, bool Function(CDOMObject source, int level)? levelCounts}) {
     ({String name, String formula})? split(String d) {
       final pipe = d.indexOf('|');
       if (pipe <= 0) return null;
@@ -9920,11 +10565,14 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       if (x != null) own[x.name.toUpperCase()] = x;
     }
     final out = [...own.values];
-    for (final d in o.getSafeListFor(ListKey.getConstant<String>('LEVEL_VAR_DEFINES'))) {
-      final pipe = d.indexOf('|');
-      if (pipe <= 0 || (int.tryParse(d.substring(0, pipe)) ?? 99) > classLevel) continue;
-      final x = split(d.substring(pipe + 1));
-      if (x != null) out.add(x);
+    for (final src in levelSources ?? [o]) {
+      for (final d in src.getSafeListFor(ListKey.getConstant<String>('LEVEL_VAR_DEFINES'))) {
+        final pipe = d.indexOf('|');
+        final n = pipe <= 0 ? 99 : int.tryParse(d.substring(0, pipe)) ?? 99;
+        if (n > classLevel || (levelCounts != null && !levelCounts(src, n))) continue;
+        final x = split(d.substring(pipe + 1));
+        if (x != null) out.add(x);
+      }
     }
     return out;
   }
@@ -10484,7 +11132,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         nonEpicClassLevel: nonEpicClassLevels()[cls.getKeyName()] ?? -1,
       );
       // FP-40: with the levels' up to the character's level.
-      for (final b in cls.listUpTo(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'), lvl)) {
+      for (final b in classListUpTo(cls, ListKey.getConstant<ParsedBonus>('PARSED_BONUS'), lvl)) {
         if (b.category.toUpperCase() != category) continue;
         if (!b.targets.any((t) => t.toUpperCase() == classKey.toUpperCase())) continue;
         if (!b.checkPrereqs(ctx)) continue;
@@ -10598,9 +11246,15 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       // (`<level>|<category>|AUTOMATIC|<key>|PRE...`).
       if (obj is PCClass) {
         final lvl = classLevels[obj] ?? 0;
-        for (final entry in obj.getSafeListFor(ListKey.getConstant<String>('LEVEL_ABILITY_TOKEN_ENTRIES'))) {
+        // FP-170a: a swapped level's grants are its substitution class's
+        // ([levelEntryCounts]).
+        for (final (src, entry) in [
+          for (final s in levelSourcesOf(obj))
+            for (final e in s.getSafeListFor(ListKey.getConstant<String>('LEVEL_ABILITY_TOKEN_ENTRIES'))) (s, e),
+        ]) {
           final p = entry.split('|');
           if (p.length < 4 || (int.tryParse(p[0]) ?? 99) > lvl) continue;
+          if (!levelEntryCounts(obj, src, int.parse(p[0]))) continue;
           final nature = p[2].toUpperCase();
           if (nature != 'AUTOMATIC' && nature != 'VIRTUAL') continue; // FP-130
           final ref = '${p[1]}|${p[3]}';
@@ -10646,13 +11300,21 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// [obj] grants: its TEMPLATE: entries, a class's level-line ones up to
   /// its level, and a template's conditional templates at the character's
   /// level.
+  /// The template keys [cls]'s level lines grant up to [lvl]
+  /// (`<level>:<key>`); FP-170a: a swapped level's are its substitution
+  /// class's ([levelEntryCounts]).
+  List<String> _levelTemplateKeys(PCClass cls, int lvl) => [
+        for (final s in levelSourcesOf(cls))
+          for (final e in s.getSafeListFor(ListKey.getConstant<String>('LEVEL_TEMPLATES')))
+            if ((int.tryParse(e.split(':').first) ?? 99) case final n when n <= lvl && levelEntryCounts(cls, s, n))
+              e.substring(e.indexOf(':') + 1),
+      ];
+
   List<PCTemplate> _templatesGrantedBy(DataSet ds, Object obj, Map<PCClass, int> classLevels) {
     if (obj is! CDOMObject) return const [];
     final keys = [
       ...obj.getSafeListFor(ListKey.getConstant<String>('AUTO_TEMPLATES')),
-      if (obj is PCClass)
-        for (final e in obj.getSafeListFor(ListKey.getConstant<String>('LEVEL_TEMPLATES')))
-          if ((int.tryParse(e.split(':').first) ?? 99) <= (classLevels[obj] ?? 0)) e.substring(e.indexOf(':') + 1),
+      if (obj is PCClass) ..._levelTemplateKeys(obj, classLevels[obj] ?? 0),
     ];
     return [
       for (final k in keys)
@@ -10786,7 +11448,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   Set<Object> _followerLimitSources(DataSet ds) {
     final objects = <Object>{..._grantRoots(ds), ...getShownGrantedAbilities()};
     for (final e in _saClassLevels(ds).entries) {
-      objects.addAll(e.key.levelsUpTo(e.value));
+      objects.addAll(classLevelsUpTo(e.key, e.value));
     }
     return objects;
   }
@@ -11333,7 +11995,7 @@ class _SimplePrereqCtxFacade implements PrereqContext, ProfGrantsContext {
   final bool Function(String key)? rules;
 
   @override
-  bool ruleCheck(String key) => rules?.call(key) ?? SettingsHandler.getRuleCheck(key);
+  bool ruleCheck(String key) => rules?.call(key) ?? Globals.checkRule(key);
 
   /// FP-151 review N1: the monster class levels, for PREPCLEVEL.
   final int hd;
@@ -11470,3 +12132,34 @@ class _SimplePrereqCtxFacade implements PrereqContext, ProfGrantsContext {
 /// stat's STATMOD, Java StatCalcFacet); the d20 one when there is no facade.
 int statModFor(Object? character, String abb, int score) =>
     character is CharacterFacadeImpl ? character.modForAbbScore(abb, score) : ((score - 10) / 2).floor();
+
+/// FP-180: what Description needs from the facade: the PRE judge (the
+/// grant context, every kind, as abilityAspectText), %NAME, the choices and
+/// variable values (_saVariable, as the SAB and aspect text).
+class _FacadeDescCtx implements DescriptionContext {
+  _FacadeDescCtx(this._f, this._pre, this.outputName, this.choices);
+  final CharacterFacadeImpl _f;
+  final PrereqContext? _pre;
+  @override
+  final String outputName;
+  @override
+  final List<String> choices;
+
+  @override
+  bool passesPre(String preText) {
+    // FP-180 R1 (review N3): DescLst refuses a DESC whose PRE does not
+    // parse, so none reaches here; one that still fails to parse fails.
+    final pre = ParsedPrereq.parse(preText);
+    if (pre == null) return false;
+    final ctx = _pre;
+    if (ctx == null) return false;
+    try {
+      return CharacterFacadeImpl.judgePre(pre, ctx, _f._operand());
+    } catch (_) {
+      return false; // FP-143: Java PrereqHandler.passes
+    }
+  }
+
+  @override
+  int variableValue(String formula) => _f._saVariable(formula);
+}

@@ -329,6 +329,21 @@ class PCClassLoader extends GenericLoader<PCClass> {
       final tok = field.trim();
       if (tok.isEmpty) continue;
       final (tag, value) = LstUtils.splitToken(tok);
+      if (tag.toUpperCase() == 'WEAPONBONUS') {
+        // FP-167a: WEAPONBONUS is a class token (Java pcclass
+        // WeaponbonusToken). On a level line Java's ClassWrappedToken puts it
+        // on the class when the level is 1 and fails it on any other level,
+        // so the class has the bonus weapon choice its PCG lines restore
+        // (3e Bard). Before, it went on the level object.
+        // Each item is its own entry, refused as GenericLoader's (FP-143).
+        final wp = value.split('|');
+        if (level == 1 && !wp.any((t) => t.isEmpty) && !(wp.contains('ALL') && wp.length > 1)) {
+          for (final t in wp) {
+            pcClass.addToListFor(ListKey.getConstant<String>('WEAPON_BONUS_LIST'), t);
+          }
+        }
+        continue;
+      }
       if (!_levelOnlyTokens.contains(tag.toUpperCase())) {
         _levelLoader.processToken(context, levelObj, source, tok);
       }
@@ -445,7 +460,20 @@ class PCClassLoader extends GenericLoader<PCClass> {
           // it was also copied onto the class and counted from level 1.
           break;
         case 'DONOTADD':
-          break; // monster classes that skip HD/skill points — no effect needed
+          // FP-170a: Java DonotaddToken (pcclass/level): HITDIE and
+          // SKILLPOINTS, separated by '|' (its separator(); case as written),
+          // put DONTADD_HITDIE / DONTADD_SKILLPOINTS on the level object. Any
+          // other value (an empty one too, so a leading, trailing or doubled
+          // '|', as AbstractTokenWithSeparator) fails the whole token. Before,
+          // dropped.
+          {
+            final parts = value.split('|');
+            if (parts.any((s) => s != 'HITDIE' && s != 'SKILLPOINTS')) break;
+            for (final s in parts) {
+              levelObj.putObject(CDOMObjectKey.getConstant<dynamic>(s == 'HITDIE' ? 'DONTADD_HITDIE' : 'DONTADD_SKILLPOINTS'), true);
+            }
+          }
+          break;
         // FP-165b: SPELLLEVEL is Java's global SpelllevelLst on this level's
         // object (above, through the generic token path); the facade reads it
         // from that level on. The raw class-wide copy SPELL_LEVEL_ADDS was

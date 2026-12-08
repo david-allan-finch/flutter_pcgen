@@ -22,6 +22,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_pcgen/src/system/configuration_settings.dart';
+import 'package:flutter_pcgen/src/system/legacy_settings.dart';
 
 /// Provides localised strings from the language files `assets/lang/<code>.json`
 /// (made by `tool/lang_convert.dart` from Java's LanguageBundle*.properties).
@@ -95,6 +96,12 @@ final class LanguageBundle {
     } catch (e) {
       // ignore: avoid_print
       print('PCGen: the settings file could not be read ($e)');
+    }
+    try {
+      await LegacySettings.load(); // FP-186
+    } catch (e) {
+      // ignore: avoid_print
+      print('PCGen: the settings file ${LegacySettings.fileName} could not be read ($e)');
     }
     await init(assets: assets);
   }

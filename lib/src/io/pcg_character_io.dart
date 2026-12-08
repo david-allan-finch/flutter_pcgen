@@ -442,21 +442,33 @@ class PCGCharacterIO {
     }
     buf.writeln();
 
-    // Weapon proficiencies
-    final weaponProfs = data['weaponProfs'] as List? ?? [];
+    // Weapon proficiencies. FP-167b: as Java's appendWeaponProficiencyLines:
+    // the keys of the proficiencies held (getSortedWeaponProfs), encoded, 10
+    // a line; then each source's bonus weapon picks (race, templates,
+    // classes) with its SOURCE. Before, both were written back as read, so
+    // stale names stayed. Without data (nothing worked out), as read.
+    final heldKeys = character.sortedWeaponProfKeys();
+    final weaponProfs = heldKeys ?? (data['weaponProfs'] as List? ?? []);
+    String profEnc(Object w) => heldKeys == null ? '$w' : EntityEncoder.encode('$w');
     buf.writeln('# Character Weapon proficiencies');
-    if (weaponProfs.isNotEmpty) {
-      // Write in chunks of 10 (matching Java PCGen style)
-      for (int i = 0; i < weaponProfs.length; i += 10) {
-        final chunk = weaponProfs.skip(i).take(10);
-        buf.writeln('WEAPONPROF:[${chunk.map((w) => 'WEAPON:$w').join('|')}]');
-      }
+    for (int i = 0; i < weaponProfs.length; i += 10) {
+      final chunk = weaponProfs.skip(i).take(10);
+      buf.writeln('WEAPONPROF:[${chunk.map((w) => 'WEAPON:${profEnc(w)}').join('|')}]');
     }
-    // FP-150: a race's, template's or class's chosen bonus weapons
-    // (WEAPONPROF:[...]|SOURCE:[TYPE:PCTEMPLATE|NAME:x]), after the full
-    // list, as Java's appendWeaponProficiencyLines; written back as read.
-    for (final l in (data['weaponProfSourceLines'] as List?) ?? const []) {
-      buf.writeln('WEAPONPROF:$l');
+    if (heldKeys == null) {
+      for (final l in (data['weaponProfSourceLines'] as List?) ?? const []) {
+        buf.writeln('WEAPONPROF:$l');
+      }
+    } else {
+      // Java writes `size / 10 + 1` lines a source, so an empty extra line
+      // after exactly 10; that empty line is not written here.
+      for (final p in character.bonusWeaponProfPicks()) {
+        for (int i = 0; i < p.profs.length; i += 10) {
+          final chunk = p.profs.skip(i).take(10);
+          buf.writeln('WEAPONPROF:[${chunk.map((w) => 'WEAPON:${EntityEncoder.encode(w.getKeyName())}').join('|')}]'
+              '|SOURCE:[TYPE:${p.type}|NAME:${p.key}]');
+        }
+      }
     }
     buf.writeln();
 
@@ -1624,9 +1636,16 @@ class PCGCharacterIO {
     if (parts.isEmpty) return;
     final featName = parts[0].trim();
     if (featName.isEmpty) return;
+    // FP-167a: the APPLIEDTO choice too, as an ABILITY line's (Java
+    // parseFeatsHandleAppliedToAndSaveTags gives a MULT:YES feat a selection
+    // per choice), so `FEAT:Exotic Weapon Proficiency|APPLIEDTO:Flail (Dire)`
+    // keeps its %LIST pick. Before, the choice was dropped.
+    final applied = parts.skip(1).where((p) => p.toUpperCase().startsWith('APPLIEDTO:')).firstOrNull;
+    final appliedTo = applied == null ? '' : EntityEncoder.decode(applied.substring(10).trim());
+    final storeKey = appliedTo.isEmpty ? featName : '$featName|$appliedTo';
     final abilities = data['selectedAbilities'] as Map;
     final feats = (abilities['FEAT'] ??= <String>[]) as List;
-    if (!feats.contains(featName)) feats.add(featName);
+    if (!feats.contains(storeKey)) feats.add(storeKey);
   }
 
   static void _readEquip(Map<String, dynamic> data, String value) {
@@ -1671,10 +1690,13 @@ class PCGCharacterIO {
           if (seg.trim().isEmpty) continue;
           final pipeIdx = seg.indexOf('|');
           final k = (pipeIdx > 0 ? seg.substring(0, pipeIdx) : seg).trim();
-          final a = pipeIdx > 0 ? seg.substring(pipeIdx + 1).trim() : '';
+          // FP-159 phase 2b: the arguments decoded as Java's EntityEncoder
+          // (a spell's SPELLNAME[x] is saved as SPELLNAME&lbracket;x...),
+          // kept as written (its trailing space too).
+          final a = pipeIdx > 0 ? EntityEncoder.decode(seg.substring(pipeIdx + 1)) : '';
           if (k.isNotEmpty) {
             eqmods.add(k);
-            if (a.isNotEmpty) eqmodArgs[k.toUpperCase()] = a;
+            if (a.trim().isNotEmpty) eqmodArgs[k.toUpperCase()] = a;
           }
         }
       }

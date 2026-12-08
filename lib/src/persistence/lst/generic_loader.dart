@@ -17,7 +17,6 @@
 // Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 //
 // Translation of pcgen.persistence.lst.GenericLoader
-import 'package:flutter_pcgen/src/io/entity_encoder.dart';
 import 'package:flutter_pcgen/src/core/description.dart';
 import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
 import 'package:flutter_pcgen/src/core/equipment_modifier.dart';
@@ -167,9 +166,16 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
       final choose = ParsedChoose.parse(value);
       try { obj.putObject(CDOMObjectKey.getConstant<ParsedChoose>('PARSED_CHOOSE'), choose); } catch (_) {}
       // FP-159 phase 2: an equipment modifier keeps its CHOOSE as written
-      // (Java StringKey.CHOICE_STRING), for the customiser's choice.
+      // (Java StringKey.CHOICE_STRING), for the customiser's choice. Java's
+      // ChooseLst drops a NUMCHOICES= part, then only the equipment
+      // modifier CHOOSE kinds (plugin.lsttokens.equipmentmodifier.choose)
+      // set CHOICE_STRING; any other kind (WEAPONPROFICIENCY, USERINPUT...)
+      // goes to the general CHOOSE and leaves the modifier no choice.
       if (obj is EqModEquipment) {
-        try { obj.putObject(CDOMObjectKey.getConstant<String>('CHOICE_STRING'), value); } catch (_) {}
+        final cs = eqModChoiceString(value);
+        if (cs != null) {
+          try { obj.putObject(CDOMObjectKey.getConstant<String>('CHOICE_STRING'), cs); } catch (_) {}
+        }
       }
       return;
     }
@@ -566,6 +572,28 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
             try { obj.addToListFor(visionKey, vt); } catch (_) {}
           }
           return;
+        case 'CHANGEPROF':
+          // FP-167a: Java ChangeprofLst: `Name,TYPE.x,Name=Type|...`, one
+          // ChangeProf per source: that proficiency (or every one of TYPE x)
+          // counts as of Type. Kept as `source=Type`. A part with no '=', two
+          // '=', an empty side or a '.' in the Type fails the token in Java,
+          // so the whole token is dropped.
+          {
+            final pairs = <String>[];
+            for (final part in value.split('|').where((x) => x.isNotEmpty)) {
+              final eq = part.indexOf('=');
+              if (eq < 0 || eq != part.lastIndexOf('=')) return;
+              final type = part.substring(eq + 1), src = part.substring(0, eq);
+              if (type.isEmpty || src.isEmpty || type.contains('.')) return;
+              for (final s in src.split(',')) {
+                if (s.isNotEmpty) pairs.add('$s=$type');
+              }
+            }
+            for (final p in pairs) {
+              try { obj.addToListFor(ListKey.getConstant<String>('CHANGE_PROF'), p); } catch (_) {}
+            }
+          }
+          return;
         case 'NATURALATTACKS':
           // NATURALATTACKS:Bite,Weapon.Natural.Melee.Bludgeoning,*1,1d6|Claw,...,*2,1d4
           for (final attack in value.split('|')) {
@@ -811,6 +839,17 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
             if (n != null) obj.putObject(CDOMObjectKey.getConstant<int>('LEGS'), n);
           } catch (_) {}
           return;
+        case 'FACE': {
+          // FP-186: Java race/FaceToken (races and templates): x or x,y in
+          // feet, "x" meaning "x,0"; neither may be negative.
+          final m = RegExp(r'^\s*(\d+(?:\.\d+)?)\s*(?:,\s*(\d+(?:\.\d+)?)\s*)?$').firstMatch(value);
+          if (m != null) {
+            try {
+              obj.putObject(CDOMObjectKey.getConstant<String>('FACE'), '${m.group(1)},${m.group(2) ?? '0'}');
+            } catch (_) {}
+          }
+          return;
+        }
         case 'HANDS':
           // FP-168: Java IntegerKey.CREATURE_HANDS (race and template
           // HandsToken), for PREHANDS (HandsFacet).
@@ -819,7 +858,6 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
             if (n != null) obj.putObject(CDOMObjectKey.getConstant<int>('CREATURE_HANDS'), n);
           } catch (_) {}
           return;
-        case 'FACE':
         case 'ARMS':
         case 'TAIL':
           return; // cosmetic — ignore
@@ -1061,7 +1099,9 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           // the weapon proficiencies offered as a bonus choice. Each item is
           // its own list entry (ListKey.WEAPONBONUS); an empty item, or ALL
           // with another item, refuses the line. Before, a line with one prof
-          // was dropped and a longer one kept whole.
+          // was dropped and a longer one kept whole. FP-167a: a race,
+          // template or class with it can restore a PCG's sourced
+          // WEAPONPROF line.
           // FP-188 (FP-167 Z review N3): an item Java's getTypeOrPrimitive
           // cannot make a reference of ("TYPE=" alone, "!TYPE=x") fails the
           // line too (WeaponbonusToken 86-89).
@@ -1351,12 +1391,6 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
               try { obj.addToListFor(ListKey.getConstant<String>('ALIGN_ALLOWED'), al); } catch (_) {}
             }
           }
-          return;
-
-        // ---- Proficiency changes ----
-        case 'CHANGEPROF':
-          // CHANGEPROF:TYPE.Exotic|PREWEAPONPROF:1,Bastard Sword
-          try { obj.addToListFor(ListKey.getConstant<String>('CHANGEPROF_LIST'), value); } catch (_) {}
           return;
 
         // ---- Custom stat definitions ----
@@ -2260,59 +2294,12 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
     }
   }
   /// FP-143: Java DescLst (plugin/lsttokens/DescLst.java): each DESC adds
-  /// a Description to ListKey.DESCRIPTION: "text|var1|var2|PRExxx|...", the
-  /// variables up to the first PRE, then the PREs (judged per character
-  /// when shown). .CLEAR empties the list; .CLEAR.x removes each entry whose
-  /// PCC text x finds (a regular expression, as
-  /// ConsolidatedObjectCommitStrategy.removePatternFromList). Refused (and
-  /// nothing changed): a PRE alone, unbalanced brackets, .CLEAR in the
-  /// middle, a variable after a PRE. Before, one description string: a
-  /// .MOD's DESC replaced it (Java adds one), .CLEAR was kept as text, and
-  /// the PREs were dropped (416 DESC:.CLEAR lines; 7,815 .MOD lines).
-  static void applyDescToken(CDOMObject obj, String value) {
-    final key = ListKey.getConstant<Description>('DESCRIPTION');
-    void fail(String why) => PCGenLogging.lstError('DESC: $why: $value');
-    if (value == '.CLEAR') {
-      obj.removeListFor(key);
-      return;
-    }
-    if (value.startsWith('.CLEAR.')) {
-      final pattern = value.substring(7);
-      RegExp re;
-      try {
-        re = RegExp(pattern);
-      } on FormatException {
-        re = RegExp(RegExp.escape(pattern));
-      }
-      for (final d in [...obj.getSafeListFor(key)]) {
-        if (re.hasMatch(d.getPCCText())) obj.removeFromListFor(key, d);
-      }
-      return;
-    }
-    bool isPre(String t) => t.startsWith('PRE') || t.startsWith('!PRE');
-    final parts = [for (final t in value.split('|')) if (t.isNotEmpty) t];
-    if (parts.isEmpty) return fail('empty');
-    if (isPre(parts.first)) return fail('only a PRExxx');
-    final text = EntityEncoder.decode(parts.first);
-    var depth = 0;
-    for (final ch in text.split('')) {
-      if (ch == '(') depth++;
-      if (ch == ')' && --depth < 0) break;
-    }
-    if (depth != 0) return fail('unbalanced brackets');
-    final desc = Description(text);
-    var i = 1;
-    for (; i < parts.length && !isPre(parts[i]); i++) {
-      if (parts[i] == '.CLEAR') return fail(".CLEAR as a middle token");
-      desc.addVariable(parts[i]);
-    }
-    for (; i < parts.length; i++) {
-      final p = ParsedPrereq.parse(parts[i]);
-      if (p == null || !isPre(parts[i])) return fail('a variable after the PRExxx');
-      desc.parsedPrereqs.add(p);
-    }
-    obj.addToListFor(key, desc);
-  }
+  /// a Description to ListKey.DESCRIPTION, its PREs judged per character
+  /// when shown. FP-180 fold: one parser, Description.applyLstToken.
+  /// Before FP-143, one description string: a .MOD's DESC replaced it (Java
+  /// adds one), .CLEAR was kept as text, and the PREs were dropped (416
+  /// DESC:.CLEAR lines; 7,815 .MOD lines).
+  static void applyDescToken(CDOMObject obj, String value) => Description.applyLstToken(obj, value);
 }
 
 /// FP-63 N5: Java's FollowersLst.parseToken: [value] is
@@ -2350,6 +2337,27 @@ String? followersToken(dynamic obj, String value) {
     ..addResolution(list);
   obj.addToListFor(ListKey.getConstant<FollowerLimit>('FOLLOWERS'), FollowerLimit(ref, num));
   return null;
+}
+
+/// FP-159 phase 2b: the CHOICE_STRING Java keeps for an equipment
+/// modifier's CHOOSE [value] (ChooseLst then the equipmentmodifier choose
+/// tokens): without a NUMCHOICES= part, and only for ABILITY, FEAT,
+/// EQUIPMENT, EQBUILDER.SPELL, EQBUILDER.EQTYPE, NOCHOICE, NUMBER, STRING,
+/// STATBONUS, SKILL and SKILLBONUS. Null for any other kind.
+String? eqModChoiceString(String value) {
+  var v = value;
+  if (v.startsWith('NUMCHOICES=')) {
+    final bar = v.indexOf('|');
+    if (bar < 0) return null;
+    v = v.substring(bar + 1);
+  }
+  final bar = v.indexOf('|');
+  final kind = bar < 0 ? v : v.substring(0, bar);
+  const kinds = {
+    'ABILITY', 'FEAT', 'EQUIPMENT', 'EQBUILDER.SPELL', 'EQBUILDER.EQTYPE', 'NOCHOICE',
+    'NUMBER', 'STRING', 'STATBONUS', 'SKILL', 'SKILLBONUS',
+  };
+  return kinds.contains(kind) ? v : null;
 }
 
 /// FP-143 part 4: whether Java's equipment ContainsToken accepts [value]:

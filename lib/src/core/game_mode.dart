@@ -17,6 +17,8 @@
 //
 // Translation of pcgen.core.GameMode
 
+import 'dart:typed_data';
+
 import 'package:flutter_pcgen/src/cdom/base/constants.dart';
 import 'package:flutter_pcgen/src/core/bio_set.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/type.dart';
@@ -102,6 +104,73 @@ class UnitSet {
     this.weightFactor = 1.0,
     this.weightPattern = '#.##',
   });
+
+  /// Java UnitSet.getUnit: 'ftin' as it is; a unit starting with '~' without
+  /// the '~' and with no space; any other unit after a space.
+  static String shownUnit(String unit) =>
+      unit == 'ftin' ? unit : unit.startsWith('~') ? unit.substring(1) : ' $unit';
+
+  /// Java getDistanceUnit / getHeightUnit / getWeightUnit.
+  String getDistanceUnit() => shownUnit(distanceUnit);
+  String getHeightUnit() => shownUnit(heightUnit);
+  String getWeightUnit() => shownUnit(weightUnit);
+
+  /// Java displayDistanceInUnitSet: feet times the factor, in the pattern.
+  String displayDistanceInUnitSet(num feet) => formatPattern(feet * distanceFactor, distancePattern);
+
+  /// Java displayHeightInUnitSet: inches times the factor, in the pattern.
+  String displayHeightInUnitSet(num inches) => formatPattern(inches * heightFactor, heightPattern);
+
+  /// Java displayWeightInUnitSet: pounds times the factor, in the pattern.
+  String displayWeightInUnitSet(num pounds) => formatPattern(pounds * weightFactor, weightPattern);
+
+  /// [v] as java.text.DecimalFormat formats it with a UNITSET pattern such as
+  /// "#", "#.#" or "#.###" (or with '0's): as many decimals as the pattern
+  /// has after the '.', '#' ones dropped when zero, rounded half-even.
+  static String formatPattern(num v, String pattern) {
+    final dot = pattern.indexOf('.');
+    final frac = dot < 0 ? '' : pattern.substring(dot + 1);
+    final digits = frac.length, minDigits = '0'.allMatches(frac).length;
+    final x = v.toDouble();
+    if (x.isNaN || x.isInfinite) return '$x';
+    // FP-186 R1 F2: as DecimalFormat (JDK 8+), HALF_EVEN on the double's
+    // exact binary value: x = m * 2^e, so x * 10^digits is m * 10^digits / 2^-e
+    // and only an exact half is a tie (0.075 is 0.07499999... and gives 0.07).
+    final (m, e) = _exactBinary(x.abs());
+    final n = m * BigInt.from(10).pow(digits);
+    BigInt q;
+    if (e >= 0) {
+      q = n << e;
+    } else {
+      final den = BigInt.one << -e;
+      q = n ~/ den;
+      final twice = (n - q * den) * BigInt.two;
+      if (twice > den || (twice == den && q.isOdd)) q += BigInt.one; // half-even
+    }
+    var s = q.toString();
+    if (digits > 0) {
+      s = s.padLeft(digits + 1, '0');
+      s = '${s.substring(0, s.length - digits)}.${s.substring(s.length - digits)}';
+      var end = s.length;
+      while (end > s.length - digits + minDigits && s[end - 1] == '0') {
+        end--;
+      }
+      s = s.substring(0, end);
+      if (s.endsWith('.')) s = s.substring(0, s.length - 1);
+    }
+    // Java keeps the sign of a negative value that rounds to 0 ("-0").
+    return x < 0 || (x == 0 && x.isNegative) ? '-$s' : s;
+  }
+
+  /// [x] (not negative, finite) as m * 2^e exactly, from its IEEE 754 bits.
+  static (BigInt, int) _exactBinary(double x) {
+    final b = ByteData(8)..setFloat64(0, x);
+    final hi = b.getUint32(0), lo = b.getUint32(4);
+    final exp = (hi >> 20) & 0x7ff;
+    final mant = (BigInt.from(hi & 0xfffff) << 32) | BigInt.from(lo);
+    if (exp == 0) return (mant, -1074);
+    return (mant | (BigInt.one << 52), exp - 1075);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -223,6 +292,7 @@ final class GameMode implements Comparable<Object> {
   String _damageResistanceText = '';
   String _defaultSpellbook = '';
   String _defaultUnitSet = Constants.standardUnitsetName;
+  UnitSet? _selectedUnitSet; // Java GameMode.selectedUnitSet (FP-186)
   String _displayVariableText = '';
   bool _displayVariableName = false;
   bool _displayVariableValue = false;
@@ -673,6 +743,7 @@ final class GameMode implements Comparable<Object> {
 
   void setDamageResistanceText(String s) { _damageResistanceText = s; }
   void setDefaultUnitSet(String s) { _defaultUnitSet = s; }
+  String getDefaultUnitSet() => _defaultUnitSet;
   String getPreviewDir()   => _previewDir;
   String getPreviewSheet() => _previewSheet;
   void setPreviewDir(String s)   { _previewDir   = s; }
@@ -729,6 +800,9 @@ final class GameMode implements Comparable<Object> {
   UnitSet? getUnitSet([String? name]) {
     final key = name ?? _defaultUnitSet;
     if (name != null) return _unitSets[key];
+    // FP-186: the set SettingsHandler.setGame or Preferences selected.
+    final selected = _selectedUnitSet;
+    if (selected != null) return selected;
     // FP-117: Java's SettingsHandler.setGame selects the default unit set,
     // else "Imperial", which GameModeFileLoader.addDefaultUnitSet adds to
     // every game mode without one (distance ~' in #). Starfinder names
@@ -830,6 +904,23 @@ final class GameMode implements Comparable<Object> {
   // ---------------------------------------------------------------------------
 
   void addUnitSet(UnitSet us) { _unitSets[us.name] = us; }
+
+  /// Java GameMode.selectUnitSet: selects the set named [unitSetName];
+  /// false, and nothing changes, when the mode has no such set.
+  bool selectUnitSet(String? unitSetName) {
+    final us = unitSetName == null ? null : _unitSets[unitSetName];
+    if (us == null) return false;
+    _selectedUnitSet = us;
+    return true;
+  }
+
+  /// Java GameMode.selectDefaultUnitSet: selects the mode's default set
+  /// (miscinfo DEFAULTUNITSET); false when the mode has no such set.
+  bool selectDefaultUnitSet() => selectUnitSet(_defaultUnitSet);
+
+  /// The set selected by [selectUnitSet], or null when none was selected
+  /// (Java getUnitSet before setGame).
+  UnitSet? getSelectedUnitSet() => _selectedUnitSet;
   Map<String, UnitSet> getAllUnitSets() => Map.unmodifiable(_unitSets);
 
   // ---------------------------------------------------------------------------

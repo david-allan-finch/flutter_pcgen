@@ -19,13 +19,12 @@
 import 'package:flutter_pcgen/src/cdom/content/cn_ability.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/description.dart';
-import 'package:flutter_pcgen/src/core/player_character.dart';
 import 'package:flutter_pcgen/src/core/pcobject.dart';
 
 final class BenefitFormatting {
   BenefitFormatting._();
 
-  static String getBenefits(PlayerCharacter aPC, List<Object> objList) {
+  static String getBenefits(DescriptionContext ctx, List<Object> objList) {
     if (objList.isEmpty) return '';
     final b = objList.first;
     final PObject sampleObject;
@@ -42,7 +41,7 @@ final class BenefitFormatting {
     final buf = StringBuffer();
     bool needSpace = false;
     for (final desc in theBenefits) {
-      final str = desc.getDescription(aPC, objList);
+      final str = desc.getDescription(ctx);
       if (str.isNotEmpty) {
         if (needSpace) buf.write(' ');
         buf.write(str);

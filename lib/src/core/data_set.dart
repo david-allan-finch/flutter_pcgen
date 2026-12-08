@@ -60,6 +60,10 @@ class DataSet {
   final List<ArmorProf> armorProfs = []; // FP-85
   final List<ShieldProf> shieldProfs = []; // FP-85
   final List<SizeAdjustment> sizeAdjustments = [];
+
+  /// FP-186 R1 F1: the global modifiers files' MODIFY values
+  /// (`Face|SET|5,0|PRIORITY=5`).
+  final List<String> globalModifies = [];
   final List<Spell> spells = [];
   final Map<AbilityCategory, List<Ability>> abilities = {};
 

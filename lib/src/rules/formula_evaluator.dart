@@ -196,6 +196,26 @@ class FormulaEvaluator {
     }
   }
 
+  /// FP-139: [evaluate], but any text the parser leaves over (not only a
+  /// comma) sends the whole formula to the legacy parser, as Java's
+  /// getVariableValue does when JEP fails on it (VariableProcessor
+  /// processBrokenParser). A spell's "(1 pint)" is then 0, so
+  /// parseSpellString prints "[1 pint]" as Java; [evaluate] keeps the "1".
+  static double evaluateWhole(String formula, FormulaContext context) {
+    final trimmed = formula.trim();
+    if (trimmed.isEmpty) return 0.0;
+    final asDouble = double.tryParse(trimmed);
+    if (asDouble != null) return asDouble;
+    try {
+      final parser = _Parser(trimmed, context);
+      final v = parser.parseExpr();
+      if (parser._pos < trimmed.length) return _legacy(trimmed, context);
+      return v;
+    } catch (_) {
+      return 0.0;
+    }
+  }
+
   /// Java getVariableValue for a part of a legacy formula: the parser
   /// when it reads all of [s], else the legacy parser.
   static double _javaValue(String s, FormulaContext context) {

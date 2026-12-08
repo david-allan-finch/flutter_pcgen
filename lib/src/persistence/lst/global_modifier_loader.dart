@@ -31,6 +31,10 @@ import 'package:flutter_pcgen/src/persistence/lst/lst_line_file_loader.dart';
 class GlobalModifierLoader extends LstLineFileLoader {
   static const String globalModifiersName = 'Global Modifiers';
 
+  /// FP-186 R1 F1: the MODIFY values read (`Face|SET|5,0|PRIORITY=5`), for
+  /// the data set; Java keeps them on the "Global Modifiers" object.
+  final List<String> modifies = [];
+
   @override
   void parseLine(dynamic context, String lstLine, Uri sourceUri) {
     if (lstLine.isEmpty || lstLine.startsWith('#')) return;
@@ -48,6 +52,7 @@ class GlobalModifierLoader extends LstLineFileLoader {
       return;
     }
 
+    if (tok.substring(0, colonIdx) == 'MODIFY') modifies.add(tok.substring(colonIdx + 1));
     if (context is LoadContext) {
       // TODO: obtain GlobalModifiers object from context.getReferenceContext()
       //       and dispatch token via LstUtils.processToken
