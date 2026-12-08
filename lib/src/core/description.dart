@@ -17,6 +17,7 @@
 //
 // Translation of pcgen.core.Description
 import 'package:flutter_pcgen/src/cdom/base/concrete_prereq_object.dart';
+import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 
 /// Represents a generic description field.
 ///
@@ -26,6 +27,33 @@ import 'package:flutter_pcgen/src/cdom/base/concrete_prereq_object.dart';
 class Description extends ConcretePrereqObject {
   final List<String> _components = [];
   List<String>? _variables;
+
+  /// FP-143: the PREs after the variables (Java Description
+  /// .addPrerequisite), judged per character when the text is shown.
+  final List<ParsedPrereq> parsedPrereqs = [];
+
+  /// FP-143: the variables, in order (Java theVariables).
+  List<String> get variables => List.unmodifiable(_variables ?? const <String>[]);
+
+  /// FP-143: the text with each %n replaced by [value] of the n-th
+  /// variable (a missing one is left out; Java getDescription after
+  /// qualifies). [value] gives Java's per-variable text (%NAME, %CHOICE,
+  /// %LIST, a "literal", or a formula's whole number).
+  String resolve(String Function(String variable) value) {
+    final buf = StringBuffer();
+    for (final comp in _components) {
+      if (comp.startsWith(_varMarker)) {
+        final indStr = comp.substring(_varMarker.length);
+        final clean = indStr.startsWith('{') ? indStr.substring(1, indStr.length - 1) : indStr;
+        final ind = int.tryParse(clean);
+        if (ind == null || _variables == null || ind < 1 || ind > _variables!.length) continue;
+        buf.write(value(_variables![ind - 1]));
+      } else {
+        buf.write(comp);
+      }
+    }
+    return buf.toString();
+  }
 
   static const String _varName = '%NAME';
   static const String _varChoice = '%CHOICE';
@@ -164,6 +192,19 @@ class Description extends ConcretePrereqObject {
     return buf.toString();
   }
 
+  /// FP-143: an object's descriptions shown without a character (a data
+  /// browser): every entry, its PREs not judged; %NAME is [name], a
+  /// "literal" its text, other variables left out. Joined with a space, as
+  /// Java's PlayerCharacter.getDescription.
+  static String plainText(List<Description> list, String name) => [
+        for (final d in list)
+          d.resolve((v) => v == _varName
+              ? name
+              : (v.length > 1 && v.startsWith('"') && v.endsWith('"'))
+                  ? v.substring(1, v.length - 1)
+                  : ''),
+      ].where((s) => s.isNotEmpty).join(' ');
+
   /// Gets the Description tag in PCC/LST format.
   String getPCCText() {
     final buf = StringBuffer();
@@ -187,7 +228,11 @@ class Description extends ConcretePrereqObject {
         buf.write(v);
       }
     }
-    // Prerequisites would be appended here in a full implementation
+    // FP-143: the PREs, as Java's PrerequisiteWriter writes them.
+    for (final p in parsedPrereqs) {
+      buf.write('|');
+      buf.write('${p.negated ? '!' : ''}${p.type}:${p.raw}');
+    }
     return buf.toString();
   }
 

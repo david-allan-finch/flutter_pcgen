@@ -211,7 +211,7 @@ void main() {
         'CLASSABILITIESLEVEL:Bardish=2|HITPOINTS:6'];
     expect(held(pc([...bard, 'WEAPONPROF:[WEAPON:Longsword]|SOURCE:[TYPE:PCCLASS|NAME:Bardish]'])), {'Longsword'});
     final bardish = ds.classes.firstWhere((c) => c.getKeyName() == 'Bardish');
-    expect(bardish.getSafeListFor(ListKey.getConstant<String>('WEAPON_BONUS_LIST')), ['Bow|Longsword']);
+    expect(bardish.getSafeListFor(ListKey.getConstant<String>('WEAPON_BONUS_LIST')), ['Bow', 'Longsword']);
     // Sources without WEAPONBONUS, or not the character's, give nothing;
     // the full list without a SOURCE gives nothing either.
     expect(held(pc(['RACE:Plain', 'WEAPONPROF:[WEAPON:Bow]|SOURCE:[TYPE:RACE|NAME:Plain]'])), isEmpty);

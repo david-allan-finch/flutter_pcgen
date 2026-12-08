@@ -19,11 +19,7 @@ int _read(dynamic o) => ((o as dynamic).getSafeListFor(ListKey.getConstant<Objec
 void main() {
   tearDownIt();
   // Java: PRE:.CLEAR clears the prerequisite list; nothing is added.
-  const skips = <String, String>{
-    'testRoundRobinSimple': 'PRE:.CLEAR stored as a PRE entry that passes and clears nothing (Java PreLst clears the prereqs)',
-    'testRoundRobinNoSet': 'PRE:.CLEAR stored as a PRE entry that passes and clears nothing (Java PreLst clears the prereqs)',
-    'testRoundRobinNoReset': 'PRE:.CLEAR stored as a PRE entry that passes and clears nothing (Java PreLst clears the prereqs)',
-  };
+  const skips = <String, String>{}; // FP-143: all pass
   ownCases(ItKind.feat, 'PRE', _read, skips: skips, [
     ('testRoundRobinSimple', [".CLEAR"], [".CLEAR"], 0),
     ('testRoundRobinNoSet', null, [".CLEAR"], 0),

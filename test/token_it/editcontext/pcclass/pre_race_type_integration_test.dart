@@ -14,17 +14,13 @@ import '../../token_it_support.dart';
 
 List<String> _list(dynamic o, String key) =>
     [for (final s in (o as dynamic).getSafeListFor(ListKey.getConstant<String>(key)) as List) '$s'];
+T? _obj<T>(dynamic o, String key) => (o as dynamic).getSafeObject(CDOMObjectKey.getConstant<T>(key)) as T?;
 int? _int(String? s) => s == null ? null : int.tryParse(s);
 
 void main() {
   tearDownIt();
-  // Java: ObjectKey.PRERACETYPE, the last wins. The port does not store it (EXTRA_TOKENS_MAP, unread).
+  // Java: ObjectKey.PRERACETYPE, the last wins. Kept as its text since FP-143 part 3.
   const skips = <String, String>{
-    'testRoundRobinNoReset': 'class PRERACETYPE not stored (Java ObjectKey.PRERACETYPE)',
-    'testRoundRobinNoSet': 'class PRERACETYPE not stored (Java ObjectKey.PRERACETYPE)',
-    'testRoundRobinOverwrite': 'class PRERACETYPE not stored (Java ObjectKey.PRERACETYPE)',
-    'testRoundRobinSame': 'class PRERACETYPE not stored (Java ObjectKey.PRERACETYPE)',
-    'testRoundRobinSimple': 'class PRERACETYPE not stored (Java ObjectKey.PRERACETYPE)',
   };
-  stringFamily(ItKind.pcClass, 'PRERACETYPE', (o) => null, clearLegal: false, skips: skips);
+  stringFamily(ItKind.pcClass, 'PRERACETYPE', (o) => _obj<String>(o, 'PRERACETYPE'), clearLegal: false, skips: skips);
 }
