@@ -460,9 +460,9 @@ class SourceFileLoader extends PCGenTask {
       _showLicensed |= flag('IS_LICENSED');
       if (flag('IS_LICENSED')) {
         // Java appends the list itself (List.toString, "[a, b]": JB-27);
-        // the port writes the texts one after the other.
+        // the port writes each text on its own line, as the Section 15 lines.
         for (final l in campaign.getSafeListFor<String>(ListKey.getConstant<String>('LICENSE'))) {
-          _licensesToDisplay.write(l);
+          _licensesToDisplay..write(l)..write('<br>');
         }
         _licenseFiles.addAll(campaign.getSafeListFor<CampaignSourceEntry>(
             ListKey.getConstant<CampaignSourceEntry>('LICENSE_FILE')));

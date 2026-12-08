@@ -71,6 +71,16 @@ void main() {
       expect(await l.getOtherLicenses(), isEmpty);
     });
 
+    test("a licensed source's LICENSE line, one line each, not Java's \"[...]\" (JB-27)", () async {
+      final l = await collected(['data/35e/malhavoc_press/complete_book_of_eldritch_might/completeeldritch.pcc']);
+      expect(l.hasLicensedCampaign(), isTrue, reason: 'ISLICENSED:YES');
+      expect(
+          l.getLicenses(),
+          'Proper names from The Complete Book of Eldritch Might are ©2004 Monte J. Cook '
+          'and are used here with his permission.<br>');
+      expect(l.getOGL(), startsWith('<br><b>Source Material:</b>Malhavoc Press - '));
+    });
+
     test('sources in rank order, highest first; licence texts and files; mature sources', () async {
       File('${tmp.path}/lic.html').writeAsStringSync('<p>From a file</p>');
       final low = pcc('low.pcc', 'CAMPAIGN:Low\nSOURCELONG:Low Book\nRANK:2\nISOGL:YES\nCOPYRIGHT:Low line\n');
@@ -84,7 +94,7 @@ void main() {
       expect(l.getOGL(), contains('<b>Source Material:</b>High Press - High Book<br>'));
       expect(l.getOGL(), contains('<b>Source Material:</b>Low Book<br>'), reason: 'no publisher: the source only');
       expect(l.hasOGLCampaign(), isTrue);
-      expect(l.getLicenses(), '<p>Product Identity</p>', reason: 'the text, not Java\'s "[...]" (JB-27)');
+      expect(l.getLicenses(), '<p>Product Identity</p><br>', reason: 'the text, not Java\'s "[...]" (JB-27)');
       expect(await l.getOtherLicenses(), ['<p>From a file</p>']);
       expect(l.hasMatureCampaign(), isTrue);
       expect(l.getMatureInfo(), 'Dark Book (Grim Press)<br>');
@@ -106,7 +116,7 @@ void main() {
       final n = await licenseNotices(l, ' OGL TEXT${l.getOGL()}');
       expect(n.map((e) => e.title), ['OGL License 1.0a', 'Special Licenses', 'Special Licenses', 'Maturity Warning']);
       expect(n[0].html, startsWith(' OGL TEXT<br><b>Source Material:</b>Ogl Book'));
-      expect(n[1].html, '<p>Special</p>');
+      expect(n[1].html, '<p>Special</p><br>');
       expect(n[2].html, '<p>File licence</p>');
       expect(n[3].header, 'Warning: The following datasets contains mature themes.\nUser discretion is advised.');
       expect(n[3].html, 'Dark2 Book ()<br>', reason: 'no PUBNAMELONG: Java getSafe gives ""');
