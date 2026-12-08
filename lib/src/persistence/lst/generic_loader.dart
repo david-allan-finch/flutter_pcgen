@@ -811,8 +811,15 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
             if (n != null) obj.putObject(CDOMObjectKey.getConstant<int>('LEGS'), n);
           } catch (_) {}
           return;
-        case 'FACE':
         case 'HANDS':
+          // FP-168: Java IntegerKey.CREATURE_HANDS (race and template
+          // HandsToken), for PREHANDS (HandsFacet).
+          try {
+            final n = int.tryParse(value.trim());
+            if (n != null) obj.putObject(CDOMObjectKey.getConstant<int>('CREATURE_HANDS'), n);
+          } catch (_) {}
+          return;
+        case 'FACE':
         case 'ARMS':
         case 'TAIL':
           return; // cosmetic — ignore
