@@ -52,6 +52,7 @@ Spell Effect (50 Charges/Spell Trigger)\tKEY:SPL_CHRG\tTYPE:Wand\tCOST:((15*(max
 Plain Plus\tKEY:PLAINPLUS\tTYPE:Weapon\tPLUS:2
 Wood\tKEY:WOOD\tNAMEOPT:NORMAL\tTYPE:BaseMaterial.Mundane.Ammunition.Armor.Shield.Weapon.Instruments.Tools.Goods\tCOST:0\tVISIBLE:QUALIFY\tITYPE:Wooden\tPREMULT:1,[PRETYPE:1,EQMOD=WOOD],[!PRETYPE:1,EQMODTYPE=Mundane]\t!PRETYPE:1,Metal\tASSIGNTOALL:YES
 Bow_STR\tKEY:BOWSTR\tNAMEOPT:NONAME\tTYPE:Bow.Composite\tCOST:0\tVISIBLE:QUALIFY\tPRETYPE:1,Composite\tBONUS:ITEMCOST|TYPE.Shortbow|75*%CHOICE|PREVARGT:%CHOICE,0\tBONUS:ITEMCOST|TYPE.Longbow|100*%CHOICE|PREVARGT:%CHOICE,0\tBONUS:WEAPON|TOHIT|-2|PREVARGT:%CHOICE,STR\tBONUS:WEAPON|DAMAGE|min(%CHOICE,STR)\tSPROP:STR bonus to damage\tCHOOSE:NUMBER|MIN=-5|MAX=100|TITLE=STR mod\tCHOOSE:NUMBER|MIN=-5|MAX=100|TITLE=STR mod\tASSIGNTOALL:YES
+Composite Bow Strength Rating\tKEY:Special Quality ~ Composite Bow Strength Rating\tNAMEOPT:NONAME\tTYPE:Bow.Composite\tCOST:0\tVISIBLE:QUALIFY\tITYPE:StrengthRating\tPRETYPE:2,Composite,Bow\tBONUS:ITEMCOST|TYPE.SHORTBOW|75*%CHOICE|PREVARGT:%CHOICE,0\tBONUS:ITEMCOST|TYPE.LONGBOW|100*%CHOICE|PREVARGT:%CHOICE,0\tCHOOSE:NUMBER|MIN=1|MAX=100|TITLE=Strength rating\tASSIGNTOALL:YES
 ''',
   'FILE_EQUIP': '''
 Longsword\tTYPE:Weapon.Melee.Martial.Standard.Slashing.Sword\tCOST:15\tWT:4\tEQMOD:STEEL\tWIELD:OneHanded\tSIZE:M
@@ -86,6 +87,7 @@ Pebble\tTYPE:Goods\tCOST:0\tWT:0
 Sword (Bastard/Masterwork)\tTYPE:Weapon.Melee\tCOST:335\tWT:6\tOUTPUTNAME:[NAME] Sword
 Cap (Felt)\tTYPE:Clothing\tCOST:1\tWT:0\tOUTPUTNAME:[BASE]
 Great Composite Bow\tTYPE:Weapon.Ranged.Bow.Longbow.Composite\tCOST:400\tWT:3\tEQMOD:WOOD\tWIELD:TwoHandsOnly
+Composite Longbow\tKEY:Composite Longbow (Base)\tPROFICIENCY:WEAPON|Longbow\tTYPE:Weapon.Resizable.Ranged.Martial.Container.Projectile.Piercing.Bow.Longbow.Composite\tCOST:100\tWT:3\tCRITMULT:x3\tCRITRANGE:1\tDAMAGE:1d8\tWIELD:TwoHandsOnly\tMODS:REQUIRED\tSIZE:M
 Odd Sword\tTYPE:Weapon.Melee\tCOST:10\tEQMOD:NONE.STEEL._WEIGHTADD|2,5._DAMAGE|2d6\tQUALITY:Aura|Faint|Strong\tQUALITY:|Empty\tQUALITY:Bulk|
 ''',
   // rsrd__size.lst's item lines.
@@ -328,6 +330,41 @@ void main() {
       expect(c.getFunds(), 0);
       final g = (c.toJson()['gear'] as List).single as Map;
       expect([g['name'], g['cost'], g['eqmodArgs']], ['Longbow (Composite/+10)', 1100, {'BOWSTR': '+10'}]);
+    });
+
+    // FP-191 R1 (review F1, leader decision a): the cap covers every path
+    // to a composite bow strength rating: Pathfinder's modifier
+    // (ITYPE:StrengthRating, MIN=1 MAX=100 in the data) through the
+    // customiser, and 3.5e BOWSTR through buyCustomised too.
+    test('Q28 on the customiser: a Pathfinder composite longbow lists +1..+10; +11 is refused on every path', () {
+      final c = character('5000.00');
+      EqModEquipment mod(String key) =>
+          ds.equipment.firstWhere((e) => e is EqModEquipment && e.getKeyName() == key) as EqModEquipment;
+      final pf = item('Composite Longbow (Base)');
+      final pfMod = mod('Special Quality ~ Composite Bow Strength Rating');
+      expect(CharacterFacadeImpl.isStrengthRatingMod(pfMod), isTrue, reason: 'ITYPE:StrengthRating');
+      // Pathfinder's data also has BOWSTR (cr_equipmods.lst 486, a COPY of
+      // this modifier), so the rating list is offered too; it stops at +10.
+      expect(c.strengthRatingChoices(pf).last, '+10');
+      expect(c.customChoiceMods(pf), contains(pfMod));
+      expect(c.customChoiceFor(pfMod)!.options, [for (var j = 1; j <= 10; j++) '+$j']);
+      expect(c.buyCustomised(pf, pfMod, '+11', 1), isNotNull);
+      expect(c.buyCustomised(pf, pfMod, '+100', 1), isNotNull, reason: "the data's MAX, above the cap");
+      expect(c.toJson()['gear'], isEmpty);
+      expect(c.getFunds(), 5000);
+      expect(c.buyCustomised(pf, pfMod, '+10', 1), isNull);
+      expect(c.getFunds(), 5000 - 1100, reason: '100 + 100 x 10');
+
+      final bowstr = mod('BOWSTR');
+      final longbow = item('Longbow (Composite)');
+      expect(CharacterFacadeImpl.isStrengthRatingMod(bowstr), isTrue, reason: 'the 3.5e key');
+      expect(CharacterFacadeImpl.isStrengthRatingMod(mod('WOOD')), isFalse);
+      final opts = c.customChoiceFor(bowstr)!.options;
+      expect([opts.first, opts.last, opts.length], ['-5', '+10', 16]);
+      expect(c.buyCustomised(longbow, bowstr, '+11', 1), isNotNull);
+      expect(c.getFunds(), 5000 - 1100, reason: 'nothing bought');
+      expect(c.buyCustomised(longbow, bowstr, '+10', 1), isNull);
+      expect(c.getFunds(), 5000 - 2200);
     });
   });
 

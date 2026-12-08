@@ -3158,9 +3158,21 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   /// The highest strength rating offered. David's decision Q28
   /// (2026-12-08): the list stops at +10, where Java lists to the data's
-  /// MAX (+100 for BOWSTR). A deliberate difference from Java; the only
-  /// items with this choice are composite bows.
+  /// MAX (+100 for 3.5e BOWSTR and Pathfinder's Composite Bow Strength
+  /// Rating). A deliberate difference from Java; the only items with this
+  /// choice are composite bows. It caps every path: [strengthRatingChoices]
+  /// and the customiser ([customChoiceFor], so [customChoiceMods] and
+  /// [buyCustomised] too).
   static const int strengthRatingMax = 10;
+
+  /// Whether [mod] is a composite bow strength rating (Q28): the 3.5e
+  /// BOWSTR, or any modifier with ITYPE:StrengthRating (Pathfinder's
+  /// "Special Quality ~ Composite Bow Strength Rating").
+  static bool isStrengthRatingMod(Equipment mod) =>
+      mod.getKeyName().toUpperCase() == 'BOWSTR' ||
+      mod
+          .getSafeListFor<String>(ListKey.getConstant<String>('ITYPE_LIST'))
+          .any((t) => t.toUpperCase() == 'STRENGTHRATING');
 
   /// The strength ratings [item] can be bought with, as Java's number
   /// choice lists them (EquipmentChoice with SignedInteger): MIN to MAX,
@@ -3271,7 +3283,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final cs = _choiceString(mod);
     if (cs.isEmpty) return null;
     final ds = _dataset;
-    return EqModChoice.parse(cs,
+    final choice = EqModChoice.parse(cs,
         stats: ds is DataSet ? [for (final s in ds.stats) s.getKeyName()] : const [],
         skills: ds is DataSet
             ? [
@@ -3279,6 +3291,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
                   (sk.getKeyName(), sk.getSafeListFor<String>(ListKey.getConstant<String>('TYPE')).toList()),
               ]
             : const []);
+    if (choice == null || choice.kind != 'NUMBER' || !isStrengthRatingMod(mod)) return choice;
+    // Q28: a strength rating stops at [strengthRatingMax].
+    return EqModChoice(choice.kind, choice.title, [
+      for (final o in choice.options)
+        if ((int.tryParse(o.startsWith('+') ? o.substring(1) : o) ?? 0) <= strengthRatingMax) o,
+    ], choice.numbers);
   }
 
   /// Java EqModNameOpt.returnName for [mod] with its [assocs]: the
