@@ -416,7 +416,11 @@ class PCGCharacterIO {
         final appliedEmpty = (data['abilityAppliedEmpty'] as List?)?.contains('$category|$s') ?? false;
         final mult = appliedTo.isEmpty && !appliedEmpty &&
             (character.dataSet?.findAbility(category, abilKey)?.isMult() ?? false);
-        final appliedToPart = appliedTo.isNotEmpty || appliedEmpty || mult ? '|APPLIEDTO:$appliedTo' : '';
+        // FP-171: each choice through EntityEncoder.encode, joined by
+        // commas (PCGVer2Creator.writeAbilityToBuffer); the comma is not
+        // encoded, so encoding the joined choices is the same.
+        final appliedToPart =
+            appliedTo.isNotEmpty || appliedEmpty || mult ? '|APPLIEDTO:${EntityEncoder.encode(appliedTo)}' : '';
         final abilType = abilityTypes[abilKey] as String? ?? '';
         final abilDesc = abilityDescs[abilKey] as String? ?? '';
         final typePart = abilType.isNotEmpty ? '|TYPE:$abilType' : '|TYPE:';
@@ -1453,7 +1457,9 @@ class PCGCharacterIO {
       if (up.startsWith('SAVE:')) saves.add(p.substring(5));
       if (up.startsWith('CATEGORY:'))  category   = p.substring(9).trim();
       if (up.startsWith('KEY:'))       abilityKey = p.substring(4).trim();
-      if (up.startsWith('APPLIEDTO:')) appliedTo  = p.substring(10).trim();
+      // FP-171: decoded (PCGVer2Parser.parseAbilityLine:
+      // EntityEncoder.decode, then split at the commas into choices).
+      if (up.startsWith('APPLIEDTO:')) appliedTo  = EntityEncoder.decode(p.substring(10).trim());
       if (up.startsWith('DESC:'))      abilDesc   = p.substring(5);
       // The first TYPE: after CATEGORY is the ability type (General, Fighter, etc.)
       // TYPE:NORMAL is the selection type, not the ability category type — skip it.
