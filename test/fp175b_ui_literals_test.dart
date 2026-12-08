@@ -22,6 +22,9 @@ import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 import 'package:flutter_pcgen/src/system/language_bundle.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/size_adjustment.dart';
+
 import 'support/ui_literal_scanner.dart';
 
 /// The only display text allowed as a literal in a reachable screen file,
@@ -94,6 +97,43 @@ Widget a() => Column(children: [
       final found = scanUiLiterals('f.dart', src);
       expect(found.map((l) => l.text).toList(), ["One\nTwo\tThree's", 'Mode:    ', 'none', 'many']);
       expect(found.map((l) => l.line).toList(), [2, 3, 3, 3]);
+    });
+
+    // FP-175b2 review F1: text passed to the file's own helpers.
+    test("finds text passed to the file's own helpers at a shown String parameter", () {
+      const src = r'''
+class _Chip extends StatelessWidget {
+  const _Chip(this.label, {this.tooltipText, super.key});
+  final String label;
+  final String? tooltipText;
+}
+Widget _row(String label, String value) => Text('$label: $value');
+Widget _sectionLabel(BuildContext context, String label) => Text(label);
+Future<String?> _ask(String title, String initial) async => null;
+void add(String tab, String field, int order, String message) {}
+int _mod(String abb) => 0;
+Widget _box({String? hint, String? id}) => TextField();
+Widget a() => Column(children: [
+  _row('Size', size),
+  _row(tr('in_size'), cond ? 'Good' : 'Poor'),
+  _sectionLabel(context, 'Senses'),
+  const _Chip('Chip', tooltipText: 'Chip tip'),
+  _box(hint: 'Hint here', id: 'not shown'),
+  Text('${_mod('STR')}'),
+  Text(cond ? a : 'Fallback'),
+]);
+void b() {
+  _ask('New set', 'not shown either');
+  add('Summary', 'Name', 1, 'Enter a name.');
+  other('Size');
+}
+''';
+      expect(localDisplayParams(src).keys, unorderedEquals(['_Chip', '_row', '_sectionLabel', '_ask', 'add', '_box']));
+      final found = scanUiLiterals('f.dart', src);
+      expect(found.map((l) => l.text).toList(),
+          ['Size', 'Good', 'Poor', 'Senses', 'Chip', 'Chip tip', 'Hint here', 'Fallback', 'New set', 'Enter a name.']);
+      expect(found.map((l) => l.where).toSet(),
+          {'_row(', '_sectionLabel(', '_Chip(', '_Chip(tooltipText:', 'hint:', 'Text(', '_ask(', 'add('});
     });
 
     test('finds the files reachable from main.dart, and only those', () {
@@ -349,6 +389,34 @@ Widget a() => Column(children: [
       double x(String t) => tester.getTopLeft(find.text(t)).dx;
       expect(x('OK'), lessThan(x('Cancel')));
       expect(x('Cancel'), lessThan(x('Apply')));
+    });
+  });
+
+  group('b2 review F1', () {
+    test("the summary's size name is the data's DISPLAYNAME, not a fixed English list", () {
+      final ds = DataSet()
+        ..addSizeAdjustment(SizeAdjustment()
+          ..setName('M')
+          ..setDisplayName('Mittelgroß'));
+      expect(ds.sizeName('M'), 'Mittelgroß');
+      expect(ds.sizeName('m'), 'Mittelgroß');
+      expect(ds.sizeName('Q'), 'Q');
+    });
+
+    test("helper texts follow the language: German labels, genders and Java's to-do keys", () {
+      addTearDown(() => LanguageBundle.initEnglishFromFiles('assets/lang'));
+      LanguageBundle.setBundles(readJson('assets/lang/de.json'), readJson('assets/lang/en.json'), code: 'de');
+      expect(tr('in_sumTodoName'), 'Gib einen Namen ein.');
+      expect(tr('in_genderMale'), 'Männlich');
+      // The facade's to-do list names Java's keys, so it reads them in the
+      // chosen language (CharacterFacadeImpl todoManager items).
+      final facade = File('lib/src/gui2/facade/character_facade_impl.dart').readAsStringSync();
+      final todo = facade.substring(facade.indexOf('pendingChoices()'), facade.indexOf('out.sort(', facade.indexOf('pendingChoices()')));
+      for (final k in ['in_sumTodoName', 'in_irTodoRace', 'in_clTodoLevelUp', 'in_sumTodoStats', 'in_iskTodoRemain',
+          'in_featTodoRemain', 'in_domTodoDomainsLeft']) {
+        expect(todo, contains("'$k'"));
+      }
+      expect(plainText('<html><p>Load the companion.</p></html>'), 'Load the companion.');
     });
   });
 }

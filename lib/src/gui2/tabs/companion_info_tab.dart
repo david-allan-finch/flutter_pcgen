@@ -15,8 +15,8 @@ import 'package:flutter_pcgen/src/system/character_manager.dart';
 import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 import 'package:path/path.dart' as p;
 
-/// Java in_companionLoadCompanionMessage.
-const companionLoadMessage = 'Load the companion to view their details here.';
+/// Java's in_companionLoadCompanionMessage, without its HTML.
+String get companionLoadMessage => plainText(tr('in_companionLoadCompanionMessage'));
 
 /// Tab panel for managing character companions (animal companion, familiar, etc.).
 class CompanionInfoTab extends StatefulWidget {
@@ -104,8 +104,8 @@ class CompanionInfoTabState extends State<CompanionInfoTab> {
                       itemCount: companions.length,
                       itemBuilder: (context, i) {
                         final comp = companions[i];
-                        final name = comp['name'] as String? ?? 'Companion';
-                        final type = comp['type'] as String? ?? 'Companion';
+                        final name = comp['name'] as String? ?? tr('fp_comp_companion');
+                        final type = comp['type'] as String? ?? tr('fp_comp_companion');
                         return Card(
                           margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                           child: ListTile(
@@ -162,9 +162,9 @@ class CompanionInfoTabState extends State<CompanionInfoTab> {
                         ? const SizedBox.shrink()
                         : open != null
                             ? _CompanionPreview(key: ValueKey(open), character: open)
-                            : const Padding(
-                                padding: EdgeInsets.all(12),
-                                child: Text(companionLoadMessage, key: ValueKey('companion-message')),
+                            : Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Text(companionLoadMessage, key: const ValueKey('companion-message')),
                               ),
                   ),
                 ],

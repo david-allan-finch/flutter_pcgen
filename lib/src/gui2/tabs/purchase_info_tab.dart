@@ -162,9 +162,9 @@ class PurchaseInfoTabState extends State<PurchaseInfoTab> {
           Text(tr('fp_buy_quickSets'), style: Theme.of(context).textTheme.titleSmall),
           const SizedBox(height: 8),
           Wrap(spacing: 8, children: [
-            _presetButton(character, statObjects, statKeys, 'Standard Array', [15, 14, 13, 12, 10, 8]),
-            _presetButton(character, statObjects, statKeys, 'All 10s', [10, 10, 10, 10, 10, 10]),
-            _presetButton(character, statObjects, statKeys, 'Elite Array', [18, 14, 12, 12, 10, 8]),
+            _presetButton(character, statObjects, statKeys, tr('fp_buy_standardArray'), [15, 14, 13, 12, 10, 8]),
+            _presetButton(character, statObjects, statKeys, tr('fp_buy_all10s'), [10, 10, 10, 10, 10, 10]),
+            _presetButton(character, statObjects, statKeys, tr('fp_buy_eliteArray'), [18, 14, 12, 12, 10, 8]),
           ]),
         ],
       ),

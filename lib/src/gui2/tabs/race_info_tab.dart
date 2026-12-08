@@ -72,7 +72,7 @@ class RaceInfoTabState extends State<RaceInfoTab> {
           .firstWhere((t) => !t.startsWith('RACESUBTYPE:'), orElse: () => '');
       if (plain.isNotEmpty) return plain;
     } catch (_) {}
-    return 'Other';
+    return tr('in_other');
   }
 
   Widget _buildList(CharacterFacadeImpl? c) {
@@ -359,30 +359,30 @@ class RaceInfoTabState extends State<RaceInfoTab> {
           ],
 
           // Core stats
-          if (size.isNotEmpty) _row('Size', size),
+          if (size.isNotEmpty) _row(tr('in_size'), size),
           if (moveSpeeds.isNotEmpty)
-            _row('Speed', moveSpeeds.map((s) {
+            _row(tr('in_movement'), moveSpeeds.map((s) {
               final c = s.indexOf(':');
-              return c > 0 ? '${s.substring(0, c)} ${s.substring(c+1)} ft.' : s;
+              return c > 0 ? tr('fp_race_speedValue', [s.substring(0, c), s.substring(c+1)]) : s;
             }).join(', ')),
-          if (reach != 5) _row('Reach', '$reach ft.'),
-          if (cr.isNotEmpty)      _row('CR', cr),
-          if (levelAdj != 0)      _row('LA', '+$levelAdj'),
-          if (favoredClass.isNotEmpty) _row('Favored Class', favoredClass),
-          if (sourceShort.isNotEmpty)  _row('Source', sourceShort),
-          if (types.isNotEmpty)        _row('Types', types.join(', ')),
+          if (reach != 5) _row(tr('fp_race_reach'), tr('fp_race_feet', ['$reach'])),
+          if (cr.isNotEmpty)      _row(tr('fp_race_cr'), cr),
+          if (levelAdj != 0)      _row(tr('fp_race_la'), '+$levelAdj'),
+          if (favoredClass.isNotEmpty) _row(tr('in_favoredClass'), favoredClass),
+          if (sourceShort.isNotEmpty)  _row(tr('in_sourceLabel'), sourceShort),
+          if (types.isNotEmpty)        _row(tr('fp_race_types'), types.join(', ')),
 
           // Vision
           if (info.vision.isNotEmpty) ...[
             const SizedBox(height: 6),
-            _sectionLabel(context, 'Senses'),
+            _sectionLabel(context, tr('in_vision')),
             _bullet(info.vision.toSet().join(', ')),
           ],
 
           // Natural attacks
           if (info.naturalAttacks.isNotEmpty) ...[
             const SizedBox(height: 6),
-            _sectionLabel(context, 'Natural Attacks'),
+            _sectionLabel(context, tr('fp_race_naturalAttacks')),
             ...info.naturalAttacks.toSet().map((a) {
               final parts = a.split(':');
               if (parts.length >= 3) {
@@ -395,31 +395,31 @@ class RaceInfoTabState extends State<RaceInfoTab> {
           // Languages
           if (info.autoLang.isNotEmpty || info.bonusLang.isNotEmpty) ...[
             const SizedBox(height: 6),
-            _sectionLabel(context, 'Languages'),
+            _sectionLabel(context, tr('in_sumLanguages')),
             if (info.autoLang.isNotEmpty)
-              _bullet('Automatic: ${info.autoLang.toSet().join(', ')}'),
+              _bullet(tr('fp_race_automaticLangs', [info.autoLang.toSet().join(', ')])),
             if (info.bonusLang.isNotEmpty)
-              _bullet('Bonus: ${info.bonusLang.toSet().join(', ')}'),
+              _bullet(tr('fp_race_bonusLangs', [info.bonusLang.toSet().join(', ')])),
           ],
 
           // Weapon proficiencies
           if (info.weaponProfs.isNotEmpty) ...[
             const SizedBox(height: 6),
-            _sectionLabel(context, 'Weapon Proficiencies'),
+            _sectionLabel(context, tr('fp_race_weaponProfs')),
             _bullet(info.weaponProfs.toSet().join(', ')),
           ],
 
           // Skill bonuses
           if (info.skillBonuses.isNotEmpty) ...[
             const SizedBox(height: 6),
-            _sectionLabel(context, 'Racial Skill Bonuses'),
+            _sectionLabel(context, tr('fp_race_skillBonuses')),
             ...info.skillBonuses.toSet().map(_bullet),
           ],
 
           // Special abilities
           if (info.specialAbilities.isNotEmpty) ...[
             const SizedBox(height: 6),
-            _sectionLabel(context, 'Special Qualities'),
+            _sectionLabel(context, tr('fp_race_specialQualities')),
             ...info.specialAbilities.toSet().map((s) => _bullet(s)),
           ],
 
@@ -500,7 +500,7 @@ class _RaceInfo {
 String raceSkillTargetText(String target) {
   final t = target.trim();
   if (t.toUpperCase().startsWith('TYPE=') || t.toUpperCase().startsWith('TYPE.')) {
-    return 'skills of type ${t.substring(5)}';
+    return tr('fp_race_skillsOfType', [t.substring(5)]);
   }
   return t;
 }

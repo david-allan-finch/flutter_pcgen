@@ -30,6 +30,28 @@ const _kSlots = [
   'Ammunition',
 ];
 
+// Each slot's shown name (the slots above are ids, kept in the save).
+const _kSlotNames = <String, String>{
+  'Head': 'fp_equip_slotHead',
+  'Eyes': 'fp_equip_slotEyes',
+  'Neck': 'fp_equip_slotNeck',
+  'Shoulders': 'fp_equip_slotShoulders',
+  'Back': 'fp_equip_slotBack',
+  'Armor': 'fp_equip_slotArmor',
+  'Torso': 'fp_equip_slotTorso',
+  'Arms': 'fp_equip_slotArms',
+  'Hands': 'fp_equip_slotHands',
+  'Ring (Left)': 'fp_equip_slotRingLeft',
+  'Ring (Right)': 'fp_equip_slotRingRight',
+  'Belt': 'fp_equip_slotBelt',
+  'Primary Hand': 'fp_equip_slotPrimaryHand',
+  'Off Hand': 'fp_equip_slotOffHand',
+  'Feet': 'fp_equip_slotFeet',
+  'Ammunition': 'fp_equip_slotAmmunition',
+};
+
+String _slotName(String slot) => _kSlotNames.containsKey(slot) ? tr(_kSlotNames[slot]!) : slot;
+
 // Which item TYPEs can go in which slots (used for soft validation hints only).
 const _kSlotTypes = <String, List<String>>{
   'Head':         ['Headgear', 'Helm', 'Hat'],
@@ -130,7 +152,7 @@ class EquipInfoTabState extends State<EquipInfoTab> {
           tooltip: tr('fp_equip_addASet'),
           icon: const Icon(Icons.add, size: 18),
           onPressed: () async {
-            final name = await _askSetName('New equipment set', '');
+            final name = await _askSetName(tr('fp_equip_newSetTitle'), '');
             if (name == null) return;
             character.addEquipmentSet(name);
             final added = character.getEquipmentSets().cast<EquipmentSetFacadeImpl>().last;
@@ -143,7 +165,7 @@ class EquipInfoTabState extends State<EquipInfoTab> {
           tooltip: tr('fp_equip_renameThisSet'),
           icon: const Icon(Icons.edit, size: 18),
           onPressed: () async {
-            final name = await _askSetName('Rename equipment set', active.getName());
+            final name = await _askSetName(tr('fp_equip_renameSetTitle'), active.getName());
             if (name == null || name == active.getName()) return;
             active.setName(name);
             setState(() {});
@@ -244,7 +266,7 @@ class EquipInfoTabState extends State<EquipInfoTab> {
               itemCount: gear.length,
               itemBuilder: (context, i) {
                 final item = gear[i];
-                final name = item['name'] as String? ?? 'Unknown';
+                final name = item['name'] as String? ?? tr('fp_inv_unknown');
                 final qty  = item['qty']  as int?    ?? 1;
                 final key  = item['key']  as String? ?? '';
                 final isCarried  = carriedSet.contains(key);
@@ -252,10 +274,10 @@ class EquipInfoTabState extends State<EquipInfoTab> {
                 final isEquipped = isCarried || isSlotted;
                 final slotLabels = equipped.entries
                     .where((e) => e.value == key)
-                    .map((e) => e.key)
+                    .map((e) => _slotName(e.key))
                     .toList();
                 final subtitle = isCarried
-                    ? 'Carried'
+                    ? tr('fp_equip_carried')
                     : isSlotted
                         ? slotLabels.join(', ')
                         : null;
@@ -441,7 +463,7 @@ class EquipInfoTabState extends State<EquipInfoTab> {
         children: [
           SizedBox(
             width: 110,
-            child: Text(slot,
+            child: Text(_slotName(slot),
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12,
                     color: Colors.grey.shade700)),
           ),
@@ -462,7 +484,7 @@ class EquipInfoTabState extends State<EquipInfoTab> {
                   color: isOccupied ? Colors.green.withOpacity(0.07) : null,
                 ),
                 child: Text(
-                  equippedName ?? (gear.isEmpty ? '—' : 'Tap to equip…'),
+                  equippedName ?? (gear.isEmpty ? '—' : tr('fp_equip_tapToEquipSlot')),
                   style: TextStyle(
                     fontSize: 12,
                     color: isOccupied ? Colors.black87 : Colors.grey.shade500,
@@ -494,7 +516,7 @@ class EquipInfoTabState extends State<EquipInfoTab> {
   /// Tap an item → pick which slot to equip it to.
   Future<void> _pickSlotForItem(dynamic character, Map<String, dynamic> item,
       Map<String, String> equipped) async {
-    final name = item['name'] as String? ?? 'Unknown';
+    final name = item['name'] as String? ?? tr('fp_inv_unknown');
     final key  = item['key']  as String? ?? '';
 
     // Look up item TYPE list from dataset to filter compatible slots
@@ -539,7 +561,7 @@ class EquipInfoTabState extends State<EquipInfoTab> {
             return SimpleDialogOption(
               onPressed: isFull ? null : () => Navigator.pop(context, slot),
               child: Row(children: [
-                Expanded(child: Text(slot,
+                Expanded(child: Text(_slotName(slot),
                     style: TextStyle(fontSize: 13,
                         color: isFull ? Colors.grey : null))),
                 if (isSelf)
@@ -613,9 +635,9 @@ class EquipInfoTabState extends State<EquipInfoTab> {
     final picked = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (_) => SimpleDialog(
-        title: Text(tr('fp_equip_equipTo0', [slot]), style: const TextStyle(fontSize: 15)),
+        title: Text(tr('fp_equip_equipTo0', [_slotName(slot)]), style: const TextStyle(fontSize: 15)),
         children: compatible.map((item) {
-          final name = item['name'] as String? ?? 'Unknown';
+          final name = item['name'] as String? ?? tr('fp_inv_unknown');
           final qty  = item['qty']  as int?    ?? 1;
           return SimpleDialogOption(
             onPressed: () => Navigator.pop(context, item),
@@ -666,16 +688,16 @@ class EquipInfoTabState extends State<EquipInfoTab> {
     String loadCategory;
     Color loadColor;
     if (totalWeight <= light) {
-      loadCategory = 'Light';
+      loadCategory = tr('fp_equip_loadLight');
       loadColor = Colors.green.shade700;
     } else if (totalWeight <= medium) {
-      loadCategory = 'Medium';
+      loadCategory = tr('fp_equip_loadMedium');
       loadColor = Colors.orange.shade700;
     } else if (totalWeight <= heavy) {
-      loadCategory = 'Heavy';
+      loadCategory = tr('fp_equip_loadHeavy');
       loadColor = Colors.red.shade700;
     } else {
-      loadCategory = 'Overloaded';
+      loadCategory = tr('fp_equip_loadOverloaded');
       loadColor = Colors.red.shade900;
     }
 

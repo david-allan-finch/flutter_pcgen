@@ -7,6 +7,7 @@ import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart' as cdom;
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
 import 'package:flutter_pcgen/src/core/equipment.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
@@ -103,13 +104,13 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
         if (first.startsWith('RACETYPE:') || first.startsWith('RACESUBTYPE:')) {
           return tl.cast<String>().skip(1).firstWhere(
             (t) => !t.startsWith('RACETYPE:') && !t.startsWith('RACESUBTYPE:'),
-            orElse: () => 'Other',
+            orElse: () => tr('in_other'),
           );
         }
         return first;
       }
     } catch (_) {}
-    return 'Other';
+    return tr('in_other');
   }
 
   Widget _buildPurchaseTab(dynamic character, List<Equipment> equipment) {
@@ -252,7 +253,7 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
     List<String> types = [];
     try {
       final w = item.getSafeObject(cdom.CDOMObjectKey.getConstant<double>('WEIGHT'));
-      if (w != null) wt = '${w} lb';
+      if (w != null) wt = tr('fp_equip_0Lb', ['$w']);
     } catch (_) {}
     try { damage = item.getString(StringKey.damage) ?? ''; } catch (_) {}
     try { wield = item.getString(StringKey.nameText) ?? ''; } catch (_) {}
@@ -269,14 +270,14 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
           Text(item.getListName(),
               style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
-          _row('Key', item.getKeyName()),
-          if (cost.isNotEmpty) _row('Cost', '$cost gp'),
-          if (wt.isNotEmpty) _row('Weight', wt),
-          if (damage.isNotEmpty) _row('Damage', damage),
-          if (wield.isNotEmpty) _row('Wield', wield),
-          if (types.isNotEmpty) _row('Type', types.join(', ')),
+          _row(tr('fp_inv_key'), item.getKeyName()),
+          if (cost.isNotEmpty) _row(tr('in_igEqModelColCost'), tr('fp_inv_0Gp', [cost])),
+          if (wt.isNotEmpty) _row(tr('in_igEqModelColWeight'), wt),
+          if (damage.isNotEmpty) _row(tr('in_igInfoLabelTextDamage'), damage),
+          if (wield.isNotEmpty) _row(tr('in_igInfoLabelTextWield'), wield),
+          if (types.isNotEmpty) _row(tr('in_igInfoLabelTextType'), types.join(', ')),
           if (item.getSourceURI() != null)
-            _row('Source',
+            _row(tr('in_igInfoLabelTextSource'),
                 Uri.parse(item.getSourceURI()!).pathSegments.last),
           const SizedBox(height: 16),
           if (character != null)
@@ -291,14 +292,26 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
                     ? character.strengthRatingChoices(item)
                     : const <String>[];
                 String? rating;
+                (EqModEquipment, String)? custom;
                 if (ratings.isNotEmpty) {
                   rating = await _askStrengthRating(item, ratings);
                   if (rating == null) return;
+                } else if (character is CharacterFacadeImpl) {
+                  // FP-159 phase 2: any other MODS:REQUIRED item asks for
+                  // the one modifier (and its choice) Java's customiser
+                  // needs before it can be bought.
+                  final mods = character.customChoiceMods(item);
+                  if (mods.isNotEmpty) {
+                    custom = await _askCustomChoice(character, item, mods);
+                    if (custom == null) return;
+                  }
                 }
-                final refused = _addToGear(character, item, rating: rating);
-                final added = rating == null
-                    ? item.getListName()
-                    : CharacterFacadeImpl.strengthRatedName(item.getName(), rating);
+                final refused = _addToGear(character, item, rating: rating, custom: custom);
+                final added = custom != null
+                    ? (character as CharacterFacadeImpl).customisedName(item, custom.$1, custom.$2)
+                    : rating == null
+                        ? item.getListName()
+                        : CharacterFacadeImpl.strengthRatedName(item.getName(), rating);
                 messenger.showSnackBar(
                   SnackBar(
                     content: Text(refused ?? tr('fp_inv_added0ToCarriedGear', [added])),
@@ -445,7 +458,7 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
                   itemCount: gear.length,
                   itemBuilder: (context, i) {
                     final entry = gear[i];
-                    final name = entry['name'] as String? ?? 'Unknown';
+                    final name = entry['name'] as String? ?? tr('fp_inv_unknown');
                     final qty = entry['qty'] as int? ?? 1;
                     return ListTile(
                       dense: true,
@@ -488,15 +501,88 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
 
   /// FP-96: Java addPurchasedEquipment, in the facade: null when bought,
   /// else the message why not ("Insufficient funds for purchase of ...").
-  /// With [rating], a composite bow bought with that strength rating.
-  String? _addToGear(dynamic character, Equipment item, {String? rating}) {
+  /// With [rating], a composite bow bought with that strength rating;
+  /// with [custom] (FP-159 phase 2), the item with that modifier and choice.
+  String? _addToGear(dynamic character, Equipment item, {String? rating, (EqModEquipment, String)? custom}) {
     if (character is! CharacterFacadeImpl) return null;
-    final refused = rating == null
-        ? character.buyEquipment(item, 1)
-        : character.buyWithStrengthRating(item, rating, 1);
+    final refused = custom != null
+        ? character.buyCustomised(item, custom.$1, custom.$2, 1)
+        : rating == null
+            ? character.buyEquipment(item, 1)
+            : character.buyWithStrengthRating(item, rating, 1);
     currentCharacter.notifyListeners();
     setState(() {});
     return refused;
+  }
+
+  /// FP-159 phase 2: the one choice a MODS:REQUIRED item needs, as Java's
+  /// customiser asks it: a modifier from [mods], then its choice (the
+  /// facade's [CharacterFacadeImpl.customChoiceFor]: a list, and for a
+  /// stat or skill bonus a number). The name and cost come from the
+  /// facade. Null when cancelled.
+  Future<(EqModEquipment, String)?> _askCustomChoice(
+      CharacterFacadeImpl character, Equipment item, List<EqModEquipment> mods) {
+    var mod = mods.first;
+    String? option;
+    String? number;
+    void reset() {
+      final c = character.customChoiceFor(mod);
+      option = c == null || c.options.isEmpty ? null : c.options.first;
+      number = c == null || c.numbers.isEmpty ? null : c.numbers.first;
+    }
+
+    reset();
+    return showDialog<(EqModEquipment, String)>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setLocal) {
+        final choice = character.customChoiceFor(mod);
+        final assoc = choice == null || option == null ? '' : choice.association(option!, number);
+        final ok = choice == null || choice.accepts(assoc);
+        return AlertDialog(
+          title: Text(tr('fp_inv_customize0', [item.getName()])),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            DropdownButton<EqModEquipment>(
+              key: const ValueKey('customMod'),
+              isExpanded: true,
+              value: mod,
+              items: [for (final m in mods) DropdownMenuItem(value: m, child: Text(m.getDisplayName()))],
+              onChanged: (v) => setLocal(() {
+                mod = v ?? mod;
+                reset();
+              }),
+            ),
+            if (choice != null && choice.options.isNotEmpty)
+              DropdownButton<String>(
+                key: const ValueKey('customOption'),
+                isExpanded: true,
+                hint: Text(choice.title),
+                value: option,
+                items: [for (final o in choice.options) DropdownMenuItem(value: o, child: Text(o))],
+                onChanged: (v) => setLocal(() => option = v ?? option),
+              ),
+            if (choice != null && choice.numbers.isNotEmpty)
+              DropdownButton<String>(
+                key: const ValueKey('customNumber'),
+                value: number,
+                items: [for (final n in choice.numbers) DropdownMenuItem(value: n, child: Text(n))],
+                onChanged: (v) => setLocal(() => number = v ?? number),
+              ),
+            const SizedBox(height: 8),
+            if (ok)
+              Text(tr('fp_inv_customisedCost', [
+                character.customisedName(item, mod, assoc),
+                character.customisedCost(item, mod, assoc).toStringAsFixed(2),
+              ]))
+            else
+              Text(tr('fp_inv_nothingToChoose0', [choice.title])),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: Text(buttonText('in_cancel'))),
+            TextButton(onPressed: ok ? () => Navigator.of(ctx).pop((mod, assoc)) : null, child: Text(buttonText('in_ok'))),
+          ],
+        );
+      }),
+    );
   }
 
   /// FP-96 part 2 review N1: Java's customiser asks a composite bow's

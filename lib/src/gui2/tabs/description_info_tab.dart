@@ -89,7 +89,7 @@ class DescriptionInfoTabState extends State<DescriptionInfoTab>
                     character: character,
                     controller: _bioController,
                     focusNode: _bioFocus,
-                    hint: 'Enter character biography…',
+                    hint: tr('fp_desc_biographyHint'),
                     onSave: (v) {
                       try { (character as dynamic).setBiography(v); } catch (_) {}
                     },
@@ -98,7 +98,7 @@ class DescriptionInfoTabState extends State<DescriptionInfoTab>
                     character: character,
                     controller: _appearanceController,
                     focusNode: _appearanceFocus,
-                    hint: "Describe your character's appearance…",
+                    hint: tr('fp_desc_appearanceHint'),
                     onSave: (v) {
                       try { (character as dynamic).setAppearance(v); } catch (_) {}
                     },
@@ -107,7 +107,7 @@ class DescriptionInfoTabState extends State<DescriptionInfoTab>
                     character: character,
                     controller: _notesController,
                     focusNode: _notesFocus,
-                    hint: 'Session notes, backstory details…',
+                    hint: tr('fp_desc_notesHint'),
                     onSave: (v) {
                       try { (character as dynamic).setNotes(v); } catch (_) {}
                     },

@@ -17,11 +17,13 @@
 // Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 //
 // Translation of pcgen.persistence.lst.GenericLoader
+import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
 import 'package:flutter_pcgen/src/core/qualified_domain.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_pcgen/src/core/size_adjustment.dart';
 import 'package:flutter_pcgen/src/core/special_ability.dart';
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/gender.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/core/pc_stat.dart'; // FP-153
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
@@ -135,6 +137,11 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
     if (tagUp == 'CHOOSE') {
       final choose = ParsedChoose.parse(value);
       try { obj.putObject(CDOMObjectKey.getConstant<ParsedChoose>('PARSED_CHOOSE'), choose); } catch (_) {}
+      // FP-159 phase 2: an equipment modifier keeps its CHOOSE as written
+      // (Java StringKey.CHOICE_STRING), for the customiser's choice.
+      if (obj is EqModEquipment) {
+        try { obj.putObject(CDOMObjectKey.getConstant<String>('CHOICE_STRING'), value); } catch (_) {}
+      }
       return;
     }
 
@@ -1055,9 +1062,31 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
         case 'SOURCESHORT2':
         case 'COMMENT':
         case 'NAMEISPI':
-        case 'NAMEOPT':
         case 'DESCISIP':
+          return;
+        case 'NAMEOPT':
+          // FP-143 part 3: Java NameoptToken: ObjectKey.NAME_OPT (one of
+          // EqModNameOpt, case ignored), and for TEXT=x StringKey.NAME_TEXT
+          // (here EQMOD_NAME_TEXT: StringKey.nameText holds WIELD). The last
+          // wins; a bad option is refused. Before, dropped.
+          var opt = value;
+          if (opt.startsWith('TEXT')) {
+            if (opt.length < 6 || opt[4] != '=') return;
+            opt = 'TEXT';
+            obj.putObject(CDOMObjectKey.getConstant<String>('EQMOD_NAME_TEXT'), value.substring(5));
+          }
+          const nameOpts = {'NORMAL', 'NOLIST', 'NONAME', 'NOTHING', 'SPELL', 'TEXT'};
+          if (nameOpts.contains(opt.toUpperCase())) {
+            obj.putObject(CDOMObjectKey.getConstant<String>('NAME_OPT'), opt.toUpperCase());
+          }
+          return;
         case 'FORMATCAT':
+          // FP-143 part 3: Java FormatcatToken: ObjectKey.FORMAT, one of
+          // FRONT, MIDDLE, PARENS (EqModFormatCat.valueOf, case as written);
+          // the last wins, anything else is refused. Before, dropped.
+          if (const {'FRONT', 'MIDDLE', 'PARENS'}.contains(value)) {
+            obj.putObject(CDOMObjectKey.getConstant<String>('FORMAT'), value);
+          }
           return;
 
         // ---- Race/deity domain grants ----
@@ -1112,7 +1141,12 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
         // ---- Gender lock ----
         case 'GENDERLOCK':
           // GENDERLOCK:Male — forces character gender
-          try { obj.addToListFor(ListKey.getConstant<String>('GENDER_LOCK'), value.trim()); } catch (_) {}
+          // FP-164: Java template GenderlockToken: ObjectKey.GENDER_LOCK,
+          // Gender.valueOf (exact), the last wins; another value fails the
+          // token. Before, any text, kept in a list nothing read.
+          if (Gender.byJavaName(value) != null) {
+            obj.putObject(CDOMObjectKey.getConstant<String>('GENDER_LOCK'), value);
+          }
           return;
 
         // ---- Class options ----

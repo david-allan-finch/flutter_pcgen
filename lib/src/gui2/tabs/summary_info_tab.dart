@@ -13,6 +13,7 @@ import 'package:flutter_pcgen/src/core/pc_stat.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/tabs/character_info_tab.dart';
 import 'package:flutter_pcgen/src/gui2/tabs/tab_title.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/gender.dart';
 import 'package:flutter_pcgen/src/gui2/tabs/todo_handler.dart';
 
 const _kDefaultStatKeys = ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'];
@@ -29,7 +30,7 @@ class SummaryInfoTabWidget extends StatefulWidget implements TodoHandler {
 
 class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
     implements CharacterInfoTab {
-  final TabTitle _tabTitle = TabTitle.withTitle('Summary', null);
+  final TabTitle _tabTitle = TabTitle.withTitle(tr('in_summary'), null);
 
   /// The character the boxes were last filled from (FP-44). The tab state
   /// lives on when another character is opened, so everything below that
@@ -42,7 +43,6 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
   bool _hpEditPending = false;
   late TextEditingController _playerNameController;
   late TextEditingController _ageController;
-  late TextEditingController _genderController;
   late TextEditingController _heightController;
   late TextEditingController _weightController;
   late TextEditingController _eyeColorController;
@@ -60,7 +60,6 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
     _hpController = TextEditingController();
     _playerNameController = TextEditingController();
     _ageController = TextEditingController();
-    _genderController = TextEditingController();
     _heightController = TextEditingController();
     _weightController = TextEditingController();
     _eyeColorController = TextEditingController();
@@ -74,7 +73,6 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
     _hpController.dispose();
     _playerNameController.dispose();
     _ageController.dispose();
-    _genderController.dispose();
     _heightController.dispose();
     _weightController.dispose();
     _eyeColorController.dispose();
@@ -204,7 +202,6 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
 
     String gender = '';
     try { gender = (character as dynamic).getGender() as String? ?? ''; } catch (_) {}
-    if (_genderController.text != gender) _genderController.text = gender;
 
     int age = 0;
     try { age = (character as dynamic).getAge() as int? ?? 0; } catch (_) {}
@@ -236,8 +233,8 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
     final raceRef = character.getRaceRef();
     final raceObj = raceRef?.get();
     final raceName = raceObj != null
-        ? (raceObj as dynamic).getDisplayName() as String? ?? '(none)'
-        : '(none)';
+        ? (raceObj as dynamic).getDisplayName() as String? ?? tr('fp_sum_none')
+        : tr('fp_sum_none');
 
     return ValueListenableBuilder(
       valueListenable: loadedDataSet,
@@ -254,20 +251,35 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
               children: [
                 Text(tr('fp_sum_identity'), style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 8),
-                _editRow('Name', _nameController,
+                _editRow(tr('in_sumName'), _nameController,
                   onChanged: (v) { _nameEditPending = true; character.setName(v); },
                   onDone: (v) { _nameEditPending = false; }),
                 const SizedBox(height: 4),
-                _editRow('Player', _playerNameController,
+                _editRow(tr('in_sumPlayer'), _playerNameController,
                   onDone: (v) {
                     try { (character as dynamic).setPlayersName(v); } catch (_) {}
                   }),
                 const SizedBox(height: 4),
                 Row(children: [
-                  Expanded(child: _editRow('Gender', _genderController,
-                    onDone: (v) { try { (character as dynamic).setGender(v); } catch (_) {} })),
+                  // FP-164: Java's gender combo box: every Gender
+                  // (GenderCompat.getAvailableGenders), not free text.
+                  Expanded(child: Row(children: [
+                    SizedBox(width: 80,
+                        child: Text(tr('in_sumGender').trim(), style: const TextStyle(fontWeight: FontWeight.bold))),
+                    DropdownButton<String>(
+                      key: const ValueKey('summary_gender'),
+                      value: Gender.byJavaName(gender)?.javaName,
+                      isDense: true,
+                      items: [for (final g in Gender.values) DropdownMenuItem(value: g.javaName, child: Text(tr('in_gender${g.javaName}')))],
+                      onChanged: (v) {
+                        if (v == null) return;
+                        try { (character as dynamic).setGender(v); } catch (_) {}
+                        setState(() {});
+                      },
+                    ),
+                  ])),
                   const SizedBox(width: 8),
-                  Expanded(child: _editRow('Age', _ageController,
+                  Expanded(child: _editRow(tr('in_sumAge'), _ageController,
                     keyboardType: TextInputType.number,
                     onDone: (v) {
                       final n = int.tryParse(v);
@@ -276,14 +288,14 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
                 ]),
                 const SizedBox(height: 4),
                 Row(children: [
-                  Expanded(child: _editRow('Height (in)', _heightController,
+                  Expanded(child: _editRow(tr('fp_sum_heightIn'), _heightController,
                     labelWidth: 95, keyboardType: TextInputType.number,
                     onDone: (v) {
                       final n = int.tryParse(v);
                       if (n != null) try { (character as dynamic).setHeight(n); } catch (_) {}
                     })),
                   const SizedBox(width: 8),
-                  Expanded(child: _editRow('Weight (lb)', _weightController,
+                  Expanded(child: _editRow(tr('fp_sum_weightLb'), _weightController,
                     labelWidth: 95, keyboardType: TextInputType.number,
                     onDone: (v) {
                       final n = int.tryParse(v);
@@ -292,18 +304,18 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
                 ]),
                 const SizedBox(height: 4),
                 Row(children: [
-                  Expanded(child: _editRow('Eyes', _eyeColorController,
+                  Expanded(child: _editRow(tr('fp_sum_eyes'), _eyeColorController,
                     onDone: (v) { try { (character as dynamic).setEyeColor(v); } catch (_) {} })),
                   const SizedBox(width: 8),
-                  Expanded(child: _editRow('Hair', _hairColorController,
+                  Expanded(child: _editRow(tr('fp_sum_hair'), _hairColorController,
                     onDone: (v) { try { (character as dynamic).setHairColor(v); } catch (_) {} })),
                   const SizedBox(width: 8),
-                  Expanded(child: _editRow('Skin', _skinColorController,
+                  Expanded(child: _editRow(tr('fp_sum_skin'), _skinColorController,
                     onDone: (v) { try { (character as dynamic).setSkinColor(v); } catch (_) {} })),
                 ]),
                 const SizedBox(height: 6),
-                _labelledValue('Race', raceName),
-                _labelledValue('Class', _classLevelSummary(character)),
+                _labelledValue(tr('in_sumRace'), raceName),
+                _labelledValue(tr('in_sumClass'), _classLevelSummary(character)),
                 const SizedBox(height: 4),
                 // Size and speed from race
                 Row(children: [
@@ -396,20 +408,8 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
     ]);
   }
 
-  String _sizeLabel(String abbr) {
-    switch (abbr.toUpperCase()) {
-      case 'F': return 'Fine';
-      case 'D': return 'Diminutive';
-      case 'T': return 'Tiny';
-      case 'S': return 'Small';
-      case 'M': return 'Medium';
-      case 'L': return 'Large';
-      case 'H': return 'Huge';
-      case 'G': return 'Gargantuan';
-      case 'C': return 'Colossal';
-      default:  return abbr;
-    }
-  }
+  /// The size's name from the data (DataSet.sizeName), as Java shows it.
+  String _sizeLabel(String abbr) => loadedDataSet.value?.sizeName(abbr) ?? abbr;
 
   Widget _editRow(String label, TextEditingController ctrl, {
     FocusNode? focusNode,
@@ -421,7 +421,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
   }) {
     return Row(children: [
       SizedBox(width: labelWidth,
-          child: Text('$label:', style: const TextStyle(fontWeight: FontWeight.bold))),
+          child: Text(label.trim(), style: const TextStyle(fontWeight: FontWeight.bold))),
       Expanded(
         child: TextField(
           controller: ctrl,
@@ -494,7 +494,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
                 Text(tr('fp_sum_bonusLanguagesRemaining0', [bonusLeft]), style: const TextStyle(fontSize: 12)),
                 TextButton(
                   onPressed: bonusLeft > 0 && choices.isNotEmpty
-                      ? () => _chooseLanguage(context, 'Bonus language', choices, nameOf, c.addBonusLanguage)
+                      ? () => _chooseLanguage(context, tr('in_sumLangBonus'), choices, nameOf, c.addBonusLanguage)
                       : null,
                   child: Text(tr('in_sumLangBonus')),
                 ),
@@ -585,10 +585,11 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
   /// method; and Java's Roll / Set button (getStatGenerationAction).
   Widget _buildStatMethod(CharacterFacadeImpl c) {
     final items = <(String, String)>[
-      ('user', 'Entered by the user'),
-      ('same', 'All the same'),
-      for (final r in c.rollMethodNames()) ('roll:$r', 'Rolled: $r'),
-      for (final m in c.purchaseMethods()) ('buy:${m.name}', 'Purchase: ${m.name} (${m.points})'),
+      ('user', tr('in_Prefs_abilitiesUserRolled')),
+      ('same', tr('in_Prefs_abilitiesAllSame')),
+      for (final r in c.rollMethodNames()) ('roll:$r', tr('fp_sum_methodNamed', [tr('in_Prefs_rolled'), r])),
+      for (final m in c.purchaseMethods())
+        ('buy:${m.name}', tr('fp_sum_purchaseMethod', [tr('in_purchase'), m.name, '${m.points}'])),
     ];
     final current = switch (c.statMethod()) {
       GameMode.statMethodAllTheSame => 'same',
@@ -791,11 +792,11 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
               ? Text(effStr, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12))
               : Tooltip(
                   message: [
-                    'Base: $base',
-                    if (racial != 0) 'Race: ${racial > 0 ? "+$racial" : "$racial"}',
-                    if (other != 0) 'Other: ${other > 0 ? "+$other" : "$other"}',
-                    if (levelGains != 0) 'Raised at level-up: ${levelGains > 0 ? "+$levelGains" : "$levelGains"} (in Base)',
-                    'Total: $effStr',
+                    tr('fp_sum_statBase', ['$base']),
+                    if (racial != 0) tr('fp_sum_statRace', [racial > 0 ? '+$racial' : '$racial']),
+                    if (other != 0) tr('fp_sum_statOther', [other > 0 ? '+$other' : '$other']),
+                    if (levelGains != 0) tr('fp_sum_statLevelUp', [levelGains > 0 ? '+$levelGains' : '$levelGains']),
+                    tr('fp_sum_statTotal', [effStr]),
                   ].join('\n'),
                   child: Text(effStr,
                       style: TextStyle(
@@ -835,13 +836,13 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
             Text(tr('fp_sum_combat'), style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
             Wrap(spacing: 12, runSpacing: 8, children: [
-              _combatChip('Initiative', _fmtMod(initiative)),
-              _combatChip('BAB', babStr),
-              _combatChip('Melee Atk', meleeSeq),
-              _combatChip('Ranged Atk', rangedSeq),
+              _combatChip(tr('fp_sum_initiative'), _fmtMod(initiative)),
+              _combatChip(tr('fp_sum_bab'), babStr),
+              _combatChip(tr('fp_sum_meleeAtk'), meleeSeq),
+              _combatChip(tr('fp_sum_rangedAtk'), rangedSeq),
               // FP-22: the character's AC, as the sheet shows it (armour,
               // shield and every other AC bonus), not 10 + DEX.
-              _combatChip('AC', '$ac'),
+              _combatChip(tr('fp_sum_ac'), '$ac'),
             ]),
           ],
         ),
@@ -893,7 +894,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
                 final total = (character as dynamic).getCheckTotal(key.isNotEmpty ? key : name) as int;
                 // Abbreviate: first 4 chars, except Reflex → Ref
                 final abbr = name.length <= 4 ? name
-                    : name.toLowerCase() == 'reflex' ? 'Ref'
+                    : name.toLowerCase() == 'reflex' ? tr('fp_sum_reflexShort')
                     : name.substring(0, 4);
                 return _saveChip(abbr, _fmtMod(total));
               }).toList(),
@@ -940,8 +941,8 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
           children: [
             Text(tr('fp_sum_levelHP'), style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
-            _labelledValue('Total Level', '$totalLevel'),
-            if (summary.isNotEmpty) _labelledValue('Classes', summary),
+            _labelledValue(tr('fp_sum_totalLevel'), '$totalLevel'),
+            if (summary.isNotEmpty) _labelledValue(tr('fp_sum_classes'), summary),
             const SizedBox(height: 4),
             _buildXPRow(character, totalLevel),
             const SizedBox(height: 8),
@@ -1081,7 +1082,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(children: [
         SizedBox(width: 80,
-            child: Text('$label:', style: const TextStyle(fontWeight: FontWeight.bold))),
+            child: Text(label.trim(), style: const TextStyle(fontWeight: FontWeight.bold))),
         Expanded(child: Text(value)),
       ]),
     );

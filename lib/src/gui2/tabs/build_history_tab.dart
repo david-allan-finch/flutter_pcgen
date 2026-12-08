@@ -33,7 +33,7 @@ class BuildHistoryTab extends StatefulWidget {
 class _BuildHistoryTabState extends State<BuildHistoryTab> {
   List<_SaveBlock> _blocks = [];
   bool _loading = true;
-  String _statusMsg = 'Scanning save files…';
+  String _statusMsg = tr('fp_hist_scanningSaves');
   final Set<int> _collapsed = {};
 
   void _setStatus(String msg) {
@@ -59,7 +59,7 @@ class _BuildHistoryTabState extends State<BuildHistoryTab> {
       if (mounted) setState(() { _blocks = []; _loading = false; _statusMsg = ''; });
       return;
     }
-    if (mounted) setState(() { _loading = true; _statusMsg = 'Scanning save files…'; });
+    if (mounted) setState(() { _loading = true; _statusMsg = tr('fp_hist_scanningSaves'); });
     _load(char).then((blocks) {
       if (mounted) setState(() { _blocks = blocks; _loading = false; _statusMsg = ''; });
     });
@@ -87,14 +87,14 @@ class _BuildHistoryTabState extends State<BuildHistoryTab> {
             .where((f) => CharacterSaver.isCharacterFile(f.path))
             .toList();
 
-        _setStatus('Scanning ${candidates.length} file${candidates.length == 1 ? "" : "s"}…');
+        _setStatus(candidates.length == 1 ? tr('fp_hist_scanningOneFile') : tr('fp_hist_scanningFiles', [candidates.length]));
 
         final matches = <(int version, String savedAt, DateTime mtime, Map<String, dynamic> data)>[];
         int scanned = 0;
         for (final file in candidates) {
           scanned++;
           final fname = p.basename(file.path);
-          _setStatus('Reading $fname ($scanned/${candidates.length})…');
+          _setStatus(tr('fp_hist_reading', [fname, scanned, candidates.length]));
           try {
             final content = await file.readAsString();
             final header  = PCGCharacterIO.peekHeader(content);
@@ -112,7 +112,7 @@ class _BuildHistoryTabState extends State<BuildHistoryTab> {
             }
 
             if (isMatch) {
-              _setStatus('Loading $fname…');
+              _setStatus(tr('fp_hist_loading', [fname]));
               final data    = PCGCharacterIO.parseHistoryData(content);
               final version = data['saveVersion'] as int? ?? 0;
               final mtime   = file.lastModifiedSync();
@@ -127,9 +127,9 @@ class _BuildHistoryTabState extends State<BuildHistoryTab> {
         }
 
         if (matches.isNotEmpty) {
-          _setStatus('Found ${matches.length} save${matches.length == 1 ? "" : "s"} — building history…');
+          _setStatus(matches.length == 1 ? tr('fp_hist_foundOneSave') : tr('fp_hist_foundSaves', [matches.length]));
         } else {
-          _setStatus('No matching saves found — using current character data…');
+          _setStatus(tr('fp_hist_noMatchingSaves'));
         }
 
         matches.sort((a, b) {
@@ -140,7 +140,7 @@ class _BuildHistoryTabState extends State<BuildHistoryTab> {
         orderedData.addAll(matches.map((e) => e.$4));
       }
     } catch (_) {
-      _setStatus('Error scanning save directory.');
+      _setStatus(tr('fp_hist_scanError'));
     }
 
     if (orderedData.isEmpty) orderedData.add(charData);
@@ -299,11 +299,11 @@ class _BuildHistoryTabState extends State<BuildHistoryTab> {
 
       final String label;
       if (saves.length == 1) {
-        label = 'History$datePart';
+        label = tr('fp_hist_historyLabel', [datePart]);
       } else if (si == 0) {
-        label = 'Initial creation$datePart';
+        label = tr('fp_hist_initialCreation', [datePart]);
       } else {
-        label = 'Save $displayNum$datePart';
+        label = tr('fp_hist_saveLabel', ['$displayNum', datePart]);
       }
 
       blocks.add(_SaveBlock(
@@ -408,9 +408,9 @@ class _BuildHistoryTabState extends State<BuildHistoryTab> {
     if (dt == null) return '';
     final now  = DateTime.now();
     final diff = now.difference(dt);
-    if (diff.inDays == 0) return 'Today ${dt.hour.toString().padLeft(2,'0')}:${dt.minute.toString().padLeft(2,'0')}';
-    if (diff.inDays == 1) return 'Yesterday';
-    if (diff.inDays < 7)  return '${diff.inDays} days ago';
+    if (diff.inDays == 0) return tr('fp_hist_today', ['${dt.hour.toString().padLeft(2,'0')}:${dt.minute.toString().padLeft(2,'0')}']);
+    if (diff.inDays == 1) return tr('fp_hist_yesterday');
+    if (diff.inDays < 7)  return tr('fp_hist_daysAgo', [diff.inDays]);
     return '${dt.year}-${dt.month.toString().padLeft(2,'0')}-${dt.day.toString().padLeft(2,'0')}';
   }
 
@@ -977,20 +977,20 @@ class _PreviewVarChangesRow extends StatelessWidget {
   const _PreviewVarChangesRow({required this.changes, required this.isDraft});
 
   String _labelFor(String key) {
-    if (key == 'PC.HP') return 'HP';
+    if (key == 'PC.HP') return tr('fp_hist_hp');
     // Spell slot: SpellName_N  →  "SpellName (slot N)"
     final slotMatch = RegExp(r'^(.+)_(\d+)$').firstMatch(key);
-    if (slotMatch != null) return '${slotMatch.group(1)} slot ${slotMatch.group(2)}';
+    if (slotMatch != null) return tr('fp_hist_spellSlot', [slotMatch.group(1), slotMatch.group(2)]);
     // Spellbook slot: Book_SpellName+N
     final bookMatch = RegExp(r'^(.+)\+(\d+)$').firstMatch(key);
     if (bookMatch != null) {
       final inner = bookMatch.group(1)!;
       final sep   = inner.lastIndexOf('_');
-      if (sep > 0) return '${inner.substring(sep + 1)} slot ${bookMatch.group(2)} (${inner.substring(0, sep)})';
+      if (sep > 0) return tr('fp_hist_bookSlot', [inner.substring(sep + 1), bookMatch.group(2), inner.substring(0, sep)]);
     }
     // Ammo: WeaponName_ammo_R_C
     final ammoMatch = RegExp(r'^(.+)_ammo_(\d+)_(\d+)$').firstMatch(key);
-    if (ammoMatch != null) return '${ammoMatch.group(1)} ammo [${ammoMatch.group(2)},${ammoMatch.group(3)}]';
+    if (ammoMatch != null) return tr('fp_hist_ammo', [ammoMatch.group(1), ammoMatch.group(2), ammoMatch.group(3)]);
     return key;
   }
 

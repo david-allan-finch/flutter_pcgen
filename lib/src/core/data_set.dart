@@ -17,6 +17,7 @@
 //
 // Translation of pcgen.core.DataSet
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/core/bio_set.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/ability_category.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
@@ -94,6 +95,10 @@ class DataSet {
 
   Skill? speakLanguageSkill;
   String gameModeStr = '';
+  /// FP-128: the game mode's bio set with the sources' BIOSET files (age
+  /// sets and their bonuses, the races' BASEAGE lists). Null when the data
+  /// set was not made by a source load: the game mode's own is used then.
+  BioSet? bioSet;
 
   /// The game mode's GAMEMODEKEY (e.g. Pathfinder_RPG for the Pathfinder
   /// folder), empty if it has none. Java's GAMEMODEKEY token sets the game
@@ -122,6 +127,16 @@ class DataSet {
   void addLanguage(Language lang) => languages.add(lang);
   void addWeaponProf(WeaponProf prof) => weaponProfs.add(prof);
   void addSizeAdjustment(SizeAdjustment size) => sizeAdjustments.add(size);
+
+  /// The shown name of the size with the letter [abbr] (the size line's
+  /// DISPLAYNAME, as Java shows it), or [abbr] when the data has no such
+  /// size (FP-175b2 review F1: the summary had a fixed English list).
+  String sizeName(String abbr) {
+    for (final z in sizeAdjustments) {
+      if (z.getKeyName().toUpperCase() == abbr.toUpperCase()) return z.getDisplayName();
+    }
+    return abbr;
+  }
   void addSpell(Spell spell) => spells.add(spell);
 
   void addAbility(AbilityCategory category, Ability ability) {

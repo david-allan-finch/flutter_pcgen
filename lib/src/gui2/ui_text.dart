@@ -22,3 +22,7 @@ String buttonText(String key) {
   final i = s.indexOf('_');
   return i < 0 ? s : s.replaceRange(i, i + 1, '');
 }
+
+/// [html] without its tags (`<html><p>Text</p></html>` -> `Text`): Java's
+/// Swing labels render a bundle text's HTML; a Flutter Text shows it plain.
+String plainText(String html) => html.replaceAll(RegExp(r'<[^>]*>'), '').trim();
