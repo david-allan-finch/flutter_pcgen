@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart' as cdom;
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
+import 'package:flutter_pcgen/src/core/analysis/eq_mod_spell_choice.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
 import 'package:flutter_pcgen/src/core/equipment.dart';
@@ -292,23 +293,23 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
                     ? character.strengthRatingChoices(item)
                     : const <String>[];
                 String? rating;
-                (EqModEquipment, String)? custom;
+                List<(EqModEquipment, String)>? custom;
                 if (ratings.isNotEmpty) {
                   rating = await _askStrengthRating(item, ratings);
                   if (rating == null) return;
                 } else if (character is CharacterFacadeImpl) {
                   // FP-159 phase 2: any other MODS:REQUIRED item asks for
-                  // the one modifier (and its choice) Java's customiser
-                  // needs before it can be bought.
-                  final mods = character.customChoiceMods(item);
-                  if (mods.isNotEmpty) {
-                    custom = await _askCustomChoice(character, item, mods);
+                  // the modifiers (and their choices) Java's customiser
+                  // needs before it can be bought, one step at a time
+                  // (2b app check S1: a scroll's three).
+                  if (character.customChoiceMods(item).isNotEmpty) {
+                    custom = await _askCustomChoice(character, item);
                     if (custom == null) return;
                   }
                 }
                 final refused = _addToGear(character, item, rating: rating, custom: custom);
                 final added = custom != null
-                    ? (character as CharacterFacadeImpl).customisedName(item, custom.$1, custom.$2)
+                    ? (character as CharacterFacadeImpl).customisedNameAll(item, custom)
                     : rating == null
                         ? item.getListName()
                         : CharacterFacadeImpl.strengthRatedName(item.getName(), rating);
@@ -458,7 +459,10 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
                   itemCount: gear.length,
                   itemBuilder: (context, i) {
                     final entry = gear[i];
-                    final name = entry['name'] as String? ?? tr('fp_inv_unknown');
+                    // 2b app check S3: Java's list name, with the charges left.
+                    final name = character is CharacterFacadeImpl
+                        ? character.gearListName(entry)
+                        : entry['name'] as String? ?? tr('fp_inv_unknown');
                     final qty = entry['qty'] as int? ?? 1;
                     return ListTile(
                       dense: true,
@@ -502,11 +506,11 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
   /// FP-96: Java addPurchasedEquipment, in the facade: null when bought,
   /// else the message why not ("Insufficient funds for purchase of ...").
   /// With [rating], a composite bow bought with that strength rating;
-  /// with [custom] (FP-159 phase 2), the item with that modifier and choice.
-  String? _addToGear(dynamic character, Equipment item, {String? rating, (EqModEquipment, String)? custom}) {
+  /// with [custom] (FP-159 phase 2), the item with those modifiers and choices.
+  String? _addToGear(dynamic character, Equipment item, {String? rating, List<(EqModEquipment, String)>? custom}) {
     if (character is! CharacterFacadeImpl) return null;
     final refused = custom != null
-        ? character.buyCustomised(item, custom.$1, custom.$2, 1)
+        ? character.buyCustomisedAll(item, custom, 1)
         : rating == null
             ? character.buyEquipment(item, 1)
             : character.buyWithStrengthRating(item, rating, 1);
@@ -515,32 +519,94 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
     return refused;
   }
 
-  /// FP-159 phase 2: the one choice a MODS:REQUIRED item needs, as Java's
-  /// customiser asks it: a modifier from [mods], then its choice (the
-  /// facade's [CharacterFacadeImpl.customChoiceFor]: a list, and for a
-  /// stat or skill bonus a number). The name and cost come from the
-  /// facade. Null when cancelled.
-  Future<(EqModEquipment, String)?> _askCustomChoice(
-      CharacterFacadeImpl character, Equipment item, List<EqModEquipment> mods) {
+  /// FP-159 phase 2: the choices a MODS:REQUIRED item needs, as Java's
+  /// customiser asks them: a modifier from the step's list, then its choice
+  /// (the facade's [CharacterFacadeImpl.customChoiceFor]: a list, and for a
+  /// stat or skill bonus a number). 2b app check S1: while the pick makes
+  /// more modifiers available ([CharacterFacadeImpl.customStepMods]: a
+  /// scroll's Arcane, then Minor, then its spell), Next takes it and asks
+  /// the next step; S5: OK once the item can be bought as it is
+  /// ([CharacterFacadeImpl.customCanFinish]: after a scroll's spell, with
+  /// Next still there for its optional Intelligent Item). The name and cost
+  /// come from the facade. Null when cancelled.
+  Future<List<(EqModEquipment, String)>?> _askCustomChoice(CharacterFacadeImpl character, Equipment item) {
+    final picks = <(EqModEquipment, String)>[];
+    var mods = character.customStepMods(item, picks);
     var mod = mods.first;
     String? option;
     String? number;
+    // Phase 2b: a spell modifier's caster, level, spell, caster level and
+    // charges (Java's custom spell dialog; the first of each, the lowest
+    // caster level, the most charges).
+    SpellCaster? caster;
+    int? level;
+    String? spell;
+    int? casterLevel;
+    int? charges;
+    void resetSpells() {
+      final sc = character.spellChoiceFor(item, mod);
+      if (sc == null || caster == null || level == null) return;
+      spell = sc.spellsFor(caster!, level!).map((s) => s.getKeyName()).firstOrNull;
+      casterLevel = sc.casterLevels(caster!, level!).firstOrNull;
+    }
+
     void reset() {
       final c = character.customChoiceFor(mod);
       option = c == null || c.options.isEmpty ? null : c.options.first;
       number = c == null || c.numbers.isEmpty ? null : c.numbers.first;
+      final sc = character.spellChoiceFor(item, mod);
+      caster = sc?.casters().firstOrNull;
+      level = sc?.levels().firstOrNull;
+      charges = character.chargesRange(mod)?.$2;
+      resetSpells();
     }
 
     reset();
-    return showDialog<(EqModEquipment, String)>(
+    return showDialog<List<(EqModEquipment, String)>>(
       context: context,
       builder: (ctx) => StatefulBuilder(builder: (ctx, setLocal) {
         final choice = character.customChoiceFor(mod);
-        final assoc = choice == null || option == null ? '' : choice.association(option!, number);
-        final ok = choice == null || choice.accepts(assoc);
+        final sc = character.spellChoiceFor(item, mod);
+        final range = character.chargesRange(mod);
+        final assoc = sc != null
+            ? (caster == null || level == null || spell == null || casterLevel == null
+                ? ''
+                : EqModSpellChoice.association(
+                    spell: spell!,
+                    caster: caster!.key,
+                    spellType: caster!.spellType,
+                    level: level!,
+                    casterLevel: casterLevel!,
+                    charges: charges ?? -1))
+            : choice == null || option == null
+                ? ''
+                : choice.association(option!, number);
+        final ok = character.customChoiceAccepts(item, mod, assoc);
+        final withThis = [...picks, (mod, assoc)];
+        // S1: more to add after this pick (Next); S5: OK once the item can
+        // be bought as it is (both can be offered: a scroll's Intelligent
+        // Item after the spell is optional).
+        final more = ok && character.customStepMods(item, withThis).isNotEmpty;
+        final canFinish = ok && character.customCanFinish(item, withThis);
+        Widget pick<T>(String key, String label, T? value, List<T> values, String Function(T) text, void Function(T) set) =>
+            Row(children: [
+              SizedBox(width: 90, child: Text(label)),
+              Expanded(
+                child: DropdownButton<T>(
+                  key: ValueKey(key),
+                  isExpanded: true,
+                  value: values.contains(value) ? value : null,
+                  items: [for (final v in values) DropdownMenuItem(value: v, child: Text(text(v)))],
+                  onChanged: (v) => setLocal(() {
+                    if (v != null) set(v);
+                  }),
+                ),
+              ),
+            ]);
         return AlertDialog(
           title: Text(tr('fp_inv_customize0', [item.getName()])),
           content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            for (final (m, _) in picks) Text(m.getDisplayName(), key: ValueKey('customPicked${m.getKeyName()}')),
             DropdownButton<EqModEquipment>(
               key: const ValueKey('customMod'),
               isExpanded: true,
@@ -560,6 +626,25 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
                 items: [for (final o in choice.options) DropdownMenuItem(value: o, child: Text(o))],
                 onChanged: (v) => setLocal(() => option = v ?? option),
               ),
+            if (sc != null) ...[
+              pick<SpellCaster>('spellCaster', 'Class', caster, sc.casters(), (c) => c.name, (c) {
+                caster = c;
+                resetSpells();
+              }),
+              pick<int>('spellLevel', 'Level', level, sc.levels(), (l) => '$l', (l) {
+                level = l;
+                resetSpells();
+              }),
+              if (caster != null && level != null) ...[
+                pick<String>('spellName', 'Spell', spell,
+                    [for (final s in sc.spellsFor(caster!, level!)) s.getKeyName()], (s) => s, (s) => spell = s),
+                pick<int>('casterLevel', 'Caster level', casterLevel, sc.casterLevels(caster!, level!), (l) => '$l',
+                    (l) => casterLevel = l),
+              ],
+              if (range != null)
+                pick<int>('charges', 'Charges', charges, [for (var n = range.$1; n <= range.$2; n++) n], (n) => '$n',
+                    (n) => charges = n),
+            ],
             if (choice != null && choice.numbers.isNotEmpty)
               DropdownButton<String>(
                 key: const ValueKey('customNumber'),
@@ -570,15 +655,30 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
             const SizedBox(height: 8),
             if (ok)
               Text(tr('fp_inv_customisedCost', [
-                character.customisedName(item, mod, assoc),
-                character.customisedCost(item, mod, assoc).toStringAsFixed(2),
+                character.customisedNameAll(item, withThis),
+                character.customisedCostAll(item, withThis).toStringAsFixed(2),
               ]))
             else
-              Text(tr('fp_inv_nothingToChoose0', [choice.title])),
+              Text(sc != null ? tr('fp_inv_noSpellToChoose') : tr('fp_inv_nothingToChoose0', [choice?.title ?? ''])),
           ]),
           actions: [
             TextButton(onPressed: () => Navigator.of(ctx).pop(), child: Text(buttonText('in_cancel'))),
-            TextButton(onPressed: ok ? () => Navigator.of(ctx).pop((mod, assoc)) : null, child: Text(buttonText('in_ok'))),
+            if (more)
+              TextButton(
+                key: const ValueKey('customNext'),
+                onPressed: () => setLocal(() {
+                  picks.add((mod, assoc));
+                  mods = character.customStepMods(item, picks);
+                  mod = mods.first;
+                  reset();
+                }),
+                child: Text(tr('fp_inv_next')),
+              ),
+            if (canFinish || !more)
+              TextButton(
+                  key: const ValueKey('customOk'),
+                  onPressed: canFinish ? () => Navigator.of(ctx).pop(withThis) : null,
+                  child: Text(buttonText('in_ok'))),
           ],
         );
       }),
