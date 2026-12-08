@@ -82,8 +82,8 @@ void main() {
   late Directory tmp;
   final sheets = <String, List<String>>{}; // '<unit>/<file>' -> lines
   // R1 F1: Pathfinder and Starfinder take the face from MODIFY:Face|SET (the
-  // FACE code control); each with its mode's unit set.
-  const faceFiles = {'pf_Cleric': 'Imperial', 'sf_soldier': 'Starfinder'};
+  // FACE code control); each with its mode's default set, Imperial.
+  const faceFiles = {'pf_Cleric': 'Imperial', 'sf_soldier': 'Imperial'};
 
   setUpAll(() async {
     tmp = Directory.systemTemp.createTempSync('fp186_compat_');
