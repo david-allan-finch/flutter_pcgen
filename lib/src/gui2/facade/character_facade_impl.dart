@@ -3157,14 +3157,36 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return choose?.type == ChooseType.number ? mod : null;
   }
 
+  /// The highest strength rating offered. David's decision Q28
+  /// (2026-12-08), Q28 follow-up: +20, anything based on a stat modifier.
+  /// Java lists to the data's MAX (+100 for 3.5e BOWSTR, Pathfinder's
+  /// Composite Bow Strength Rating and the spear-sling's Spear Sling
+  /// Strength Rating, rtt_equipmods 12). A deliberate difference from Java,
+  /// for every strength rating. It caps every path:
+  /// [strengthRatingChoices] and the customiser ([customChoiceFor], so
+  /// [customChoiceMods] and [buyCustomised] too).
+  static const int strengthRatingMax = 20;
+
+  /// Whether [mod] is a strength rating (Q28): the 3.5e BOWSTR, or any
+  /// modifier with ITYPE:StrengthRating (Pathfinder's "Special Quality ~
+  /// Composite Bow Strength Rating" and "Special Quality ~ Spear Sling
+  /// Strength Rating").
+  static bool isStrengthRatingMod(Equipment mod) =>
+      mod.getKeyName().toUpperCase() == 'BOWSTR' ||
+      mod
+          .getSafeListFor<String>(ListKey.getConstant<String>('ITYPE_LIST'))
+          .any((t) => t.toUpperCase() == 'STRENGTHRATING');
+
   /// The strength ratings [item] can be bought with, as Java's number
   /// choice lists them (EquipmentChoice with SignedInteger): MIN to MAX,
-  /// "+4", "0", "-1". Empty when [item] has no such choice.
+  /// "+4", "0", "-1", but no higher than [strengthRatingMax] (Q28). Empty
+  /// when [item] has no such choice.
   List<String> strengthRatingChoices(Equipment item) {
     final mod = strengthRatingModFor(item);
     final c = mod?.getSafeObject(CDOMObjectKey.getConstant<ParsedChoose>('PARSED_CHOOSE'));
     if (c == null) return const [];
-    return [for (var j = c.numberMin; j <= c.numberMax; j++) j > 0 ? '+$j' : '$j'];
+    final max = c.numberMax < strengthRatingMax ? c.numberMax : strengthRatingMax;
+    return [for (var j = c.numberMin; j <= max; j++) j > 0 ? '+$j' : '$j'];
   }
 
   /// Java Equipment.getItemNameFromModifiers for a base item with one
@@ -3403,7 +3425,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final cs = _choiceString(mod);
     if (cs.isEmpty) return null;
     final ds = _dataset;
-    return EqModChoice.parse(cs,
+    final choice = EqModChoice.parse(cs,
         stats: ds is DataSet ? [for (final s in ds.stats) s.getKeyName()] : const [],
         skills: ds is DataSet
             ? [
@@ -3429,6 +3451,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
                     (a.getKeyName(), a.getCategory(), a.getSafeListFor<String>(ListKey.getConstant<String>('TYPE')).toList()),
               ]
             : const []);
+    if (choice == null || choice.kind != 'NUMBER' || !isStrengthRatingMod(mod)) return choice;
+    // Q28: a strength rating stops at [strengthRatingMax].
+    return EqModChoice(choice.kind, choice.title, [
+      for (final o in choice.options)
+        if ((int.tryParse(o.startsWith('+') ? o.substring(1) : o) ?? 0) <= strengthRatingMax) o,
+    ], choice.numbers);
   }
 
   /// Java EqModNameOpt.returnName for [mod] with its [assocs]: the
