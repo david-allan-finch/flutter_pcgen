@@ -332,6 +332,18 @@ void main() {
   });
 
   group('6. the first-run screen', () {
+    test('a folder is a Java install only with system/gameModes and data; anything else is refused and nothing set', () async {
+      final empty = Directory(p.join(tmp.path, 'not_install'))..createSync();
+      final noData = Directory(p.join(tmp.path, 'no_data', 'system', 'gameModes'))..createSync(recursive: true);
+      final noModes = Directory(p.join(tmp.path, 'no_modes', 'data'))..createSync(recursive: true);
+      for (final d in [empty.path, noData.parent.parent.path, noModes.parent.path]) {
+        expect(ConfigurationSettings.isJavaInstall(d), isFalse, reason: d);
+        expect(await FirstRunScreen.useJavaInstall(d), isFalse, reason: d);
+        expect(ConfigurationSettings.getJavaInstall(), isNull, reason: d);
+      }
+      expect(ConfigurationSettings.isJavaInstall(scratchInstall('java_yes')), isTrue);
+    });
+
     testWidgets('three ways, no download (hidden until FP-192c); a Java install completes it', (tester) async {
       final install = scratchInstall('java_first');
       var done = 0;
