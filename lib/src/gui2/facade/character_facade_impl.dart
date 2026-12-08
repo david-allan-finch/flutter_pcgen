@@ -6409,7 +6409,14 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       final inner = s.substring(start + 1, end);
       final v = evalSpellFormula(inner, casterLevel);
       final up = inner.toUpperCase();
-      final found = v != 0 || up.contains('MIN') || up.contains('MAX');
+      // Java PlayerCharacter.parseSpellString 5522-5524: MIN/MAX as written
+      // (upper case), or MIN(/MAX( in any case, so "(maximum 10d6)" is
+      // no formula and prints [maximum 10d6] (FP-139 R1 N1).
+      final found = v != 0 ||
+          inner.contains('MIN') ||
+          inner.contains('MAX') ||
+          up.contains('MIN(') ||
+          up.contains('MAX(');
       s = s.substring(0, start) + (found ? '${v.toInt()}' : '[$inner]') + s.substring(end + 1);
     }
     return s;

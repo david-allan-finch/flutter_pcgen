@@ -38,7 +38,7 @@ const _files = <(String, String)>[
 Charisma\tSORTKEY:1\tABB:CHA\tKEY:CHA\tSTATMOD:floor(SCORE/2)-5\tDEFINE:MAXLEVELSTAT=CHA|CHASCORE-10
 '''),
   ('FILE_RACE', '''
-Gold Folk\tSIZE:H\tMOVE:Walk,60\tBONUS:PCLEVEL|Sorcerer/Cleric (Arcane)|5\tADD:SPELLCASTER|Sorcerer/Cleric (Arcane)
+Gold Folk\tSIZE:H\tMOVE:Walk,60\tBONUS:PCLEVEL|Sorcerer/Cleric (Arcane)|5\tADD:SPELLCASTER|Sorcerer/Cleric (Arcane)\tSPELLLEVEL:CLASS|Cleric=2|Bless
 '''),
   ('FILE_CLASS', '''
 CLASS:Sorcerer\tHD:4\tTYPE:Base.PC\tFACT:SpellType|Arcane\tFACT:Abb|Sor\tSPELLSTAT:CHA
@@ -54,6 +54,7 @@ Light\tCLASSES:Sorcerer=0|Cleric=0
 Bless\tCLASSES:Cleric=1
 Daylight\tCLASSES:Cleric=3|Sorcerer=3
 Curse Water\tCLASSES:Cleric=1\tDESC:This spell imbues a flask (1 pint) of water, (CASTERLEVEL) times.
+Fire Rain\tCLASSES:Cleric=1\tDESC:1d6 a level (maximum 10d6), (max(0,-2)) or (MAXIMUM) bolts.
 '''),
 ];
 
@@ -108,7 +109,9 @@ void main() {
     final c = read(goldie());
     expect(c.spellcasterZeroLevelClasses, [_mixed]);
     expect(c.spellSourceLevel(spell('Light')), 'Clr0, Sor0');
-    expect(c.spellSourceLevel(spell('Bless')), 'Clr1');
+    // R1 M2: inside a chosen list, every level the spell has on it (FP-169):
+    // Bless is Cleric 1 by CLASSES and Cleric 2 by the race's SPELLLEVEL.
+    expect(c.spellSourceLevel(spell('Bless')), 'Clr1, Clr2');
     expect(c.spellSourceLevel(spell('Daylight')), 'Clr3, Sor3');
   });
 
@@ -133,5 +136,12 @@ void main() {
     expect(FormulaEvaluator.evaluateWhole('1 pint', const FormulaContext()), 0);
     expect(FormulaEvaluator.evaluateWhole('2*3', const FormulaContext()), 6);
     expect(FormulaEvaluator.evaluate('1 pint', const FormulaContext()), 1, reason: 'evaluate itself is unchanged');
+  });
+
+  // R1 N1: Java parseSpellString 5522-5524 counts MIN/MAX only as written
+  // (upper case), or MIN(/MAX( in any case.
+  test('a lower-case maximum is no formula; max( and MAXIMUM are', () {
+    final c = read(goldie());
+    expect(c.spellFields(spell('Fire Rain'), classKey: _mixed)['EFFECT'], '1d6 a level [maximum 10d6], 0 or 0 bolts.');
   });
 }
