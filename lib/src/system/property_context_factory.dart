@@ -17,6 +17,10 @@
 //
 // Translation of pcgen.system.PropertyContextFactory
 
+import 'dart:io';
+
+import 'package:flutter_pcgen/src/system/configuration_settings.dart';
+import 'package:flutter_pcgen/src/system/java_properties.dart';
 import 'package:flutter_pcgen/src/system/property_context.dart';
 
 /// Creates and manages PropertyContext instances, loading/saving them
@@ -35,9 +39,31 @@ class PropertyContextFactory {
     _defaultFactory = PropertyContextFactory(dir);
   }
 
+  /// FP-192a: as Java (PropertyContextFactory.registerAndLoadPropertyContext):
+  /// registers [context] and reads its file, `<dir>/<context.name>` (e.g.
+  /// config.ini, options.ini), when there is one. Before, a TODO: settings
+  /// lived in memory only.
   void registerAndLoadPropertyContext(PropertyContext context) {
     _contextMap[context.name] = context;
-    // TODO: load properties from file
+    _load(context);
+  }
+
+  /// Java loadPropertyContexts: reads every registered context's file.
+  void loadPropertyContexts() => _contextMap.values.forEach(_load);
+
+  /// Java savePropertyContexts: writes every registered context to its file.
+  void savePropertyContexts() {
+    for (final c in _contextMap.values) {
+      ConfigurationSettings.storeProperties(File('$dir${Platform.pathSeparator}${c.name}'), c.toMap(), 'PCGen ${c.name}');
+    }
+  }
+
+  void _load(PropertyContext context) {
+    final f = File('$dir${Platform.pathSeparator}${context.name}');
+    if (!f.existsSync()) return;
+    for (final e in parseJavaProperties(f.readAsStringSync()).entries) {
+      context.setProperty(e.key, e.value);
+    }
   }
 
   PropertyContext? getPropertyContext(String name) => _contextMap[name];

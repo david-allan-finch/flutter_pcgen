@@ -56,13 +56,23 @@ class DataManager {
   /// reads, the user's real documents folder.
   static String? baseDirForTest;
 
+  /// FP-192a (FP-192 D4): the app's own data folder ([UserFolders.appData]),
+  /// no longer `<documents>/pcgen`, which on Windows sits beside Java
+  /// PCGen's Documents\PCGen with the user's characters.
   static Future<Directory> get baseDir async {
     final forTest = baseDirForTest;
-    final dir = forTest != null
-        ? Directory(forTest)
-        : Directory('${(await UserFolders.documents()).path}/pcgen');
+    final dir = forTest != null ? Directory(forTest) : await UserFolders.appData();
     if (!dir.existsSync()) await dir.create(recursive: true);
     return dir;
+  }
+
+  /// FP-192a: the packs folder an older build used (`<documents>/pcgen`),
+  /// when it holds a packs list; else null. Only looked at, never moved,
+  /// changed or deleted (the leader, 2026-12-08): the first-run screen
+  /// shows a note with its path.
+  static Future<String?> olderPacksFolder() async {
+    final dir = Directory(p.join((await UserFolders.documents()).path, 'pcgen'));
+    return File(p.join(dir.path, 'installed_packs.json')).existsSync() ? dir.path : null;
   }
 
   static Future<File> get _manifestFile async =>
