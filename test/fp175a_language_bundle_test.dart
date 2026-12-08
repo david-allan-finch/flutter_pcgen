@@ -236,7 +236,11 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('prefs_in_Prefs_language')));
     await tester.pumpAndSettle();
     expect(find.text('English'), findsOneWidget);
-    expect(find.text('Note: Changes to these settings will not take effect until PCGen is restarted.'), findsOneWidget);
+    // FP-186: the unit set choice sits above the note; the panel scrolls.
+    const note = 'Note: Changes to these settings will not take effect until PCGen is restarted.';
+    await tester.scrollUntilVisible(find.text(note), 60, scrollable: find.byType(Scrollable).last);
+    expect(find.text(note), findsOneWidget);
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('lang_ger')), -60, scrollable: find.byType(Scrollable).last);
     await tester.tap(find.byKey(const ValueKey('lang_ger')));
     await tester.pumpAndSettle();
     await tester.runAsync(() async {
