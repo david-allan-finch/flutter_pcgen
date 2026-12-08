@@ -57,7 +57,7 @@ Plain\tSIZE:M
 '''),
   ('FILE_CLASS', '''
 CLASS:Keeper\tHD:6\tTYPE:PC.Base\tSTARTSKILLPTS:4\tDEFINE:KeepBonus|0\tDEFINE:SunBonus|0\tBONUS:MISC|CasterGate|1|PRECLASS:1,SPELLCASTER=3
-1\tAUTO:WEAPONPROF|Plain Sword\tABILITY:FEAT|AUTOMATIC|Base Feat\tSAB:Base Gift\tDEFINE:KeepVar|1\tCSKILL:Base Lore\tBONUS:VAR|KeepBonus|1\tTEMPLATE:Shaded
+1\tAUTO:WEAPONPROF|Plain Sword\tABILITY:FEAT|AUTOMATIC|Base Feat\tSAB:Base Gift\tDEFINE:KeepVar|1\tCSKILL:Base Lore\tBONUS:VAR|KeepBonus|1\tTEMPLATE:Shaded\tSPELLLEVEL:CLASS|Mage=1|Plain Ray\tSPELLKNOWN:CLASS|Mage=2|Plain Ward
 2\tSAB:Second Gift
 SUBSTITUTIONCLASS:Keeper (Suns)
 SUBSTITUTIONLEVEL:1\tAUTO:WEAPONPROF|Sun Blade\tABILITY:FEAT|AUTOMATIC|Sun Feat\tSAB:Sun Gift\tDEFINE:SunVar|3\tCSKILL:Sun Lore\tTEMPLATE:Sunlit\tBONUS:VAR|SunBonus|2\tBONUS:HP|ALTHP|2\tBONUS:HD|MAX|1\tUDAM:1d8\tADD:SPELLCASTER|ANY\tBONUS:CASTERLEVEL|Mage|3\tCCSKILL:Sun Cross\tFOLLOWERS:Familiar|1
@@ -73,6 +73,8 @@ SUBSTITUTIONCLASS:Keeper (Low)
 SUBSTITUTIONLEVEL:2\tDONOTADD:hitdie
 SUBSTITUTIONCLASS:Keeper (Lone)
 SUBSTITUTIONLEVEL:2\tDONOTADD:SKILLPOINTS
+SUBSTITUTIONCLASS:Keeper (Lore)
+SUBSTITUTIONLEVEL:1\tSPELLLEVEL:CLASS|Mage=1|Lore Ray\tSPELLKNOWN:CLASS|Mage=2|Lore Ward
 SUBSTITUTIONCLASS:Keeper (Pipe)
 SUBSTITUTIONLEVEL:2\tDONOTADD:HITDIE|
 CLASS:Mage\tHD:4\tTYPE:Base.PC\tFACT:SpellType|Arcane\tSPELLSTAT:INT
@@ -200,6 +202,19 @@ void main() {
         reason: "PRECLASS:1,SPELLCASTER=3 in the bonus pass sees the swapped level's CASTERLEVEL bonus");
     expect(base.getMaxFollowers('Familiar'), 0);
     expect(suns.getMaxFollowers('Familiar'), 1, reason: 'FOLLOWERS of the swapped level');
+  });
+
+  test("the level's SPELLLEVEL and SPELLKNOWN come from its level object (merge trap M2)", () {
+    Set<String> entries(CharacterFacadeImpl c, String key) =>
+        {for (final e in c.objectSpellEntries(key)) '${e.owner}=${e.level}|${e.spell}'};
+    final base = pc(1), lore = pc(1, {1: 'Keeper (Lore)'});
+    expect(entries(base, 'SPELLLEVEL_CLASS'), contains('Mage=1|Plain Ray'));
+    expect(entries(base, 'SPELLKNOWN_CLASS'), contains('Mage=2|Plain Ward'));
+    expect(entries(base, 'SPELLLEVEL_CLASS'), isNot(contains('Mage=1|Lore Ray')));
+    expect(entries(lore, 'SPELLLEVEL_CLASS'), contains('Mage=1|Lore Ray'), reason: "the swapped level's SPELLLEVEL");
+    expect(entries(lore, 'SPELLKNOWN_CLASS'), contains('Mage=2|Lore Ward'), reason: "the swapped level's SPELLKNOWN");
+    expect(entries(lore, 'SPELLLEVEL_CLASS'), isNot(contains('Mage=1|Plain Ray')), reason: "not the class's own level 1");
+    expect(entries(lore, 'SPELLKNOWN_CLASS'), isNot(contains('Mage=2|Plain Ward')));
   });
 
   test("the level's class and cross-class skills: facade and skill tab", () {
