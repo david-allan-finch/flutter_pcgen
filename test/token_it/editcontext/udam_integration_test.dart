@@ -18,12 +18,7 @@ String? _read(dynamic o) => (o as dynamic).getString(StringKey.damage) as String
 void main() {
   tearDownIt();
   // Java: UDAM redefines UNARMED_DAMAGE (a second one replaces the first); .CLEAR removes it.
-  const skips = <String, String>{
-    'testRoundRobinClearMod': 'UDAM:.CLEAR kept as a value, not a removal (UdamLst)',
-    'testRoundRobinClearBoth': 'UDAM:.CLEAR kept as a value, not a removal (UdamLst)',
-    'testRoundRobinClearNoSet': 'UDAM:.CLEAR kept as a value, not a removal (UdamLst)',
-    'testRoundRobinClearNoReset': 'UDAM:.CLEAR kept as a value, not a removal (UdamLst)',
-  };
+  const skips = <String, String>{}; // FP-143 part 4: all pass
   ownCases(ItKind.feat, 'UDAM', _read, skips: skips, [
     ('testRoundRobinSimple', ["1,2,3,4,5,6,7,8,9"], ["1,2,3,4*form,5*form,6,7*form,8,9"], "1,2,3,4*form,5*form,6,7*form,8,9"),
     ('testRoundRobinNoSet', null, ["1,2,3,4,5,6,7,8,9"], "1,2,3,4,5,6,7,8,9"),

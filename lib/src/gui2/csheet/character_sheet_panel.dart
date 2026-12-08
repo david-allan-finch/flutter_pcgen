@@ -1,5 +1,6 @@
 // Translation of pcgen.gui2.csheet.CharacterSheetPanel
 
+import 'package:flutter_pcgen/src/core/description.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
@@ -739,11 +740,12 @@ class _CharacterSheetView extends StatelessWidget {
       String? desc, benefit;
       try {
         displayName = (ab as dynamic).getDisplayName() as String? ?? base;
-        // FP-180: the DESC entries whose PREs pass, filled (Java getDescription).
+        // FP-180: the DESC entries whose PREs pass, filled (Java getDescription);
+        // FP-143: with no character, every entry (Description.plainText).
         final ch = character;
         desc    = ch is CharacterFacadeImpl && ab is CDOMObject
             ? ch.descriptionOf(ab, assocs: choice.isEmpty ? const [] : choice.split(','))
-            : (ab as dynamic).getString(StringKey.description) as String?;
+            : Description.plainText(Description.of(ab as CDOMObject), displayName);
         benefit = (ab as dynamic).getString(StringKey.benefit) as String?;
       } catch (_) {}
       final title = choice.isNotEmpty ? '$displayName ($choice)' : displayName;

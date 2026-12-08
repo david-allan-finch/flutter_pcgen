@@ -20,13 +20,6 @@ void main() {
   tearDownIt();
   // Java: each language added to the bonus language list; .CLEAR empties it, .CLEAR.x removes x.
   const skips = <String, String>{
-    'testRoundRobinDotClear': 'LANGBONUS:.CLEAR kept as a language, not a clear',
-    'testRoundRobinDotClearDot': 'LANGBONUS:.CLEAR.x kept as a language, not a removal',
-    'testRoundRobinDotClearDotAll': 'LANGBONUS:.CLEAR.x kept as a language, not a removal',
-    'testRoundRobinDotClearDotComplete': 'LANGBONUS:.CLEAR.x kept as a language, not a removal',
-    'testRoundRobinDotClearDotType': 'LANGBONUS:.CLEAR.x kept as a language, not a removal',
-    'testRoundRobinNoModClear': 'LANGBONUS:.CLEAR kept as a language, not a clear',
-    'testRoundRobinNoOriginalClear': 'LANGBONUS:.CLEAR kept as a language, not a clear',
   };
   listFamily(ItKind.pcClass, 'LANGBONUS', (o) => _list(o, 'LANG_BONUS'), join: ',',
       typeLegal: true, allLegal: true, clearLegal: true, clearDotLegal: true, prereqLegal: false, skips: skips);

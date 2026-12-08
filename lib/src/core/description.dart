@@ -16,6 +16,7 @@
 // Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 //
 // Translation of pcgen.core.Description
+import 'package:flutter_pcgen/src/base/logging/pcgen_logging.dart';
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/cdom/base/concrete_prereq_object.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
@@ -49,6 +50,29 @@ class Description extends ConcretePrereqObject {
   final List<String> _components = [];
   List<String>? _variables;
   final List<String> _preTexts = [];
+
+  /// FP-143: the variables, in order (Java theVariables).
+  List<String> get variables => List.unmodifiable(_variables ?? const <String>[]);
+
+  /// FP-143: the text with each %n replaced by [value] of the n-th
+  /// variable (a missing one is left out; Java getDescription after
+  /// qualifies). [value] gives Java's per-variable text (%NAME, %CHOICE,
+  /// %LIST, a "literal", or a formula's whole number).
+  String resolve(String Function(String variable) value) {
+    final buf = StringBuffer();
+    for (final comp in _components) {
+      if (comp.startsWith(_varMarker)) {
+        final indStr = comp.substring(_varMarker.length);
+        final clean = indStr.startsWith('{') ? indStr.substring(1, indStr.length - 1) : indStr;
+        final ind = int.tryParse(clean);
+        if (ind == null || _variables == null || ind < 1 || ind > _variables!.length) continue;
+        buf.write(value(_variables![ind - 1]));
+      } else {
+        buf.write(comp);
+      }
+    }
+    return buf.toString();
+  }
 
   static const String _varName = '%NAME';
   static const String _varChoice = '%CHOICE';
@@ -163,38 +187,47 @@ class Description extends ConcretePrereqObject {
       return true;
     }
     if (value.startsWith('.CLEAR.')) {
-      final RegExp re;
+      final pattern = value.substring(7);
+      RegExp re;
       try {
-        re = RegExp(value.substring(7));
-      } catch (_) {
-        return false;
+        re = RegExp(pattern);
+      } on FormatException {
+        re = RegExp(RegExp.escape(pattern));
       }
       for (final d in of(obj)) {
         if (re.hasMatch(d.toString())) obj.removeFromListFor<dynamic>(listKey, d);
       }
       return true;
     }
+    // FP-143: each refusal is logged, as Java's ParseResult.Fail.
+    bool fail(String why) {
+      PCGenLogging.lstError('DESC: $why: $value');
+      return false;
+    }
+
     // StringTokenizer: empty parts are skipped.
     final toks = value.split('|').where((t) => t.isNotEmpty).toList();
-    if (toks.isEmpty || _looksLikePre(toks.first)) return false;
+    if (toks.isEmpty) return fail('empty');
+    if (_looksLikePre(toks.first)) return fail('only a PRExxx');
     final text = EntityEncoder.decode(toks.first);
     var depth = 0;
     for (final c in text.split('')) {
       if (c == '(') depth++;
-      if (c == ')' && --depth < 0) return false;
+      if (c == ')' && --depth < 0) return fail('unbalanced brackets');
     }
-    if (depth != 0) return false;
+    if (depth != 0) return fail('unbalanced brackets');
     final d = Description(text);
     var i = 1;
     for (; i < toks.length && !_looksLikePre(toks[i]); i++) {
-      if (toks[i] == '.CLEAR') return false;
+      if (toks[i] == '.CLEAR') return fail('.CLEAR as a middle token');
       d.addVariable(toks[i]);
     }
     for (; i < toks.length; i++) {
       // FP-180 R1 (review N3): a PRE Java cannot parse fails the whole DESC
       // (DescLst 118: getPrerequisite null, "Did you put Abilities after
       // the PRExxx").
-      if (!_looksLikePre(toks[i]) || !parsablePre(toks[i])) return false;
+      if (!_looksLikePre(toks[i])) return fail('a variable after the PRExxx');
+      if (!parsablePre(toks[i])) return fail('a PRExxx Java cannot parse');
       d.addPrereqText(toks[i]);
     }
     obj.addToListFor<dynamic>(listKey, d);
@@ -260,6 +293,19 @@ class Description extends ConcretePrereqObject {
     }
     return buf.toString();
   }
+
+  /// FP-143: an object's descriptions shown without a character (a data
+  /// browser): every entry, its PREs not judged; %NAME is [name], a
+  /// "literal" its text, other variables left out. Joined with a space, as
+  /// Java's PlayerCharacter.getDescription.
+  static String plainText(List<Description> list, String name) => [
+        for (final d in list)
+          d.resolve((v) => v == _varName
+              ? name
+              : (v.length > 1 && v.startsWith('"') && v.endsWith('"'))
+                  ? v.substring(1, v.length - 1)
+                  : ''),
+      ].where((s) => s.isNotEmpty).join(' ');
 
   /// Gets the Description tag in PCC/LST format.
   String getPCCText() {

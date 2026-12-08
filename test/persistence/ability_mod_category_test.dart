@@ -2,10 +2,11 @@
 // AbilityLoader.getObjectKeyed and LstObjectFileLoader.performMod do
 // (pcgen-java 798dca368e). The .lst files are written to a temp folder.
 
+import 'package:flutter_pcgen/src/core/description.dart' as pd;
 import 'dart:io';
 
 import 'package:flutter_pcgen/src/base/logging/pcgen_logging.dart';
-import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/ability_category.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
@@ -16,7 +17,6 @@ import 'package:flutter_pcgen/src/persistence/lst/ability_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/lst/load_drop_report.dart';
 import 'package:flutter_pcgen/src/rules/context/runtime_load_context.dart';
-import 'package:flutter_pcgen/src/core/description.dart';
 import 'package:flutter_test/flutter_test.dart' hide Description;
 import 'package:logging/logging.dart';
 
@@ -85,39 +85,42 @@ void main() {
     expect(r.logs, isEmpty);
   });
 
-  test('a .MOD DESC with a PRE does not replace the description with raw PRE text', () async {
+  // FP-143: Java DescLst adds each DESC to ListKey.DESCRIPTION, its PREs
+  // kept on the entry (judged when shown); a .MOD's DESC is one more entry.
+  List<String> descs(dynamic o) => [
+        for (final d in (o as dynamic).getSafeListFor(ListKey.getConstant<pd.Description>('DESCRIPTION')) as List)
+          (d as pd.Description).getPCCText()
+      ];
+
+  test('a .MOD DESC with a PRE is one more DESC entry, with its PRE', () async {
     final r = await load([
       'Master Crafter\tCATEGORY:FEAT\tDESC:You construct things quickly.\n',
       'CATEGORY=FEAT|Master Crafter.MOD\tDESC:Half time with Computers|PREABILITY:1,CATEGORY=Internal,Master Crafter ~ Computers\n'
           'CATEGORY=FEAT|Master Crafter.MOD\tTYPE:Modded\n',
     ]);
     final mc = one(r.abilities, 'Master Crafter', 'FEAT');
-    expect(mc.getString(StringKey.description), 'You construct things quickly.');
-    // FP-180: both DESCs are entries of the description list (Java DescLst;
-    // a .MOD adds one), the second with its PRE.
-    expect(Description.of(mc).map((d) => d.toString()), [
+    expect(descs(mc), [
       'You construct things quickly.',
       'Half time with Computers|PREABILITY:1,CATEGORY=Internal,Master Crafter ~ Computers',
     ]);
     expect(mc.isType('Modded'), isTrue);
   });
 
-  test('a base line whose only DESC has a PRE shows its text without the PRE (review F1)', () async {
+  test('a base line whose only DESC has a PRE keeps the PRE on the entry', () async {
     final r = await load([
       'Blood Sweat\tCATEGORY:Special Ability\tDESC:You sweat blood.|PREVARGTEQ:BloodSweatProgression,2\n',
     ]);
     final a = one(r.abilities, 'Blood Sweat', 'Special Ability');
-    expect(a.getString(StringKey.description), 'You sweat blood.');
-    expect(Description.of(a).single.prereqTexts, ['PREVARGTEQ:BloodSweatProgression,2']);
+    expect(descs(a), ['You sweat blood.|PREVARGTEQ:BloodSweatProgression,2']);
   });
 
-  test('a .MOD DESC with a PRE sets the text when there is no description yet', () async {
+  test('a .MOD DESC with a variable and a PRE is the first entry when there was none', () async {
     final r = await load([
       'Master Crafter\tCATEGORY:FEAT\n',
       'CATEGORY=FEAT|Master Crafter.MOD\tDESC:Half time with %1|SkillRank|PREABILITY:1,CATEGORY=Internal,X\n',
     ]);
     final a = one(r.abilities, 'Master Crafter', 'FEAT');
-    expect(a.getString(StringKey.description), 'Half time with %1|SkillRank');
+    expect(descs(a), ['Half time with %1|SkillRank|PREABILITY:1,CATEGORY=Internal,X']);
   });
 
   test('an unknown category logs Java\'s message and finds nothing', () async {

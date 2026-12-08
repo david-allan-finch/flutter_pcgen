@@ -245,6 +245,10 @@ class CharacterBonusState {
   /// Medium for both.
   final String sizeKey;
   final String baseSizeKey;
+  /// FP-128: the age set index (Java AgeSetFacet) and an age set name's
+  /// index, for PREAGESET in a bonus.
+  final int ageSetIndex;
+  final int Function(String name)? ageSetNamed;
 
   const CharacterBonusState({
     required this.statMods,
@@ -268,6 +272,8 @@ class CharacterBonusState {
     this.saveChecks = const [],
     this.sizeKey = 'M',
     this.baseSizeKey = 'M',
+    this.ageSetIndex = 0,
+    this.ageSetNamed,
     this.ruleCheck,
   });
 
@@ -347,11 +353,16 @@ class _PrereqCtx implements PrereqContext {
   @override double? exportVariable(String term) => _state.hooks?.exportVariable(term);
   @override int? baseAttackTotal() => _state.hooks?.baseAttackTotal?.call();
   @override List<String>? deityWeapons() => _state.hooks?.deityWeapons?.call();
+  // FP-168: PREGENDER, PREHANDS, PREDEITYALIGN, PRESPELLBOOK.
+  @override String? get gender => _state.hooks?.gender?.call();
+  @override int? get hands => _state.hooks?.hands?.call();
+  @override String? get deityAlignment => _state.hooks?.deityAlignment?.call();
+  @override int? spellBookClassCount(bool usesBook) => _state.hooks?.spellBookClassCount?.call(usesBook);
   @override String get sizeKey => _state.sizeKey;
   @override String get baseSizeKey => _state.baseSizeKey;
   @override List<String> get raceTypes => const [];
-  @override int get ageSetIndex => 0;
-  @override int ageSetNamed(String name) => -1;
+  @override int get ageSetIndex => _state.ageSetIndex;
+  @override int ageSetNamed(String name) => _state.ageSetNamed?.call(name) ?? -1;
   @override Set<String> get knownSpellNamesLower => const {};
   @override String spellSchoolFor(String spellName) => '';
   @override String spellSubSchoolFor(String spellName) => '';

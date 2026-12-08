@@ -14,11 +14,6 @@ import '../token_it_support.dart';
 void main() {
   tearDownIt();
   // Java: AbstractStringToken (put the value; the last wins), clear not legal.
-  stringFamily(ItKind.deity, 'SOURCELINK', (o) => null /* the port keeps no SOURCELINK */, clearLegal: false, skips: const {
-        'testRoundRobinSimple': 'SOURCELINK is not stored (Java StringKey.SOURCE_LINK)',
-        'testRoundRobinOverwrite': 'SOURCELINK is not stored (Java StringKey.SOURCE_LINK)',
-        'testRoundRobinSame': 'SOURCELINK is not stored (Java StringKey.SOURCE_LINK)',
-        'testRoundRobinNoSet': 'SOURCELINK is not stored (Java StringKey.SOURCE_LINK)',
-        'testRoundRobinNoReset': 'SOURCELINK is not stored (Java StringKey.SOURCE_LINK)',
-      });
+  stringFamily(ItKind.deity, 'SOURCELINK', (o) => (o as dynamic).getString(StringKey.sourceLink) as String?,
+      clearLegal: false, skips: const {}); // FP-143: stored (StringKey.SOURCE_LINK)
 }

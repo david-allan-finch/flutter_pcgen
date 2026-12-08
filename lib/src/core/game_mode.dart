@@ -18,6 +18,7 @@
 // Translation of pcgen.core.GameMode
 
 import 'package:flutter_pcgen/src/cdom/base/constants.dart';
+import 'package:flutter_pcgen/src/core/bio_set.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/type.dart';
 import 'package:flutter_pcgen/src/core/level_info.dart';
 import 'package:flutter_pcgen/src/core/system/load_info.dart';
@@ -171,6 +172,13 @@ class PointBuyCost {
 
 /// Handles game mode configuration (D&D 3.5, Pathfinder, 5e, etc).
 final class GameMode implements Comparable<Object> {
+  /// FP-128: the game mode's bio set (its bio/biosettings.lst), as Java's
+  /// GameMode.bioSet. A source load merges its BIOSET files into a copy
+  /// (DataSet.bioSet).
+  BioSet _bioSet = BioSet();
+  BioSet getBioSet() => _bioSet;
+  void setBioSet(BioSet bioSet) => _bioSet = bioSet;
+
   String _name = '';
   String _displayName = '';
   String _folderName = '';
@@ -865,6 +873,14 @@ final class GameMode implements Comparable<Object> {
   void setStatInput(String s) { _statInput = s; }
   String getStatModSave() => _statModSave;
   void setStatModSave(String s) { _statModSave = s; }
+
+  /// FP-143 part 4 (review N3): the code controls codeControl.lst sets
+  /// (Java's gamemode/codecontrol tokens, AbstractStringStoringToken on the
+  /// CodeControl): the control's name, upper case, to its text. Only EDR is
+  /// read so far (Java's equipment EdrToken).
+  final Map<String, String> _codeControls = {};
+  bool hasCodeControl(String name) => _codeControls.containsKey(name.toUpperCase());
+  void setCodeControl(String name, String value) { _codeControls[name.toUpperCase()] = value; }
 
   // Alternate reference key for cross-mode PCC lookups (GAMEMODEKEY)
   String _gameModeKey = '';

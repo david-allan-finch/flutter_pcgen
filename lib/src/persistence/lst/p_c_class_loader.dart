@@ -18,7 +18,6 @@
 // Translation of pcgen.persistence.lst.PCClassLoader
 
 import 'package:flutter_pcgen/src/core/qualified_domain.dart';
-import 'package:flutter_pcgen/src/core/description.dart';
 import 'package:flutter_pcgen/src/core/special_ability.dart';
 import 'package:flutter_pcgen/src/base/logging/pcgen_logging.dart';
 import 'package:flutter_pcgen/src/cdom/base/constants.dart';
@@ -369,8 +368,31 @@ class PCClassLoader extends GenericLoader<PCClass> {
           // PRExxx yet, so with PRExxx only the first key is granted, as before.
           final abTok = parseAbilityToken(value);
           if (abTok == null) break;
-          for (final e in abilityTokenEntries(abTok)) {
-            pcClass.addToListFor(ListKey.getConstant<String>('LEVEL_ABILITY_TOKEN_ENTRIES'), '$level|$e');
+          // FP-143 part 2 review N2: `.CLEAR` / `.CLEAR.<item>` as Java
+          // AbilityLst on this level's object (Java's PCClassLevel): the
+          // entries of the category and nature this level has so far (a .MOD
+          // of the class included), not another level's. Before, they were
+          // kept as ability keys and cleared nothing.
+          if (!abilityClearsValid(abTok)) break;
+          final levelKey = ListKey.getConstant<String>('LEVEL_ABILITY_TOKEN_ENTRIES');
+          for (final i in abTok.items) {
+            if (i == '.CLEAR' || i.startsWith('.CLEAR.')) {
+              final item = i == '.CLEAR' ? null : i.substring(7);
+              bool drop(String e) {
+                final f = e.split('|');
+                return f.length >= 4 && f[0] == '$level' && f[1] == abTok.category && f[2] == abTok.nature &&
+                    (item == null || f[3] == item);
+              }
+              final all = [...pcClass.getSafeListFor(levelKey)];
+              if (all.any(drop)) {
+                pcClass.removeListFor(levelKey);
+                for (final e in all) {
+                  if (!drop(e)) pcClass.addToListFor(levelKey, e);
+                }
+              }
+              continue;
+            }
+            pcClass.addToListFor(levelKey, '$level|${[abTok.category, abTok.nature, i, ...abTok.prereqs].join('|')}');
           }
           // FP-39: the first-key store (addLevelAbility, FP-50 N2) is gone;
           // nothing read it since FP-79's walk reads every entry above.
@@ -424,24 +446,38 @@ class PCClassLoader extends GenericLoader<PCClass> {
           break;
         case 'DONOTADD':
           break; // monster classes that skip HD/skill points — no effect needed
-        case 'SPELLLEVEL':
-          // SPELLLEVEL:CLASS|ClassName=N|Spell1,Spell2|ClassName=M|...
-          // Adds spells to a class's spell list at specific levels. Store raw
-          // for future spell list consumption (CLASS.N.SPELLLEVEL tokens).
-          try { pcClass.addToListFor(ListKey.getConstant<String>('SPELL_LEVEL_ADDS'), value); } catch (_) {}
-          break;
-        case 'SPELLKNOWN':
-          // SPELLKNOWN:CLASS|ClassName=N|SpellName|...|PREDOMAIN:1,DomainName
-          // Spontaneous domain spell knowledge for clerics/druids. Store raw.
-          try { pcClass.addToListFor(ListKey.getConstant<String>('SPELL_KNOWN_ADDS'), value); } catch (_) {}
-          break;
+        // FP-165b: SPELLLEVEL is Java's global SpelllevelLst on this level's
+        // object (above, through the generic token path); the facade reads it
+        // from that level on. The raw class-wide copy SPELL_LEVEL_ADDS was
+        // read nowhere and is gone.
+        // FP-166: SPELLKNOWN likewise (Java SpellknownLst on the level's
+        // object, above); the raw copy SPELL_KNOWN_ADDS was read nowhere.
         case 'SPELLLIST':
           // SPELLLIST:N|ClassName|DOMAIN.X — composite spell list references.
           try { pcClass.addToListFor(ListKey.getConstant<String>('SPELL_LIST_REFS'), value); } catch (_) {}
           break;
         case 'SPECIALTYKNOWN':
-          // SPECIALTYKNOWN:N,N,... — wizard specialty school extra spells known per level
-          try { pcClass.putString(StringKey.knownSpellFormula, 'SPECIALTY:$value'); } catch (_) {}
+          // SPECIALTYKNOWN:N,N,... — specialty spells known per spell level.
+          // FP-143 part 4: Java SpecialtyknownToken: on this class level only
+          // (before: class-wide), the token replaces the level's list; parts
+          // split at commas outside (); a whole number below 0 fails the
+          // token, as does a bad comma (an empty part).
+          {
+            final parts = <String>[];
+            var depth = 0, start = 0;
+            for (var i = 0; i < value.length; i++) {
+              final ch = value[i];
+              if (ch == '(') depth++;
+              if (ch == ')' && depth > 0) depth--;
+              if (ch == ',' && depth == 0) {
+                parts.add(value.substring(start, i));
+                start = i + 1;
+              }
+            }
+            parts.add(value.substring(start));
+            if (parts.any((t) => t.isEmpty || (int.tryParse(t) ?? 0) < 0)) break;
+            pcClass.setSpecialtyKnown(level, parts);
+          }
           break;
         case 'DOMAIN':
           // FP-146: Java DomainToken on the class level: granted at that
@@ -463,6 +499,13 @@ class PCClassLoader extends GenericLoader<PCClass> {
           break;
         case 'UDAM':
           // UDAM:1d4,1d6,... — unarmed damage progression table by size category.
+          // FP-143 part 4: Java UdamLst on a PCClassLevel: .CLEAR removes the
+          // class's and every level's UNARMED_DAMAGE.
+          if (value == '.CLEAR') {
+            pcClass.removeString(StringKey.damage);
+            pcClass.removeListFor(ListKey.getConstant<String>('UDAM_TABLE'));
+            break;
+          }
           try { pcClass.addToListFor(ListKey.getConstant<String>('UDAM_TABLE'), value); } catch (_) {}
           break;
         case 'PROHIBITSPELL':
@@ -524,21 +567,10 @@ class PCClassLoader extends GenericLoader<PCClass> {
         pcClass.putString(StringKey.hdFormula, value);
         return true;
       case 'TYPE':
-        for (final t in value.split('.')) {
-          if (t.isNotEmpty) {
-            try { pcClass.addToListFor(ListKey.getConstant<String>('TYPE'), t); } catch (_) {}
-          }
-        }
+        GenericLoader.applyTypeToken(pcClass, value); // FP-143: Java TypeLst
         return true;
       case 'DESC':
-        // FP-180: the description list, as Java's DescLst; the string stays
-        // the raw text for readers that do not use the list.
-        Description.applyLstToken(pcClass, value);
-        if (value == '.CLEAR') {
-          pcClass.removeString(StringKey.description);
-        } else {
-          pcClass.putString(StringKey.description, value);
-        }
+        GenericLoader.applyDescToken(pcClass, value); // FP-143: Java DescLst
         return true;
       case 'SOURCELONG':
         pcClass.putString(StringKey.sourceLong, value);
@@ -553,15 +585,25 @@ class PCClassLoader extends GenericLoader<PCClass> {
         try { pcClass.putString(StringKey.sourcePage, value); } catch (_) {}
         return true;
       case 'STARTSKILLPTS':
-        try { pcClass.putObject(CDOMObjectKey.getConstant<int>('START_SKILL_PTS'), int.tryParse(value) ?? 2); } catch (_) {}
+        GenericLoader.applyStartSkillPts(pcClass, value); // FP-143 part 4: Java StartskillptsToken
         return true;
-      case 'CSKILL':
-        for (final s in value.split('|')) {
-          final skill = s.trim();
-          if (skill.isNotEmpty) {
-            try { pcClass.addToListFor(ListKey.getConstant<String>('CLASS_SKILLS'), skill); } catch (_) {}
+      case 'MONSKILL':
+      case 'MONNONSKILLHD':
+        // FP-143 part 4: Java pcclass MonskillToken / MonnonskillhdToken: a
+        // BONUS:MONSKILLPTS|NUMBER|x (with PRELEVELMAX:1) or
+        // BONUS:MONNONSKILLHD|NUMBER|x added to the class's bonuses; each
+        // token adds one, so they stack. A value that makes no bonus fails
+        // the token. Before, both were kept unread.
+        {
+          final text = tag.toUpperCase() == 'MONSKILL' ? 'MONSKILLPTS|NUMBER|$value|PRELEVELMAX:1' : 'MONNONSKILLHD|NUMBER|$value';
+          final parsed = value.isEmpty ? null : ParsedBonus.parse(text);
+          if (parsed != null) {
+            pcClass.addToListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'), parsed);
           }
         }
+        return true;
+      case 'CSKILL':
+        GenericLoader.applySkillCostToken(pcClass, 'CSKILL', 'CLASS_SKILLS', value); // FP-143: Java CskillLst
         try { pcClass.putString(StringKey.listtype, value); } catch (_) {}
         return true;
       case 'OUTPUTNAME':
@@ -650,12 +692,7 @@ class PCClassLoader extends GenericLoader<PCClass> {
         try { pcClass.putObject(CDOMObjectKey.getConstant<bool>('SPELLBOOK'), value.toUpperCase() == 'YES'); } catch (_) {}
         return true;
       case 'LANGBONUS':
-        for (final lang in value.split(',')) {
-          final l = lang.trim();
-          if (l.isNotEmpty) {
-            try { pcClass.addToListFor(ListKey.getConstant<String>('LANG_BONUS'), l); } catch (_) {}
-          }
-        }
+        applyLangBonus(pcClass, value);
         return true;
       case 'CAST':
       case 'KNOWN':
@@ -705,7 +742,34 @@ class PCClassLoader extends GenericLoader<PCClass> {
       case 'ATTACKCYCLE':
         // ATTACKCYCLE:5|5|2 — non-standard attack progression (Monk).
         // Store as a pipe-joined string for the sheet to interpret.
-        try { pcClass.putString(StringKey.attackCycle, value); } catch (_) {}
+        // FP-143 part 4: Java AttackcycleToken: type|cycle pairs, each put in
+        // MapKey.ATTACK_CYCLE, so a type from an earlier token stays and the
+        // same type is replaced. An odd count, an empty part, a type that is
+        // not BAB, RAB or UAB as written (AttackType.getAttackInstance; GAB,
+        // the grapple type, is refused), or a cycle that is not a whole number
+        // above 0 fails the whole token.
+        // Before, each token replaced the text.
+        {
+          // (An empty part fails as a type or a number, so a bad '|' needs no
+          // check of its own.)
+          final parts = value.split('|');
+          if (parts.length.isOdd) return true;
+          for (var i = 0; i + 1 < parts.length; i += 2) {
+            if (!const {'BAB', 'RAB', 'UAB'}.contains(parts[i])) return true;
+            final n = RegExp(r'^[+-]?[0-9]+$').hasMatch(parts[i + 1]) ? int.tryParse(parts[i + 1]) : null;
+            if (n == null || n <= 0) return true;
+          }
+          final old = (pcClass.getString(StringKey.attackCycle) ?? '').split('|');
+          final cycles = <String, String>{
+            for (var i = 0; i + 1 < old.length; i += 2) old[i]: old[i + 1],
+          };
+          for (var i = 0; i + 1 < parts.length; i += 2) {
+            cycles[parts[i]] = parts[i + 1];
+          }
+          try {
+            pcClass.putString(StringKey.attackCycle, [for (final e in cycles.entries) '${e.key}|${e.value}'].join('|'));
+          } catch (_) {}
+        }
         return true;
       case 'BONUSSPELLSTAT':
         // Which stat governs bonus spell slots (default is primary spellcasting stat).

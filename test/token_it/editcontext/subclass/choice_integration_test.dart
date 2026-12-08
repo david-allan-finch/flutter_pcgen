@@ -19,9 +19,7 @@ String? _read(dynamic o) => _list(o, 'CHOICE_LIST').firstOrNull;
 void main() {
   tearDownIt();
   // Java: ObjectKey.CHOICE (one choice), the last wins.
-  const skips = <String, String>{
-    'testRoundRobinSimple': 'subclass CHOICE kept as a list and the facade uses the first; Java ObjectKey.CHOICE, the last wins',
-  };
+  const skips = <String, String>{}; // FP-143 part 4: all pass
   ownCases(ItKind.subClass, 'CHOICE', _read, skips: skips, [
     ('testRoundRobinSimple', ["SCHOOL|Illusion"], ["DESCRIPTOR|Fear"], "DESCRIPTOR|Fear"),
     ('testRoundRobinNoSet', null, ["DESCRIPTOR|Fear"], "DESCRIPTOR|Fear"),

@@ -20,6 +20,7 @@ import 'package:flutter_pcgen/src/cdom/base/loadable.dart';
 import 'package:flutter_pcgen/src/cdom/base/transition_choice.dart';
 import 'package:flutter_pcgen/src/core/bonus/bonus_obj.dart';
 import 'package:flutter_pcgen/src/core/kit.dart';
+import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 
 // Represents an AGESET entry from the BioSettings game mode file.
 // Groups bonuses and kit transitions applied when a character reaches an age bracket.
@@ -30,7 +31,11 @@ class AgeSet implements BonusContainer, Loadable {
   int _index = 0;
   String? _sourceUri;
 
-  bool hasBonuses() => _bonuses != null && _bonuses!.isNotEmpty;
+  /// FP-128: the AGESET line's BONUS tokens, as the bonus pass reads them.
+  final List<ParsedBonus> parsedBonuses = [];
+
+  bool hasBonuses() =>
+      (_bonuses != null && _bonuses!.isNotEmpty) || parsedBonuses.isNotEmpty;
 
   int getIndex() => _index;
   void setAgeIndex(int ageSetIndex) => _index = ageSetIndex;

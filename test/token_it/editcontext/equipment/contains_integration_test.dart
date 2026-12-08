@@ -19,14 +19,8 @@ String? _str(dynamic o, StringKey k) => (o as dynamic).getString(k) as String?;
 void main() {
   tearDownIt();
   // Java: each CONTAINS removes ListKey.CAPACITY and puts the totals: the last token wins.
-  // The port keeps each token text in CONTAINS_LIST.
-  const skips = <String, String>{
-    'testRoundRobinSimple': 'CONTAINS appends each token; Java replaces the capacity, so the last token wins',
-    'testRoundRobinRemove': 'CONTAINS appends each token; Java replaces the capacity, so the last token wins',
-    'testRoundRobinAdd': 'CONTAINS appends each token; Java replaces the capacity, so the last token wins',
-    'testRoundRobinRemoveBase': 'CONTAINS appends each token; Java replaces the capacity, so the last token wins',
-    'testRoundRobinAddBase': 'CONTAINS appends each token; Java replaces the capacity, so the last token wins',
-  };
+  // The port keeps the last token text in CONTAINS_LIST (FP-143 part 4).
+  const skips = <String, String>{}; // FP-143 part 4: all pass
   ownCases(ItKind.equipment, 'CONTAINS', (o) => _list(o, 'CONTAINS_LIST'), skips: skips, [
     ('testRoundRobinSimple', ['500'], ['UNLIM|Total=10|Paper=10|Scroll=10'], ['UNLIM|Total=10|Paper=10|Scroll=10']),
     ('testRoundRobinRemove', ['*15|Cookies=4|Crackers'], ['*15|Cookies=1|Crackers'], ['*15|Cookies=1|Crackers']),
