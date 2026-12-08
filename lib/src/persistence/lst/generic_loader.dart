@@ -1062,8 +1062,14 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           // its own list entry (ListKey.WEAPONBONUS); an empty item, or ALL
           // with another item, refuses the line. Before, a line with one prof
           // was dropped and a longer one kept whole.
+          // FP-188 (FP-167 Z review N3): an item Java's getTypeOrPrimitive
+          // cannot make a reference of ("TYPE=" alone, "!TYPE=x") fails the
+          // line too (WeaponbonusToken 86-89).
           final wp = value.split('|');
-          if (wp.any((t) => t.isEmpty) || (wp.contains('ALL') && wp.length > 1)) return;
+          if (wp.any((t) => t.isEmpty || (t != 'ALL' && !typeOrPrimitiveOk(t))) ||
+              (wp.contains('ALL') && wp.length > 1)) {
+            return;
+          }
           for (final t in wp) {
             obj.addToListFor(ListKey.getConstant<String>('WEAPON_BONUS_LIST'), t);
           }
@@ -2188,6 +2194,18 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
         obj.addToListFor(key, t);
       }
     }
+  }
+
+  /// FP-188: whether Java's TokenUtilities.getTypeOrPrimitive (51-62)
+  /// makes a reference of [t]. "!TYPE=" and "!TYPE." are refused (55-59).
+  /// "TYPE=" and "TYPE." need what getTypeReference (67-87) takes: not
+  /// empty, not starting or ending with '.', and no empty part. Any other
+  /// text is a primitive reference.
+  static bool typeOrPrimitiveOk(String t) {
+    if (t.startsWith('!TYPE=') || t.startsWith('!TYPE.')) return false;
+    if (!t.startsWith('TYPE=') && !t.startsWith('TYPE.')) return true;
+    final s = t.substring(5);
+    return s.isNotEmpty && !s.startsWith('.') && !s.endsWith('.') && !s.split('.').any((x) => x.isEmpty);
   }
 
   /// FP-143: Java CskillLst / CcskillLst: the |-separated skill references
