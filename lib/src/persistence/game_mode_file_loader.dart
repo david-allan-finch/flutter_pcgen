@@ -29,7 +29,6 @@ import 'package:flutter_pcgen/src/persistence/lst/game_mode_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/stats_and_checks_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/level_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/size_adjustment_loader.dart';
-import 'package:flutter_pcgen/src/core/bio_set.dart';
 import 'package:flutter_pcgen/src/rules/context/runtime_load_context.dart';
 import 'package:flutter_pcgen/src/persistence/lst/bio_set_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/load_info_loader.dart';
@@ -142,7 +141,7 @@ class GameModeFileLoader extends PCGenTask {
     final loadLoader = LoadInfoLoader();
     await _loadModeLstFile(gameMode, specDir, gameModeDir, 'load.lst', loadLoader);
     gameMode.loadInfo = loadLoader.info; // FP-105
-    await _loadModeLstFile(gameMode, specDir, gameModeDir, 'bio/biosettings.lst', BioSetLoader(BioSet()), required: false);
+    await _loadModeLstFile(gameMode, specDir, gameModeDir, 'bio/biosettings.lst', BioSetLoader(gameMode.getBioSet()), required: false);
 
     // Point buy
     await _loadPointBuyFile(gameMode, specDir, gameModeDir, gameFile);
@@ -220,6 +219,9 @@ class GameModeFileLoader extends PCGenTask {
           gameMode.setStatInput(line.substring(c + 1).trim());
         case 'STATMODSAVE':
           gameMode.setStatModSave(line.substring(c + 1).trim());
+        case 'EDR': // FP-143 part 4: Java codecontrol EDRToken
+          final v = line.substring(c + 1).trim();
+          if (v.isNotEmpty) gameMode.setCodeControl(key, v);
       }
     }
   }

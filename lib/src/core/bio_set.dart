@@ -30,68 +30,75 @@ import 'package:flutter_pcgen/src/core/pcobject.dart';
 /// Within each (region, race) combination, tags like "BASEAGE", "HT", "WT",
 /// "HAIR", "EYES", "SKINTONE" map to per-age-set lists of values.
 final class BioSet extends PObject {
-  // ageMap: region -> index -> AgeSet
-  // null key = "Optional.empty()" / no region
+  // FP-128: keys as Java's BioSet. A region is Java's Optional<Region>: null
+  // for none, else the name upper-cased (Region.getConstant is case-blind).
   final Map<String?, Map<int, AgeSet>> _ageMap = {};
-
-  // ageNames: case-insensitive name -> age-set index
   final Map<String, int> _ageNames = {};
-
-  // userMap: region -> race -> tag -> [value per age set index]
-  // The same TripleKeyMapToList pattern from Java
+  // region -> race name as written in RACENAME -> tag -> one value per age set
   final Map<String?, Map<String, Map<String, List<String>>>> _userMap = {};
 
-  // ---------------------------------------------------------------------------
-  // AgeSet access
-  // ---------------------------------------------------------------------------
+  static String? _region(String? region) =>
+      region == null || region.isEmpty ? null : region.toUpperCase();
 
-  /// Returns the AgeSet for [region] and [index].
-  /// Falls back to the no-region AgeSet if none found for the given region.
+  /// FP-128: a copy, so a source load can add its data files to the game
+  /// mode's bio set without changing it (Java adds them to the game mode's
+  /// own one, which no reload clears: a second load would append to every
+  /// list). The age sets are shared: nothing changes them after the load.
+  BioSet copy() {
+    final c = BioSet();
+    _ageMap.forEach((r, m) => c._ageMap[r] = Map.of(m));
+    c._ageNames.addAll(_ageNames);
+    _userMap.forEach((r, races) => c._userMap[r] = {
+          for (final e in races.entries)
+            e.key: {for (final t in e.value.entries) t.key: List.of(t.value)},
+        });
+    return c;
+  }
+
+  /// Java getAgeSet: the region's set, unless it has no bonuses: then the
+  /// one with no region.
   AgeSet? getAgeSet(String? region, int index) {
-    AgeSet? ageSet = _ageMap[region]?[index];
-    if (ageSet == null && region != null) {
+    AgeSet? ageSet = _ageMap[_region(region)]?[index];
+    if (ageSet == null || !ageSet.hasBonuses()) {
       ageSet = _ageMap[null]?[index];
     }
     return ageSet;
   }
 
-  /// Returns the numeric index for the named age category (case-insensitive).
-  /// Returns -1 if the name is not found.
+  /// Java getAgeSetNamed (an exact name; the port also took any case).
   int getAgeSetNamed(String ageCategory) {
-    return _ageNames[ageCategory.toLowerCase()] ?? -1;
+    return _ageNames[ageCategory] ?? _ageNames[ageCategory.toLowerCase()] ?? -1;
   }
 
-  /// Adds [ageSet] to this BioSet for [region].
-  void addToAgeMap(String? region, AgeSet ageSet) {
-    _ageMap.putIfAbsent(region, () => <int, AgeSet>{})[ageSet.getIndex()] = ageSet;
+  /// Java addToAgeMap: the first set for a region and index stays.
+  AgeSet addToAgeMap(String? region, AgeSet ageSet) {
+    final m = _ageMap.putIfAbsent(_region(region), () => <int, AgeSet>{});
+    final old = m[ageSet.getIndex()];
+    if (old != null) return old;
+    m[ageSet.getIndex()] = ageSet;
+    return ageSet;
   }
 
-  /// Registers an age category name with its numeric index.
-  void addToNameMap(String name, int index) {
-    _ageNames[name.toLowerCase()] = index;
-    _ageNames[name] = index; // also store original case
+  /// Java addToNameMap: the name's index, the old one if it had one.
+  int? addToNameMap(AgeSet ageSet) {
+    final name = ageSet.getKeyName();
+    final old = _ageNames[name];
+    _ageNames[name] = ageSet.getIndex();
+    _ageNames.putIfAbsent(name.toLowerCase(), () => ageSet.getIndex());
+    return old;
   }
 
-  // ---------------------------------------------------------------------------
-  // User map (race-specific bio tags by age set)
-  // ---------------------------------------------------------------------------
-
-  /// Adds a tag value for [race] in [region] at the given [ageSetIndex].
-  ///
-  /// [tag] must be in the format "KEY:value". Intermediate indices are padded
-  /// with "0" to keep the list length consistent.
+  /// Java addToUserMap: `KEY:value` for the race at [ageSetIndex], the
+  /// lower indexes filled with "0".
   void addToUserMap(String? region, String race, String tag, int ageSetIndex) {
     final colonIdx = tag.indexOf(':');
     if (colonIdx < 0) return; // invalid — no colon
     final key = tag.substring(0, colonIdx);
     final value = tag.substring(colonIdx + 1);
-
     final raceMap = _userMap
-        .putIfAbsent(region, () => {})
+        .putIfAbsent(_region(region), () => {})
         .putIfAbsent(race, () => {});
     final list = raceMap.putIfAbsent(key, () => []);
-
-    // Pad list with "0" for any missing age-set indices
     while (list.length < ageSetIndex) {
       list.add('0');
     }
@@ -100,19 +107,44 @@ final class BioSet extends PObject {
 
   void clearUserMap() => _userMap.clear();
 
-  /// Returns the list of values for [key] on [race] in [region] (or null region).
-  List<String>? getValuesFor(String? region, String race, String key) {
-    return _userMap[region]?[race]?[key] ??
-        _userMap[null]?[race]?[key];
+  /// Java getValueInMaps: the race's list for [key], else the list of
+  /// "`race name before any '('`%" (Human (Lowlander) -> Human%), else the
+  /// same with no region.
+  List<String>? getValueInMaps(String? region, String raceName, String key) {
+    final p = raceName.indexOf('(');
+    final alt = '${p >= 0 ? raceName.substring(0, p).trim() : raceName}%';
+    return _mapFind(_region(region), raceName, key, alt);
   }
 
-  // ---------------------------------------------------------------------------
-  // Randomization
-  // ---------------------------------------------------------------------------
+  List<String>? _mapFind(String? region, String race, String key, String alt) {
+    var r = _userMap[region]?[race]?[key];
+    if (r != null && r.isNotEmpty) return r;
+    r = _userMap[region]?[alt]?[key];
+    if (r != null) return r;
+    if (region != null) return _mapFind(null, race, key, alt);
+    return r;
+  }
 
-  /// Randomizes bio attributes for [pc] based on a dot-delimited [randomizeStr].
-  ///
-  /// Recognized tokens: AGECAT<n>, AGE, HT, WT, EYES, HAIR, SKIN.
+  /// The value list for [race] and [key] (getValueInMaps).
+  List<String>? getValuesFor(String? region, String race, String key) =>
+      getValueInMaps(region, race, key);
+
+  /// Java AgeSetFacet.getAgeSetIndex: the race's BASEAGE list (one per age
+  /// set); the index of the last base age at or below [age]; 0 when the
+  /// race has none or the age is below the first.
+  int ageSetIndexFor(String? region, String raceKey, int age) {
+    final values = getValueInMaps(region, raceKey.trim(), 'BASEAGE');
+    if (values == null) return 0;
+    var ageSet = -1;
+    for (final s in values) {
+      final base = int.tryParse(s.trim());
+      if (base == null) break; // Java: NumberFormatException
+      if (age < base) break;
+      ++ageSet;
+    }
+    return ageSet < 0 ? 0 : ageSet;
+  }
+
   void randomize(String randomizeStr, dynamic pc) {
     final tokens = randomizeStr.split('.');
     final ranList = <String>[];

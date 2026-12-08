@@ -19,19 +19,7 @@ void main() {
   // Java TypeLst: "a.b" adds a and b, a type already there is not added
   // again; .CLEAR empties the list (".CLEAR.x": empty, then add x);
   // REMOVE.x removes x.
-  const skips = <String, String>{
-        'testRoundRobinClear': 'TYPE:.CLEAR is kept as a type CLEAR, not an emptied list (Java TypeLst)',
-        'testRoundRobinDotClearJoinedOne': 'TYPE:.CLEAR is kept as a type CLEAR, not an emptied list (Java TypeLst)',
-        'testRoundRobinDotClearJoinedTwo': 'TYPE:.CLEAR is kept as a type CLEAR, not an emptied list (Java TypeLst)',
-        'testRoundRobinDotClearSecond': 'TYPE:.CLEAR is kept as a type CLEAR, not an emptied list (Java TypeLst)',
-        'testRoundRobinDotClearFirst': 'TYPE:.CLEAR is kept as a type CLEAR, not an emptied list (Java TypeLst)',
-        'testRoundRobinDoubleDotClear': 'TYPE:.CLEAR is kept as a type CLEAR, not an emptied list (Java TypeLst)',
-        'testRoundRobinUselessDotClear': 'TYPE:.CLEAR is kept as a type CLEAR, not an emptied list (Java TypeLst)',
-        'testRoundRobinRemove': 'TYPE REMOVE.x is kept as types REMOVE and x, not a removal (Java TypeLst)',
-        'testRoundRobinAddRemove': 'TYPE REMOVE.x is kept as types REMOVE and x, not a removal (Java TypeLst)',
-        'testRoundRobinInsert': 'TYPE REMOVE.x is kept as types REMOVE and x, not a removal (Java TypeLst)',
-        'testRoundRobinAddSame': 'TYPE adds a type already there again (Java TypeLst skips it)',
-      };
+  const skips = <String, String>{}; // FP-143: all pass
   typeSafeListFamily(ItKind.domain, 'TYPE', _read,
       join: '.', clearLegal: true, clearDotLegal: false, skips: skips,
       javaOverride: const {'testRoundRobinAddSame': ['Finger Lakes']});

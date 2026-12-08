@@ -16,10 +16,10 @@
 // Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 //
 // Translation of pcgen.core.Kit
+import 'package:flutter_pcgen/src/core/description.dart';
 import 'package:flutter_pcgen/src/base/formula/formula.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/kit_apply.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
-import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/pcobject.dart';
 import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 import 'package:flutter_pcgen/src/util/enumeration/visibility.dart';
@@ -38,7 +38,8 @@ final class Kit extends PObject {
 
   int getRegion() => _region;
 
-  String getDescription() => getSafeString(StringKey.description);
+  /// FP-143: the DESC list (Description.plainText); before, one string.
+  String getDescription() => Description.plainText(getSafeListFor(ListKey.getConstant<Description>('DESCRIPTION')), getDisplayName());
 
   List<dynamic> getKitTasks() =>
       getSafeListFor<dynamic>(ListKey.getConstant<dynamic>('KIT_TASKS'));

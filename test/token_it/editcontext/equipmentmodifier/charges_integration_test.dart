@@ -5,6 +5,7 @@
 // each case checks the runtime result of the same base and .MOD lines.
 // See token_it_support.dart.
 // ignore_for_file: unused_import, unused_element
+import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 
 import '../../token_it_support.dart';
@@ -14,15 +15,9 @@ T? _obj<T>(dynamic o, String key) => (o as dynamic).getSafeObject(CDOMObjectKey.
 void main() {
   tearDownIt();
   // Java: IntegerKey.MIN_CHARGES and MAX_CHARGES (min|max), the last wins. Read as min|max;
-  // the port keeps the max only (CHARGES), so its min reads as null.
-  const skips = <String, String>{
-    'testRoundRobinSimple': 'CHARGES keeps the max only; Java keeps MIN_CHARGES and MAX_CHARGES',
-    'testRoundRobinRemove': 'CHARGES keeps the max only; Java keeps MIN_CHARGES and MAX_CHARGES',
-    'testRoundRobinAdd': 'CHARGES keeps the max only; Java keeps MIN_CHARGES and MAX_CHARGES',
-    'testRoundRobinNoSet': 'CHARGES keeps the max only; Java keeps MIN_CHARGES and MAX_CHARGES',
-    'testRoundRobinNoReset': 'CHARGES keeps the max only; Java keeps MIN_CHARGES and MAX_CHARGES',
-  };
-  ownCases(ItKind.eqMod, 'CHARGES', (o) => 'null|${_obj<int>(o, 'CHARGES')}', skips: skips, [
+  // the port keeps both since FP-143 part 4.
+  const skips = <String, String>{}; // FP-143 part 4: all pass
+  ownCases(ItKind.eqMod, 'CHARGES', (o) => '${(o as dynamic).getInt(IntegerKey.minCharges)}|${(o as dynamic).getInt(IntegerKey.maxCharges)}', skips: skips, [
     ('testRoundRobinSimple', ['1|2'], ['4|5'], '4|5'),
     ('testRoundRobinRemove', ['7|16'], ['7|9'], '7|9'),
     ('testRoundRobinAdd', ['7|16'], ['9|16'], '9|16'),

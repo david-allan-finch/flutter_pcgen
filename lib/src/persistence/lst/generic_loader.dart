@@ -17,21 +17,27 @@
 // Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 //
 // Translation of pcgen.persistence.lst.GenericLoader
+import 'package:flutter_pcgen/src/io/entity_encoder.dart';
+import 'package:flutter_pcgen/src/core/description.dart';
 import 'package:flutter_pcgen/src/core/eq_mod_equipment.dart';
+import 'package:flutter_pcgen/src/core/equipment_modifier.dart';
 import 'package:flutter_pcgen/src/core/qualified_domain.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_pcgen/src/core/size_adjustment.dart';
 import 'package:flutter_pcgen/src/core/special_ability.dart';
+import 'package:flutter_pcgen/src/core/spell_prohibitor.dart';
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/gender.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/integer_key.dart';
 import 'package:flutter_pcgen/src/core/pc_stat.dart'; // FP-153
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
+import 'package:flutter_pcgen/src/core/game_mode.dart';
 import 'package:flutter_pcgen/src/core/sub_class.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/map_key.dart';
 import 'package:flutter_pcgen/src/core/pc_template.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/formula_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/skill.dart';
 import 'package:flutter_pcgen/src/base/logging/pcgen_logging.dart';
@@ -49,6 +55,7 @@ import 'package:flutter_pcgen/src/persistence/lst/lst_object_file_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/source_entry.dart';
 import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 import 'package:flutter_pcgen/src/rules/parsed_choose.dart';
+import 'package:flutter_pcgen/src/core/analysis/spell_level_entry.dart';
 
 // Generic loader for CDOMObjects — creates an instance via [factory] then applies LST tokens.
 /// FP-147: Java's EqmodToken / AlteqmodToken.parseTokenWithSeparator. The
@@ -124,8 +131,30 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
 
     // ---- Pattern-based dispatch (handles any subtype generically) ----
 
+    // FP-143: Java PreLst: PRE:.CLEAR empties the object's prerequisites
+    // (122 data lines, .MOD lines that swap a feat's PREs); any other PRE:
+    // value is refused. Before, it was kept as a PRE that passed, so the
+    // old PREs stayed as well as the new.
+    if (tagUp == 'PRE') {
+      if (value.trim() == '.CLEAR') {
+        obj.removeListFor(ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ'));
+      } else {
+        PCGenLogging.lstError('PRE: only PRE:.CLEAR is valid: $value');
+      }
+      return;
+    }
+
     // All PRE*/!PRE* tokens → ParsedPrereq regardless of specific subtype.
     if (LstUtils.isPrereqToken(tag)) {
+      // FP-143 part 3: on a class, PRERACETYPE is Java's pcclass
+      // PreracetypeToken: ObjectKey.PRERACETYPE, the last wins. Part 4
+      // (review N5): it becomes a prerequisite only in the token's process
+      // step after the load, and only for a monster class
+      // ([applyClassPreRaceType]); not here.
+      if (tagUp == 'PRERACETYPE' && obj is PCClass) {
+        if (value.isNotEmpty) obj.putObject(CDOMObjectKey.getConstant<String>('PRERACETYPE'), value);
+        return;
+      }
       final prereq = ParsedPrereq.parse('$tag:$value');
       if (prereq != null) {
         try { obj.addToListFor(ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ'), prereq); } catch (_) {}
@@ -187,34 +216,10 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
     if (value.isNotEmpty) {
       switch (tagUp) {
         case 'TYPE':
-          // TYPE:Fighter.Magic — dot-separated list of type tags.
-          for (final t in value.split('.')) {
-            if (t.isNotEmpty) {
-              try { obj.addToListFor(ListKey.getConstant<String>('TYPE'), t); } catch (_) {}
-            }
-          }
+          applyTypeToken(obj, value);
           return;
         case 'DESC':
-          // Java's DescLst adds each DESC to ListKey.DESCRIPTION with its
-          // PRExxx, checked per character when shown. The port keeps one
-          // description and cannot check a PRE at load (stopgap until the
-          // DESC-list ticket, FP-48). A DESC with PREs is kept whole in
-          // DESC_WITH_PRE, and the description becomes its text with the PRE
-          // parts removed. Only a .MOD that would replace an existing
-          // description leaves it alone (e.g. the 1,124 ability .MOD lines
-          // FP-14 applies, such as Master Crafter's
-          // "DESC:...|PREABILITY:1,...").
-          final descParts = value.split('|');
-          bool isPre(String p) => RegExp(r'^!?PRE[A-Z]+:').hasMatch(p);
-          if (descParts.skip(1).any(isPre)) {
-            try { obj.addToListFor(ListKey.getConstant<String>('DESC_WITH_PRE'), value); } catch (_) {}
-            final hasDesc = (obj.getString(StringKey.description) ?? '').isNotEmpty;
-            if (applyingMod && hasDesc) return;
-            final text = [descParts.first, ...descParts.skip(1).where((p) => !isPre(p))].join('|');
-            try { obj.putString(StringKey.description, text); } catch (_) {}
-            return;
-          }
-          try { obj.putString(StringKey.description, value); } catch (_) {}
+          applyDescToken(obj, value);
           return;
         case 'OUTPUTNAME':
           try { obj.putString(StringKey.outputName, value); } catch (_) {}
@@ -345,12 +350,19 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           return;
         case 'PROFICIENCY':
           // PROFICIENCY:WEAPON|SwordLong — store weapon proficiency name
-          try {
+          // FP-143 part 4: Java equipment ProficiencyToken: SubToken|Name with
+          // one '|', a name, and WEAPON, ARMOR or SHIELD, else the token
+          // fails; ObjectKey.WEAPON_PROF, ARMOR_PROF or SHIELD_PROF, one per
+          // kind, the last of a kind wins. The readers still use the one
+          // text (the last good token), as before.
+          {
             final idx = value.indexOf('|');
-            if (idx > 0) {
-              obj.putString(StringKey.targetArea, value.substring(idx + 1));
-            }
-          } catch (_) {}
+            if (idx < 0 || idx != value.lastIndexOf('|')) return;
+            final kind = value.substring(0, idx), prof = value.substring(idx + 1);
+            if (prof.isEmpty || !const {'WEAPON', 'ARMOR', 'SHIELD'}.contains(kind)) return;
+            obj.putObject(CDOMObjectKey.getConstant<String>('${kind}_PROF'), prof);
+            try { obj.putString(StringKey.targetArea, prof); } catch (_) {}
+          }
           return;
         case 'WIELD':
           // WIELD:TwoHanded|OneHanded|Light etc.
@@ -434,7 +446,26 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           } catch (_) {}
           return;
         case 'SELECT':
-          // SELECT:N — number of choices to make (default 1)
+          // SELECT:N — number of choices to make (default 1).
+          // FP-143: Java SelectLst, FormulaKey.SELECT, the last wins.
+          // Before, dropped.
+          if (value.isNotEmpty) obj.putFormula(FormulaKey.select, value);
+          return;
+        case 'CRFORMULA':
+          // FP-143: Java pcclass CrformulaToken, FormulaKey.CR, the last
+          // wins. Before, kept unread in EXTRA_TOKENS_MAP.
+          if (value.isNotEmpty) obj.putFormula(FormulaKey.cr, value);
+          return;
+        case 'COSTPRE':
+          // FP-143: Java equipment modifier CostpreToken, FormulaKey.BASECOST,
+          // the last wins. Before, kept unread in EXTRA_TOKENS_MAP.
+          if (value.isNotEmpty) obj.putFormula(FormulaKey.basecost, value);
+          return;
+        case 'COSTDOUBLE':
+          // FP-143: Java CostdoubleToken (AbstractYesNoToken),
+          // ObjectKey.COST_DOUBLE. Before, kept unread in EXTRA_TOKENS_MAP.
+          final cd = yesNoToken(value);
+          if (cd != null) obj.putObject(CDOMObjectKey.getConstant<bool>('COST_DOUBLE'), cd);
           return;
         case 'SPELLLEVEL':
           // SPELLLEVEL:DOMAIN|Fire=1|Burning Hands|Fire=2|Produce Flame|...
@@ -453,6 +484,16 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           } catch (_) {}
           return;
         case 'FUMBLERANGE':
+          // FP-143: Java StringKey.FUMBLE_RANGE, the last wins (equipment
+          // and equipment modifier FumblerangeToken); on equipment .CLEAR
+          // removes it, on a modifier it is a value (AbstractStringToken).
+          // Before, dropped.
+          if (value == '.CLEAR' && obj is! EqModEquipment) {
+            obj.removeString(StringKey.fumbleRange);
+          } else {
+            obj.putString(StringKey.fumbleRange, value);
+          }
+          return;
         case 'BONUSSPELLLEVEL':
         case 'STATRANGE':
           // FP-153: Java's stat StatrangeToken: STATRANGE:min|max, the stat's
@@ -491,11 +532,38 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           return;
         case 'VISION':
           // VISION:Darkvision (60')|Low-Light Vision
-          for (final v in value.split('|')) {
-            final vt = v.trim();
-            if (vt.isNotEmpty) {
-              try { obj.addToListFor(ListKey.getConstant<String>('VISION_TYPES'), vt); } catch (_) {}
+          // FP-143 part 3: Java VisionLst's .CLEAR empties the object's
+          // visions and .CLEAR.<vision> removes that vision (Java's
+          // Vision.equals: the same type and distance, "Normal" is
+          // distance 0). A clear with PRExxx is refused: nothing changes.
+          final visionKey = ListKey.getConstant<String>('VISION_TYPES');
+          final parts = [for (final v in value.split('|')) if (v.trim().isNotEmpty) v.trim()];
+          final hasClear = parts.any((v) => v == '.CLEAR' || v.startsWith('.CLEAR.'));
+          if (hasClear && parts.any((v) => v.startsWith('PRE') || v.startsWith('!PRE'))) return;
+          // FP-143 part 4 (review N2): Java VisionLst returns a failure when
+          // Vision.getVision throws on a .CLEAR.x text, so the whole token
+          // changes nothing.
+          if (parts.any((v) => v.startsWith('.CLEAR.') && !isValidVisionText(v.substring(7)))) return;
+          if (hasClear) {
+            final list = [...obj.getSafeListFor(visionKey)];
+            for (final v in parts) {
+              if (v == '.CLEAR') {
+                list.clear();
+              } else if (v.startsWith('.CLEAR.')) {
+                final gone = visionIdentity(v.substring(7));
+                list.removeWhere((e) => visionIdentity(e) == gone);
+              } else {
+                list.add(v);
+              }
             }
+            obj.removeListFor(visionKey);
+            for (final v in list) {
+              try { obj.addToListFor(visionKey, v); } catch (_) {}
+            }
+            return;
+          }
+          for (final vt in parts) {
+            try { obj.addToListFor(visionKey, vt); } catch (_) {}
           }
           return;
         case 'NATURALATTACKS':
@@ -549,14 +617,7 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           return;
         case 'LANGBONUS':
           // LANGBONUS:Goblin,Orc,Giant — bonus language choices offered to character
-          for (final lang in value.split(',')) {
-            final l = lang.trim();
-            if (l.isNotEmpty) {
-              try {
-                obj.addToListFor(ListKey.getConstant<String>('LANG_BONUS'), l);
-              } catch (_) {}
-            }
-          }
+          applyLangBonus(obj, value);
           return;
         case 'STARTFEATS':
           try {
@@ -580,9 +641,32 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
             if (pipeIdx > 0) {
               final factName = value.substring(0, pipeIdx).toUpperCase();
               final factVal  = value.substring(pipeIdx + 1).trim();
+              // FP-143 part 4: Java FactParser: a fact holds one value (put,
+              // the last wins) and .CLEAR removes it. Before, every value was
+              // kept and .CLEAR was kept as a value.
+              final pairsKey = ListKey.getConstant<String>('FACT_PAIRS');
+              final others = [
+                for (final f in obj.getSafeListFor(pairsKey))
+                  if (!f.startsWith('$factName|')) f
+              ];
+              obj.removeListFor(pairsKey);
+              for (final f in others) {
+                obj.addToListFor(pairsKey, f);
+              }
+              if (factVal == '.CLEAR') {
+                // The fact's own stores below go with it.
+                final StringKey? side = switch (factName) {
+                  'BASESIZE' => StringKey.sizeformula,
+                  'CLASSTYPE' => StringKey.classType,
+                  'ABB' => StringKey.abbKr,
+                  _ => null,
+                };
+                if (side != null) obj.removeString(side);
+                return;
+              }
               // FP-21: every FACT as "<FIELD>|<value>", for PREFACT.
               try {
-                obj.addToListFor(ListKey.getConstant<String>('FACT_PAIRS'), '$factName|$factVal');
+                obj.addToListFor(pairsKey, '$factName|$factVal');
               } catch (_) {}
               switch (factName) {
                 case 'BASESIZE':
@@ -652,8 +736,20 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           // granted twice under different PREs keeps both, FP-21 F2).
           final abTok = parseAbilityToken(value);
           if (abTok == null) return;
-          for (final e in abilityTokenEntries(abTok)) {
-            obj.addToListFor(ListKey.getConstant<String>('ABILITY_TOKEN_ENTRIES'), e);
+          // FP-143: as Java AbilityLst, `.CLEAR` (first item only) removes
+          // what earlier ABILITY tokens of this category and nature put on
+          // the object, and `.CLEAR.<item>` removes that item; neither may
+          // have PRExxx. Before, both were kept as ability keys.
+          if (!abilityClearsValid(abTok)) return;
+          for (final i in abTok.items) {
+            if (i == '.CLEAR') {
+              _clearAbilityEntries(obj, abTok.category, abTok.nature, null);
+            } else if (i.startsWith('.CLEAR.')) {
+              _clearAbilityEntries(obj, abTok.category, abTok.nature, i.substring(7));
+            } else {
+              obj.addToListFor(ListKey.getConstant<String>('ABILITY_TOKEN_ENTRIES'),
+                  [abTok.category, abTok.nature, i, ...abTok.prereqs].join('|'));
+            }
           }
           for (final key in automaticKeys(abTok)) {
             final ref = '${abTok.category}|$key';
@@ -724,9 +820,21 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           try { obj.putObject(CDOMObjectKey.getConstant<int>('REACH'), int.tryParse(value.trim()) ?? 5); } catch (_) {}
           return;
         case 'SR':
-          try { obj.putObject(CDOMObjectKey.getConstant<String>('SR_FORMULA'), value.trim()); } catch (_) {}
+          // FP-143: Java SrLst: .CLEAR removes the SR; before, it was kept
+          // as the formula ".CLEAR".
+          if (value.trim() == '.CLEAR') {
+            obj.removeObject(CDOMObjectKey.getConstant<String>('SR_FORMULA'));
+          } else {
+            try { obj.putObject(CDOMObjectKey.getConstant<String>('SR_FORMULA'), value.trim()); } catch (_) {}
+          }
           return;
         case 'DR':
+          // FP-143: Java DrLst: DR:.CLEAR removes the list at load. Before,
+          // it was stored as a DR.
+          if (value.trim() == '.CLEAR') {
+            obj.removeListFor(ListKey.getConstant<String>('DR_LIST'));
+            return;
+          }
           try { obj.addToListFor(ListKey.getConstant<String>('DR_LIST'), value.trim()); } catch (_) {}
           return;
         case 'TEMPLATE': {
@@ -755,10 +863,26 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
         }
         case 'SPELLS':
           // SPELLS:Innate|TIMES=1|SpellName,DC — store raw for innate spell use
+          // FP-143: as Java SpellsLst, SPELLS:.CLEARALL removes every spell
+          // the earlier SPELLS tokens gave the object.
+          if (value == '.CLEARALL') {
+            obj.removeListFor(ListKey.getConstant<String>('INNATE_SPELLS'));
+            return;
+          }
           try { obj.addToListFor(ListKey.getConstant<String>('INNATE_SPELLS'), value); } catch (_) {}
           return;
         case 'UDAM':
           // UDAM:1d3 — unarmed damage (store in damage field if not already set)
+          // FP-143 part 4: Java UdamLst: .CLEAR removes the object's
+          // UNARMED_DAMAGE (on a class, also each level's); another UDAM
+          // redefines it; an empty part (a leading, trailing or double comma)
+          // fails the token. Before, .CLEAR was kept as the damage.
+          if (value == '.CLEAR') {
+            obj.removeString(StringKey.damage);
+            if (obj is PCClass) obj.removeListFor(ListKey.getConstant<String>('UDAM_TABLE'));
+            return;
+          }
+          if (value.startsWith(',') || value.endsWith(',') || value.contains(',,')) return;
           try { obj.putString(StringKey.damage, value); } catch (_) {}
           return;
 
@@ -783,14 +907,19 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           try { obj.putObject(CDOMObjectKey.getConstant<int>('PLUS'), int.tryParse(value.trim()) ?? 0); } catch (_) {}
           return;
         case 'ARMORTYPE':
-          // ARMORTYPE:LIGHT/MEDIUM/HEAVY — armour category for proficiency checks.
-          try { obj.putObject(CDOMObjectKey.getConstant<dynamic>('ARMOR_TYPE'), value.trim().toUpperCase()); } catch (_) {}
           // FP-136: on an EQMOD, `ARMORTYPE:<from>|<to>` changes the item's
           // armour type (Java ChangeArmorType, ListKey.ARMORTYPE; the 3.5e
           // mithral mods: Medium|Light, Heavy|Medium). Every token is kept.
-          if (value.contains('|')) {
-            obj.addToListFor(ListKey.getConstant<String>('ARMORTYPE_CHANGES'), value.trim());
+          // FP-143 part 4: Java eqmod ArmortypeToken: exactly one '|' with a
+          // type on each side, else the token fails; it is an EQMOD token
+          // only, so an EQMOD no longer also sets the one ARMOR_TYPE text.
+          if (obj is EqModEquipment || obj is EquipmentModifier) {
+            if (!separatorsOk(value, '|') || value.indexOf('|') != value.lastIndexOf('|') || !value.contains('|')) return;
+            obj.addToListFor(ListKey.getConstant<String>('ARMORTYPE_CHANGES'), value);
+            return;
           }
+          // ARMORTYPE:LIGHT/MEDIUM/HEAVY — armour category for proficiency checks.
+          try { obj.putObject(CDOMObjectKey.getConstant<dynamic>('ARMOR_TYPE'), value.trim().toUpperCase()); } catch (_) {}
           return;
         case 'QUALITY':
           // FP-147: as Java's QualityToken, QUALITY:name|value puts name to
@@ -804,18 +933,36 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           return;
         case 'CHARGES':
           // CHARGES:min|max — item charge limits (e.g. a wand)
+          // FP-143 part 4: Java eqmod ChargesToken: exactly one '|', two
+          // whole numbers (Integer.parseInt), min not below 0, max not below
+          // min, else the token fails; IntegerKey.MIN_CHARGES and MAX_CHARGES,
+          // the last wins. Before, only the max was kept (unread).
           {
-            final parts2 = value.split('|');
-            final max = int.tryParse(parts2.last.trim()) ?? 0;
-            try { obj.putObject(CDOMObjectKey.getConstant<int>('CHARGES'), max); } catch (_) {}
+            final pipe = value.indexOf('|');
+            if (pipe < 0) return; // a second '|' leaves the max text no number
+            final whole = RegExp(r'^[+-]?[0-9]+$');
+            final minS = value.substring(0, pipe), maxS = value.substring(pipe + 1);
+            if (!whole.hasMatch(minS) || !whole.hasMatch(maxS)) return;
+            final min = int.tryParse(minS), max = int.tryParse(maxS);
+            if (min == null || max == null || min < 0 || min > max) return;
+            obj.putInt(IntegerKey.minCharges, min);
+            obj.putInt(IntegerKey.maxCharges, max);
           }
           return;
         case 'ITYPE':
           // ITYPE:TYPE1.TYPE2 — additional item types
-          for (final t in value.split('.')) {
-            final tp = t.trim();
-            if (tp.isNotEmpty) {
-              try { obj.addToListFor(ListKey.getConstant<String>('ITYPE_LIST'), tp.toUpperCase()); } catch (_) {}
+          // FP-143 part 4: Java eqmod ItypeToken (AbstractTokenWithSeparator):
+          // each token replaces ListKey.ITEM_TYPES (the last wins); an empty
+          // part or a type "double" (any case) fails the token, which then
+          // changes nothing. Before, each token added to the list.
+          {
+            if (!separatorsOk(value, '.')) return;
+            final types = value.split('.');
+            if (types.any((t) => t.toLowerCase() == 'double')) return;
+            final key = ListKey.getConstant<String>('ITYPE_LIST');
+            obj.removeListFor(key);
+            for (final t in types) {
+              try { obj.addToListFor(key, t.toUpperCase()); } catch (_) {}
             }
           }
           return;
@@ -823,7 +970,12 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           // MODS:YES/NO/REQUIRED — whether equipment mods can be applied;
           // FP-96: REQUIRED items are bought only customised (Java
           // EqModControl.getModifiersRequired).
-          try { obj.putObject(CDOMObjectKey.getConstant<String>('MOD_CONTROL'), value.trim().toUpperCase()); } catch (_) {}
+          // FP-143: Java ModsToken, ObjectKey.MOD_CONTROL (EqModControl, the
+          // exact name), the last wins. Before, dropped. FP-96: REQUIRED items
+          // are bought only customised (Java EqModControl.getModifiersRequired).
+          if (const {'YES', 'NO', 'REQUIRED'}.contains(value)) {
+            obj.putObject(CDOMObjectKey.getConstant<dynamic>('MOD_CONTROL'), value);
+          }
           return;
         case 'VARIANTS':
           // VARIANTS:name1|name2 — alternate equipment names (cosmetic)
@@ -852,26 +1004,22 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
         }
 
         case 'SPROP':
-          // Special property for equipment — store for display
+          // Special property for equipment — store for display.
+          // FP-143: Java SpropToken (equipment and modifier): .CLEAR removes
+          // the list; before, it was kept as a property.
+          if (value.trim() == '.CLEAR') {
+            obj.removeListFor(ListKey.getConstant<String>('SPROP_LIST'));
+            return;
+          }
           try { obj.addToListFor(ListKey.getConstant<String>('SPROP_LIST'), value.trim()); } catch (_) {}
           return;
 
         // ---- Class skill lists ----
         case 'CSKILL':
-          for (final s in value.split('|')) {
-            final skill = s.trim();
-            if (skill.isNotEmpty) {
-              try { obj.addToListFor(ListKey.getConstant<String>('CLASS_SKILLS'), skill); } catch (_) {}
-            }
-          }
+          applySkillCostToken(obj, 'CSKILL', 'CLASS_SKILLS', value);
           return;
         case 'CCSKILL':
-          for (final s in value.split('|')) {
-            final skill = s.trim();
-            if (skill.isNotEmpty) {
-              try { obj.addToListFor(ListKey.getConstant<String>('CROSS_CLASS_SKILLS'), skill); } catch (_) {}
-            }
-          }
+          applySkillCostToken(obj, 'CCSKILL', 'CROSS_CLASS_SKILLS', value);
           return;
         case 'MONCSKILL':
           for (final s in value.split('|')) {
@@ -902,26 +1050,54 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           try { obj.putString(StringKey.abbreviation, value.split('|').first.trim()); } catch (_) {}
           return;
         case 'WEAPONBONUS':
-          // WEAPONBONUS:TOHIT|N — bonus to attack with a specific weapon type
-          // Store as a BONUS entry for weapon type
-          try {
-            final wp = value.split('|');
-            if (wp.length >= 2) {
-              obj.addToListFor(ListKey.getConstant<String>('WEAPON_BONUS_LIST'), value);
-            }
-          } catch (_) {}
+          // FP-143: Java WeaponbonusToken: WEAPONBONUS:<prof>|TYPE=<t>|...|ALL,
+          // the weapon proficiencies offered as a bonus choice. Each item is
+          // its own list entry (ListKey.WEAPONBONUS); an empty item, or ALL
+          // with another item, refuses the line. Before, a line with one prof
+          // was dropped and a longer one kept whole.
+          final wp = value.split('|');
+          if (wp.any((t) => t.isEmpty) || (wp.contains('ALL') && wp.length > 1)) return;
+          for (final t in wp) {
+            obj.addToListFor(ListKey.getConstant<String>('WEAPON_BONUS_LIST'), t);
+          }
           return;
         case 'SPELLKNOWN':
           // FP-89 5c: SPELLKNOWN:CLASS|Wizard=1|Spell,Spell|... (Java's
           // global SpellknownLst): the spells are known in that class while
-          // the character has the object. Other forms stay as before.
-          if (value.toUpperCase().startsWith('CLASS|')) {
-            _addObjectSpellEntries(obj, 'SPELLKNOWN_CLASS', value.split('|').sublist(1));
+          // the character has the object.
+          // FP-166: parsed as Java's SpellknownLst (plugin/lsttokens/
+          // SpellknownLst.java 65-125, subParse 143-205): the same parse as
+          // SpelllevelLst (PREs off the end, names=level|spells pairs,
+          // Integer.decode, comma checks, any error fails the whole token),
+          // but CLASS only; every entry keeps the token's PREs
+          // (tpr.addAllPrerequisites), which the facade judges. Before, a
+          // PRE ended the parse and was dropped.
+          {
+            final bar = value.indexOf('|');
+            final entries = bar > 0 && value.substring(0, bar).toUpperCase() == 'CLASS'
+                ? spellLevelEntries(value)
+                : null;
+            if (entries == null) return;
+            final pres = spellLevelPrereqs(value);
+            for (final (name, level, spell) in entries) {
+              try {
+                obj.addToListFor(ListKey.getConstant<String>('SPELLKNOWN_CLASS'),
+                    SpellLevelEntry(name, level, spell, pres).format());
+              } catch (_) {}
+            }
           }
-          return; // handled by class loader; ignore extra entries
+          return;
         case 'SPELLLIST':
-          // SPELLLIST:1|CLASS.ClassName — extra spell lists
-          return; // class-level handling; ignore in generic loader
+        case 'SKILLLIST':
+          // FP-143 part 3: Java SpelllistToken / SkilllistToken on a class
+          // line: "count|list|list" is one choice, put in
+          // ObjectKey.SPELLLIST_CHOICE / SKILLLIST_CHOICE, so the last
+          // token wins. Kept as its text (the facets that drive the choice
+          // are not wired); a token Java refuses is dropped.
+          if (classListChoiceValid(value)) {
+            try { obj.putObject(CDOMObjectKey.getConstant<String>('${tagUp}_CHOICE_TEXT'), value); } catch (_) {}
+          }
+          return;
         case 'ADDSPELLLEVEL':
           // ADDSPELLLEVEL:N — adds N levels to effective spell casting level
           // (used by some prestige class abilities)
@@ -941,7 +1117,7 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           try { obj.putString(StringKey.hdFormula, value.trim()); } catch (_) {}
           return;
         case 'STARTSKILLPTS':
-          try { obj.putObject(CDOMObjectKey.getConstant<int>('START_SKILL_PTS'), int.tryParse(value.trim()) ?? 2); } catch (_) {}
+          applyStartSkillPts(obj, value);
           return;
         case 'LEVELSPERFEAT':
           // Java LevelsperfeatToken: LEVELSPERFEAT:<n>[|LEVELTYPE=<type>]
@@ -1022,10 +1198,17 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
 
         // ---- Replacement and removal ----
         case 'REPLACES':
-          for (final r in value.split('|')) {
-            final t = r.trim();
-            if (t.isNotEmpty) {
-              try { obj.addToListFor(ListKey.getConstant<String>('REPLACES_LIST'), t); } catch (_) {}
+          // FP-143 part 4: Java eqmod ReplacesToken (AbstractTokenWithSeparator,
+          // ','): each token replaces ListKey.REPLACED_KEYS (the last wins)
+          // with its comma-separated keys; an empty part fails the token.
+          // Before, each token added, split at '|' (8 data lines list two keys
+          // with a comma and were kept as one key).
+          {
+            if (!separatorsOk(value, ',')) return;
+            final key = ListKey.getConstant<String>('REPLACES_LIST');
+            obj.removeListFor(key);
+            for (final r in value.split(',')) {
+              try { obj.addToListFor(key, r); } catch (_) {}
             }
           }
           return;
@@ -1061,8 +1244,6 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
         case 'SOURCELONG2':
         case 'SOURCESHORT2':
         case 'COMMENT':
-        case 'NAMEISPI':
-        case 'DESCISIP':
           return;
         case 'NAMEOPT':
           // FP-143 part 3: Java NameoptToken: ObjectKey.NAME_OPT (one of
@@ -1086,6 +1267,50 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           // the last wins, anything else is refused. Before, dropped.
           if (const {'FRONT', 'MIDDLE', 'PARENS'}.contains(value)) {
             obj.putObject(CDOMObjectKey.getConstant<String>('FORMAT'), value);
+          }
+          return;
+        case 'XTRAFEATS':
+          // FP-143 part 3: Java pcclass XtrafeatsToken: IntegerKey.START_FEATS,
+          // a whole number not below 0 (0 only warned), the last wins.
+          // Before, kept unread in EXTRA_TOKENS_MAP.
+          final feats = int.tryParse(value);
+          if (feats != null && feats >= 0) obj.putInt(IntegerKey.startFeats, feats);
+          return;
+        case 'EDR':
+          // FP-143 part 3: Java equipment EdrToken (AbstractIntToken, min 1):
+          // IntegerKey.EDR, the last wins. Before, kept unread in
+          // EXTRA_TOKENS_MAP. Part 4 (review N3): the token fails when the
+          // game mode sets the EDR code control (codeControl.lst EDR:x).
+          if (edrControlled) {
+            PCGenLogging.lstError('EDR is disabled when EDR control is used: $value');
+            return;
+          }
+          final edr = int.tryParse(value);
+          if (edr != null && edr >= 1) obj.putInt(IntegerKey.edr, edr);
+          return;
+        case 'DEITY':
+          // FP-153: Java's class DeityToken: DEITY:x|y, the deities a member
+          // may follow (LegalDeityFacet). FP-143 part 3: as Java, each token
+          // empties ListKey.DEITY first, so the last token wins, and a value
+          // with an empty part is refused.
+          if (obj is! PCClass) return;
+          if (value.isEmpty || value.startsWith('|') || value.endsWith('|') || value.contains('||')) return;
+          final deityKey = ListKey.getConstant<String>('DEITY');
+          obj.removeListFor(deityKey);
+          // FP-143 part 4 (review N6): the names as written, not trimmed
+          // (Java's DeityToken: "Pelor| Hextor" names " Hextor").
+          for (final d in value.split('|')) {
+            obj.addToListFor(deityKey, d);
+          }
+          return;
+        case 'NAMEISPI':
+        case 'DESCISPI':
+          // FP-143: Java NameispiLst / DescispiLst (AbstractYesNoToken):
+          // ObjectKey.NAME_PI / DESC_PI, the last wins. Before, dropped (the
+          // case was spelled DESCISIP).
+          final pi = yesNoToken(value);
+          if (pi != null) {
+            obj.putObject(CDOMObjectKey.getConstant<bool>(tagUp == 'NAMEISPI' ? 'NAME_PI' : 'DESC_PI'), pi);
           }
           return;
 
@@ -1156,15 +1381,6 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
               value.trim().toUpperCase() == 'YES'); } catch (_) {}
           return;
 
-        case 'DEITY':
-          // FP-153: Java's class DeityToken: DEITY:x|y, the deities a member
-          // may follow (LegalDeityFacet). Before, dropped.
-          if (obj is PCClass) {
-            for (final d in value.split('|')) {
-              if (d.trim().isNotEmpty) obj.addToListFor(ListKey.getConstant<String>('DEITY'), d.trim());
-            }
-          }
-          return;
         case 'EXCLASS':
           // EXCLASS:Wizard — class an ex-member cannot re-take
           for (final c in value.split('|')) {
@@ -1187,11 +1403,26 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
             final pipeIdx = value.indexOf('|');
             if (pipeIdx > 0) {
               final factName = value.substring(0, pipeIdx).trim().toUpperCase();
-              for (final fv in value.substring(pipeIdx + 1).split('|')) {
-                final fvt = fv.trim();
-                if (fvt.isNotEmpty) {
-                  try { obj.addToListFor(ListKey.getConstant<String>('FACTSET_$factName'), fvt); } catch (_) {}
+              // FP-143 part 4: Java FactSetParser: the values are a set (a
+              // repeat is not added again); .CLEARALL, first only, removes the
+              // set; anywhere else it fails the token. Java's own code has two
+              // slips this does not copy: after .CLEARALL it also adds
+              // ".CLEARALL" as a value (no continue), and its first-argument
+              // test never fails (firstToken is only cleared by .CLEARALL).
+              final setKey = ListKey.getConstant<String>('FACTSET_$factName');
+              final values = [for (final fv in value.substring(pipeIdx + 1).split('|')) fv.trim()];
+              if (values.skip(1).contains('.CLEARALL')) return;
+              final set = [...obj.getSafeListFor(setKey)];
+              for (final fvt in values) {
+                if (fvt == '.CLEARALL') {
+                  set.clear();
+                } else if (fvt.isNotEmpty && !set.contains(fvt)) {
+                  set.add(fvt);
                 }
+              }
+              obj.removeListFor(setKey);
+              for (final v in set) {
+                try { obj.addToListFor(setKey, v); } catch (_) {}
               }
             }
           }
@@ -1214,13 +1445,32 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
 
         // ---- Additional choice (alias for CHOOSE in some LST contexts) ----
         case 'CHOICE':
+          // FP-143 part 4: Java subclass ChoiceToken: TYPE|value with one '|',
+          // the type SCHOOL, SUBSCHOOL or DESCRIPTOR (as written), else the
+          // token fails; ObjectKey.CHOICE, one choice, the last wins. Kept as
+          // the one entry of CHOICE_LIST (the facade reads its first).
+          if (obj is SubClass) {
+            final pipe = value.indexOf('|');
+            if (!separatorsOk(value, '|') || pipe < 0 || pipe != value.lastIndexOf('|')) return;
+            if (!const {'SCHOOL', 'SUBSCHOOL', 'DESCRIPTOR'}.contains(value.substring(0, pipe))) return;
+            obj.removeListFor(ListKey.getConstant<String>('CHOICE_LIST'));
+          }
           try { obj.addToListFor(ListKey.getConstant<String>('CHOICE_LIST'), value); } catch (_) {}
           return;
 
         // ---- Container capacity ----
         case 'CONTAINS':
           // CONTAINS:Weight|AMOUNT=N — how much a container holds
-          try { obj.addToListFor(ListKey.getConstant<String>('CONTAINS_LIST'), value); } catch (_) {}
+          // FP-143 part 4: Java equipment ContainsToken: each token removes
+          // the capacity and sets it again, so the last token wins; a value
+          // Java refuses ([containsValid]) changes nothing. Before, each
+          // token was appended (the reader took the last one).
+          if (!containsValid(value)) return;
+          {
+            final key = ListKey.getConstant<String>('CONTAINS_LIST');
+            obj.removeListFor(key);
+            try { obj.addToListFor(key, value); } catch (_) {}
+          }
           return;
 
         // ---- Effective caster level addition ----
@@ -1258,11 +1508,52 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           return;
 
         case 'ALTTYPE':
-          // ALTTYPE:Sword.Short — alternate type for equipment display
-          for (final t in value.split('.')) {
-            final tp = t.trim();
-            if (tp.isNotEmpty) {
-              try { obj.addToListFor(ListKey.getConstant<String>('ALT_TYPE_LIST'), tp); } catch (_) {}
+          // ALTTYPE:Sword.Short — alternate type for equipment display.
+          // FP-143: as Java AlttypeToken (the alternate head's TYPE list):
+          // a leading .CLEAR empties the list, REMOVE.x removes x, ADD.x
+          // adds x; an empty part, a lone REMOVE/ADD, ADD.REMOVE, REMOVE.ADD
+          // or a later CLEAR refuses the whole line. Before, .CLEAR and
+          // REMOVE were kept as types.
+          final altKey = ListKey.getConstant<String>('ALT_TYPE_LIST');
+          var altRest = value;
+          var altClear = false;
+          if (altRest.startsWith('.CLEAR')) {
+            altClear = true;
+            if (altRest.length == 6) {
+              altRest = '';
+            } else if (altRest[6] == '.' && altRest.length > 7) {
+              altRest = altRest.substring(7);
+            } else {
+              return;
+            }
+          }
+          final altOps = <(bool, String)>[]; // (remove?, type)
+          if (altRest.isNotEmpty) {
+            final parts = altRest.split('.');
+            if (parts.any((t) => t.isEmpty)) return;
+            var bAdd = false, bRemove = false;
+            for (final t in parts) {
+              if (t == 'ADD') {
+                if (bRemove) return;
+                bAdd = true;
+              } else if (t == 'REMOVE') {
+                if (bAdd) return;
+                bRemove = true;
+              } else if (t == 'CLEAR') {
+                return;
+              } else {
+                altOps.add((bRemove, t));
+                bAdd = bRemove = false;
+              }
+            }
+            if (bAdd || bRemove) return;
+          }
+          if (altClear) obj.removeListFor(altKey);
+          for (final (remove, t) in altOps) {
+            if (remove) {
+              obj.removeFromListFor(altKey, t);
+            } else {
+              obj.addToListFor(altKey, t);
             }
           }
           return;
@@ -1301,6 +1592,21 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           return;
 
         // ---- Spell prohibition ----
+        case 'PROHIBITED':
+          // FP-143: Java pcclass ProhibitedToken: PROHIBITED:<school>,...;
+          // each value but None is a SCHOOL and a SUBSCHOOL SpellProhibitor
+          // on ListKey.PROHIBITED_SPELLS (SpellProhibitorFacet reads them).
+          // No .CLEAR, as Java. Before, dropped.
+          for (final v in value.split(',')) {
+            if (v.isEmpty || v.toLowerCase() == 'none') continue;
+            for (final t in [ProhibitedSpellType.school, ProhibitedSpellType.subSchool]) {
+              obj.addToListFor(ListKey.getConstant<SpellProhibitor>('PROHIBITED_SPELLS'),
+                  SpellProhibitor()
+                    ..type = t
+                    ..addValue(v));
+            }
+          }
+          return;
         case 'PROHIBITSPELL':
           // PROHIBITSPELL:ALIGNMENT.Evil — prohibited spell school/alignment
           try { obj.addToListFor(ListKey.getConstant<String>('PROHIBIT_SPELLS'), value); } catch (_) {}
@@ -1348,8 +1654,16 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
 
         // ---- Unarmed multiplier ----
         case 'UMULT':
-          // UMULT:TYPE=*N — unarmed damage multiplier by attack type
-          try { obj.addToListFor(ListKey.getConstant<String>('UMULT_LIST'), value); } catch (_) {}
+          // UMULT:N — the unarmed damage multiplier. FP-143: as Java UmultLst
+          // (IntegerKey.UMULT, AbstractIntToken min 1): one number, the last
+          // wins, .CLEAR removes it, anything else is refused. Before, a list
+          // of the texts (read nowhere).
+          if (value == '.CLEAR') {
+            obj.removeInt(IntegerKey.umult);
+          } else {
+            final n = int.tryParse(value);
+            if (n != null && n >= 1) obj.putInt(IntegerKey.umult, n);
+          }
           return;
 
         // ---- Deity/follower validity ----
@@ -1379,8 +1693,10 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           try { obj.putString(StringKey.targetArea, value.trim()); } catch (_) {}
           return;
 
-        // ---- Pure metadata — discard ----
         case 'SOURCELINK':
+          // FP-143: Java StringKey.SOURCE_LINK (AbstractStringToken, the
+          // last wins); before, dropped. The SOURCELINK export token reads it.
+          obj.putString(StringKey.sourceLink, value);
           return;
 
         // ---- Everything else: store generically so nothing is silently lost ----
@@ -1396,12 +1712,6 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
     }
   }
 
-  /// Parse SPELLLEVEL: token.
-  ///
-  /// On domain objects: SPELLLEVEL:DOMAIN|DomainName=Level|SpellName|...
-  ///   → stores 'Level:SpellName' in DOMAIN_SPELLS list
-  /// On spell objects: SPELLLEVEL:Wizard=3|Cleric=5|...
-  ///   → stores 'ClassName=Level' pairs in SPELL_CLASS_LEVELS list (for class spell lists)
   /// A derivative template with [tok] applied to it (Java processToken on
   /// the derivative).
   PCTemplate _templateDerivative(LoadContext context, SourceEntry source, String tok,
@@ -1479,83 +1789,94 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           ..putInt(IntegerKey.hdMax, max));
   }
 
-  /// FP-89 5c: `Name=level|Spell,Spell|Name=level|...` pairs as
-  /// `Name|level|Spell` entries of [listKey]; a trailing PRE is left out.
-  void _addObjectSpellEntries(T obj, String listKey, List<String> parts) {
-    for (var i = 0; i + 1 < parts.length; i += 2) {
-      final lp = parts[i].trim();
-      final eq = lp.indexOf('=');
-      if (eq <= 0 || RegExp(r'^!?PRE[A-Z]+:').hasMatch(lp)) break;
-      final level = int.tryParse(lp.substring(eq + 1).trim());
-      if (level == null) continue;
-      for (final sp in parts[i + 1].split(',')) {
-        if (sp.trim().isEmpty) continue;
-        try {
-          obj.addToListFor(ListKey.getConstant<String>(listKey), '${lp.substring(0, eq).trim()}|$level|${sp.trim()}');
-        } catch (_) {}
+  /// FP-143: Java AbilityLst `.CLEAR` / `.CLEAR.<item>`: drops the ABILITY
+  /// entries of [category] and [nature] ([item] null: all of them) from
+  /// [obj], and the grants they made: for AUTOMATIC AUTO_ABILITY_REFS,
+  /// AUTO_ABILITY_REF_PRES and AUTO_ABILITIES; for VIRTUAL (FP-143 part 2
+  /// review N1) VIRTUAL_ABILITY_REFS and VIRTUAL_ABILITY_REF_PRES.
+  static void _clearAbilityEntries(CDOMObject obj, String category, String nature, String? item) {
+    List<String> keep(String key, bool Function(String) drop) {
+      final lk = ListKey.getConstant<String>(key);
+      final all = [...obj.getSafeListFor(lk)];
+      final kept = [for (final e in all) if (!drop(e)) e];
+      if (kept.length != all.length) {
+        obj.removeListFor(lk);
+        for (final e in kept) {
+          obj.addToListFor(lk, e);
+        }
       }
+      return [for (final e in all) if (drop(e)) e];
     }
+
+    keep('ABILITY_TOKEN_ENTRIES', (e) {
+      final f = e.split('|');
+      return f.length >= 3 && f[0] == category && f[1] == nature && (item == null || f[2] == item);
+    });
+    bool isRef(String r) => item == null ? r.startsWith('$category|') : r == '$category|$item';
+    if (nature == 'VIRTUAL') {
+      keep('VIRTUAL_ABILITY_REFS', isRef);
+      keep('VIRTUAL_ABILITY_REF_PRES', (e) => isRef(e.split('\t').first));
+      return;
+    }
+    if (nature != 'AUTOMATIC') return;
+    final gone = keep('AUTO_ABILITY_REFS', isRef);
+    keep('AUTO_ABILITY_REF_PRES', (e) => isRef(e.split('\t').first));
+    final keys = [for (final r in gone) r.substring(category.length + 1)];
+    keep('AUTO_ABILITIES', (k) => keys.remove(k));
   }
 
-  void _parseSpellLevel(T obj, String value) {
-    final parts = value.split('|');
-    if (parts.isEmpty) return;
+  /// Java AbstractYesNoToken: Y/YES is true, N/NO false (any case); else
+  /// null (a parse failure).
+  /// FP-143 part 4 (review N3): the loading game mode sets the EDR code
+  /// control (Java ControlUtilities.hasControlToken(context, CControl.EDR));
+  /// SourceFileLoader sets it for each load.
+  static bool edrControlled = false;
 
-    // FP-89 5c: SPELLLEVEL:CLASS|Wizard=3|Spell,Spell|... (Java's global
-    // SpelllevelLst) puts the spells on the class's list while the
-    // character has the object (35e_Alice's feat ALICE ~ SPELLLEVEL Test).
-    if (parts[0].toUpperCase() == 'CLASS') {
-      _addObjectSpellEntries(obj, 'SPELLLEVEL_CLASS', parts.sublist(1));
-    }
-    if (parts[0].toUpperCase() == 'DOMAIN') {
-      // Domain spell list: alternating DomainName=Level, SpellName pairs
-      // e.g.: DOMAIN|Fire=1|Burning Hands|Fire=2|Produce Flame
-      int i = 1;
-      while (i + 1 < parts.length) {
-        final levelPart = parts[i].trim();   // e.g. "Fire=1"
-        final spellName = parts[i + 1].trim();
-        final eq = levelPart.indexOf('=');
-        if (eq > 0 && spellName.isNotEmpty) {
-          final level = int.tryParse(levelPart.substring(eq + 1));
-          if (level != null) {
-            try {
-              obj.addToListFor(
-                ListKey.getConstant<String>('DOMAIN_SPELLS'),
-                '$level:$spellName',
-              );
-              // FP-89 5c: with the list's domain, which Java's SPELLLEVEL
-              // puts the spell on while the character has [obj].
-              obj.addToListFor(
-                ListKey.getConstant<String>('SPELLLEVEL_DOMAIN'),
-                '${levelPart.substring(0, eq).trim()}|$level|$spellName',
-              );
-            } catch (_) {}
-          }
-        }
-        i += 2;
-      }
-    } else {
-      // Spell object class list: e.g. Wizard=3|Sorcerer=3|Cleric=5
-      // Store the raw class=level pairs for spell lookup by class
-      final classLevels = <String>[];
-      for (final p in parts) {
-        final eq = p.indexOf('=');
-        if (eq > 0) {
-          final cls   = p.substring(0, eq).trim();
-          final level = int.tryParse(p.substring(eq + 1).trim());
-          if (cls.isNotEmpty && level != null) {
-            classLevels.add('$cls=$level');
-            // FP-26: no longer copied into campaignSetting (CLASSES has its
-            // own list on the spell, Spell.getClassLevels).
-          }
-        }
-      }
-      for (final cl in classLevels) {
-        try {
-          obj.addToListFor(
-            ListKey.getConstant<String>('SPELL_CLASS_LEVELS'), cl);
-        } catch (_) {}
-      }
+  /// Java AbstractTokenWithSeparator.checkForIllegalSeparator: no leading,
+  /// trailing or doubled [sep] (and not empty).
+  static bool separatorsOk(String value, String sep) =>
+      value.isNotEmpty && !value.startsWith(sep) && !value.endsWith(sep) && !value.contains('$sep$sep');
+
+  /// FP-143 part 4: Java pcclass StartskillptsToken: FormulaKey
+  /// START_SKILL_POINTS, a formula (the last wins), kept as its text in
+  /// START_SKILL_PTS_FORMULA and worked out for the character by the facade.
+  /// (An empty value never reaches here, as Java's parseNonEmptyToken
+  /// refuses it.) The whole number START_SKILL_PTS (2 for a formula) stays
+  /// for the readers that show it.
+  static void applyStartSkillPts(CDOMObject obj, String value) {
+    obj.putObject(CDOMObjectKey.getConstant<String>('START_SKILL_PTS_FORMULA'), value);
+    try { obj.putObject(CDOMObjectKey.getConstant<int>('START_SKILL_PTS'), int.tryParse(value.trim()) ?? 2); } catch (_) {}
+  }
+
+  static bool? yesNoToken(String value) {
+    final u = value.toUpperCase();
+    if (u == 'Y' || u == 'YES') return true;
+    if (u == 'N' || u == 'NO') return false;
+    return null;
+  }
+  /// SPELLLEVEL as Java's SpelllevelLst: PRExxx parts come off the end,
+  /// then CLASS or DOMAIN and pairs of `names=level|spells`; the names and
+  /// the spells split at commas (a bad comma fails), the level is a whole
+  /// number (Integer.decode). One entry per list and spell: CLASS in
+  /// SPELLLEVEL_CLASS, DOMAIN in SPELLLEVEL_DOMAIN (and the domain's own
+  /// DOMAIN_SPELLS, level:spell), each `name|level|spell`. Any error fails
+  /// the whole token, so nothing is added. FP-143 part 4: before, a DOMAIN
+  /// list kept its spells joined ("Fireball,Lightning Bolt") and one name,
+  /// a CLASS token kept the good pairs of a bad one, and other first words
+  /// were stored for spells (SPELL_CLASS_LEVELS, read nowhere).
+  void _parseSpellLevel(T obj, String value) {
+    final entries = spellLevelEntries(value);
+    if (entries == null) return;
+    final domain = value.substring(0, value.indexOf('|')).toUpperCase() == 'DOMAIN';
+    // FP-165: every entry keeps the token's PREs (Java subParse:
+    // tpr.addAllPrerequisites(prereqs)); the facade judges them.
+    final pres = spellLevelPrereqs(value);
+    for (final (name, level, spell) in entries) {
+      final e = SpellLevelEntry(name, level, spell, pres);
+      try {
+        obj.addToListFor(ListKey.getConstant<String>(domain ? 'SPELLLEVEL_DOMAIN' : 'SPELLLEVEL_CLASS'), e.format());
+        if (domain) obj.addToListFor(ListKey.getConstant<String>('DOMAIN_SPELLS'), e.formatLevelSpell());
+      } catch (_) {}
     }
   }
 
@@ -1803,6 +2124,170 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
     return copy;
   }
 
+  /// FP-143: Java TypeLst (plugin/lsttokens/TypeLst.java). "a.b" adds a and
+  /// b, a type already there is not added again; .CLEAR empties the list
+  /// first (".CLEAR.a.b" then adds); REMOVE.x removes x; ADD.x adds x.
+  /// Types ignore case (Java Type.getConstant). A token Java refuses
+  /// (".CLEARx", ".." or an end dot, REMOVE.ADD, ADD.REMOVE, CLEAR inside,
+  /// REMOVE or ADD last) changes nothing (Java rolls the token back).
+  /// Before, every part was added: TYPE:.CLEAR gave a type "CLEAR" (168
+  /// data lines), REMOVE.x the types REMOVE and x, and a type twice.
+  static void applyTypeToken(CDOMObject obj, String value) {
+    final key = ListKey.getConstant<String>('TYPE');
+    var v = value;
+    var clear = false;
+    void fail(String why) => PCGenLogging.lstError('TYPE: $why: $value');
+    if (v.startsWith('.CLEAR')) {
+      clear = true;
+      if (v.length == 6) {
+        obj.removeListFor(key);
+        return;
+      }
+      if (v[6] != '.') return fail('started with .CLEAR but the next character is not .');
+      v = v.substring(7);
+      if (v.isEmpty) return fail('started with .CLEAR. but no type after it');
+    }
+    if (v.isEmpty || v.startsWith('.') || v.endsWith('.') || v.contains('..')) {
+      return fail('an empty type between dots');
+    }
+    final ops = <(bool, String)>[]; // (remove, type)
+    var remove = false, add = false;
+    for (final t in v.split('.')) {
+      if (t == 'ADD') {
+        if (remove) return fail('REMOVE.ADD');
+        add = true;
+      } else if (t == 'REMOVE') {
+        if (add) return fail('ADD.REMOVE');
+        remove = true;
+      } else if (t == 'CLEAR') {
+        return fail('CLEAR inside the list');
+      } else {
+        ops.add((remove, t));
+        remove = false;
+        add = false;
+      }
+    }
+    if (remove) return fail('ended with REMOVE');
+    if (add) return fail('ended with ADD');
+    if (clear) obj.removeListFor(key);
+    for (final (rem, t) in ops) {
+      final have = obj.getSafeListFor(key);
+      final same = [for (final x in have) if (x.toLowerCase() == t.toLowerCase()) x];
+      if (rem) {
+        for (final x in same) {
+          obj.removeFromListFor(key, x);
+        }
+      } else if (same.isEmpty) {
+        obj.addToListFor(key, t);
+      }
+    }
+  }
+
+  /// FP-143: Java CskillLst / CcskillLst: the |-separated skill references
+  /// in order (a name, TYPE=, ALL, LIST); .CLEAR (first only) empties the
+  /// list; .CLEAR.x removes x (a name, TYPE=, ALL or LIST). ALL with a named
+  /// skill, or .CLEAR not first, is refused and changes nothing. Before,
+  /// ".CLEAR" and ".CLEAR.x" were kept as skill names (49 + 62 data lines).
+  static void applySkillCostToken(CDOMObject obj, String token, String listKey, String value) {
+    final key = ListKey.getConstant<String>(listKey);
+    String norm(String s) {
+      final u = s.toUpperCase();
+      return u.startsWith('TYPE.') ? 'TYPE=${u.substring(5)}' : u;
+    }
+
+    final ops = <(int, String)>[]; // 0 clear, 1 remove, 2 add
+    var first = true, foundAll = false, foundOther = false;
+    for (final raw in value.split('|')) {
+      final t = raw.trim();
+      if (t.isEmpty) continue; // Java's StringTokenizer skips empty parts
+      if (t == '.CLEAR') {
+        if (!first) {
+          PCGenLogging.lstError('$token: .CLEAR was not the first list item: $value');
+          return;
+        }
+        ops.add((0, ''));
+      } else if (t.startsWith('.CLEAR.')) {
+        ops.add((1, t.substring(7)));
+      } else {
+        if (t == 'ALL') {
+          foundAll = true;
+        } else {
+          foundOther = true;
+        }
+        ops.add((2, t));
+      }
+      first = false;
+    }
+    if (foundAll && foundOther) {
+      PCGenLogging.lstError('$token: contains ALL and a specific reference: $value');
+      return;
+    }
+    for (final (op, t) in ops) {
+      if (op == 0) {
+        obj.removeListFor(key);
+      } else if (op == 1) {
+        for (final x in [...obj.getSafeListFor(key)]) {
+          if (norm(x) == norm(t)) obj.removeFromListFor(key, x);
+        }
+      } else {
+        obj.addToListFor(key, t);
+      }
+    }
+  }
+  /// FP-143: Java DescLst (plugin/lsttokens/DescLst.java): each DESC adds
+  /// a Description to ListKey.DESCRIPTION: "text|var1|var2|PRExxx|...", the
+  /// variables up to the first PRE, then the PREs (judged per character
+  /// when shown). .CLEAR empties the list; .CLEAR.x removes each entry whose
+  /// PCC text x finds (a regular expression, as
+  /// ConsolidatedObjectCommitStrategy.removePatternFromList). Refused (and
+  /// nothing changed): a PRE alone, unbalanced brackets, .CLEAR in the
+  /// middle, a variable after a PRE. Before, one description string: a
+  /// .MOD's DESC replaced it (Java adds one), .CLEAR was kept as text, and
+  /// the PREs were dropped (416 DESC:.CLEAR lines; 7,815 .MOD lines).
+  static void applyDescToken(CDOMObject obj, String value) {
+    final key = ListKey.getConstant<Description>('DESCRIPTION');
+    void fail(String why) => PCGenLogging.lstError('DESC: $why: $value');
+    if (value == '.CLEAR') {
+      obj.removeListFor(key);
+      return;
+    }
+    if (value.startsWith('.CLEAR.')) {
+      final pattern = value.substring(7);
+      RegExp re;
+      try {
+        re = RegExp(pattern);
+      } on FormatException {
+        re = RegExp(RegExp.escape(pattern));
+      }
+      for (final d in [...obj.getSafeListFor(key)]) {
+        if (re.hasMatch(d.getPCCText())) obj.removeFromListFor(key, d);
+      }
+      return;
+    }
+    bool isPre(String t) => t.startsWith('PRE') || t.startsWith('!PRE');
+    final parts = [for (final t in value.split('|')) if (t.isNotEmpty) t];
+    if (parts.isEmpty) return fail('empty');
+    if (isPre(parts.first)) return fail('only a PRExxx');
+    final text = EntityEncoder.decode(parts.first);
+    var depth = 0;
+    for (final ch in text.split('')) {
+      if (ch == '(') depth++;
+      if (ch == ')' && --depth < 0) break;
+    }
+    if (depth != 0) return fail('unbalanced brackets');
+    final desc = Description(text);
+    var i = 1;
+    for (; i < parts.length && !isPre(parts[i]); i++) {
+      if (parts[i] == '.CLEAR') return fail(".CLEAR as a middle token");
+      desc.addVariable(parts[i]);
+    }
+    for (; i < parts.length; i++) {
+      final p = ParsedPrereq.parse(parts[i]);
+      if (p == null || !isPre(parts[i])) return fail('a variable after the PRExxx');
+      desc.parsedPrereqs.add(p);
+    }
+    obj.addToListFor(key, desc);
+  }
 }
 
 /// FP-63 N5: Java's FollowersLst.parseToken: [value] is
@@ -1840,4 +2325,212 @@ String? followersToken(dynamic obj, String value) {
     ..addResolution(list);
   obj.addToListFor(ListKey.getConstant<FollowerLimit>('FOLLOWERS'), FollowerLimit(ref, num));
   return null;
+}
+
+/// FP-143 part 4: whether Java's equipment ContainsToken accepts [value]:
+/// `[*|r%]weight|type[=n]|...`. Refused: an empty part; two '%'; '*' with
+/// '%'; a reduction that is no whole number; a weight that is not UNLIM or
+/// a number of 0 or more; a type with two '='; a type amount that is not
+/// UNLIM or a number above 0.
+bool containsValid(String value) {
+  if (!GenericLoader.separatorsOk(value, '|')) return false;
+  final decimal = RegExp(r'^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$'); // new BigDecimal(x)
+  final parts = value.split('|');
+  var weight = parts.first;
+  final asterisk = weight.startsWith('*');
+  if (asterisk) weight = weight.substring(1);
+  final percent = weight.indexOf('%'); // a second '%' leaves no number after the first
+  if (percent >= 0) {
+    if (asterisk) return false;
+    if (!RegExp(r'^[+-]?[0-9]+$').hasMatch(weight.substring(0, percent))) return false; // Integer.valueOf
+    weight = weight.substring(percent + 1);
+  }
+  if (weight != 'UNLIM' && !(decimal.hasMatch(weight) && double.parse(weight) >= 0)) return false;
+  for (final t in parts.skip(1)) {
+    final eq = t.indexOf('='); // a second '=' leaves no number after the first
+    if (eq < 0) continue;
+    final n = t.substring(eq + 1);
+    if (n != 'UNLIM' && !(decimal.hasMatch(n) && double.parse(n) > 0)) return false;
+  }
+  return true;
+}
+
+/// FP-143 part 4 (review N5): Java pcclass PreracetypeToken.process, after
+/// the load: a class's ObjectKey.PRERACETYPE (the last token) becomes its
+/// prerequisite when the class is a monster class; else Java logs "is not a
+/// Monster, but used PRERACETYPE" and adds nothing.
+void applyClassPreRaceType(PCClass cls, GameMode gameMode) {
+  final value = cls.getObject(CDOMObjectKey.getConstant<String>('PRERACETYPE'));
+  if (value is! String || value.isEmpty) return;
+  if (!cls.isMonster(gameMode)) {
+    PCGenLogging.lstError('PCClass ${cls.getKeyName()} is not a Monster, but used PRERACETYPE');
+    return;
+  }
+  final prereq = ParsedPrereq.parse('PRERACETYPE:$value');
+  if (prereq != null) cls.addToListFor(ListKey.getConstant<ParsedPrereq>('PARSED_PREREQ'), prereq);
+}
+
+/// Java SpelllistToken / SkilllistToken (AbstractTokenWithSeparator): no
+/// empty part, a static count above 0, at least one list, no `TYPE=` (a
+/// list is named), and ALL not with a named list.
+///
+/// FP-143 part 4 (review N4): Java's count is FormulaFactory.getFormulaFor,
+/// which must be static with intValue() above 0. Only a number is static
+/// (Integer.valueOf, else Double.valueOf: "2", "+2", "2.5", "1e1"); any other
+/// text is a JEPFormula, whose isStatic() is false, so "1+1" is refused as
+/// in Java. Before, only a whole number was taken.
+bool classListChoiceValid(String value) {
+  if (value.isEmpty || value.startsWith('|') || value.endsWith('|') || value.contains('||')) return false;
+  final parts = value.split('|');
+  if (!_staticCountAboveZero(parts.first) || parts.length < 2) return false;
+  final lists = parts.skip(1).toList();
+  if (lists.any((l) => l.contains('='))) return false;
+  return !(lists.contains('ALL') && lists.length > 1);
+}
+
+/// Java's `count.isStatic() && count.resolveStatic().intValue() > 0` for
+/// FormulaFactory.getFormulaFor([text]).
+bool _staticCountAboveZero(String text) {
+  final num? n = RegExp(r'^[+-]?[0-9]+$').hasMatch(text)
+      ? int.tryParse(text) // Integer.valueOf (an overflow falls to Double)
+      : null;
+  final value = n ?? double.tryParse(text.trim()); // Double.valueOf trims
+  // intValue() above 0 is a value of 1 or more (NaN gives 0; a huge or
+  // infinite value clamps to Integer.MAX_VALUE).
+  return value != null && value >= 1;
+}
+
+/// FP-143 part 4: Java's SpelllevelLst parse of [value]: the
+/// (list name, level, spell) entries, or null when Java fails the token.
+List<(String, int, String)>? spellLevelEntries(String value) {
+  // (An empty part between pipes fails as a type, a names=level or a
+  // spell list, so the bad '|' needs no check of its own.)
+  var parts = value.split('|');
+  while (parts.isNotEmpty && RegExp(r'^!?PRE[A-Z]+:').hasMatch(parts.last)) {
+    parts = parts.sublist(0, parts.length - 1);
+  }
+  if (parts.length < 3 || parts.length.isEven) return null;
+  final type = parts[0].toUpperCase();
+  if (type != 'CLASS' && type != 'DOMAIN') return null;
+  final out = <(String, int, String)>[];
+  for (var i = 1; i + 1 < parts.length; i += 2) {
+    final eq = parts[i].indexOf('=');
+    if (eq < 0) return null;
+    final level = _javaIntegerDecode(parts[i].substring(eq + 1));
+    final names = parts[i].substring(0, eq);
+    if (level == null || names.isEmpty || !GenericLoader.separatorsOk(names, ',')) return null;
+    if (!GenericLoader.separatorsOk(parts[i + 1], ',')) return null;
+    for (final n in names.split(',')) {
+      for (final sp in parts[i + 1].split(',')) {
+        out.add((n, level, sp));
+      }
+    }
+  }
+  return out;
+}
+
+/// FP-165: the PRExxx parts [spellLevelEntries] takes off the end of a
+/// SPELLLEVEL [value], in the order written (Java SpelllevelLst collects
+/// them from the end; the order does not matter, all must pass).
+List<String> spellLevelPrereqs(String value) {
+  final parts = value.split('|');
+  var i = parts.length;
+  while (i > 0 && RegExp(r'^!?PRE[A-Z]+:').hasMatch(parts[i - 1])) {
+    i--;
+  }
+  return parts.sublist(i);
+}
+
+/// Java's Integer.decode: a sign, then decimal, 0x / 0X / # hex, or a
+/// leading 0 for octal. Null when Java throws.
+int? _javaIntegerDecode(String s) {
+  final m = RegExp(r'^([+-]?)(0[xX]|#|0(?=[0-7]))?([0-9a-fA-F]+)$').firstMatch(s);
+  if (m == null) return null;
+  final radix = switch (m.group(2)) { null => 10, '0' => 8, _ => 16 };
+  final n = int.tryParse(m.group(3)!, radix: radix);
+  if (n == null || n > 0x7fffffff + (m.group(1) == '-' ? 1 : 0)) return null;
+  return m.group(1) == '-' ? -n : n;
+}
+
+/// Java Vision.getVision's identity of a vision text: its type and its
+/// distance ("Darkvision (60')" and "Darkvision (60)" are the same;
+/// "Normal" has distance 0), as Vision.equals compares them.
+///
+/// FP-143 part 4 (review N1): the type ignores case, as Java's
+/// VisionType.getVisionType (a CaseInsensitiveString key).
+String visionIdentity(String text) {
+  final t = text.trim();
+  final open = t.indexOf('(');
+  if (open < 0) return '${t.toUpperCase()}|0';
+  var d = t.substring(open + 1);
+  if (d.endsWith(')')) d = d.substring(0, d.length - 1);
+  if (d.endsWith("'")) d = d.substring(0, d.length - 1);
+  return '${t.substring(0, open).trim().toUpperCase()}|${d.trim()}';
+}
+
+/// FP-143 part 4 (review N2): whether Java's Vision.getVision accepts
+/// [text] ("Darkvision (60')", "Darkvision (60)" or "Darkvision"). It
+/// throws on a comma; with no '(' on a ')' or a quote; else when the first
+/// ')' is not the last character, a quote is not just before it, the
+/// distance is empty, or a distance with a quote is not a whole number.
+bool isValidVisionText(String text) {
+  if (text.contains(',')) return false;
+  final quote = text.indexOf("'");
+  final open = text.indexOf('(');
+  if (open < 0) return !text.contains(')') && quote < 0;
+  final length = text.length;
+  if (text.indexOf(')') != length - 1) return false;
+  var endDistance = length - 1;
+  if (quote >= 0) {
+    if (quote != length - 2) return false;
+    endDistance--;
+  }
+  if (endDistance < open + 1) return false;
+  final dist = text.substring(open + 1, endDistance);
+  if (dist.isEmpty) return false;
+  if (quote >= 0 && !RegExp(r'^[+-]?[0-9]+$').hasMatch(dist)) return false; // Integer.parseInt: no spaces
+  return true;
+}
+
+/// FP-143 part 3: Java's race and pcclass LangbonusToken on [obj]'s
+/// LANG_BONUS: each language added; `.CLEAR` (first only) empties the
+/// list, `.CLEAR.x` removes x (`TYPE.x` and `TYPE=x` the same); ALL with a
+/// named language, an empty part or a misplaced `.CLEAR` refuse the whole
+/// token, which then changes nothing (Java's load rolls it back). Before,
+/// `.CLEAR` and `.CLEAR.x` were kept as languages.
+void applyLangBonus(CDOMObject obj, String value) {
+  if (value.isEmpty || value.startsWith(',') || value.endsWith(',') || value.contains(',,')) return;
+  // FP-143 part 4 (review N1): names ignore case, as Java finds language
+  // references.
+  String norm(String s) {
+    final u = s.toUpperCase();
+    return u.startsWith('TYPE.') ? 'TYPE=${u.substring(5)}' : u;
+  }
+  final key = ListKey.getConstant<String>('LANG_BONUS');
+  final list = [...obj.getSafeListFor(key)];
+  var any = false, other = false;
+  final parts = [for (final p in value.split(',')) p.trim()];
+  for (var i = 0; i < parts.length; i++) {
+    final t = parts[i];
+    if (t == '.CLEAR') {
+      if (i > 0) return;
+      list.clear();
+    } else if (t.startsWith('.CLEAR.')) {
+      final gone = norm(t.substring(7));
+      if (gone.isEmpty) return;
+      list.removeWhere((e) => norm(e) == gone);
+    } else {
+      if (t == 'ALL') {
+        any = true;
+      } else {
+        other = true;
+      }
+      list.add(t);
+    }
+  }
+  if (any && other) return;
+  obj.removeListFor(key);
+  for (final l in list) {
+    obj.addToListFor(key, l);
+  }
 }

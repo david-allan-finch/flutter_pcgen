@@ -18,13 +18,8 @@ int? _int(String? s) => s == null ? null : int.tryParse(s);
 
 void main() {
   tearDownIt();
-  // Java: FormulaKey.START_SKILL_POINTS, the last wins. The port keeps an integer (2 when not a number).
-  const skips = <String, String>{
-    'testRoundRobinFormula': 'STARTSKILLPTS kept as an integer, a formula becomes 2 (Java FormulaKey.START_SKILL_POINTS)',
-    'testRoundRobinIdentical': 'STARTSKILLPTS kept as an integer, a formula becomes 2 (Java FormulaKey.START_SKILL_POINTS)',
-    'testRoundRobinNoReset': 'STARTSKILLPTS kept as an integer, a formula becomes 2 (Java FormulaKey.START_SKILL_POINTS)',
-    'testRoundRobinNoSet': 'STARTSKILLPTS kept as an integer, a formula becomes 2 (Java FormulaKey.START_SKILL_POINTS)',
-  };
+  // Java: FormulaKey.START_SKILL_POINTS, the last wins. The port keeps the formula text (FP-143 part 4).
+  const skips = <String, String>{}; // FP-143 part 4: all pass
   formulaFamily(ItKind.pcClass, 'STARTSKILLPTS',
-      (o) => (o as dynamic).getSafeObject(CDOMObjectKey.getConstant<int>('START_SKILL_PTS'))?.toString(), negative: false, skips: skips);
+      (o) => (o as dynamic).getSafeObject(CDOMObjectKey.getConstant<String>('START_SKILL_PTS_FORMULA')) as String?, negative: false, skips: skips);
 }
