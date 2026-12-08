@@ -55,6 +55,7 @@ import 'package:flutter_pcgen/src/persistence/lst/lst_object_file_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/source_entry.dart';
 import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 import 'package:flutter_pcgen/src/rules/parsed_choose.dart';
+import 'package:flutter_pcgen/src/core/analysis/spell_level_entry.dart';
 
 // Generic loader for CDOMObjects — creates an instance via [factory] then applies LST tokens.
 /// FP-147: Java's EqmodToken / AlteqmodToken.parseTokenWithSeparator. The
@@ -970,7 +971,8 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           // FP-96: REQUIRED items are bought only customised (Java
           // EqModControl.getModifiersRequired).
           // FP-143: Java ModsToken, ObjectKey.MOD_CONTROL (EqModControl, the
-          // exact name), the last wins. Before, dropped.
+          // exact name), the last wins. Before, dropped. FP-96: REQUIRED items
+          // are bought only customised (Java EqModControl.getModifiersRequired).
           if (const {'YES', 'NO', 'REQUIRED'}.contains(value)) {
             obj.putObject(CDOMObjectKey.getConstant<dynamic>('MOD_CONTROL'), value);
           }
@@ -1062,11 +1064,29 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
         case 'SPELLKNOWN':
           // FP-89 5c: SPELLKNOWN:CLASS|Wizard=1|Spell,Spell|... (Java's
           // global SpellknownLst): the spells are known in that class while
-          // the character has the object. Other forms stay as before.
-          if (value.toUpperCase().startsWith('CLASS|')) {
-            _addObjectSpellEntries(obj, 'SPELLKNOWN_CLASS', value.split('|').sublist(1));
+          // the character has the object.
+          // FP-166: parsed as Java's SpellknownLst (plugin/lsttokens/
+          // SpellknownLst.java 65-125, subParse 143-205): the same parse as
+          // SpelllevelLst (PREs off the end, names=level|spells pairs,
+          // Integer.decode, comma checks, any error fails the whole token),
+          // but CLASS only; every entry keeps the token's PREs
+          // (tpr.addAllPrerequisites), which the facade judges. Before, a
+          // PRE ended the parse and was dropped.
+          {
+            final bar = value.indexOf('|');
+            final entries = bar > 0 && value.substring(0, bar).toUpperCase() == 'CLASS'
+                ? spellLevelEntries(value)
+                : null;
+            if (entries == null) return;
+            final pres = spellLevelPrereqs(value);
+            for (final (name, level, spell) in entries) {
+              try {
+                obj.addToListFor(ListKey.getConstant<String>('SPELLKNOWN_CLASS'),
+                    SpellLevelEntry(name, level, spell, pres).format());
+              } catch (_) {}
+            }
           }
-          return; // handled by class loader; ignore extra entries
+          return;
         case 'SPELLLIST':
         case 'SKILLLIST':
           // FP-143 part 3: Java SpelllistToken / SkilllistToken on a class
@@ -1769,9 +1789,6 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
           ..putInt(IntegerKey.hdMax, max));
   }
 
-  /// FP-89 5c: `Name=level|Spell,Spell|Name=level|...` pairs as
-  /// `Name|level|Spell` entries of [listKey]; a trailing PRE is left out.
-
   /// FP-143: Java AbilityLst `.CLEAR` / `.CLEAR.<item>`: drops the ABILITY
   /// entries of [category] and [nature] ([item] null: all of them) from
   /// [obj], and the grants they made: for AUTOMATIC AUTO_ABILITY_REFS,
@@ -1837,22 +1854,6 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
     if (u == 'N' || u == 'NO') return false;
     return null;
   }
-  void _addObjectSpellEntries(T obj, String listKey, List<String> parts) {
-    for (var i = 0; i + 1 < parts.length; i += 2) {
-      final lp = parts[i].trim();
-      final eq = lp.indexOf('=');
-      if (eq <= 0 || RegExp(r'^!?PRE[A-Z]+:').hasMatch(lp)) break;
-      final level = int.tryParse(lp.substring(eq + 1).trim());
-      if (level == null) continue;
-      for (final sp in parts[i + 1].split(',')) {
-        if (sp.trim().isEmpty) continue;
-        try {
-          obj.addToListFor(ListKey.getConstant<String>(listKey), '${lp.substring(0, eq).trim()}|$level|${sp.trim()}');
-        } catch (_) {}
-      }
-    }
-  }
-
   /// SPELLLEVEL as Java's SpelllevelLst: PRExxx parts come off the end,
   /// then CLASS or DOMAIN and pairs of `names=level|spells`; the names and
   /// the spells split at commas (a bad comma fails), the level is a whole
@@ -1867,10 +1868,14 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
     final entries = spellLevelEntries(value);
     if (entries == null) return;
     final domain = value.substring(0, value.indexOf('|')).toUpperCase() == 'DOMAIN';
+    // FP-165: every entry keeps the token's PREs (Java subParse:
+    // tpr.addAllPrerequisites(prereqs)); the facade judges them.
+    final pres = spellLevelPrereqs(value);
     for (final (name, level, spell) in entries) {
+      final e = SpellLevelEntry(name, level, spell, pres);
       try {
-        obj.addToListFor(ListKey.getConstant<String>(domain ? 'SPELLLEVEL_DOMAIN' : 'SPELLLEVEL_CLASS'), '$name|$level|$spell');
-        if (domain) obj.addToListFor(ListKey.getConstant<String>('DOMAIN_SPELLS'), '$level:$spell');
+        obj.addToListFor(ListKey.getConstant<String>(domain ? 'SPELLLEVEL_DOMAIN' : 'SPELLLEVEL_CLASS'), e.format());
+        if (domain) obj.addToListFor(ListKey.getConstant<String>('DOMAIN_SPELLS'), e.formatLevelSpell());
       } catch (_) {}
     }
   }
@@ -2422,6 +2427,18 @@ List<(String, int, String)>? spellLevelEntries(String value) {
     }
   }
   return out;
+}
+
+/// FP-165: the PRExxx parts [spellLevelEntries] takes off the end of a
+/// SPELLLEVEL [value], in the order written (Java SpelllevelLst collects
+/// them from the end; the order does not matter, all must pass).
+List<String> spellLevelPrereqs(String value) {
+  final parts = value.split('|');
+  var i = parts.length;
+  while (i > 0 && RegExp(r'^!?PRE[A-Z]+:').hasMatch(parts[i - 1])) {
+    i--;
+  }
+  return parts.sublist(i);
 }
 
 /// Java's Integer.decode: a sign, then decimal, 0x / 0X / # hex, or a

@@ -20,6 +20,7 @@
 import 'package:flutter_pcgen/src/cdom/enumeration/formula_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
+import 'package:flutter_pcgen/src/core/analysis/spell_level_entry.dart';
 import 'package:flutter_pcgen/src/core/pcobject.dart';
 
 /// Represents a divine domain (e.g., Fire, War, Protection).
@@ -63,15 +64,15 @@ final class Domain extends PObject {
   }
 
   /// Returns a sorted map of level → spell name for this domain.
-  Map<int, String> getDomainSpellMap() {
+  /// FP-165: an entry counts only when [qualifies] passes each of its
+  /// token's PREs (none given: every entry counts).
+  Map<int, String> getDomainSpellMap([bool Function(String prereq)? qualifies]) {
     final result = <int, String>{};
     for (final entry in getDomainSpellEntries()) {
-      final colon = entry.indexOf(':');
-      if (colon > 0) {
-        final level = int.tryParse(entry.substring(0, colon));
-        final spell = entry.substring(colon + 1);
-        if (level != null && spell.isNotEmpty) result[level] = spell;
-      }
+      final e = SpellLevelEntry.parseLevelSpell(entry);
+      if (e == null || e.spell.isEmpty) continue;
+      if (qualifies != null && !e.qualifies(qualifies)) continue;
+      result[e.level] = e.spell;
     }
     return result;
   }

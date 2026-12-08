@@ -446,17 +446,12 @@ class PCClassLoader extends GenericLoader<PCClass> {
           break;
         case 'DONOTADD':
           break; // monster classes that skip HD/skill points — no effect needed
-        case 'SPELLLEVEL':
-          // SPELLLEVEL:CLASS|ClassName=N|Spell1,Spell2|ClassName=M|...
-          // Adds spells to a class's spell list at specific levels. Store raw
-          // for future spell list consumption (CLASS.N.SPELLLEVEL tokens).
-          try { pcClass.addToListFor(ListKey.getConstant<String>('SPELL_LEVEL_ADDS'), value); } catch (_) {}
-          break;
-        case 'SPELLKNOWN':
-          // SPELLKNOWN:CLASS|ClassName=N|SpellName|...|PREDOMAIN:1,DomainName
-          // Spontaneous domain spell knowledge for clerics/druids. Store raw.
-          try { pcClass.addToListFor(ListKey.getConstant<String>('SPELL_KNOWN_ADDS'), value); } catch (_) {}
-          break;
+        // FP-165b: SPELLLEVEL is Java's global SpelllevelLst on this level's
+        // object (above, through the generic token path); the facade reads it
+        // from that level on. The raw class-wide copy SPELL_LEVEL_ADDS was
+        // read nowhere and is gone.
+        // FP-166: SPELLKNOWN likewise (Java SpellknownLst on the level's
+        // object, above); the raw copy SPELL_KNOWN_ADDS was read nowhere.
         case 'SPELLLIST':
           // SPELLLIST:N|ClassName|DOMAIN.X — composite spell list references.
           try { pcClass.addToListFor(ListKey.getConstant<String>('SPELL_LIST_REFS'), value); } catch (_) {}

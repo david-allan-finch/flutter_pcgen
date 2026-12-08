@@ -86,6 +86,7 @@ import 'package:flutter_pcgen/src/core/bio_set.dart';
 import 'package:flutter_pcgen/src/core/rolling_methods.dart';
 import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/core/system/load_info.dart';
+import 'package:flutter_pcgen/src/core/analysis/spell_level_entry.dart';
 
 /// Main implementation of CharacterFacade — the primary model object for an
 /// open character in the GUI. Wraps all character data and provides accessors
@@ -4153,12 +4154,21 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     for (final dk in getSelectedDomainKeys()) {
       final d = ds.domains.where((x) => x.getKeyName() == dk).firstOrNull;
       if (d == null) continue;
-      for (final e in d.getSafeListFor(ListKey.getConstant<String>('SPELLLEVEL_DOMAIN'))) {
-        final p = e.split('|');
-        if (p.length < 3 || p[0].toUpperCase() != want) continue;
-        final sp = p.sublist(2).join('|').toUpperCase();
-        if (sp == key || sp == name) return int.tryParse(p[1]);
+      for (final s in d.getSafeListFor(ListKey.getConstant<String>('SPELLLEVEL_DOMAIN'))) {
+        final e = SpellLevelEntry.parse(s);
+        if (e == null || e.owner.toUpperCase() != want) continue;
+        final sp = e.spell.toUpperCase();
+        // FP-165: only when its PREs pass (Java ConditionallyAvailableSpellFacet).
+        if ((sp == key || sp == name) && e.qualifies(spellEntryQualifies)) return e.level;
       }
+    }
+    // FP-165b: a SPELLLEVEL:DOMAIN on any other object the character has
+    // (a class or class level, an ability, ...) adds to that domain's list
+    // too (Java SpelllevelLst on any CDOMObject).
+    for (final e in objectSpellEntries('SPELLLEVEL_DOMAIN')) {
+      if (e.owner.toUpperCase() != want) continue;
+      final sp = e.spell.toUpperCase();
+      if (sp == key || sp == name) return e.level;
     }
     return null;
   }
@@ -4538,12 +4548,21 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final ds = _dataset;
     if (ds is DataSet) {
       final seen = <Object>{};
-      for (final o in [..._grantRoots(ds), ...getShownGrantedAbilities()]) {
+      // FP-165b: and each class's level objects up to the character's level
+      // in it (Java: the PCClassLevels 1..n; a level line's SPELLLEVEL counts
+      // from that level on). A class line's tokens are on the class itself.
+      final levels = [
+        for (final e in _saClassLevels(ds).entries) ...e.key.levelsUpTo(e.value),
+      ];
+      for (final o in [..._grantRoots(ds), ...getShownGrantedAbilities(), ...levels]) {
         if (o is! CDOMObject || !seen.add(o)) continue;
-        for (final e in o.getSafeListFor(ListKey.getConstant<String>(listKey))) {
-          final p = e.split('|');
-          final l = p.length < 3 ? null : int.tryParse(p[1]);
-          if (l != null) out.add((owner: p[0], level: l, spell: p.sublist(2).join('|')));
+        for (final s in o.getSafeListFor(ListKey.getConstant<String>(listKey))) {
+          // FP-165: an entry whose PREs fail is not on the list (Java
+          // ConditionallyAvailableSpellFacet.getQualifiedSet).
+          final e = SpellLevelEntry.parse(s);
+          if (e != null && e.qualifies(spellEntryQualifies)) {
+            out.add((owner: e.owner, level: e.level, spell: e.spell));
+          }
         }
       }
     }
@@ -4551,17 +4570,36 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   }
 
   /// FP-89 5c: the level of [spell] on [cls]'s list: its CLASSES token, or a
-  /// SPELLLEVEL:CLASS on an object the character has.
+  /// SPELLLEVEL:CLASS on an object the character has. FP-169: or a
+  /// SPELLKNOWN:CLASS, which Java also puts on the class's spell list
+  /// (SpellknownLst adds to the ClassSpellList with SPELL_LEVEL and KNOWN;
+  /// AvailableSpellInputFacet.processList ignores KNOWN).
   int? classSpellLevel(Spell spell, PCClass cls) {
     final own = spellLevelForClass(spell, cls.getKeyName(), cls.getDisplayName(), spellEntryQualifies);
     if (own != null) return own;
     final ck = cls.getKeyName().toUpperCase(), cn = cls.getDisplayName().toUpperCase();
     final sk = spell.getKeyName().toUpperCase(), sn = spell.getDisplayName().toUpperCase();
-    for (final e in objectSpellEntries('SPELLLEVEL_CLASS')) {
+    for (final e in [...objectSpellEntries('SPELLLEVEL_CLASS'), ...objectSpellEntries('SPELLKNOWN_CLASS')]) {
       final o = e.owner.toUpperCase(), sp = e.spell.toUpperCase();
       if ((o == ck || o == cn) && (sp == sk || sp == sn)) return e.level;
     }
     return null;
+  }
+
+  /// FP-169: every level [spell] has on [cls]'s list (Java
+  /// PlayerCharacter.getSpellLevelInfo: one per entry of the list), sorted:
+  /// its CLASSES level, then the SPELLLEVEL:CLASS and SPELLKNOWN:CLASS ones.
+  List<int> classSpellLevels(Spell spell, PCClass cls) {
+    final out = <int>{};
+    final own = spellLevelForClass(spell, cls.getKeyName(), cls.getDisplayName(), spellEntryQualifies);
+    if (own != null) out.add(own);
+    final ck = cls.getKeyName().toUpperCase(), cn = cls.getDisplayName().toUpperCase();
+    final sk = spell.getKeyName().toUpperCase(), sn = spell.getDisplayName().toUpperCase();
+    for (final e in [...objectSpellEntries('SPELLLEVEL_CLASS'), ...objectSpellEntries('SPELLKNOWN_CLASS')]) {
+      final o = e.owner.toUpperCase(), sp = e.spell.toUpperCase();
+      if ((o == ck || o == cn) && (sp == sk || sp == sn)) out.add(e.level);
+    }
+    return out.toList()..sort();
   }
 
   /// FP-89: the spells Java adds as known for each class with KNOWNSPELLS
@@ -4842,7 +4880,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         }
 
         // Store domain spells in domainSpells map: domainKey → {level: spellName}
-        final spellMap = (d as dynamic).getDomainSpellMap()
+        // FP-165: the entries whose PREs pass now.
+        final spellMap = (d as dynamic).getDomainSpellMap(spellEntryQualifies)
             as Map<int, String>? ?? {};
         if (spellMap.isNotEmpty) {
           final domainSpells =
@@ -6412,12 +6451,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       };
       for (final c in ds.classes) {
         if (!keys.contains(c.getKeyName())) continue;
-        final lvl = classSpellLevel(spell, c);
-        if (lvl == null) continue;
-        final abb = c.getAbbrev() ?? '';
-        // Java PCClass.getAbbrev: FACT Abb, else the name's first 3 letters.
-        final name = c.getDisplayName();
-        out.add('${abb.isEmpty ? name.substring(0, name.length < 3 ? name.length : 3) : abb}$lvl');
+        // FP-169: each level on the list (a TreeSet of "<abb><level>").
+        for (final lvl in classSpellLevels(spell, c)) {
+          final abb = c.getAbbrev() ?? '';
+          // Java PCClass.getAbbrev: FACT Abb, else the name's first 3 letters.
+          final name = c.getDisplayName();
+          out.add('${abb.isEmpty ? name.substring(0, name.length < 3 ? name.length : 3) : abb}$lvl');
+        }
       }
     }
     for (final d in (_data['selectedDomains'] as List? ?? const [])) {
