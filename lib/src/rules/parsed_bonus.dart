@@ -428,6 +428,10 @@ class ParsedPrereq {
         names.add(p.toLowerCase());
       }
     }
+    // FP-182: Java PreAbilityParser.extractCategory (798: 131) makes a lone
+    // CATEGORY= entry the key ANY; ANY itself is that key too.
+    final keyIsAny = names.remove('any') ||
+        (names.isEmpty && types.isEmpty && withChoice.isEmpty && category != null);
     int matched = 0;
     for (final storedKey in ctx.selectedAbilityKeys(category)) {
       // storedKey may be "AbilityName|Choice" — compare using base key only
@@ -461,10 +465,14 @@ class ParsedPrereq {
         return choices.any((c) => c == choice || c.endsWith('|$choice'));
       })) {
         matched++;
-      } else if (names.any((n) =>
-          baseKey == n ||
-          baseKey.startsWith(n) ||
-          n.startsWith(baseKey))) {
+      } else if (keyIsAny || names.contains(baseKey)) {
+        // FP-182: the key exactly, case ignored, as Java
+        // PrerequisiteUtilities.passesAbilityTest (798: 195,
+        // abilityKey.equalsIgnoreCase(strippedKey)); ANY counts every
+        // ability of the category (179). Before, a prefix either way also
+        // counted: the Special Ability "Cleric" passed
+        // PREABILITY:1,CATEGORY=Special Ability,Cleric ~ Channel Negative
+        // Energy (pf_Cleric's Spontaneous Casting showed both texts).
         matched++;
       } else if (types.isNotEmpty) {
         final base = storedKey.contains('|')
