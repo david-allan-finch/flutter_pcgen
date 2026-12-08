@@ -17,6 +17,7 @@ import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/lst/game_mode_loader.dart';
 import 'package:flutter_pcgen/src/persistence/game_mode_file_loader.dart';
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
+import 'package:flutter_pcgen/src/system/legacy_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -74,6 +75,7 @@ void main() {
   late Directory tmp;
   late DataSet ds;
   late GameMode gm;
+  late Campaign campaign;
 
   setUpAll(() async {
     gm = GameMode(_mode);
@@ -92,6 +94,7 @@ void main() {
       final f = File(p.join(tmp.path, 'f${n++}.lst'))..writeAsStringSync(e.value);
       c.addToListFor(ListKey.getConstant<CampaignSourceEntry>(e.key), CampaignSourceEntry(c, f.uri.toString()));
     }
+    campaign = c;
     final l = SourceFileLoader(_QuietDelegate(), [c], _mode);
     await l.run();
     ds = l.getDataSetFacade() as DataSet;
@@ -186,6 +189,19 @@ void main() {
       final c = load(race: 'Ogre', extra: ['TEMPLATESAPPLIED:[NAME:Wide]']);
       expect(c.getAppliedTemplateKeys(), contains('Wide'));
       expect(tokens(c, ['FACE']), {'FACE': '20 ft.'});
+    });
+  });
+
+  group('loading sources (Java SourceFileLoader.run calls SettingsHandler.setGame)', () {
+    test("selects the unit set the settings name for the mode", () async {
+      LegacySettings.getInstance().setProperty('pcgen.options.gameMode.$_mode.unitSetName', 'Metric');
+      addTearDown(() {
+        LegacySettings.reset();
+        gm.selectUnitSet('Imperial');
+      });
+      expect(gm.selectUnitSet('Imperial'), isTrue);
+      await SourceFileLoader(_QuietDelegate(), [campaign], _mode).run();
+      expect(gm.getSelectedUnitSet()!.name, 'Metric');
     });
   });
 

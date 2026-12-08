@@ -7,12 +7,15 @@
 // legacy.ini (LegacySettings), which the port keeps in its own settings
 // folder. Preferences > Language chooses the set ("Unit set for <mode>").
 
+import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/core/game_mode.dart';
+import 'package:flutter_pcgen/src/gui2/dialog/preferences_dialog.dart';
 import 'package:flutter_pcgen/src/core/settings_handler.dart';
 import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/gui2/prefs/language_panel.dart';
 import 'package:flutter_pcgen/src/persistence/game_mode_file_loader.dart';
 import 'package:flutter_pcgen/src/system/configuration_settings.dart';
+import 'package:flutter_pcgen/src/system/language_bundle.dart';
 import 'package:flutter_pcgen/src/system/legacy_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -33,6 +36,7 @@ GameMode mode(String name, {String defaultSet = 'Imperial', bool imperial = true
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
     LegacySettings.reset();
     ConfigurationSettings.reset();
@@ -137,6 +141,57 @@ void main() {
       expect(f.readAsStringSync(), isNot(contains('unitSetName')));
       f.deleteSync();
     });
+  });
+
+  group('at start', () {
+    test('legacy.ini is read with config.ini (LanguageBundle.start, Java Main.loadProperties)', () async {
+      final gm = mode('Fp186');
+      final f = await LegacySettings.file();
+      f.writeAsStringSync('pcgen.options.gameMode.Fp186.unitSetName=Other\n');
+      addTearDown(() {
+        f.deleteSync();
+        LanguageBundle.initEnglishFromFiles('assets/lang');
+      });
+      await LanguageBundle.start();
+      SettingsHandler.setGame('Fp186');
+      expect(gm.getUnitSet()!.name, 'Other');
+    });
+  });
+
+  testWidgets('Preferences: choosing Metric and OK selects it, saves legacy.ini and asks for a restart', (tester) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final gm = mode('Fp186');
+    SettingsHandler.setGame('Fp186');
+    ConfigurationSettings.setLanguage('en');
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(builder: (ctx) => TextButton(onPressed: () => PreferencesDialog.show(ctx), child: const Text('open'))),
+    ));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('prefs_in_Prefs_language')), 60,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.byKey(const ValueKey('prefs_in_Prefs_language')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('unitSet')), 60, scrollable: find.byType(Scrollable).last);
+    expect(find.text('Unit set for Fp186'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('unitSet')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Metric').last);
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      await tester.tap(find.text('OK'));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('Please note that some changes you have made will not take effect until PCGen is restarted.'),
+        findsOneWidget);
+    expect(gm.getUnitSet()!.name, 'Metric');
+    final f = (await tester.runAsync(LegacySettings.file))!;
+    expect(f.readAsStringSync(), contains('pcgen.options.gameMode.Fp186.unitSetName=Metric'));
+    f.deleteSync();
+    (await tester.runAsync(ConfigurationSettings.configFile))!.deleteSync();
   });
 
   group('Preferences > Language: Unit set for <mode>', () {
