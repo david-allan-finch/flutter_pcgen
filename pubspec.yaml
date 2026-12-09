@@ -28,6 +28,8 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  # FP-192b: SHA-256 in tool/pack_data.dart (dev only; already in the lock as a transitive package)
+  crypto: ^3.0.6
   flutter_lints: ^6.0.0
   flutter_launcher_icons: ^0.14.1
 
