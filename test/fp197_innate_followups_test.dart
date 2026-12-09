@@ -6,13 +6,21 @@
 //      PlayerCharacter 4067-4070), as the innate ones were.
 //   g. Innate spells sort as CharacterSpell.compareTo: past the caster
 //      level to the SpellInfo (book, times, time unit, fixed DC).
-//   h. A .MOD keeps the object's source unless it sets SOURCEPAGE
+//   h. R1: as Java, every line (a .MOD's, a .COPY's) sets the campaign
+//      (GenericLoader.parseLine 78-89); the source text is the object's
+//      own, from its file's SOURCE header (addStatefulInformation), the
+//      campaign's only when it has none (SourceFormat 172-230); a .MOD
+//      that sets SOURCEPAGE also takes the MOD's campaign's SOURCE_SHORT,
+//      LONG, DATE and WEB (LstObjectFileLoader.performMod 563-575). So the
+//      APG's Detect Evil.MOD leaves the Core Rulebook's text (pf_Paladin).
 //      (LstObjectFileLoader.performMod 563-575).
 // Tiny data in a temp folder; nothing is saved.
 import 'dart:io';
 
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/source_format.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
@@ -47,13 +55,17 @@ void main() {
         // g: the same spell twice at the same caster level, as 35e_Jango
         // (TIMES 3 before 2 in the data) and 35e_Mallory (DC 20 before 19).
         'Gnome\tSIZE:M\tSPELLS:Innate|TIMES=3|Magic Missile\tSPELLS:Innate|TIMES=2|Magic Missile'
-            '\tSPELLS:Innate|Light,20\tSPELLS:Innate|Light,19\tSPELLS:Arcane|Mage Hand\tSPELLS:Alpha|Mage Hand',
+            '\tSPELLS:Innate|Light,20\tSPELLS:Innate|Light,19\tSPELLS:Arcane|Mage Hand\tSPELLS:Alpha|Mage Hand'
+            '\tSPELLS:Innate|Cure Moderate Wounds|Cure light Wounds',
       ]),
       'FILE_SPELL': lst('spells.lst', [
+        'SOURCELONG:Core Book\tSOURCESHORT:CB\tSOURCEWEB:http://core.example\tSOURCEDATE:2009-08',
         'Light\tSCHOOL:Evocation\tSOURCEPAGE:p.1',
         'Magic Missile\tSCHOOL:Evocation\tSOURCEPAGE:p.2',
         'Mage Hand\tSCHOOL:Transmutation\tSOURCEPAGE:p.3',
         'Detect Evil\tSCHOOL:Divination\tSOURCEPAGE:p.4',
+        'Cure light Wounds\tSCHOOL:Conjuration',
+        'Cure Moderate Wounds\tSCHOOL:Conjuration',
       ]),
       // a: an item with SPELLS, and one whose EQMOD has SPELLS.
       'FILE_EQUIP_MOD': lst('eqmods.lst', ['Glowing\tKEY:GLOW\tTYPE:Ring\tSPELLS:Item|TIMES=1|Light']),
@@ -67,10 +79,24 @@ void main() {
       'FILE_SPELL': lst('extra_spells.lst', [
         'Detect Evil.MOD\tTYPE:Divine',
         'Light.MOD\tSOURCEPAGE:p.99',
+        'Bare Spell.MOD\tTYPE:Divine',
+        'Light.COPY=Lamp\tTYPE:Copied',
+        'Bare Spell.COPY=Bare Copy\tTYPE:Copied',
       ]),
     };
     core = Campaign()..setName('FP197 Core');
     extra = Campaign()..setName('FP197 Extra');
+    for (final (c, s, l, w, pub) in [(core, 'CC', 'Core Campaign', 'http://cc', 'Core Pub'), (extra, 'EX', 'Extra Campaign', 'http://ex', 'Extra Pub')]) {
+      c
+        ..putString(StringKey.sourceShort, s)
+        ..putString(StringKey.sourceLong, l)
+        ..putString(StringKey.sourceWeb, w)
+        ..putString(StringKey.pubNameLong, pub);
+    }
+    extra.putObject(CDOMObjectKey.sourceDate, DateTime(2011, 3));
+    // A spell file with no SOURCE header (Java falls back to the campaign).
+    core.addToListFor(ListKey.getConstant<CampaignSourceEntry>('FILE_SPELL'),
+        CampaignSourceEntry(core, lst('bare_spells.lst', ['Bare Spell\tSCHOOL:Divination\tSOURCEPAGE:p.5']).uri.toString()));
     for (final (c, files) in [(core, coreFiles), (extra, extraFiles)]) {
       for (final e in files.entries) {
         c.addToListFor(ListKey.getConstant<CampaignSourceEntry>(e.key), CampaignSourceEntry(c, e.value.uri.toString()));
@@ -121,6 +147,9 @@ void main() {
 
   test('g: past the caster level, by book, times and fixed DC, as CharacterSpell.compareTo', () {
     expect(innate(pc('Gnome', 'Fighter')).map((s) => s.split('|from').first), [
+      // R1 N2: the keys ignoring case, as PObject.compareTo ("light" < "Moderate").
+      'Cure light Wounds|Innate|1|dc null',
+      'Cure Moderate Wounds|Innate|1|dc null',
       'Light|Innate|1|dc 19',
       'Light|Innate|1|dc 20',
       'Mage Hand|Alpha|1|dc null',
@@ -130,11 +159,36 @@ void main() {
     ]);
   });
 
-  test('h: a .MOD keeps the source unless it sets SOURCEPAGE', () {
-    Object? campaignOf(String key) =>
-        (ds.spells.firstWhere((s) => s.getKeyName() == key) as dynamic).getObject(CDOMObjectKey.sourceCampaign);
-    expect(campaignOf('Detect Evil'), same(core), reason: 'the .MOD sets no SOURCEPAGE');
-    expect(campaignOf('Light'), same(extra), reason: 'the .MOD sets SOURCEPAGE: its campaign, as Java');
-    expect(campaignOf('Magic Missile'), same(core));
+  group('h (R1): the source as Java', () {
+    dynamic spell(String key) => ds.spells.firstWhere((s) => s.getKeyName() == key);
+    Object? campaignOf(String key) => spell(key).getObject(CDOMObjectKey.sourceCampaign);
+    String short(String key) => SourceFormat.formatShort(spell(key), 20);
+    String long(String key) => SourceFormat.getFormattedString(spell(key), SourceFormat.long_, false);
+
+    test("a .MOD sets the campaign; the text stays its file's header (Detect Evil stays CR)", () {
+      expect(campaignOf('Detect Evil'), same(extra), reason: 'every line sets it, as Java');
+      expect([short('Detect Evil'), spell('Detect Evil').getString(StringKey.sourceLong)], ['CB', 'Core Book']);
+      expect(spell('Detect Evil').getObject(CDOMObjectKey.sourceDate), DateTime(2009, 8));
+      expect([short('Magic Missile'), campaignOf('Magic Missile')], ['CB', same(core)]);
+    });
+
+    test("a header-less file's object modded from another campaign shows the MOD's campaign", () {
+      expect(campaignOf('Bare Spell'), same(extra));
+      expect(short('Bare Spell'), 'EX');
+      expect(long('Bare Spell'), 'Extra Pub - Extra Campaign', reason: "the publisher too: the MOD's campaign");
+    });
+
+    test("a SOURCEPAGE .MOD takes the MOD's campaign's text and date", () {
+      final s = spell('Light');
+      expect(campaignOf('Light'), same(extra));
+      expect([short('Light'), s.getString(StringKey.sourceLong), s.getString(StringKey.sourceWeb), s.getString(StringKey.sourcePage)],
+          ['EX', 'Extra Campaign', 'http://ex', 'p.99']);
+      expect(s.getObject(CDOMObjectKey.sourceDate), DateTime(2011, 3), reason: "the MOD's campaign's date, not the header's");
+    });
+
+    test("a .COPY takes the copy file's campaign, and keeps the base's header text", () {
+      expect([campaignOf('Lamp'), short('Lamp')], [same(extra), 'CB'], reason: "cloned from Light's header (made before Light.MOD ran)");
+      expect([campaignOf('Bare Copy'), short('Bare Copy')], [same(extra), 'EX'], reason: 'no header: the campaign');
+    });
   });
 }

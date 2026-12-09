@@ -7403,7 +7403,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   static int _compareInnate(InnateSpell a, InnateSpell b) {
     int nullsFirst(String? x, String? y) =>
         x == null ? (y == null ? 0 : -1) : (y == null ? 1 : x.compareTo(y));
-    var c = a.spell.getKeyName().compareTo(b.spell.getKeyName());
+    // R1 N2: Java's PObject.compareTo is compareToIgnoreCase on the key.
+    var c = a.spell.getKeyName().toLowerCase().compareTo(b.spell.getKeyName().toLowerCase());
     if (c == 0) c = nullsFirst(a.casterLevelFormula, b.casterLevelFormula);
     if (c == 0) c = a.book.compareTo(b.book);
     if (c == 0) c = a.times.compareTo(b.times);
@@ -9189,6 +9190,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // DEFINEs ArmorDPValue, which its BONUS:VAR|ArmorDPValue|%CHOICE sets).
     final activeEqMods = <Object>[];
     final activeItems = <Object>[]; // FP-197a
+    _activeEquipObjects = const []; // FP-197 R1 N3: none from a pass that threw
     final equipStart = allBonuses.length;
     final itemAcChecks = <({dynamic item, int acCheck, List<ParsedBonus> bonuses, List<String> types, int? maxDex, List<ParsedBonus> maxDexBonuses})>[];
     try {

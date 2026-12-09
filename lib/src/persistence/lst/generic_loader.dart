@@ -106,18 +106,12 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
     if (fields.isEmpty) return null;
 
     po.setName(fields[0]);
-    // FP-197h: as Java's LstObjectFileLoader.performMod (798: 563-575), a
-    // .MOD (or another line on an object already made) moves the object to
-    // its campaign only when it sets SOURCEPAGE; else the object keeps the
-    // source it was made in. Before, every .MOD did: the APG's
-    // "Detect Evil.MOD CLASSES:Inquisitor=1" made the Core Rulebook's
-    // Detect Evil an APG spell (pf_Paladin's innate block).
-    void takeSource() {
-      po.putObject(CDOMObjectKey.sourceCampaign, source.getCampaign());
-      po.setSourceURI(source.getURI());
-    }
-
-    if (isNew || fields.skip(1).any((f) => f.trim().startsWith('SOURCEPAGE:'))) takeSource();
+    // Java GenericLoader.parseLine (78-89): the campaign on every line, a
+    // .MOD's and a .COPY's too. FP-197 R1: the source text stays the
+    // object's own (its file's SOURCE header, addStatefulInformation);
+    // performMod moves it only for a SOURCEPAGE line.
+    po.putObject(CDOMObjectKey.sourceCampaign, source.getCampaign());
+    po.setSourceURI(source.getURI());
 
     if (isNew) {
       addStatefulInformation(po); // Java: the file's SOURCE information
