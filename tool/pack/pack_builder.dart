@@ -19,34 +19,16 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_pcgen/src/data_pack/pack_list.dart';
 import 'package:path/path.dart' as p;
 
+import 'package:flutter_pcgen/src/data_pack/pcc_files.dart';
+import 'package:flutter_pcgen/src/data_pack/set_closure.dart';
+
 import 'git_tree.dart';
-import 'pcc_files.dart';
 import 'stable_zip.dart';
 
-/// One data set (FP-192 D3).
-class SetSpec {
-  const SetSpec(this.id, this.name, this.gameMode, this.root);
-  final String id;
-  final String name;
-  final String gameMode;
+export 'package:flutter_pcgen/src/data_pack/pcc_files.dart';
+export 'package:flutter_pcgen/src/data_pack/set_closure.dart';
 
-  /// The set's root folder in the checkout.
-  final String root;
-}
 
-/// The first version's sets (D3 answer A, 2026-12-08).
-const List<SetSpec> defaultSets = [
-  SetSpec('35e_rsrd', '3.5e SRD', '35e', 'data/35e/wizards_of_the_coast/rsrd'),
-  SetSpec('pf1_core', 'Pathfinder 1e core', 'Pathfinder', 'data/pathfinder/paizo/roleplaying_game/core_rulebook'),
-  SetSpec('msrd', 'd20 Modern SRD', 'Modern', 'data/modern/wizards_of_the_coast/msrd'),
-  SetSpec('3e_srd', '3e SRD', '3e', 'data/3e/wizards_of_the_coast/srd'),
-  // The pin's 5e set is the SRD 5.0 (_system_reference_document_5.0.pcc).
-  SetSpec('5e_srd50', '5e SRD 5.0', '5e', 'data/5e/wizards_of_the_coast/srd5'),
-];
-
-/// The top folders the system zip holds, and the port additions compare.
-const List<String> systemFolders = ['system', 'outputsheets', 'preview'];
-const String oglText = 'system/opengaminglicense.10a.txt';
 const String systemZip = 'system.zip';
 const String additionsZip = 'port-additions.zip';
 const String listFile = 'packs.json';
@@ -68,38 +50,6 @@ Future<String> archiveVersion([String root = '.']) async {
     if (m != null) return m.group(1)!;
   }
   throw StateError('Cannot tell the archive package version from ${config.path}');
-}
-
-/// What one set's .pcc files reach.
-class SetContents {
-  SetContents(this.spec);
-  final SetSpec spec;
-  final Set<String> files = {};
-  final Set<String> pccs = {};
-
-  /// Folders outside the root that the set takes files from.
-  final Set<String> extraFolders = {};
-
-  /// Named paths that are not files at the pin (reported, never dropped
-  /// silently).
-  final Set<String> missing = {};
-  final Set<String> urls = {};
-  final Set<String> licenceFiles = {};
-  bool ogl = false;
-  bool licenceText = false;
-
-  /// The licence as the .pcc files declare it, then the OGL.txt files the
-  /// zip carries (named even when no .pcc declares a licence).
-  String get licence {
-    final parts = <String>[
-      if (ogl) 'OGL 1.0a',
-      if (licenceText) 'LICENSE text in .pcc',
-      for (final f in licenceFiles.toList()..sort()) 'LICENSE FILE $f',
-    ];
-    final declared = parts.isEmpty ? 'not declared in its .pcc files' : parts.join('; ');
-    final texts = [for (final f in files) if (p.posix.basename(f).toLowerCase() == 'ogl.txt') f]..sort();
-    return texts.isEmpty ? declared : '$declared; text: ${texts.join(', ')}';
-  }
 }
 
 class BuildResult {
@@ -165,59 +115,10 @@ class PackBuilder {
 
   static bool _under(String path, String folder) => path.startsWith('$folder/');
 
-  /// What [spec]'s .pcc files reach in [tree].
-  Future<SetContents> contents(GitTree tree, SetSpec spec) async {
-    final c = SetContents(spec);
-    final reader = PccReader(tree.blobs.containsKey);
-    final rootFiles = tree.blobs.keys.where((f) => _under(f, spec.root)).toList();
-    if (rootFiles.isEmpty) throw StateError('${spec.root} is not in ${tree.commit}');
-    c.files.addAll(rootFiles);
-    final queue = [for (final f in rootFiles) if (f.toLowerCase().endsWith('.pcc')) f];
-    while (queue.isNotEmpty) {
-      final batch = [for (final f in queue) if (c.pccs.add(f)) f];
-      queue.clear();
-      final bytes = await tree.read(batch);
-      for (final pcc in batch) {
-        final info = reader.read(pcc, bytes[pcc]!);
-        c.ogl |= info.ogl;
-        c.licenceText |= info.licenceText;
-        c.licenceFiles.addAll(info.licenceFiles);
-        c.urls.addAll(info.urls);
-        for (final f in info.named) {
-          if (!tree.blobs.containsKey(f)) {
-            c.missing.add(f);
-            continue;
-          }
-          c.files.add(f);
-          if (!_under(f, spec.root) && !info.single.contains(f)) c.extraFolders.add(p.posix.dirname(f));
-        }
-        for (final inc in info.includes) {
-          if (tree.blobs.containsKey(inc) && !c.pccs.contains(inc)) queue.add(inc);
-        }
-        if (!_under(pcc, spec.root)) c.extraFolders.add(p.posix.dirname(pcc));
-      }
-    }
-    // Every included folder comes whole (its own files; subfolders only
-    // when something in them is named or it is the root).
-    for (final folder in c.extraFolders) {
-      c.files.addAll(tree.blobs.keys.where((f) => p.posix.dirname(f) == folder));
-    }
-    // Licence files: the nearest OGL.txt above each folder, and the game
-    // system's OGL text.
-    final folders = {for (final f in c.files) p.posix.dirname(f)};
-    for (var folder in folders) {
-      while (folder.contains('/')) {
-        final ogl = tree.blobs.keys.where((f) => p.posix.dirname(f) == folder && p.posix.basename(f).toLowerCase() == 'ogl.txt');
-        if (ogl.isNotEmpty) {
-          c.files.addAll(ogl);
-          break;
-        }
-        folder = p.posix.dirname(folder);
-      }
-    }
-    if (tree.blobs.containsKey(oglText)) c.files.add(oglText);
-    return c;
-  }
+  /// What [spec]'s .pcc files reach in [tree] (the rules are shared with
+  /// the app's "latest" download, FP-192d: lib/src/data_pack/set_closure.dart).
+  Future<SetContents> contents(GitTree tree, SetSpec spec) => setContents(tree, spec);
+
 
   Future<({PackZip zip, Uint8List bytes})> _zip(GitTree tree, String name, Iterable<String> paths, DateTime time) async {
     final zip = StableZip(time);

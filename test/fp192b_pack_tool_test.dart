@@ -14,7 +14,6 @@ import 'package:path/path.dart' as p;
 
 import '../tool/pack/git_tree.dart';
 import '../tool/pack/pack_builder.dart';
-import '../tool/pack/pcc_files.dart';
 import '../tool/pack/stable_zip.dart';
 
 late Directory tmp;
