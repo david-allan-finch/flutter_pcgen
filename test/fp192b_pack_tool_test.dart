@@ -54,6 +54,7 @@ Map<String, String> pinFiles() => {
         'LSTEXCLUDE:@/gm/excl/a.lst|@/gm/excl/b.lst',
         'PCC:sub/sub.pcc', // a chain: sub.pcc includes another folder's .pcc
         '#RACE:@/gm/commented/x.lst', // a comment names nothing
+        '#old line\tRACE:@/gm/commented/x.lst', // nor a comment holding a tab
       ].join('\n'),
       '$set1/races.lst': 'Elf\n',
       '$set1/licence.html': '<p>licence</p>\n',
