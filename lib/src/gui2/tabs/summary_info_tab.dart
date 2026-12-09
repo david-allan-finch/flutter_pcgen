@@ -327,7 +327,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
                 if (alignments.isNotEmpty)
                   Row(children: [
                     SizedBox(width: 80,
-                        child: Text(tr('fp_sum_alignment'), style: const TextStyle(fontWeight: FontWeight.bold))),
+                        child: Text(tr('in_sumAlignment'), style: const TextStyle(fontWeight: FontWeight.bold))),
                     Expanded(
                       child: DropdownButton<String>(
                         isExpanded: true,
@@ -644,7 +644,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
                   currentCharacter.notifyListeners();
                   setState(() => _statFieldGen++);
                 },
-          child: Text(action == tr('fp_sum_set') ? tr('fp_sum_set2') : tr('fp_sum_roll'), style: const TextStyle(fontSize: 12)),
+          child: Text(action == tr('fp_sum_set') ? tr('fp_sum_set2') : tr('in_sumGenerate_Rolls'), style: const TextStyle(fontSize: 12)),
         ),
       ],
     );

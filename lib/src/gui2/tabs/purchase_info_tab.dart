@@ -110,7 +110,7 @@ class PurchaseInfoTabState extends State<PurchaseInfoTab> {
                   Padding(padding: const EdgeInsets.all(6), child: Text(tr('fp_buy_score'), style: const TextStyle(fontWeight: FontWeight.bold))),
                   Padding(padding: const EdgeInsets.all(6), child: Text(tr('fp_buy_mod'), style: const TextStyle(fontWeight: FontWeight.bold))),
                   Padding(padding: const EdgeInsets.all(6), child: Text(tr('fp_buy_adjust'), style: const TextStyle(fontWeight: FontWeight.bold))),
-                  Padding(padding: const EdgeInsets.all(6), child: Text(tr('fp_buy_cost'), style: const TextStyle(fontWeight: FontWeight.bold))),
+                  Padding(padding: const EdgeInsets.all(6), child: Text(tr('in_igEqModelColCost'), style: const TextStyle(fontWeight: FontWeight.bold))),
                 ],
               ),
               ...statKeys.map((key) {

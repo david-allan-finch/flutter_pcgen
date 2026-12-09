@@ -124,7 +124,7 @@ class RaceInfoTabState extends State<RaceInfoTab> {
             ),
             const SizedBox(width: 4),
             FilterChip(
-              label: Text(tr('fp_race_qualified'), style: const TextStyle(fontSize: 11)),
+              label: Text(tr('in_igQualFilter'), style: const TextStyle(fontSize: 11)),
               selected: _qualifiedOnly,
               onSelected: (v) => setState(() => _qualifiedOnly = v),
               visualDensity: VisualDensity.compact,

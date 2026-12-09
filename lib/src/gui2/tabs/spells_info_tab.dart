@@ -1139,7 +1139,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
             if (effect.isNotEmpty && effect != desc) _spellRow(tr('fp_spell_effect'), effect),
             if (desc.isNotEmpty) ...[
               const Divider(height: 20),
-              Text(tr('fp_spell_description'),
+              Text(tr('in_descrip'),
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600,
                       color: Colors.grey.shade700)),
               const SizedBox(height: 6),
