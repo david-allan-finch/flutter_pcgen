@@ -17,6 +17,7 @@
 //
 // Translation of pcgen.persistence.lst.AbilityLoader
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/base/logging/pcgen_logging.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/ability_category.dart';
@@ -85,6 +86,9 @@ class AbilityLoader extends GenericLoader<Ability> {
     // e.g. every "Poison" special ability became one object.
     if (ability != null) {
       ability.setName(name);
+      // FP-206: Java AbilityLoader 57 sets the campaign on every line, a
+      // .MOD too (the source and publisher come from it).
+      ability.putObject(CDOMObjectKey.sourceCampaign, source.getCampaign());
       ability.setSourceURI(source.getURI());
       for (final token in remaining) {
         processToken(context, ability, source, token);
@@ -95,6 +99,7 @@ class AbilityLoader extends GenericLoader<Ability> {
 
     final anAbility = Ability();
     anAbility.setName(name);
+    anAbility.putObject(CDOMObjectKey.sourceCampaign, source.getCampaign()); // FP-206: Java AbilityLoader 57
     anAbility.setSourceURI(source.getURI());
     addStatefulInformation(anAbility); // Java: the file's SOURCE information
     if (category != null) anAbility.setCDOMCategory(category);
