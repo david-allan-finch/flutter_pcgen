@@ -21,15 +21,17 @@ dependencies:
   webview_flutter: ^4.10.0
   http: ^1.2.0
   url_launcher: ^6.2.0
-  archive: ^4.7.1
+  # Pinned exactly (FP-192b review N2): the data packs' zip bytes depend on
+  # its Deflate; packs.json records the version (builtWith).
+  archive: 4.7.1
+  # FP-192b/f: SHA-256 of the data packs (the pack tool and the bundled install)
+  crypto: ^3.0.6
   flutter_layout_grid: ^2.0.8
   file_selector: ^1.1.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  # FP-192b: SHA-256 in tool/pack_data.dart (dev only; already in the lock as a transitive package)
-  crypto: ^3.0.6
   flutter_lints: ^6.0.0
   flutter_launcher_icons: ^0.14.1
 
@@ -51,12 +53,20 @@ flutter_launcher_icons:
     theme_color: "#4CAF50"
 
 flutter:
+  # FP-192f: no default-flavor: it would move every desktop build's output
+  # (build/windows/x64/<flavor>/runner/...). Android names its flavor:
+  # --flavor standard (no data) or --flavor bundled (docs/bundled-android.md).
   uses-material-design: true
   assets:
     - assets/images/
     - assets/tips/
     - assets/lang/
     - assets/lang/port/
+    # FP-192f (D8 interim): the pack tool's output, in the Android "bundled"
+    # flavor only (docs/bundled-android.md). Every other build leaves it out.
+    - path: assets/bundled_packs/
+      flavors:
+        - bundled
 
   # fonts:
   #   - family: PCGenIcons

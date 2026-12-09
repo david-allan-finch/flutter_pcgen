@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:flutter_pcgen/src/gui2/pc_gen_frame.dart';
 import 'package:flutter_pcgen/src/gui2/startup/data_manager.dart';
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter_pcgen/src/data_pack/bundled_packs.dart';
 import 'package:flutter_pcgen/src/gui2/startup/data_download_screen.dart';
 import 'package:flutter_pcgen/src/gui3/preloader/pc_gen_preloader.dart';
 import 'package:flutter_pcgen/src/gui3/preloader/pc_gen_preloader_controller.dart';
@@ -90,7 +92,13 @@ class _PCGenRootState extends State<_PCGenRoot> {
     if (!mounted) return;
     // Only mobile platforms need the download gate.
     if (Platform.isAndroid || Platform.isIOS) {
-      final ready = await _dataMgr.isDataReady();
+      // FP-192f (D8 interim): the "bundled" flavor installs the packs it
+      // carries instead of asking for a download.
+      final ready = await BundledPacks.installIfNeeded(_dataMgr, rootBundle);
+      if (BundledPacks.lastError != null) {
+        // ignore: avoid_print
+        print('PCGen: the bundled data did not install (${BundledPacks.lastError})');
+      }
       if (!ready) {
         if (mounted) setState(() => _needsDownload = true);
         return;

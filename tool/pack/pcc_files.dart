@@ -26,10 +26,12 @@ import 'dart:typed_data';
 import 'package:path/path.dart' as p;
 
 /// The campaign tokens whose value is one file (Java plugin/lsttokens/campaign).
+/// FEAT is Java's deprecated CampaignFeatToken (unused at 798dca368e; kept
+/// for newer data, FP-192b blind check).
 const Set<String> fileTokens = {
   'ABILITY', 'ABILITYCATEGORY', 'ALIGNMENT', 'ARMORPROF', 'BIOSET', 'CLASS', //
   'COMPANIONMOD', 'COVER', 'DATACONTROL', 'DATATABLE', 'DEITY', 'DOMAIN', //
-  'DYNAMIC', 'EQUIPMENT', 'EQUIPMOD', 'GLOBALMODIFIER', 'KIT', 'LANGUAGE', //
+  'DYNAMIC', 'EQUIPMENT', 'EQUIPMOD', 'FEAT', 'GLOBALMODIFIER', 'KIT', 'LANGUAGE', //
   'LOGO', 'PCC', 'RACE', 'SAVE', 'SHIELDPROF', 'SIZE', 'SKILL', 'SPELL', //
   'STAT', 'TEMPLATE', 'VARIABLE', 'WEAPONPROF',
 };
@@ -47,6 +49,11 @@ class PccInfo {
   final List<String> includes = [];
   final List<String> urls = [];
   final List<String> licenceFiles = [];
+
+  /// Named files that come alone, without their folder: LOGO and COVER
+  /// images (FP-192b blind check: a publisher logo folder holds every
+  /// publisher's logo).
+  final List<String> single = [];
   bool ogl = false;
   bool licenceText = false;
 }
@@ -123,14 +130,14 @@ class PccReader {
           final bar = value.indexOf('|');
           final path = bar < 0 ? value : value.substring(0, bar);
           if (path.startsWith('(')) continue; // Java: invalid, no file
-          _add(info, pccPath, path, isPcc: name == 'PCC');
+          _add(info, pccPath, path, isPcc: name == 'PCC', single: name == 'LOGO' || name == 'COVER');
         }
       }
     }
     return info;
   }
 
-  void _add(PccInfo info, String pccPath, String value, {required bool isPcc}) {
+  void _add(PccInfo info, String pccPath, String value, {required bool isPcc, bool single = false}) {
     if (value.isEmpty) return;
     final f = resolve(pccPath, value);
     if (f == null) {
@@ -139,5 +146,6 @@ class PccReader {
     }
     info.named.add(f);
     if (isPcc) info.includes.add(f);
+    if (single) info.single.add(f);
   }
 }

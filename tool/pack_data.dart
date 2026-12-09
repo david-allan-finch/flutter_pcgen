@@ -22,6 +22,7 @@ Future<void> main(List<String> args) async {
     final a = args[i];
     if (!a.startsWith('--') || i + 1 >= args.length) {
       stderr.writeln('usage: dart run tool/pack_data.dart --pcgen <checkout> --out <folder> [--pin <commit>] [--port <repo>] [--port-ref <ref>]');
+      stderr.writeln('  --port must have had `flutter pub get` (its .dart_tool/package_config.json gives the archive version).');
       exit(64);
     }
     opts[a.substring(2)] = args[++i];

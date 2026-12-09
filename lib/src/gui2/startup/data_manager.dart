@@ -101,6 +101,15 @@ class DataManager {
     }));
   }
 
+  /// Records [meta] as installed (replacing an older record of the same id),
+  /// for packs installed by another path (FP-192f: the bundled packs).
+  Future<void> recordInstalled(PackMetadata meta) async {
+    final packs = await getInstalledPacks();
+    packs.removeWhere((p) => p.metadata.id == meta.id);
+    packs.add(InstalledPack(metadata: meta, installedAt: DateTime.now()));
+    await _saveInstalledPacks(packs);
+  }
+
   Future<bool> isPackInstalled(String id) async {
     final installed = await getInstalledPacks();
     return installed.any((p) => p.metadata.id == id);

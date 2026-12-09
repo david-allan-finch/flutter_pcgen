@@ -49,6 +49,7 @@ Map<String, String> pinFiles() => {
         r'SPELL:@\gm\pub\spells\spells.lst', // backslashes
         'DEITY:&/vendor_only.lst', // & = vendordata
         'LOGO:@/logos/pub.png',
+        'FEAT:@/gm/feats/feats.lst', // Java's deprecated CampaignFeatToken
         'COVER:http://example.invalid/cover.png', // a URL: not a file
         'EQUIPMENT:@/gm/pub/missing.lst', // not at the pin: reported
         'LSTEXCLUDE:@/gm/excl/a.lst|@/gm/excl/b.lst',
@@ -75,6 +76,8 @@ Map<String, String> pinFiles() => {
       'data/gm/unrelated/u.lst': 'never\n',
       'data/_universal/abilities.lst': 'A\n',
       'data/logos/pub.png': 'PNG',
+      'data/logos/other_publisher.png': 'not named', // LOGO takes the file only
+      'data/gm/feats/feats.lst': 'Feat\n',
       'vendordata/vend.lst': 'vendor copy\n',
       'data/vend.lst': 'data copy\n',
       'vendordata/vendor_only.lst': 'V\n',
@@ -126,13 +129,21 @@ void main() {
     port = p.join(tmp.path, 'port');
     Directory(port).createSync();
     git(port, ['init', '-q']);
+    // The archive version is read from the port's package config (review N3).
+    File(p.join(port, '.dart_tool', 'package_config.json'))
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync(File('.dart_tool/package_config.json')
+          .readAsStringSync()
+          .replaceAll(RegExp(r'archive-[0-9][^/"]*'), 'archive-0.0.0-fixture'));
     final portFiles = Map.of(pinFiles())
       ..remove('code/Main.java')
       ..remove('outputsheets/base.ftl') // a folder the port does not carry: not a removal
       ..remove('data/gm/excl/b.lst') // a shipped file the port removed
       ..['$set1/races.lst'] = 'Elf\nPort elf fix\n' // changed, shipped
       ..['$set1/backgrounds.lst'] = 'Sage\n' // added
-      ..['data/gm/unrelated/u.lst'] = 'port change, not shipped\n'; // changed, in no zip
+      ..['data/gm/unrelated/u.lst'] = 'port change, not shipped\n' // changed, in no zip
+      ..['data/gm/unrelated/new.lst'] = 'port file, not shipped\n' // new, in no shipped folder
+      ..['data/gm/other/port_new.lst'] = 'new in an included folder\n'; // new, in a shipped folder
     write(port, portFiles);
     git(port, ['add', '-A']);
     git(port, ['commit', '-q', '-m', 'port']);
@@ -159,6 +170,7 @@ void main() {
         'vendordata/vend.lst', // */ finds vendordata first
         'vendordata/vendor_only.lst', // &/
         'data/logos/pub.png', // LOGO
+        'data/gm/feats/feats.lst', // FEAT
         'data/gm/excl/a.lst', 'data/gm/excl/b.lst', // LSTEXCLUDE, two paths
         '$set1/licence.html', // LICENSE:FILE=
         'system/opengaminglicense.10a.txt',
@@ -166,11 +178,11 @@ void main() {
       ]) {
         expect(c.files, contains(f), reason: f);
       }
-      for (final f in ['data/vend.lst', 'data/gm/commented/x.lst', 'data/gm/unrelated/u.lst', 'data/gm/other/deeper/not_named.lst', 'code/Main.java']) {
+      for (final f in ['data/logos/other_publisher.png', 'data/vend.lst', 'data/gm/commented/x.lst', 'data/gm/unrelated/u.lst', 'data/gm/other/deeper/not_named.lst', 'code/Main.java']) {
         expect(c.files, isNot(contains(f)), reason: f);
       }
       expect(c.extraFolders, {
-        'data/gm/other', 'data/gm/shared', 'data/gm/pub/spells', 'data/_universal', 'vendordata', 'data/logos', 'data/gm/excl',
+        'data/gm/other', 'data/gm/shared', 'data/gm/pub/spells', 'data/_universal', 'vendordata', 'data/gm/excl', 'data/gm/feats',
       });
     });
 
@@ -249,9 +261,9 @@ void main() {
 
     test('port additions: only what the port adds or changes in a shipped zip; removals listed', () {
       final z = unzip(p.join(out, 'port-additions.zip'));
-      expect(z.keys.toSet(), {'$set1/races.lst', '$set1/backgrounds.lst'});
+      expect(z.keys.toSet(), {'$set1/races.lst', '$set1/backgrounds.lst', 'data/gm/other/port_new.lst'});
       expect(utf8.decode(z['$set1/races.lst']!), 'Elf\nPort elf fix\n');
-      expect(r.additionsSkipped, ['data/gm/unrelated/u.lst']);
+      expect(r.additionsSkipped, ['data/gm/unrelated/new.lst', 'data/gm/unrelated/u.lst']);
       expect(r.list.removes, ['data/gm/excl/b.lst'], reason: 'outputsheets the port does not carry are not removals');
     });
 
@@ -299,6 +311,39 @@ void main() {
         await expectLater(builder(bad).build(), throwsArgumentError, reason: bad);
       }
       expect(tree(pcgen), before);
+    });
+
+    test("FP-192f: the port's assets/bundled_packs is the one in-repo output, and only while git ignores it", () async {
+      final bundled = p.join(port, 'assets', 'bundled_packs');
+      await expectLater(builder(bundled).build(), throwsArgumentError, reason: 'not ignored yet');
+      final ignore = File(p.join(port, '.gitignore'))..writeAsStringSync('assets/bundled_packs/*\n!assets/bundled_packs/README.md\n');
+      addTearDown(ignore.deleteSync);
+      // Review N2: an older run's zip is cleared; the README stays.
+      File(p.join(bundled, 'README.md'))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync('readme');
+      File(p.join(bundled, 'old_name.zip')).writeAsStringSync('stale');
+      final r = await builder(bundled).build();
+      expect(File(p.join(bundled, 'packs.json')).existsSync(), isTrue);
+      expect(File(p.join(bundled, 'old_name.zip')).existsSync(), isFalse);
+      expect(File(p.join(bundled, 'README.md')).readAsStringSync(), 'readme');
+      expect(Directory(bundled).listSync().map((e) => p.basename(e.path)).toSet(),
+          {'README.md', 'packs.json', ...r.list.zips.map((z) => z.name)});
+      expect(r.list.zips, hasLength(3));
+      await expectLater(builder(p.join(port, 'assets', 'other')).build(), throwsArgumentError);
+      await expectLater(builder(p.join(bundled, 'sub')).build(), throwsArgumentError);
+    });
+
+    test('FP-192b review N2: packs.json records the archive version and the tool version', () async {
+      final l = PackList.decode(File(p.join(outDir('a'), 'packs.json')).readAsStringSync());
+      final lock = File('pubspec.lock').readAsStringSync().replaceAll('\r\n', '\n');
+      final v = RegExp(r'\n  archive:\n(?:    .*\n)*?    version: "([^"]+)"').firstMatch(lock)!.group(1);
+      expect(l.builtWith, {'archive': '0.0.0-fixture', 'packTool': packToolVersion}, reason: "--port's package config (review N3)");
+      expect(File('pubspec.yaml').readAsStringSync(), contains('  archive: $v'), reason: 'pinned exactly');
+      // Review N3: from --port's package config, not the working folder's.
+      expect(await archiveVersion(), v, reason: 'this checkout runs the archive the lock names');
+      final noConfig = Directory(p.join(tmp.path, 'no_config'))..createSync();
+      await expectLater(archiveVersion(noConfig.path), throwsA(isA<FileSystemException>()));
     });
 
     test('StableZip refuses paths that could leave the install folder', () {
