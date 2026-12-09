@@ -10,6 +10,8 @@ import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/settings_handler.dart';
+import 'package:flutter_pcgen/src/core/game_mode.dart';
+import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
@@ -28,6 +30,9 @@ void main() {
   late DataSet ds;
 
   setUpAll(() async {
+    // FP-200: the mode has the rule, as every d20 rules.lst (Java's
+    // checkRule is false for a rule the mode lacks).
+    SystemCollections.addToGameModeList(GameMode('FP151NMode')..ruleDefaults['SYS_WTPSK'] = true);
     SettingsHandler.setRuleCheck('SYS_WTPSK', true);
     tmp = Directory.systemTemp.createTempSync('fp151n_');
     final c = Campaign()..setName('FP151N Test');

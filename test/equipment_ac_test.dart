@@ -11,6 +11,8 @@ import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/core/settings_handler.dart';
+import 'package:flutter_pcgen/src/core/game_mode.dart';
+import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/gui2/tabs/summary_info_tab.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
@@ -26,8 +28,13 @@ class _QuietDelegate implements UIDelegate {
 void main() {
   late Directory tmp;
   // FP-105: skills take armour check penalties only with the game mode's
-  // SYS_WTPSK rule (Java); every d20 rules.lst turns it on. No game mode here.
-  setUpAll(() => SettingsHandler.setRuleCheck('SYS_WTPSK', true));
+  // SYS_WTPSK rule (Java); every d20 rules.lst turns it on. FP-200: the
+  // mode must have the rule (Java's checkRule is false for a rule the mode
+  // lacks, whatever the user chose), so the test's mode is registered with it.
+  setUpAll(() {
+    SystemCollections.addToGameModeList(GameMode('FP22Mode')..ruleDefaults['SYS_WTPSK'] = true);
+    SettingsHandler.setRuleCheck('SYS_WTPSK', true);
+  });
   setUp(() => tmp = Directory.systemTemp.createTempSync('fp22_'));
   tearDown(() {
     currentCharacter.value = null;
