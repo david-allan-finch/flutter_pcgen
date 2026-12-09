@@ -255,6 +255,35 @@ class ConfigurationSettings extends PropertyContext {
 
   static String get _cwd => cwdForTest ?? Directory.current.path;
 
+  /// FP-195: the environment variable naming a PCGen checkout (or install)
+  /// whose system/, data/, outputsheets/, preview/ and docs/ a development
+  /// run uses before the working folder. Unset: nothing changes.
+  static const String pcgenRootVariable = 'FP_PCGEN_ROOT';
+
+  /// The environment tests read instead of the process's.
+  @visibleForTesting
+  static Map<String, String>? environmentForTest;
+
+  /// The PCGen root of [pcgenRootVariable], or null. Development only
+  /// ([devLookup]): a release build never reads the variable. A value that
+  /// is not a data root ([isDataRoot]) is reported once and not used.
+  static String? get pcgenRoot {
+    if (!devLookup) return null;
+    final v = (environmentForTest ?? Platform.environment)[pcgenRootVariable]?.trim();
+    if (v == null || v.isEmpty) return null;
+    if (!isDataRoot(v)) {
+      if (_reportedRoot != v) {
+        _reportedRoot = v;
+        // ignore: avoid_print
+        print('PCGen: $pcgenRootVariable=$v has no system/gameModes; not used');
+      }
+      return null;
+    }
+    return v;
+  }
+
+  static String? _reportedRoot;
+
   static String get _exeDir => exeDirForTest ?? File(Platform.resolvedExecutable).parent.path;
 
   /// True when [dir] holds PCGen's game modes (`system/gameModes`): the mark
@@ -266,6 +295,8 @@ class ConfigurationSettings extends PropertyContext {
   /// The roots an `@` path is looked up in, in order, each with whether it
   /// must be a data root ([isDataRoot]) to count:
   ///   0. [dataRoot] (Android/iOS after a download): the only root;
+  ///   0b. [pcgenRoot], a PCGen checkout named by FP_PCGEN_ROOT
+  ///      (development only, FP-195);
   ///   1. the app's own data folder ([packRoot], FP-192 D4), when a data root;
   ///   2. the working folder (development only, [devLookup]);
   ///   3. the sibling `../pcgen` (development only);
@@ -273,7 +304,9 @@ class ConfigurationSettings extends PropertyContext {
   ///      `<exe>/data` by accident).
   static List<(String, bool)> lookupRoots() {
     if (_dataRoot != null) return [(_dataRoot!, false)];
+    final pcgen = pcgenRoot;
     return [
+      if (pcgen != null) (pcgen, true),
       if (_packRoot != null) (_packRoot!, true),
       if (devLookup) (_cwd, false),
       if (devLookup) (p.join(_cwd, '..', 'pcgen'), false),

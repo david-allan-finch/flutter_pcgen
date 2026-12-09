@@ -116,8 +116,11 @@ void main() {
     ConfigurationSettings.devLookup = true;
     ConfigurationSettings.cwdForTest = null;
     ConfigurationSettings.exeDirForTest = null;
+    // FP-195: the lookup order without FP_PCGEN_ROOT, whatever the run sets.
+    ConfigurationSettings.environmentForTest = const {};
   });
   tearDown(() {
+    ConfigurationSettings.environmentForTest = null;
     ConfigurationSettings.devLookup = true;
     ConfigurationSettings.cwdForTest = null;
     ConfigurationSettings.exeDirForTest = null;

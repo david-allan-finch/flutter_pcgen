@@ -49,6 +49,9 @@ void main() {
 
   group('1. development and tests find the data as now', () {
     test('data/ and system/ stay in the repository and are what the lookup finds', () {
+      // FP-195: without FP_PCGEN_ROOT (a run may set it).
+      ConfigurationSettings.environmentForTest = const {};
+      addTearDown(() => ConfigurationSettings.environmentForTest = null);
       expect(Directory('data').existsSync() && Directory('system/gameModes').existsSync(), isTrue);
       expect(p.equals(ConfigurationSettings.getPccFilesDir(), p.join(Directory.current.path, 'data')), isTrue);
     });
