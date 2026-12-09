@@ -15,7 +15,6 @@ import 'dart:io';
 
 import 'package:archive/archive_io.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_pcgen/src/app_identity.dart';
 import 'package:flutter_pcgen/src/gui2/dialog/preferences_dialog.dart';
 import 'package:flutter_pcgen/src/gui2/prefs/location_panel.dart';
 import 'package:flutter_pcgen/src/gui2/startup/character_archive_manager.dart';
