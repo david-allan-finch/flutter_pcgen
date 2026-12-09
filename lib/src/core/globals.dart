@@ -40,12 +40,24 @@ class Globals {
   /// 146), else the mode's DEFAULT. FP-180 R1: the defaults stay with their
   /// mode; before, every mode's rules.lst wrote its defaults into
   /// SettingsHandler and the first mode loaded won for all (35e's
-  /// DisplayFullAbility No hid Pathfinder's full descriptions). With no mode
-  /// known: the user's choice, else false.
+  /// DisplayFullAbility No hid Pathfinder's full descriptions).
+  /// FP-200: with no [mode], the current game mode, as Java (798: 533,
+  /// SettingsHandler.getGameAsProperty(); the port sets it in
+  /// SourceFileLoader, as Java's load does). The rule is found ignoring case
+  /// (silentlyGetConstructedCDOMObject); the user's choice by the key as
+  /// written (Java's ruleCheckMap is a HashMap).
   static bool checkRule(String key, [GameMode? mode]) {
-    final gm = mode ?? _gameMode;
-    if (gm == null) return SettingsHandler.hasRuleCheck(key) && SettingsHandler.getRuleCheck(key);
-    final d = gm.ruleDefaults[key];
+    final gm = mode ?? SettingsHandler.getGameAsProperty();
+    var d = gm.ruleDefaults[key];
+    if (d == null) {
+      final lower = key.toLowerCase();
+      for (final e in gm.ruleDefaults.entries) {
+        if (e.key.toLowerCase() == lower) {
+          d = e.value;
+          break;
+        }
+      }
+    }
     if (d == null) return false;
     return SettingsHandler.hasRuleCheck(key) ? SettingsHandler.getRuleCheck(key) : d;
   }

@@ -50,7 +50,8 @@ class InventoryInfoTabState extends State<InventoryInfoTab>
         return ValueListenableBuilder(
           valueListenable: currentCharacter,
           builder: (context, character, _) {
-            final equipment = dataset?.equipment ?? const <Equipment>[];
+            // FP-196: items only, as Java's purchase list (no EQMODs).
+            final equipment = dataset == null ? const <Equipment>[] : CharacterFacadeImpl.purchasableEquipment(dataset);
             return Column(
               children: [
                 TabBar(

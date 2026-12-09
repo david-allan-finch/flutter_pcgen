@@ -263,8 +263,7 @@ class CharacterFileIO {
         if (character == null) { failed++; continue; }
         // FP-30: the result goes to <name>.pcgft beside the file; a Java
         // .pcg is never written or backed up over.
-        final target = File(CharacterSaver.savePathFor(file.path));
-        ConfigurationSettings.checkWritable(target.path); // FP-192a
+        final target = migrationTarget(file.path);
         CharacterSaver.backupFor(target);
         await target.writeAsString(saveText(character), flush: true);
         migrated++;
@@ -273,6 +272,16 @@ class CharacterFileIO {
       }
     }
     return (migrated: migrated, skipped: skipped, failed: failed);
+  }
+
+  /// Where [migrateAllCharacters] writes the file it read from [sourcePath]
+  /// (FP-30: `<name>.pcgft` beside it), after the write guard (FP-192a): it
+  /// throws for a file in a Java install. FP-203: on its own so a test can
+  /// check the guard without migrating.
+  static File migrationTarget(String sourcePath) {
+    final target = File(CharacterSaver.savePathFor(sourcePath));
+    ConfigurationSettings.checkWritable(target.path); // FP-192a
+    return target;
   }
 }
 

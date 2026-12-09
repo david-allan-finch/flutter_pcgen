@@ -13,7 +13,9 @@
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_pcgen/src/core/game_mode.dart';
 import 'package:flutter_pcgen/src/core/system_collections.dart';
+import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/core/analysis/output_name_formatting.dart';
+import 'package:flutter_pcgen/src/core/analysis/spell_like_ability.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/source_format.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
@@ -2912,6 +2914,12 @@ class PcgenTokenContext extends FtlContext {
     try {
       final dataset = _dataset;
       if (dataset == null) return _spellClsCache = result;
+      // FP-185: Java getSpellClassList (6407): the race first when it has
+      // innate spells (getCharacterSpells(race) not empty).
+      final race = _pc.getRaceRef().get();
+      if (race is CDOMObject && _pc.innateSpells().isNotEmpty) {
+        result.add(_SpellCls(race.getKeyName(), race, 0, '', '', false, isRace: true));
+      }
       final classLevels = _data('classLevels') as List? ?? [];
       final counts = <String, int>{};
       final order  = <String>[];
@@ -2985,6 +2993,12 @@ class PcgenTokenContext extends FtlContext {
     final sc = _spellClsByIdx(idx);
     if (sc == null) return '';
     final field = parts.length > 2 ? parts[2].toUpperCase() : '';
+    if (sc.isRace) {
+      // FP-185 R1 (review F1): Java SpellListClassToken prints only when
+      // the spell class is a PCClass (`if (aClass != null)`); for the race
+      // at index 0 every field is empty.
+      return '';
+    }
     switch (field) {
       case 'CASTERLEVEL':
         return '${_pc.getCasterLevel(sc.key)}';
@@ -3012,7 +3026,7 @@ class PcgenTokenContext extends FtlContext {
     final idx   = int.tryParse(parts[1]) ?? 0;
     final level = int.tryParse(parts[2]) ?? 0;
     final sc = _spellClsByIdx(idx);
-    if (sc == null) return '0';
+    if (sc == null || sc.isRace) return '0';
     // FP-86 (ac-check): Java's getKnownForLevel reads the class's KNOWN
     // table at the class level for a prepared caster too (none: 0); the port
     // printed an infinity sign.
@@ -3029,7 +3043,7 @@ class PcgenTokenContext extends FtlContext {
     final idx   = int.tryParse(parts[1]) ?? 0;
     final level = int.tryParse(parts[2]) ?? 0;
     final sc = _spellClsByIdx(idx);
-    if (sc == null) return '0';
+    if (sc == null || sc.isRace) return '0';
     // FP-86: the facade's rule, the one the Spells tab shows (the table at
     // the class level, bonus spells 1 + (mod - level) / 4). Before, a copy
     // here read the table at the caster level and gave at most 1 bonus.
@@ -3047,7 +3061,7 @@ class PcgenTokenContext extends FtlContext {
 
   /// The spell class at Java's spell-class index (FP-86,
   /// PlayerCharacter.getSpellClassAtIndex: the classes with spells, in the
-  /// order taken; the port has no racial spell class). Before, the index
+  /// order taken; FP-185: the race first when it has innate spells). Before, the index
   /// was read as the character's class list's, so a Fighter / Cleric's
   /// Cleric was block 1 where Java has 0, and SPELLLISTTYPE (already by
   /// spell class) disagreed with the others.
@@ -3061,7 +3075,7 @@ class PcgenTokenContext extends FtlContext {
     if (parts.length < 2) return '0';
     final idx = int.tryParse(parts[1]) ?? 0;
     final sc = _spellClsByIdx(idx);
-    if (sc == null) return '0';
+    if (sc == null || sc.isRace) return '0';
     try {
       final slots = (sc.cls as dynamic).getSpellsPerDayAt(_pc.spellTableLevel(sc.cls)) as List?;
       if (slots == null || slots.isEmpty) return '0';
@@ -3097,6 +3111,11 @@ class PcgenTokenContext extends FtlContext {
     for (final sp in (_data('preparedSpells') as List? ?? const [])) {
       if (sp is Map) add((sp['book'] ?? defaultPreparedBook).toString());
     }
+    // FP-185: the innate spells' books (Java ActiveSpellsFacet.process:
+    // pc.addSpellBook, a book already there is kept where it is).
+    for (final s in _pc.innateSpells()) {
+      add(s.book);
+    }
     return names;
   }
 
@@ -3118,10 +3137,22 @@ class PcgenTokenContext extends FtlContext {
   /// spells, which the port does not list here.
   List<Map> _bookSpells(int classGlobalIdx, int spellbook, int level) {
     final sc = _spellClsByIdx(classGlobalIdx);
-    if (sc == null || spellbook == 1) return const [];
+    if (sc == null) return const [];
     final names = _spellBookNames();
     if (spellbook < 0 || spellbook >= names.length) return const [];
     final book = names[spellbook];
+    if (sc.isRace) {
+      // FP-185: the race's innate spells in [book], all at level 0 (Java
+      // getCharacterSpells(race, null, book, level); -1 is every level),
+      // in Java's order ([CharacterFacadeImpl.innateSpells]).
+      if (level > 0) return const [];
+      return [
+        for (final s in _pc.innateSpells())
+          if (s.book == book)
+            {'name': s.spell.getDisplayName(), 'key': s.spell.getKeyName(), 'times': s.times, 'level': 0, 'book': book, 'innate': s},
+      ];
+    }
+    if (spellbook == 1) return const [];
     final clsName = ((sc.cls as dynamic).getDisplayName() as String? ?? '').toLowerCase();
     bool ofClass(Map s) {
       final c = (s['class'] ?? '').toString().toLowerCase();
@@ -3173,11 +3204,19 @@ class PcgenTokenContext extends FtlContext {
     }
     String str(StringKey k) => spell?.getString(k) ?? '';
     final save = str(StringKey.convertName);
-    final school = str(StringKey.genre), sub = str(StringKey.setting), desc = str(StringKey.dataFormat);
+    // FP-185: the loader keeps SCHOOL/SUBSCHOOL/DESCRIPTOR as written
+    // ("Evocation|Divination"); Java's getListAsString joins the list with
+    // ", ".
+    String listStr(StringKey k) => str(k).split('|').map((x) => x.trim()).where((x) => x.isNotEmpty).join(', ');
+    final school = listStr(StringKey.genre), sub = listStr(StringKey.setting), desc = listStr(StringKey.dataFormat);
     var full = school;
     if (sub.isNotEmpty && sub.toUpperCase() != 'NONE') full += ' ($sub)';
     if (desc.isNotEmpty) full += ' [$desc]';
     final times = (entry['times'] as num?)?.toInt() ?? 1;
+    // FP-185: an innate spell has its own caster level and DC (Java
+    // getCasterLevelForSpell, getDC with the fixed DC).
+    final innate = entry['innate'];
+    final innateCl = innate is InnateSpell ? _pc.innateCasterLevel(innate) : null;
     // FP-89: Java prints OutputNameFormatting.getOutputName(spell): the
     // spell's OUTPUTNAME ("Dispel Magic, Greater" for the key "Dispel Magic
     // (Greater)"). Metamagic's " [feat] " after NAME is not done yet.
@@ -3187,10 +3226,11 @@ class PcgenTokenContext extends FtlContext {
       'OUTPUTNAME': shown,
       'BASENAME': shown,
       'TIMES': times == -1 ? 'At Will' : '$times',
-      'CASTERLEVEL': '${_pc.getCasterLevel(sc.key)}',
+      'CASTERLEVEL': '${innateCl ?? _pc.getCasterLevel(sc.key)}',
       'DC': save.isNotEmpty && save != 'None' && save != 'No'
-          ? '${_pc.getSpellSaveDC(level, sc.key)}'
+          ? '${innate is InnateSpell ? _pc.innateDC(innate) : _pc.getSpellSaveDC(level, sc.key)}'
           : '',
+      if (innate is InnateSpell) 'TIMEUNIT': innate.timeUnit,
       'SAVEINFO': save,
       'SCHOOL': school,
       'SUBSCHOOL': sub,
@@ -3200,7 +3240,7 @@ class PcgenTokenContext extends FtlContext {
       'SOURCEPAGE': spell == null ? '' : spell.getString(StringKey.sourcePage) ?? 'null',
       'BONUSSPELL': '',
       if (spell != null) ...{
-        ..._pc.spellFields(spell, classKey: sc.key),
+        ..._pc.spellFields(spell, classKey: sc.key, casterLevel: innateCl),
         'SOURCE': SourceFormat.getFormattedString(spell, SourceFormat.long_, true),
         'SOURCESHORT': SourceFormat.formatShort(spell, 8),
         'SOURCELINK': str(StringKey.sourceLink),
@@ -3225,28 +3265,28 @@ class PcgenTokenContext extends FtlContext {
 
   // Extend COUNT[...] to handle spell book counts.
   int _countSpellsinBook(String inner) {
-    // COUNT[SPELLSINBOOK.class.spellbook.level]
-    // or COUNT[SPELLSINBOOK0.spellbook.level] (legacy form with class=0 embedded)
-    final s = inner.substring(12); // after 'SPELLSINBOOK'
-    final parts = s.split('.');
-    if (parts.length < 3) return 0;
-    int? classIdx;
-    int? spellbook;
-    int? level;
-    // Handle both SPELLSINBOOK.c.b.l and SPELLSINBOOK0.b.l
-    if (parts[0].isEmpty) {
-      // SPELLSINBOOK.c.b.l
-      classIdx  = int.tryParse(parts[1]);
-      spellbook = int.tryParse(parts[2]);
-      level     = parts.length > 3 ? int.tryParse(parts[3]) : 0;
-    } else {
-      // SPELLSINBOOK0.b.l — class baked into name
-      classIdx  = int.tryParse(parts[0]) ?? 0;
-      spellbook = int.tryParse(parts[1]);
-      level     = int.tryParse(parts[2]);
+    // FP-185: as Java's PCCountSpellsInbookTermEvaluator and
+    // countSpellsInBook (6347): the text from the 2nd character after
+    // "SPELLSINBOOK" (TermUtilities.extractContentsOfBrackets at 19), split
+    // at '.' (StringTokenizer: no empty parts), is class.book[.level], no
+    // level being every level. So COUNT[SPELLSINBOOK0.2.0] reads ".2.0":
+    // class 2, book 0, every level, as Java (base.xml.ftl's race check).
+    // Before, the legacy form was read as class 0.
+    if (inner.length < 13) return 0;
+    final parts = [for (final p in inner.substring(13).split('.')) if (p.isNotEmpty) p];
+    if (parts.length < 2) return 0;
+    final classIdx = int.tryParse(parts[0]), spellbook = int.tryParse(parts[1]);
+    if (classIdx == null || spellbook == null) return 0;
+    if (spellbook >= _spellBookNames().length) return 0;
+    if (parts.length > 2) {
+      final level = int.tryParse(parts[2]);
+      return level == null ? 0 : _countSpellsInBook(classIdx, spellbook, level);
     }
-    if (classIdx == null || spellbook == null || level == null) return 0;
-    return _countSpellsInBook(classIdx, spellbook, level);
+    var n = 0;
+    for (var l = 0; l <= 9; l++) {
+      n += _countSpellsInBook(classIdx, spellbook, l);
+    }
+    return n;
   }
 
   // ─── Equipment tokens ─────────────────────────────────────────────────────
@@ -4020,7 +4060,9 @@ class PcgenTokenContext extends FtlContext {
     if (w == 'WEAPONPROFS') return _pc.getSortedWeaponProficiencies().length;
     if (w == 'SAVES') return _saveNames.length;
     if (w == 'SPELLBOOKS') return _countSpellbooks();
-    if (w == 'SPELLRACE')  return 0;
+    // FP-185: Java PCCountSpellRaceTermEvaluator: 1 when spell class 0 is
+    // the race.
+    if (w == 'SPELLRACE')  return (_spellClsByIdx(0)?.isRace ?? false) ? 1 : 0;
     if (w.startsWith('SPELLSINBOOK')) return _countSpellsinBook(what);
     if (w.startsWith('SPELLLISTCAST.')) {
       // COUNT[SPELLLISTCAST.class.level] — used for rendering spell slot boxes (☐)
@@ -4370,8 +4412,10 @@ class _SpellCls {
   final String  spellStat;     // INT, WIS, CHA
   final String  spellType;     // Arcane, Divine, Psionic
   final bool    memorizes;     // true = prepared, false = spontaneous
+  /// FP-185: the race, Java's spell class 0 when it has innate spells.
+  final bool    isRace;
   const _SpellCls(this.key, this.cls, this.effectiveLevel,
-      this.spellStat, this.spellType, this.memorizes);
+      this.spellStat, this.spellType, this.memorizes, {this.isRace = false});
 }
 
 /// FP-70: one ability in Java's export lists, with its PCG lines

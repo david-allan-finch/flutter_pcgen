@@ -329,6 +329,19 @@ class ConfigurationSettings extends PropertyContext {
   static bool isJavaInstall(String dir) =>
       isDataRoot(dir) && Directory(p.join(dir, 'data')).existsSync();
 
+  /// FP-203 F2: true when [dir] holds Java PCGen's program, which a data
+  /// folder never does: pcgen.jar, pcgen.bat and pcgen.sh (build.gradle
+  /// copyToOutput 545-565), the libs and plugins folders
+  /// (distribution.gradle libsDistsImage, programScriptImage 42-58), or the
+  /// installers' pcgen.exe.
+  static bool isJavaProgramFolder(String dir) =>
+      javaProgramFiles.any((f) => File(p.join(dir, f)).existsSync()) ||
+      javaProgramFolders.any((f) => Directory(p.join(dir, f)).existsSync());
+
+  /// The files and folders of [isJavaProgramFolder].
+  static const List<String> javaProgramFiles = ['pcgen.jar', 'pcgen.exe', 'pcgen.bat', 'pcgen.sh'];
+  static const List<String> javaProgramFolders = ['libs', 'plugins'];
+
   /// The Java install the app reads from, or null.
   static String? getJavaInstall() {
     final v = getInstance().getProperty(javaInstallPath);
@@ -362,12 +375,15 @@ class ConfigurationSettings extends PropertyContext {
     s.setProperty(docsDir, p.join(dir, 'docs'));
   }
 
-  /// The folders the app must never write: the chosen Java install's
-  /// [installFolders].
+  /// The folders the app must never write: the whole chosen Java install
+  /// (FP-203 F1, FP-192 D7: "the app only reads those folders and never
+  /// writes to them"), not only the [installFolders] it reads: also, for
+  /// example, `<install>/characters` and `<install>/settings` (Java's
+  /// settings folder, ConfigurationSettings.java:362).
   static List<String> readOnlyFolders() {
     final install = getJavaInstall();
     if (install == null) return const [];
-    return [for (final f in installFolders) p.join(install, f)];
+    return [install];
   }
 
   /// True when [path] is in, or is, a read-only folder.
