@@ -21,6 +21,8 @@ import 'dart:convert' show JsonEncoder;
 import 'dart:io';
 import 'package:file_selector/file_selector.dart' as fs;
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/dialog/license_dialog.dart';
+import 'package:flutter_pcgen/src/system/p_c_gen_settings.dart';
 import 'package:flutter_pcgen/src/gui2/dialog/preferences_dialog.dart';
 import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:path_provider/path_provider.dart';
@@ -76,6 +78,10 @@ class PCGenFrame extends StatefulWidget {
 
 class PCGenFrameState extends State<PCGenFrame> {
   late final PCGenActionMap actionMap;
+
+  /// FP-192e: Java PCGenFrame.section15: the OGL text with the last loaded
+  /// sources' Section 15 entries, for the load's dialog and Help > OGL.
+  String? _section15;
   late final GlobalKey<PCGenStatusBarState> _statusBarKey;
   late final GlobalKey<CharacterTabsState> _characterTabsKey;
 
@@ -725,6 +731,24 @@ class PCGenFrameState extends State<PCGenFrame> {
       List<Campaign> campaigns, String gameModeName, {UIDelegate? delegate}) async {
     final loader = SourceFileLoader(delegate ?? _FrameUIDelegate(context), campaigns, gameModeName);
     await loader.run();
+    // FP-192e: Java PCGenFrame's load finish (1850-1863): section15, then
+    // showLicenses. A load from the sources dialog shows them once it has
+    // closed, with its other messages (FP-57).
+    _section15 = section15Text(loader);
+    try {
+      final notices = await licenseNotices(loader, _section15!);
+      void show() {
+        if (mounted && notices.isNotEmpty) showLicenseNotices(context, notices);
+      }
+      if (delegate is _DeferredUIDelegate) {
+        delegate.later(show);
+      } else {
+        show();
+      }
+    } catch (e) {
+      // ignore: avoid_print
+      print('PCGen: failed to show licences ($e)');
+    }
     final dataset = loader.getDataSetFacade();
     if (dataset != null) {
       // A shown character keeps its own data set (FP-47).
@@ -757,38 +781,16 @@ class PCGenFrameState extends State<PCGenFrame> {
     _showInfo(tr('fp_notPortedDocs'));
   }
 
+  /// Java showOGLDialog (PCGenFrame.java:1922-1925): the OGL text with the
+  /// loaded sources' Section 15 entries; before any load, in_licNoInfo
+  /// (showLicenseDialog 1932-1935: section15 is null).
   void showOGLDialog() {
     if (!mounted) return;
-    showDialog(
+    showDialog<void>(
       context: context,
-      builder: (_) => Dialog(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 600, maxHeight: 500),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(tr('in_oglTitle'),
-                    style: Theme.of(context).textTheme.titleLarge),
-                const SizedBox(height: 12),
-                Expanded(
-                  child: SingleChildScrollView(
-                    child: Text(tr('fp_oglText')),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: Text(buttonText('in_close')),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+      builder: (_) => LicenseDialog(
+        notice: LicenseNotice(tr('in_oglTitle'), '', _section15 ?? '', 'in_licShowOnLoad',
+            PCGenSettings.optionShowLicense),
       ),
     );
   }
@@ -1100,6 +1102,9 @@ class _DeferredUIDelegate extends _FrameUIDelegate {
   @override
   void showWarningMessage(String title, String message) =>
       _pending.add(() => super.showWarningMessage(title, message));
+
+  /// FP-192e: [show] after the sources dialog has closed.
+  void later(void Function() show) => _pending.add(show);
 
   void showPending() {
     final shown = List.of(_pending);

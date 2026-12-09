@@ -61,6 +61,7 @@ import 'package:flutter_pcgen/src/core/spell/spell.dart';
 import 'package:flutter_pcgen/src/core/spell/spell_lists.dart';
 import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 import 'package:flutter_pcgen/src/rules/parsed_choose.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/formula_key.dart';
 import 'package:flutter_pcgen/src/rules/bonus_accumulator.dart';
 import 'package:flutter_pcgen/src/core/equipment.dart';
 import 'package:flutter_pcgen/src/rules/formula_evaluator.dart';
@@ -92,6 +93,7 @@ import 'package:flutter_pcgen/src/core/rolling_methods.dart';
 import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/core/system/load_info.dart';
 import 'package:flutter_pcgen/src/core/analysis/spell_level_entry.dart';
+import 'package:flutter_pcgen/src/core/analysis/spell_like_ability.dart';
 
 /// Main implementation of CharacterFacade — the primary model object for an
 /// open character in the GUI. Wraps all character data and provides accessors
@@ -2151,14 +2153,19 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     );
   }
 
-  FormulaContext _buildFormulaCtx() {
+  FormulaContext _buildFormulaCtx({bool statTotals = false}) {
     final rawScores = _data['statScores'] as Map? ?? {};
     final statScores = <String, int>{};
     rawScores.forEach((k, v) {
       statScores[k.toString().toUpperCase()] = (v as num?)?.toInt() ?? 10;
     });
     for (final entry in _abbToStatKey.entries) {
-      final score = (rawScores[entry.value] as num?)?.toInt() ?? 10;
+      // FP-185: [statTotals] gives the stats' totals (Java's stat terms, as
+      // a SPELLS DC "19+CHA" reads them), not the base scores.
+      final st = _statByAbb[entry.key];
+      final score = statTotals && st != null
+          ? getEffectiveScore(st)
+          : (rawScores[entry.value] as num?)?.toInt() ?? 10;
       statScores[entry.key] = score;
     }
     final statMods = statScores.map((k, v) => MapEntry(k, _modForScore(_statByAbb[k], v))); // FP-151 G12
@@ -6764,8 +6771,9 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// The fields of [spell] as Java's SpellMemToken prints them, for the
   /// export and the Spells tab: worked out at the caster level of
   /// [classKey] (none: the text as written). Keys are the token's labels.
-  Map<String, String> spellFields(Spell spell, {String? classKey}) {
-    final cl = classKey == null ? null : getCasterLevel(classKey);
+  Map<String, String> spellFields(Spell spell, {String? classKey, int? casterLevel}) {
+    // FP-185: [casterLevel] given for a spell with its own (an innate one).
+    final cl = casterLevel ?? (classKey == null ? null : getCasterLevel(classKey));
     // FP-143: Java SpellMemToken: parseSpellString(getDescription(spell)).
     final desc = descriptionOf(spell);
     final effect = parseSpellString(desc, cl);
@@ -7299,6 +7307,163 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
     } catch (_) {}
   }
+
+  // ---- Innate spells, FP-185 (Java's race spell class) --------------------
+
+  List<InnateSpell>? _innateCache;
+
+  /// The character's innate spells as Java's ActiveSpellsFacet.process
+  /// (112-133): every SPELLS token of every object it has (Java
+  /// SpellsFacet over CDOMObjectSourceFacet; here [_saSources] and its
+  /// classes' level lines up to their level), each spell whose token's
+  /// PRExxx pass (getQualifiedSet), owned by the race at level 0 in the
+  /// token's book. TIMES is worked out now (ATWILL is -1, At Will);
+  /// TIMEUNIT defaults to "Day" (SpellsFacet 75-79). Sorted as Java's
+  /// CharacterSpell.compareTo: by spell, then fixed caster level (none
+  /// first). Equipped items' SPELLS are not read yet.
+  List<InnateSpell> innateSpells() {
+    final cached = _innateCache;
+    if (cached != null) return cached;
+    final ds = _dataset;
+    if (ds is! DataSet) return const [];
+    final out = <InnateSpell>[];
+    try {
+      final ctx = _grantPrereqCtx(ds);
+      final levels = _saClassLevels(ds);
+      final sources = <Object>[..._saSources(ds)];
+      for (final e in levels.entries) {
+        for (var l = 1; l <= e.value; l++) {
+          try {
+            sources.add(e.key.getOriginalClassLevel(l));
+          } catch (_) {}
+        }
+      }
+      final seen = Set<Object>.identity();
+      for (final src in sources) {
+        if (src is! CDOMObject || !seen.add(src)) continue;
+        for (final raw in src.getSafeListFor(ListKey.getConstant<String>('INNATE_SPELLS'))) {
+          final tok = SpellsToken.parse(raw);
+          if (tok == null) continue;
+          var ok = true;
+          for (final t in tok.prereqs) {
+            final pre = ParsedPrereq.parse(t);
+            try {
+              if (pre != null && !judgePre(pre, ctx, _operand())) ok = false;
+            } catch (_) {
+              ok = false; // Java PrereqHandler.passes: a PRE that throws fails
+            }
+          }
+          if (!ok) continue;
+          final times = _innateFormula(tok.times);
+          for (final (:name, :dc) in tok.spells) {
+            final spell = _spellNamed(ds, name);
+            if (spell == null) continue;
+            out.add(InnateSpell(spell, tok.book, times, tok.timeUnit ?? 'Day', tok.casterLevel, dc, src));
+          }
+        }
+      }
+    } catch (_) {}
+    out.sort((a, b) {
+      var c = a.spell.getKeyName().compareTo(b.spell.getKeyName());
+      if (c != 0) return c;
+      if (a.casterLevelFormula == null) return b.casterLevelFormula == null ? 0 : -1;
+      if (b.casterLevelFormula == null) return 1;
+      return a.casterLevelFormula!.compareTo(b.casterLevelFormula!);
+    });
+    return _innateCache = out;
+  }
+
+  /// The spell keyed (or named) [name], case ignored.
+  static Spell? _spellNamed(DataSet ds, String name) {
+    final lower = name.trim().toLowerCase();
+    for (final sp in ds.spells) {
+      if (sp.getKeyName().toLowerCase() == lower) return sp;
+    }
+    for (final sp in ds.spells) {
+      if (sp.getDisplayName().toLowerCase() == lower) return sp;
+    }
+    return null;
+  }
+
+  /// [formula] worked out for the character (Java getVariableValue(f, ""));
+  /// the ATWILL constant is -1 (PCCastTimesAtWillTermEvaluator).
+  int _innateFormula(String formula) {
+    final f = formula.replaceAll(RegExp(r'\bATWILL\b', caseSensitive: false), '(-1)');
+    try {
+      final v = FormulaEvaluator.evaluate(f, _buildFormulaCtx(statTotals: true));
+      return v.isFinite ? v.toInt() : 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// [s]'s caster level as Java's getCasterLevelForSpell for a race-owned
+  /// spell (PCCasterLevelRaceTermEvaluator, getTotalCasterLevelWithSpellBonus
+  /// 3732-3950): the token's CASTERLEVEL worked out when given (not below
+  /// 0); else, from 0, BONUS:CASTERLEVEL to `RACE.<key>`, ALLSPELLS,
+  /// `SPELL.<spell>` and the spell's SCHOOL./SUBSCHOOL./DESCRIPTOR.; as
+  /// Java, only ALLSPELLS and SCHOOL. may be below 0. Added up: Java's
+  /// bonus types, .RESET and the `DOMAIN.<list>` bonuses are not applied.
+  /// At least 1 (tallyCasterlevelBonuses).
+  int innateCasterLevel(InnateSpell s) {
+    final f = s.casterLevelFormula;
+    if (f != null) {
+      final v = _innateFormula(f);
+      return v < 0 ? 0 : v;
+    }
+    int b(String target, {bool negative = false}) {
+      final v = _bonusAcc.totalInt('CASTERLEVEL', target);
+      return v > 0 || (negative && v < 0) ? v : 0;
+    }
+    // FP-185 R1: PCCasterLevelRaceTermEvaluator passes "RACE." + the key
+    // as classOrRace, so the bonus is to RACE.<key>, and getTotal-
+    // CasterLevelWithSpellBonus adds no CLASS. form for a "RACE." name.
+    final race = _raceRef.get();
+    final raceKey = race is CDOMObject ? race.getKeyName() : '';
+    var cl = (raceKey.isEmpty ? 0 : b('RACE.$raceKey')) +
+        b('ALLSPELLS', negative: true) + b('SPELL.${s.spell.getKeyName()}');
+    for (final x in _spellList(s.spell, StringKey.genre)) {
+      cl += b('SCHOOL.$x', negative: true);
+    }
+    for (final x in _spellList(s.spell, StringKey.setting)) {
+      cl += b('SUBSCHOOL.$x');
+    }
+    for (final x in _spellList(s.spell, StringKey.dataFormat)) {
+      cl += b('DESCRIPTOR.$x');
+    }
+    // FP-185 R1: tallyCasterlevelBonuses (PlayerCharacter 4067-4070):
+    // "Casterlevel must be at least 1" (35e_Jango's Light and Detect Magic,
+    // TEST-67 with no CASTERLEVEL, are 1).
+    return cl <= 0 ? 1 : cl;
+  }
+
+  /// [s]'s DC as Java's getDC(Spell, CharacterSpell, SpellInfo) 8251 for a
+  /// race-owned spell: the token's DC worked out when given; else
+  /// SPELLBASEDC at level 0 with no class (BASESPELLSTAT 0) and the DC
+  /// bonuses to ALLSPELLS, `SPELL.<spell>`, TYPE. and the spell's schools
+  /// and descriptors. Not done: the base DC is 10, not the game mode's
+  /// SPELLBASEDC, and the spell's own SPELLSTAT (not loaded) is not added.
+  int innateDC(InnateSpell s) {
+    final f = s.dcFormula;
+    if (f != null) return _innateFormula(f);
+    int b(String target) => _bonusAcc.totalInt('DC', target);
+    var dc = 10 + b('ALLSPELLS') + b('SPELL.${s.spell.getKeyName()}') + b('TYPE.');
+    for (final x in _spellList(s.spell, StringKey.genre)) {
+      dc += b('SCHOOL.$x');
+    }
+    for (final x in _spellList(s.spell, StringKey.setting)) {
+      dc += b('SUBSCHOOL.$x');
+    }
+    for (final x in _spellList(s.spell, StringKey.dataFormat)) {
+      dc += b('DESCRIPTOR.$x');
+    }
+    return dc;
+  }
+
+  /// A spell's SCHOOL/SUBSCHOOL/DESCRIPTOR as a list (the loader keeps the
+  /// text as written, '|' between entries).
+  static List<String> _spellList(Spell spell, StringKey k) =>
+      [for (final x in (spell.getString(k) ?? '').split(RegExp(r'[|,]'))) if (x.trim().isNotEmpty) x.trim()];
 
   /// FP-140: the rule contexts' view of the character (PREWEAPONPROF,
   /// the PREVAR export fallback).
@@ -9978,6 +10143,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     _bonusDirty = false;
     _shownGrantedCache = null;
     _autoKnownCache = null;
+    _innateCache = null;
     _objectSpellCache.clear();
   }
 
@@ -11965,6 +12131,64 @@ class _SimplePrereqCtxFacade implements PrereqContext, ProfGrantsContext {
   @override
   List<String> abilityTypes(String key, [String? category]) =>
       dataset?.abilityTypes(key, category) ?? const [];
+
+  Ability? _abilityFor(String key, String? category) {
+    final ds = dataset;
+    if (ds == null) return null;
+    if (category != null) return ds.findAbility(category, key);
+    final lower = key.toLowerCase();
+    return ds.getAllAbilities().where((x) => x.getKeyName().toLowerCase() == lower).firstOrNull;
+  }
+
+  /// FP-184: MULT, SELECT and the CHOOSE kind from the data set.
+  @override
+  ({bool mult, int select, ChooseType? choose})? abilityChoiceInfo(String key, [String? category]) {
+    final a = _abilityFor(key, category);
+    if (a == null) return null;
+    final mult = a.getSafeObject(CDOMObjectKey.getConstant<bool>('MULT_OK')) ?? false;
+    final sel = a.getFormula(FormulaKey.select)?.toString().trim();
+    final choose = a.getSafeObject(CDOMObjectKey.getConstant<ParsedChoose>('PARSED_CHOOSE'));
+    return (mult: mult, select: int.tryParse(sel ?? '') ?? 1, choose: choose?.type);
+  }
+
+  /// FP-184: SERVESAS:ABILITY=cat|key|... of every ability held, any
+  /// category (Java buildAbilityList 450-457).
+  @override
+  List<String> servesAsAbilityKeys() {
+    final out = <String>[];
+    for (final e in _selectedAbilities.entries) {
+      for (final stored in e.value) {
+        final key = stored.contains('|') ? stored.substring(0, stored.indexOf('|')) : stored;
+        final a = _abilityFor(key, e.key);
+        if (a == null) continue;
+        for (final v in a.getSafeListFor<String>(ListKey.getConstant<String>('SERVES_AS'))) {
+          final parts = v.split('|');
+          if (parts.isEmpty || !parts.first.toUpperCase().startsWith('ABILITY=')) continue;
+          for (final k in parts.skip(1)) {
+            if (k.isNotEmpty && !k.toUpperCase().startsWith('TYPE')) out.add(k);
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  /// FP-184: Java subKeySkill (a skill's TYPE) and subKeyWeaponProf (the
+  /// proficiency's TYPE, else the item of that key); other kinds 0.
+  @override
+  bool? choiceIsType(ChooseType? kind, String choice, String type) {
+    final ds = dataset;
+    if (ds == null) return null;
+    switch (kind) {
+      case ChooseType.skill:
+        final sk = ds.findSkill(choice);
+        return sk != null && sk.isType(type);
+      case ChooseType.weaponProficiency:
+        return weaponProfIsType(choice, type);
+      default:
+        return false;
+    }
+  }
 
   @override
   int countAbilitiesWithFact(String field, String value) {

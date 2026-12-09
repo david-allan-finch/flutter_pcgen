@@ -13,6 +13,7 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   final docs = Directory.systemTemp.createTempSync('fp_test_documents_');
   UserFolders.documentsForTest = docs.path;
   UserFolders.settingsForTest = Directory.systemTemp.createTempSync('fp_test_settings_').path;
+  UserFolders.appDataForTest = Directory.systemTemp.createTempSync('fp_test_appdata_').path; // FP-192a
   // FP-175b: the texts in English, as the app has them after start-up
   // (FP-175a review N3: tests and harnesses read TAB names and widget text).
   LanguageBundle.initEnglishFromFiles('assets/lang');

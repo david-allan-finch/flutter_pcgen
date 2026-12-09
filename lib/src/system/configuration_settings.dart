@@ -18,6 +18,8 @@
 // Translation of pcgen.system.ConfigurationSettings
 
 import 'dart:io';
+import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
 import 'package:flutter_pcgen/src/system/java_properties.dart';
 import 'package:flutter_pcgen/src/system/property_context.dart';
 import 'package:flutter_pcgen/src/system/user_folders.dart';
@@ -31,7 +33,9 @@ class ConfigurationSettings extends PropertyContext {
 
   /// FP-175a: Java's config file name (ConfigurationSettings.getInstance).
   static const String configFileName = 'config.ini';
-  static const String systemsDir = 'systemPath';
+  /// FP-192a: Java's key (SYSTEMS_DIR "systemsPath", ConfigurationSettings
+  /// .java:37). Before, 'systemPath', which Java does not read.
+  static const String systemsDir = 'systemsPath';
   static const String outputSheetsDir = 'osPath';
   static const String previewDir = 'previewPath';
   static const String vendorDataDir = 'vendordataPath';
@@ -39,6 +43,17 @@ class ConfigurationSettings extends PropertyContext {
   static const String docsDir = 'docsPath';
   static const String pccFilesDir = 'pccFilesPath';
   static const String customDataDir = 'customPath';
+
+  /// FP-192a (FP-192 D7): the Java PCGen install the user chose to read
+  /// from, or unset. The port's own key (Java has no such setting). The
+  /// folders the app reads from it are never written ([isReadOnlyPath]).
+  static const String javaInstallPath = 'fpJavaInstallPath';
+
+  /// FP-192a: the folders of an install the app reads, under Java's names
+  /// (the `@` tokens of ConfigurationSettings and PCGenSettings).
+  static const List<String> installFolders = [
+    'system', 'data', 'outputsheets', 'preview', 'docs', 'vendordata', 'homebrewdata',
+  ];
 
   static ConfigurationSettings? _instance;
 
@@ -49,7 +64,7 @@ class ConfigurationSettings extends PropertyContext {
 
   /// Call this during app startup on platforms where the data files are not
   /// bundled next to the executable (e.g. Android/iOS after download).
-  static void setDataRoot(String path) => _dataRoot = path;
+  static void setDataRoot(String? path) => _dataRoot = path;
 
   static String? get dataRoot => _dataRoot;
 
@@ -191,40 +206,157 @@ class ConfigurationSettings extends PropertyContext {
   static String getCustomDataDir() =>
       _resolve(getInstance().getProperty(customDataDir) ?? '@custom');
 
-  /// Resolves a path token. Tokens starting with '@' are treated as directory
-  /// names relative to the data root.
-  ///
-  /// Resolution order:
-  ///   0. Pre-configured [_dataRoot] (Android/iOS — set after data download).
-  ///   1. CWD — project directory when running via `flutter run`.
-  ///   2. Sibling pcgen repo — dev convenience.
-  ///   3. Next to the executable — production desktop build.
+  /// [path] resolved (Java expandRelativePath); public for the settings
+  /// that hold `@` tokens in PCGenSettings (vendor, homebrew, custom data).
+  static String resolve(String path) => _resolve(path);
+
+  // ---------------------------------------------------------------------------
+  // FP-192a: where `@` folders are looked up (FP-192 criterion 5)
+  // ---------------------------------------------------------------------------
+
+  /// True when the working folder and `../pcgen` are looked in: tests and
+  /// debug/profile builds (development, the compat/dd harness), never a
+  /// release build.
+  static bool devLookup = !kReleaseMode;
+
+  /// The working folder and the executable's folder tests use.
+  @visibleForTesting
+  static String? cwdForTest, exeDirForTest;
+
+  static String get _cwd => cwdForTest ?? Directory.current.path;
+
+  static String get _exeDir => exeDirForTest ?? File(Platform.resolvedExecutable).parent.path;
+
+  /// True when [dir] holds PCGen's game modes (`system/gameModes`): the mark
+  /// of a data root. Flutter's own `<exe>/data` (flutter_assets, icudtl.dat,
+  /// windows/CMakeLists.txt:72) does not have it.
+  static bool isDataRoot(String dir) =>
+      Directory(p.join(dir, 'system', 'gameModes')).existsSync();
+
+  /// The roots an `@` path is looked up in, in order, each with whether it
+  /// must be a data root ([isDataRoot]) to count:
+  ///   0. [dataRoot] (Android/iOS after a download): the only root;
+  ///   1. the app's own data folder ([packRoot], FP-192 D4), when a data root;
+  ///   2. the working folder (development only, [devLookup]);
+  ///   3. the sibling `../pcgen` (development only);
+  ///   4. next to the executable, when a data root (never Flutter's
+  ///      `<exe>/data` by accident).
+  static List<(String, bool)> lookupRoots() {
+    if (_dataRoot != null) return [(_dataRoot!, false)];
+    return [
+      if (_packRoot != null) (_packRoot!, true),
+      if (devLookup) (_cwd, false),
+      if (devLookup) (p.join(_cwd, '..', 'pcgen'), false),
+      (_exeDir, true),
+    ];
+  }
+
+  /// Resolves a path token. A token starting with '@' is a folder name
+  /// looked up in [lookupRoots]: the first root that counts and holds the
+  /// folder gives it. Any other path is used as it is (a folder the user
+  /// chose, or a Java install's).
   static String _resolve(String path) {
     if (!path.startsWith('@')) return path;
     final relative = path.substring(1);
-    final sep = Platform.pathSeparator;
-
-    // 0. Explicit data root (mobile platforms after download).
-    if (_dataRoot != null) {
-      return '$_dataRoot$sep$relative';
+    if (_dataRoot != null) return p.join(_dataRoot!, relative);
+    final roots = lookupRoots();
+    for (final (root, mustBeDataRoot) in roots) {
+      if (mustBeDataRoot && !isDataRoot(root)) continue;
+      final dir = Directory(p.join(root, relative));
+      if (dir.existsSync()) {
+        // The sibling repo's path without its `..` (as before).
+        return root == p.join(_cwd, '..', 'pcgen') ? dir.resolveSymbolicLinksSync() : dir.path;
+      }
     }
+    if (relative == 'system' || relative == 'data') {
+      // ignore: avoid_print
+      print('PCGen: "$relative" not found in ${roots.map((r) => r.$1).join(', ')}');
+    }
+    // Not found: a path under the app's own data folder (once set at start);
+    // never the executable's folder, which holds Flutter's own data folder.
+    // Without the app folder a development build uses the working folder as
+    // before; a release build stops instead (FP-192a R1 N4): started from
+    // Explorer its working folder is the exe folder, and a custom data path
+    // there would write into the app bundle. The app shows the failure
+    // (DataFolderErrorScreen) before anything is resolved.
+    final root = _packRoot;
+    if (root != null) return p.join(root, relative);
+    if (devLookup) return p.join(_cwd, relative);
+    throw StateError('PCGen has no data folder: "$relative" was not found and the app data folder is not set');
+  }
 
-    // 1. CWD — project directory when running via `flutter run`.
-    final fromCwd = '${Directory.current.path}$sep$relative';
-    if (Directory(fromCwd).existsSync()) return fromCwd;
+  /// FP-192a: true when the app has data to load: the game modes folder
+  /// resolves to one that exists. On a desktop without, the first-run screen
+  /// shows (FP-192 criterion 6).
+  static bool hasData() =>
+      Directory(p.join(getSystemsDir(), 'gameModes')).existsSync() &&
+      Directory(getPccFilesDir()).existsSync();
 
-    // 2. Sibling pcgen repo — dev convenience so data/ doesn't need to be copied.
-    final sibling = Directory(
-        '${Directory.current.path}$sep..${sep}pcgen$sep$relative');
-    if (sibling.existsSync()) return sibling.resolveSymbolicLinksSync();
+  // ---------------------------------------------------------------------------
+  // FP-192a: a Java PCGen install, read only (FP-192 D7, criterion 4)
+  // ---------------------------------------------------------------------------
 
-    // 3. Next to the executable — production (released binary).
-    final execDir = File(Platform.resolvedExecutable).parent.path;
-    final fromExec = '$execDir$sep$relative';
-    if (Directory(fromExec).existsSync()) return fromExec;
+  /// True when [dir] looks like a Java PCGen install: its `system/gameModes`
+  /// and `data` folders exist.
+  static bool isJavaInstall(String dir) =>
+      isDataRoot(dir) && Directory(p.join(dir, 'data')).existsSync();
 
-    print('PCGen: "$relative" not found in CWD (${Directory.current.path}), '
-        'sibling pcgen repo, or next to executable ($execDir)');
-    return fromCwd;
+  /// The Java install the app reads from, or null.
+  static String? getJavaInstall() {
+    final v = getInstance().getProperty(javaInstallPath);
+    return v == null || v.isEmpty ? null : v;
+  }
+
+  /// Points the data, system, output sheets, preview and docs folders at
+  /// the Java install [dir] (Java's keys), and marks its folders read only.
+  /// The character folders are left as they are: they never default into
+  /// the install. Vendor, homebrew and custom data: see PCGenSettings
+  /// .useJavaInstall.
+  static void useJavaInstall(String dir) {
+    final s = getInstance();
+    s.setProperty(javaInstallPath, dir);
+    s.setProperty(pccFilesDir, p.join(dir, 'data'));
+    s.setProperty(systemsDir, p.join(dir, 'system'));
+    s.setProperty(outputSheetsDir, p.join(dir, 'outputsheets'));
+    s.setProperty(previewDir, p.join(dir, 'preview'));
+    s.setProperty(docsDir, p.join(dir, 'docs'));
+  }
+
+  /// Uses [dir], a folder the user chose that holds `system` and `data`, as
+  /// the data root (writable, so not marked read only).
+  static void useDataFolder(String dir) {
+    final s = getInstance();
+    s.setProperty(javaInstallPath, '');
+    s.setProperty(pccFilesDir, p.join(dir, 'data'));
+    s.setProperty(systemsDir, p.join(dir, 'system'));
+    s.setProperty(outputSheetsDir, p.join(dir, 'outputsheets'));
+    s.setProperty(previewDir, p.join(dir, 'preview'));
+    s.setProperty(docsDir, p.join(dir, 'docs'));
+  }
+
+  /// The folders the app must never write: the chosen Java install's
+  /// [installFolders].
+  static List<String> readOnlyFolders() {
+    final install = getJavaInstall();
+    if (install == null) return const [];
+    return [for (final f in installFolders) p.join(install, f)];
+  }
+
+  /// True when [path] is in, or is, a read-only folder.
+  static bool isReadOnlyPath(String path) {
+    final a = p.normalize(p.absolute(path));
+    return readOnlyFolders().any((f) {
+      final b = p.normalize(p.absolute(f));
+      return p.equals(a, b) || p.isWithin(b, a);
+    });
+  }
+
+  /// The write guard: throws when [path] is in a read-only folder (a Java
+  /// install the app only reads). Every writer of data or character files
+  /// calls it before writing.
+  static void checkWritable(String path) {
+    if (isReadOnlyPath(path)) {
+      throw FileSystemException('PCGen reads this Java PCGen install but never writes to it', path);
+    }
   }
 }
