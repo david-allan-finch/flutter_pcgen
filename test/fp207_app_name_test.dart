@@ -117,7 +117,7 @@ void main() {
     'fp_locationRefused': 'the Java PCGen install',
   };
   const appKeys = [
-    'fp_aboutTitle', 'fp_aboutHeading', 'fp_welcome', 'fp_sum_pcgen',
+    'fp_aboutTitle', 'fp_aboutHeading', 'fp_welcome',
     'fp_firstRunIntro', 'fp_dataFolderError', 'fp_readOnlyInstall',
   ];
 
