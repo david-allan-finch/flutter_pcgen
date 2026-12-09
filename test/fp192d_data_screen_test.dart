@@ -253,8 +253,8 @@ void main() {
     final own = zipOf({'data/gm/s/s.pcc': 'CAMPAIGN:S\n', 'data/publisher_logos/pub.png': 'logo', 'data/gm/OGL.txt': 'ogl'});
     final shared = zipOf({'data/publisher_logos/other.png': 'not for s', 'system/x.lst': 'x'});
     final list = PackList(pin: '1' * 40, portCommit: 'c' * 40, zips: [entry('s.zip', own), entry('port-additions.zip', shared)], sets: [
-      PackSet(id: 's', name: 'S', gameMode: 'gm', source: 'data/gm/s', licence: 'OGL 1.0a', size: 0,
-          needs: const ['s.zip', 'port-additions.zip'], folders: const []),
+      const PackSet(id: 's', name: 'S', gameMode: 'gm', source: 'data/gm/s', licence: 'OGL 1.0a', size: 0,
+          needs: ['s.zip', 'port-additions.zip'], folders: []),
     ]);
     serve({'s.zip': own, 'port-additions.zip': shared});
     await DataDownloads.installSet(DataManager(), list, 's', FolderPackSource(served.path));
