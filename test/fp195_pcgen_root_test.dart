@@ -84,6 +84,7 @@ void main() {
 
   test('R1: the checkout is read-only: a write under it is refused, customsources goes to the app data folder', () {
     final root = checkout('readonly');
+    Directory(p.join(root, 'data', 'customsources')).createSync(); // as a PCGen checkout has
     final pack = checkout('readonly_pack');
     ConfigurationSettings.setPackRoot(pack);
     expect(ConfigurationSettings.isReadOnlyPath(p.join(root, 'data', 'customsources')), isFalse, reason: 'unset');

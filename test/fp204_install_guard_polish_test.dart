@@ -94,8 +94,12 @@ void main() {
   setUp(() {
     ConfigurationSettings.reset();
     PCGenSettings.reset();
+    // FP-195 R1: a PCGen checkout in FP_PCGEN_ROOT is read-only too; these
+    // tests count the install's read-only folders, so the variable is pinned.
+    ConfigurationSettings.environmentForTest = const {};
   });
   tearDown(() {
+    ConfigurationSettings.environmentForTest = null;
     ConfigurationSettings.devLookup = true;
     ConfigurationSettings.exeDirForTest = null;
     ConfigurationSettings.setPackRoot(null);

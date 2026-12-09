@@ -458,7 +458,7 @@ class ConfigurationSettings extends PropertyContext {
   static List<String> readOnlyFolders() {
     final install = getJavaInstall();
     final pcgen = pcgenRoot;
-    return [if (install != null) install, if (pcgen != null) pcgen];
+    return [?install, ?pcgen];
   }
 
   /// True when [path] is in, or is, a read-only folder.
