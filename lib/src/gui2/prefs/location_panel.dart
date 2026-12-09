@@ -24,7 +24,6 @@
 // Added for FP-192 D7: "Use an existing Java PCGen install".
 
 import 'package:file_selector/file_selector.dart' as fs;
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import 'package:flutter_pcgen/src/gui2/ui_text.dart';
@@ -244,11 +243,11 @@ class LocationPrefs {
     bool readOnly(String path) {
       if (ConfigurationSettings.isReadOnlyPath(path)) return true;
       if (install == null) return false;
+      // FP-203 F1: anywhere in the install, as ConfigurationSettings
+      // .readOnlyFolders.
       final a = p.normalize(p.absolute(path));
-      return ConfigurationSettings.installFolders.any((s) {
-        final b = p.normalize(p.absolute(p.join(install, s)));
-        return p.equals(a, b) || p.isWithin(b, a);
-      });
+      final b = p.normalize(p.absolute(install));
+      return p.equals(a, b) || p.isWithin(b, a);
     }
 
     return [

@@ -123,7 +123,7 @@ class LSTConverter {
         final inFile = File.fromUri(uri);
         Uri canonicalUri;
         try {
-          canonicalUri = inFile.resolveSymbolicLinksSync().uri;
+          canonicalUri = File(inFile.resolveSymbolicLinksSync()).uri; // FP-203: a String path
         } catch (e) {
           print('WARNING: Skipping $uri - could not make canonical: $e');
           continue;
