@@ -1,6 +1,6 @@
 name: flutter_pcgen
 description: PCGen - Character creation and management for tabletop RPGs (Flutter/Dart port)
-version: 7.0.0-alpha.1+1
+version: 0.1.165-alpha+165
 publish_to: none
 
 environment:
@@ -65,6 +65,9 @@ flutter:
     # FP-192c: the data sets the app offers, and the size and SHA-256 each
     # download is checked against (tool/pack_data.dart; docs/data-downloads.md).
     - assets/data_packs/
+    # FP-192d: the OGL 1.0a, shown before a data set is downloaded (byte-equal
+    # to PCGen's own OGL text file at the pin; a test pins it).
+    - assets/licences/
     # FP-192f (D8 interim): the pack tool's output, in the Android "bundled"
     # flavor only (docs/bundled-android.md). Every other build leaves it out.
     - path: assets/bundled_packs/

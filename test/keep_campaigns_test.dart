@@ -6,6 +6,7 @@
 // characters folder is never touched.
 import 'dart:io';
 
+import 'package:flutter_pcgen/src/app_identity.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
@@ -341,7 +342,7 @@ void main() {
         {'gameMode': 'FP57', 'campaigns': 'Auditor Imaginary Sourcebook'});
     final box = find.byKey(const Key('loading_sources_box'));
     final missing = find.byKey(const Key('missing_sources_dialog'));
-    final error = find.widgetWithText(AlertDialog, 'PCGen');
+    final error = find.widgetWithText(AlertDialog, appDisplayName);
     expect(missing, findsOneWidget);
     await answer(tester, open, 'Open anyway');
 

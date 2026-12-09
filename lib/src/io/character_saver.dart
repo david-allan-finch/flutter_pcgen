@@ -137,20 +137,25 @@ class CharacterSaver {
       return path;
     }
     // The text could not be built (or the write was refused): a chooser would
-    // fail the same way.
-    if (r != _WriteResult.writeFailed) return null;
+    // fail the same way. FP-204: a folder in a Java install was refused (and
+    // said so): the chooser lets the user pick another.
+    if (r != _WriteResult.writeFailed && r != _WriteResult.readOnly) return null;
     return saveAs(c);
   }
 
   /// Save As: always through the chooser.
   Future<String?> saveAs(SaveTarget c, {String extension = saveExtension}) async {
     final own = c.filePath;
+    // FP-204 R1 (review N1): after a refusal, and for a file in a Java
+    // install, the chooser opens on the last or default folder instead.
+    var refused = false;
     while (true) {
       final hasOwn = own != null && p.basename(own).isNotEmpty;
+      final ownDir = hasOwn && !refused && !ConfigurationSettings.isReadOnlyPath(p.dirname(own))
+          ? p.dirname(own)
+          : null;
       final chosen = await ui.chooseSaveFile(
-        initialDirectory: hasOwn
-            ? p.dirname(own)
-            : (lastDirectory ?? await defaultDirectory()),
+        initialDirectory: ownDir ?? (lastDirectory ?? await defaultDirectory()),
         suggestedName: hasOwn
             ? '${p.basenameWithoutExtension(own)}.$extension'
             : '${safeFileName(c.name)}.$extension',
@@ -185,6 +190,10 @@ class CharacterSaver {
       }
       // The text could not be built (already reported): asking for another
       // file would fail the same way.
+      if (r == _WriteResult.readOnly) {
+        refused = true;
+        continue; // said why; choose again
+      }
       if (r != _WriteResult.writeFailed) return null;
       ui.showError('Could not save to $path.');
     }
@@ -237,6 +246,9 @@ class CharacterSaver {
       await file.parent.create(recursive: true);
       await file.writeAsString(text, flush: true);
       return _WriteResult.written;
+    } on ReadOnlyInstallException catch (e) {
+      ui.showError(e.message); // FP-204: names the folder and where to pick another
+      return _WriteResult.readOnly;
     } on FileSystemException {
       return _WriteResult.writeFailed;
     }
@@ -280,4 +292,4 @@ class CharacterSaver {
       b != null && p.equals(p.normalize(p.absolute(a)), p.normalize(p.absolute(b)));
 }
 
-enum _WriteResult { written, contentFailed, writeFailed, refused }
+enum _WriteResult { written, contentFailed, writeFailed, refused, readOnly }

@@ -116,7 +116,7 @@ class ClassInfoTabState extends State<ClassInfoTab> {
             ),
             const SizedBox(width: 6),
             FilterChip(
-              label: Text(tr('fp_class_qualified'), style: const TextStyle(fontSize: 11)),
+              label: Text(tr('in_igQualFilter'), style: const TextStyle(fontSize: 11)),
               selected: _qualifiedOnly,
               onSelected: (v) => setState(() => _qualifiedOnly = v),
               visualDensity: VisualDensity.compact,
@@ -351,7 +351,7 @@ class ClassInfoTabState extends State<ClassInfoTab> {
           child: Row(
             children: [
               const SizedBox(width: 28, child: Text('#', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Colors.grey))),
-              Expanded(child: Text(tr('fp_class_class'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Colors.grey))),
+              Expanded(child: Text(tr('in_class'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Colors.grey))),
               SizedBox(width: 60, child: Text(tr('fp_class_hpGained'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Colors.grey), textAlign: TextAlign.center)),
               const SizedBox(width: 48),
             ],

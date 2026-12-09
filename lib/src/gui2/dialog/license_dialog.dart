@@ -90,7 +90,12 @@ Future<void> showLicenseNotices(BuildContext context, List<LicenseNotice> notice
 class LicenseDialog extends StatefulWidget {
   final LicenseNotice notice;
   final PropertyContext? context;
-  const LicenseDialog({super.key, required this.notice, this.context});
+
+  /// FP-192d: the port's own use before a data set's first download: no
+  /// "show on load" box, and Cancel / Accept (the dialog returns true on
+  /// Accept). Java shows licences only after sources load.
+  final bool accept;
+  const LicenseDialog({super.key, required this.notice, this.context, this.accept = false});
 
   @override
   State<LicenseDialog> createState() => _LicenseDialogState();
@@ -126,7 +131,7 @@ class _LicenseDialogState extends State<LicenseDialog> {
           children: [
             if (n.header.isNotEmpty) ...[Text(n.header), const SizedBox(height: 8)],
             Expanded(child: SingleChildScrollView(child: SelectableText.rich(TextSpan(children: htmlSpans(html))))),
-            CheckboxListTile(
+            if (!widget.accept) CheckboxListTile(
               key: const ValueKey('licenseShowOnLoad'),
               contentPadding: EdgeInsets.zero,
               controlAffinity: ListTileControlAffinity.leading,
@@ -137,9 +142,15 @@ class _LicenseDialogState extends State<LicenseDialog> {
           ],
         ),
       ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: Text(buttonText('in_ok'))),
-      ],
+      actions: widget.accept
+          ? [
+              TextButton(onPressed: () => Navigator.pop(context, false), child: Text(buttonText('in_cancel'))),
+              TextButton(key: const ValueKey('licenseAccept'), onPressed: () => Navigator.pop(context, true),
+                  child: Text(tr('fp_licenceAccept'))),
+            ]
+          : [
+              TextButton(onPressed: () => Navigator.pop(context), child: Text(buttonText('in_ok'))),
+            ],
     );
   }
 }

@@ -24,7 +24,9 @@ class PCGenApp extends StatelessWidget {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => UIContext()),
-        ChangeNotifierProvider(create: (_) => UIPropertyContext.instance),
+        // FP-204 (FP-203 review): the singleton is not the provider's to
+        // dispose; .value leaves it alive, so the app can start again.
+        ChangeNotifierProvider.value(value: UIPropertyContext.instance),
         ChangeNotifierProvider(create: (_) => PCGenPreloaderController()),
       ],
       child: Consumer<UIPropertyContext>(

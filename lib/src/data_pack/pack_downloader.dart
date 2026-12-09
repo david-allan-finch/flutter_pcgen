@@ -28,6 +28,8 @@ import 'package:flutter_pcgen/src/data_pack/pack_list.dart';
 import 'package:flutter_pcgen/src/gui2/startup/archive_paths.dart';
 import 'package:flutter_pcgen/src/gui2/startup/data_manager.dart';
 import 'package:flutter_pcgen/src/gui2/startup/pack_metadata.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
+import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
@@ -67,22 +69,22 @@ abstract class PackSource {
   /// computer only, file://…, or a local folder.
   static PackSource parse(String base, {http.Client? client}) {
     final b = base.trim();
-    if (b.isEmpty) throw PackDownloadException('No data download address is set');
+    if (b.isEmpty) throw PackDownloadException(tr('fp_dlNoAddress'));
     final uri = Uri.tryParse(b);
     final scheme = uri?.scheme.toLowerCase() ?? '';
     if (scheme == 'https' || scheme == 'http') {
       if (scheme == 'http' && !localHosts.contains(uri!.host)) {
-        throw PackDownloadException('A data download address must be https ($b); http is only for this computer');
+        throw PackDownloadException(tr('fp_dlHttpsOnly', [b]));
       }
       return HttpPackSource(uri!, client ?? http.Client());
     }
     if (scheme == 'file') return FolderPackSource(uri!.toFilePath());
-    if (scheme.length > 1) throw PackDownloadException('Not a data download address: $b');
+    if (scheme.length > 1) throw PackDownloadException(tr('fp_dlNotAddress', [b]));
     // A folder must be a full path (a Windows drive letter parses as a
     // 1-letter scheme): `packs.example.com/pcgen` is not taken as a folder
     // under the working folder (FP-192c review N4).
     if (!p.isAbsolute(b)) {
-      throw PackDownloadException('Not a data download address: $b. Give https://…, file://…, or a full folder path');
+      throw PackDownloadException(tr('fp_dlRelative', [b]));
     }
     return FolderPackSource(b);
   }
@@ -119,22 +121,22 @@ class HttpPackSource extends PackSource {
       try {
         r = await client.send(req).timeout(idle);
       } on TimeoutException {
-        throw PackDownloadException('$base did not answer within ${idle.inSeconds} s', resumable: true);
+        throw PackDownloadException(tr('fp_dlNoAnswer', [base, '${idle.inSeconds}']), resumable: true);
       } catch (e) {
-        throw PackDownloadException('Cannot reach $base ($e)', resumable: true);
+        throw PackDownloadException(tr('fp_dlCannotReach', [base, e]), resumable: true);
       }
       if (!r.isRedirect && !(r.statusCode >= 301 && r.statusCode <= 308 && r.headers['location'] != null)) break;
       unawaited(r.stream.drain<void>().catchError((_) {}));
       final next = url.resolve(r.headers['location']!);
-      if (hops >= 5) throw PackDownloadException('$name: too many redirects from $base');
-      if (!redirectAllowed(url, next)) throw PackDownloadException('$name: $base redirects to $next, which is not https');
+      if (hops >= 5) throw PackDownloadException(tr('fp_dlRedirects', [name, base]));
+      if (!redirectAllowed(url, next)) throw PackDownloadException(tr('fp_dlRedirectHttp', [name, base, next]));
       url = next;
     }
     if (r.statusCode == 206) {
       final m = RegExp(r'^bytes (\d+)-').firstMatch(r.headers['content-range'] ?? '');
       if (m == null || int.parse(m.group(1)!) != from) {
         unawaited(r.stream.drain<void>().catchError((_) {}));
-        throw PackDownloadException('$name: the server sent another range than asked for');
+        throw PackDownloadException(tr('fp_dlRange', [name]));
       }
       final total = RegExp(r'/(\d+)$').firstMatch(r.headers['content-range'] ?? '');
       return PackStream(r.stream, from, total == null ? null : int.parse(total.group(1)!));
@@ -143,10 +145,10 @@ class HttpPackSource extends PackSource {
     if (r.statusCode == 416 && from > 0) {
       // The server's file ends at or before `from` (review N2).
       unawaited(r.stream.drain<void>().catchError((_) {}));
-      throw RangeRefused('$name: the server has no bytes past $from');
+      throw RangeRefused(tr('fp_dlNoBytes', [name, '$from']));
     }
     unawaited(r.stream.drain<void>().catchError((_) {}));
-    throw PackDownloadException('$name: HTTP ${r.statusCode} from $base');
+    throw PackDownloadException(tr('fp_dlHttp', [name, '${r.statusCode}', base]));
   }
 }
 
@@ -157,7 +159,7 @@ class FolderPackSource extends PackSource {
   @override
   Future<PackStream> open(String name, int from) async {
     final f = File(p.join(folder, name));
-    if (!f.existsSync()) throw PackDownloadException('$name is not in $folder');
+    if (!f.existsSync()) throw PackDownloadException(tr('fp_dlNotInFolder', [name, folder]));
     final start = from <= f.lengthSync() ? from : 0;
     return PackStream(f.openRead(start), start);
   }
@@ -219,14 +221,13 @@ class PackDownloader {
         // The server's file ends before the listed size: no retry can finish
         // it (review N2).
         _reject(part, z);
-        throw PackDownloadException("${z.name} on the server is shorter than the app's data list says. "
-            'It was not installed; it is kept apart in ${rejected(z).path}');
+        throw PackDownloadException(tr('fp_dlShorter', [z.name, rejected(z).path]));
       }
       final total = s.total;
       if (total != null && total != z.size) {
         unawaited(s.bytes.drain<void>().catchError((_) {}));
         if (part.existsSync()) _reject(part, z);
-        throw PackDownloadException("${z.name} on the server is $total bytes; the app's data list says ${z.size}. It was not installed");
+        throw PackDownloadException(tr('fp_dlOtherSize', [z.name, '$total', '${z.size}']));
       }
       final sink = part.openWrite(mode: s.start == 0 ? FileMode.writeOnly : FileMode.writeOnlyAppend);
       var got = s.start;
@@ -244,18 +245,16 @@ class PackDownloader {
         await sink.close();
       }
       if (cut != null && got < z.size) {
-        throw PackDownloadException('${z.name}: the download stopped at $got of ${z.size} bytes ($cut); it goes on from there next time',
-            resumable: true);
+        throw PackDownloadException(tr('fp_dlStopped', [z.name, '$got', '${z.size}', cut]), resumable: true);
       }
     }
     final len = part.lengthSync();
     if (len < z.size) {
-      throw PackDownloadException('${z.name}: cut off at $len of ${z.size} bytes; it goes on from there next time', resumable: true);
+      throw PackDownloadException(tr('fp_dlCutOff', [z.name, '$len', '${z.size}']), resumable: true);
     }
     if (!await matches(part, z)) {
       _reject(part, z);
-      throw PackDownloadException("${z.name} does not match the app's data list (size or SHA-256). It was not installed; "
-          'it is kept apart in ${rejected(z).path}');
+      throw PackDownloadException(tr('fp_dlNoMatch', [z.name, rejected(z).path]));
     }
     part.renameSync(done.path);
     return done;
@@ -272,12 +271,21 @@ class PackDownloader {
   }
 }
 
-/// Installs a set's zips into the data folder [base], all or nothing.
+/// Installs a set's files into the data folder [base], all or nothing.
+///
+/// FP-192d: each set's installed files are listed in
+/// `installed_files/<set>.json` (written with the install, under the same
+/// journal), so an update removes what the newer version dropped and
+/// [remove] deletes the set. Only listed files are ever removed: a file the
+/// user put in a set's folder is not in any list. A file another installed
+/// set lists (system/, the port additions) stays until the last such set
+/// goes.
 class PackInstaller {
   PackInstaller(this.base);
   final String base;
 
   String get stagingRoot => p.join(base, 'staging');
+  static const String listsFolder = 'installed_files';
 
   /// Tests: throw after this many commit steps (a move, or the record).
   @visibleForTesting
@@ -295,6 +303,27 @@ class PackInstaller {
     if (n != null && _steps > n) throw StateError('test failure after $n steps');
   }
 
+  String _listPath(String setId) => p.posix.join(listsFolder, '$setId.json');
+
+  /// The files set [setId] installed (empty when it has no list: not
+  /// installed, or installed before FP-192d).
+  List<String> filesOf(String setId) {
+    final f = File(p.join(base, _listPath(setId)));
+    if (!f.existsSync()) return const [];
+    return (jsonDecode(f.readAsStringSync()) as List).cast<String>();
+  }
+
+  /// The files every installed set other than [setId] lists.
+  Set<String> claimedExcept(String setId) {
+    final dir = Directory(p.join(base, listsFolder));
+    if (!dir.existsSync()) return {};
+    return {
+      for (final f in dir.listSync().whereType<File>())
+        if (f.path.endsWith('.json') && p.basenameWithoutExtension(f.path) != setId)
+          ...(jsonDecode(f.readAsStringSync()) as List).cast<String>(),
+    };
+  }
+
   /// Rolls back any install a crash left half done.
   Future<void> recover() async {
     final root = Directory(stagingRoot);
@@ -304,7 +333,7 @@ class PackInstaller {
       if (journal.existsSync()) {
         final plan = jsonDecode(journal.readAsStringSync()) as Map<String, Object?>;
         // A committed journal: every file is in place; only the record may be
-        // missing (the next install of the set writes it).
+        // missing (the next install of the set writes it). FP-192c review N1.
         if (plan['committed'] != true) _rollback(d.path, plan);
       }
       d.deleteSync(recursive: true);
@@ -312,55 +341,98 @@ class PackInstaller {
     if (root.listSync().isEmpty) root.deleteSync();
   }
 
-  /// Unpacks [zips] in order (later ones win) into staging, then moves the
-  /// files into place, deletes [removes], and calls [record]. On any
-  /// failure the data folder is left as it was.
-  Future<void> install(String setId, List<File> zips, List<String> removes, Future<void> Function() record) async {
+  /// Installs set [setId]: [stage] puts its files into a staging folder
+  /// (later files win), then they are moved into place, [removes] (files the
+  /// port deleted) and the files the set's older version had and this one
+  /// does not are deleted, and [record] is called. On any failure the data
+  /// folder is left as it was.
+  Future<void> install(String setId, Future<void> Function(Directory newDir) stage, List<String> removes,
+      Future<void> Function() record) async {
     await recover();
-    _steps = 0;
-    final stage = p.join(stagingRoot, setId);
-    final newDir = Directory(p.join(stage, 'new'));
-    for (final z in zips) {
-      await DataManager.extractPack(z, newDir);
+    final stageDir = p.join(stagingRoot, setId);
+    ConfigurationSettings.checkWritable(stageDir); // before anything is made
+    final newDir = Directory(p.join(stageDir, 'new'))..createSync(recursive: true);
+    try {
+      await stage(newDir);
+    } catch (_) {
+      // Nothing was moved yet: drop the staged files.
+      Directory(stageDir).deleteSync(recursive: true);
+      _removeEmptyStaging();
+      rethrow;
     }
     // `removes`: files the port deleted. A zip from the pin may still carry
     // one; it is not installed, and an installed copy is removed.
     final removed = {for (final r in removes) if (safeEntryPath(base, r) != null) r};
-    final installs = <Map<String, Object?>>[];
-    final newDirs = <String>{};
+    final rels = <String>[];
     for (final f in newDir.listSync(recursive: true).whereType<File>()) {
       final rel = p.posix.joinAll(p.split(p.relative(f.path, from: newDir.path)));
-      if (removed.contains(rel)) continue;
-      final target = _target(rel);
-      installs.add({'path': rel, 'existed': File(target).existsSync()});
-      for (var d = p.posix.dirname(rel); d != '.'; d = p.posix.dirname(d)) {
-        if (!Directory(_target(d)).existsSync()) newDirs.add(d);
+      if (removed.contains(rel)) {
+        f.deleteSync();
+      } else {
+        rels.add(rel);
+      }
+    }
+    rels.sort();
+    final keep = {...rels, ...claimedExcept(setId)};
+    final dropped = [for (final f in filesOf(setId)) if (!keep.contains(f)) f];
+    File(p.join(newDir.path, _listPath(setId)))
+      ..createSync(recursive: true)
+      ..writeAsStringSync(jsonEncode(rels));
+    await _commit(stageDir, setId, newDir, {...removed, ...dropped}, record);
+  }
+
+  /// Removes set [setId]: the files it lists that no other installed set
+  /// lists, and its list; then [record] (dropping its record). All or
+  /// nothing, as [install].
+  Future<void> remove(String setId, Future<void> Function() record) async {
+    await recover();
+    final stageDir = p.join(stagingRoot, setId);
+    final claimed = claimedExcept(setId);
+    final gone = {for (final f in filesOf(setId)) if (!claimed.contains(f)) f, _listPath(setId)};
+    await _commit(stageDir, setId, null, gone, record);
+    _pruneEmpty(gone);
+  }
+
+  Future<void> _commit(String stageDir, String setId, Directory? newDir, Set<String> removeSet, Future<void> Function() record) async {
+    ConfigurationSettings.checkWritable(base);
+    final installs = <Map<String, Object?>>[];
+    final newDirs = <String>{};
+    if (newDir != null) {
+      for (final f in newDir.listSync(recursive: true).whereType<File>()) {
+        final rel = p.posix.joinAll(p.split(p.relative(f.path, from: newDir.path)));
+        installs.add({'path': rel, 'existed': File(_target(rel)).existsSync()});
+        for (var d = p.posix.dirname(rel); d != '.'; d = p.posix.dirname(d)) {
+          if (!Directory(_target(d)).existsSync()) newDirs.add(d);
+        }
       }
     }
     installs.sort((a, b) => (a['path']! as String).compareTo(b['path']! as String));
-    final gone = [for (final r in removed) if (File(_target(r)).existsSync()) r]..sort();
+    final installed = {for (final i in installs) i['path']};
+    final gone = [for (final r in removeSet) if (!installed.contains(r) && File(_target(r)).existsSync()) r]..sort();
     final plan = <String, Object?>{'set': setId, 'installs': installs, 'removes': gone, 'newDirs': newDirs.toList()..sort()};
-    final journal = File(p.join(stage, 'journal.json'));
+    Directory(stageDir).createSync(recursive: true);
+    final journal = File(p.join(stageDir, 'journal.json'));
     File('${journal.path}.tmp')
       ..writeAsStringSync(jsonEncode(plan), flush: true)
       ..renameSync(journal.path);
+    _steps = 0;
     try {
       for (final i in installs) {
         final rel = i['path']! as String;
         final target = File(_target(rel));
         if (i['existed'] == true) {
-          _move(target, File(p.join(stage, 'backup', rel)));
+          _move(target, File(p.join(stageDir, 'backup', rel)));
           _step();
         }
-        _move(File(p.join(newDir.path, rel)), target);
+        _move(File(p.join(newDir!.path, rel)), target);
         _step();
       }
       for (final rel in gone) {
-        _move(File(_target(rel)), File(p.join(stage, 'backup', rel)));
+        _move(File(_target(rel)), File(p.join(stageDir, 'backup', rel)));
         _step();
       }
       _step();
-      // Committed: from here a crash keeps the files (review N1).
+      // Committed: from here a crash keeps the files (FP-192c review N1).
       plan['committed'] = true;
       File('${journal.path}.tmp')
         ..writeAsStringSync(jsonEncode(plan), flush: true)
@@ -368,18 +440,28 @@ class PackInstaller {
       await record(); // last: a set is recorded only once it is all in place
     } catch (_) {
       if (rollbackForTest) {
-        _rollback(stage, plan);
-        Directory(stage).deleteSync(recursive: true);
+        _rollback(stageDir, plan);
+        Directory(stageDir).deleteSync(recursive: true);
         _removeEmptyStaging();
       }
       rethrow;
     }
     journal.deleteSync(); // done: the install stands
-    Directory(stage).deleteSync(recursive: true);
+    Directory(stageDir).deleteSync(recursive: true);
     _removeEmptyStaging();
   }
 
   String _target(String rel) => safeEntryPath(base, rel) ?? (throw StateError('Unsafe path $rel'));
+
+  /// Folders left empty by a removal (never [base] itself).
+  void _pruneEmpty(Iterable<String> removed) {
+    final dirs = {for (final r in removed) for (var d = p.posix.dirname(r); d != '.'; d = p.posix.dirname(d)) d}.toList()
+      ..sort((a, b) => b.length.compareTo(a.length));
+    for (final d in dirs) {
+      final dir = Directory(_target(d));
+      if (dir.existsSync() && dir.listSync().isEmpty) dir.deleteSync();
+    }
+  }
 
   void _removeEmptyStaging() {
     final root = Directory(stagingRoot);
@@ -433,7 +515,9 @@ class DataDownloads {
   /// is FP-192a's error screen).
   static Future<void> recoverAtStart() async {
     try {
-      await PackInstaller((await DataManager.baseDir).path).recover();
+      final base = (await DataManager.baseDir).path;
+      await PackInstaller(base).recover();
+      await PackInstaller(p.join(base, DataManager.latestFolder)).recover(); // FP-192d
     } catch (e) {
       // ignore: avoid_print
       print('PCGen: could not roll back an unfinished data install ($e)');
@@ -442,10 +526,33 @@ class DataDownloads {
 
   /// The zips set [setId] installs, in order: its own, then those it needs.
   static List<PackZip> zipsFor(PackList list, String setId) {
-    final set = list.sets.firstWhere((s) => s.id == setId, orElse: () => throw PackDownloadException('No data set $setId'));
+    final set = list.sets.firstWhere((s) => s.id == setId, orElse: () => throw PackDownloadException(tr('fp_dlNoSet', [setId])));
     return [
-      for (final n in set.needs) list.zip(n) ?? (throw PackDownloadException('The data list names $n but does not list it')),
+      for (final n in set.needs) list.zip(n) ?? (throw PackDownloadException(tr('fp_dlUnlisted', [n]))),
     ];
+  }
+
+  /// FP-192d (found in the app run): whether entry [name] of a shared zip is
+  /// installed with [set] (the set's own zip is installed whole). The port
+  /// additions zip is shared by every set and carries
+  /// fixes for all of them; a set takes only the data files under its own
+  /// folders (its root and the folders its .pcc files include), so installing
+  /// 3.5e does not bring in a 5e campaign. Files outside data/ (system,
+  /// output sheets, preview) are taken by every set.
+  static bool belongsTo(PackSet set, String name) {
+    final n = name.replaceAll(r'\', '/');
+    if (!n.startsWith('data/')) return true;
+    return [set.source, ...set.folders].any((f) => n.startsWith('$f/'));
+  }
+
+  /// FP-192d: whether the app's list offers set [record]'s set at another
+  /// tested pin, or with other zips (the port additions can change while
+  /// the pin stays). Null when the list does not offer the set, or the
+  /// record is not a downloaded set.
+  static bool? updateAvailable(PackList list, InstalledPack record) {
+    if (record.pin == null || !list.sets.any((s) => s.id == record.metadata.id)) return null;
+    final now = {for (final z in zipsFor(list, record.metadata.id)) z.name: z.sha256};
+    return record.pin != list.pin || !mapEquals(record.zips, now);
   }
 
   /// Fetches and installs set [setId] of [list] from [source] into
@@ -457,8 +564,9 @@ class DataDownloads {
       exclusive(() => _installSet(dm, list, setId, source, onProgress: onProgress, keepCache: keepCache),
           onQueued: () => onProgress?.call(null, queuedStatus));
 
-  /// The status shown while an install waits for another to finish.
-  static const String queuedStatus = 'Queued';
+  /// The status shown while an install waits for another to finish (a
+  /// LanguageBundle text: FP-192c review N7).
+  static String get queuedStatus => tr('fp_packsQueued');
 
   static Future<void> _tail = Future.value();
   static int _waiting = 0;
@@ -470,12 +578,14 @@ class DataDownloads {
   /// (FP-192c review F1: sets share the system and additions downloads, and
   /// an install's recovery must not touch another's staging folder).
   static Future<T> exclusive<T>(Future<T> Function() job, {void Function()? onQueued}) async {
-    final before = _tail;
+    // Nothing running: start at once. (Not awaiting a finished job's future
+    // also keeps a job from waiting on a zone that is gone, as a test's.)
+    final before = _waiting > 0 ? _tail : null;
     final done = Completer<void>();
     _tail = done.future;
     if (_waiting++ > 0) onQueued?.call();
     try {
-      await before;
+      if (before != null) await before;
       return await job();
     } finally {
       _waiting--;
@@ -498,7 +608,15 @@ class DataDownloads {
       before += z.size;
     }
     onProgress?.call(0.9, set.name);
-    await PackInstaller(base).install(setId, files, list.removes, () => dm.recordInstalled(
+    await PackInstaller(base).install(setId, (newDir) async {
+      for (var i = 0; i < files.length; i++) {
+        // The set's own zip is installed whole (its closure also carries
+        // single files outside its folders: LOGO/COVER, an OGL.txt above);
+        // only the shared zips are filtered to the set (192d review N1).
+        final own = zips[i].name == set.needs.first;
+        await DataManager.extractPack(files[i], newDir, only: own ? null : (name) => belongsTo(set, name));
+      }
+    }, list.removes, () => dm.recordInstalled(
           PackMetadata(
             id: set.id,
             name: set.name,
@@ -515,6 +633,37 @@ class DataDownloads {
         if (f.existsSync()) f.deleteSync();
       }
     }
+    cleanCache(base, list); // FP-192c review N6
     onProgress?.call(1, set.name);
+  }
+
+  /// FP-192d: removes set [setId] (its files no other set lists, its
+  /// record), and its own zip from the download cache.
+  static Future<void> removeSet(DataManager dm, String setId, {PackList? list}) => exclusive(() async {
+        final base = (await DataManager.baseDir).path;
+        final set = list?.sets.where((s) => s.id == setId).firstOrNull;
+        await PackInstaller(base).remove(setId, () => dm.removePack(setId));
+        final own = set?.needs.first;
+        final z = own == null ? null : list!.zip(own);
+        if (z != null) {
+          final cached = PackDownloader(FolderPackSource(base), p.join(base, 'downloads')).verified(z);
+          if (cached.existsSync()) cached.deleteSync();
+        }
+        cleanCache(base, list);
+      });
+
+  /// FP-192c review N6: drops cached zips the list no longer names (an
+  /// older pin's), and partial files of them. The rejected files stay
+  /// (at most one per zip name).
+  static void cleanCache(String base, PackList? list) {
+    if (list == null) return;
+    final dir = Directory(p.join(base, 'downloads'));
+    if (!dir.existsSync()) return;
+    final keep = {for (final z in list.zips) '${z.name}.${z.sha256.substring(0, 8)}'};
+    for (final f in dir.listSync().whereType<File>()) {
+      final name = p.basename(f.path);
+      final key = name.endsWith('.part') ? name.substring(0, name.length - 5) : name;
+      if (!keep.contains(key)) f.deleteSync();
+    }
   }
 }

@@ -132,7 +132,7 @@ class SkillInfoTabState extends State<SkillInfoTab> {
               ),
               const SizedBox(width: 8),
               FilterChip(
-                label: Text(tr('fp_skill_class'), style: const TextStyle(fontSize: 12)),
+                label: Text(tr('in_classString'), style: const TextStyle(fontSize: 12)),
                 selected: _classSkillsOnly,
                 onSelected: (v) => setState(() => _classSkillsOnly = v),
                 visualDensity: VisualDensity.compact,

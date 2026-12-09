@@ -18,6 +18,7 @@
 // Translation of pcgen.persistence.SourceFileLoader
 
 import 'package:logging/logging.dart';
+import 'package:flutter_pcgen/src/app_identity.dart';
 import 'package:flutter_pcgen/src/core/settings_handler.dart';
 import 'package:flutter_pcgen/src/core/size_adjustment.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
@@ -164,12 +165,12 @@ class SourceFileLoader extends PCGenTask {
       collectLicenses();
       await _loadCampaigns();
     } on PersistenceLayerException catch (e) {
-      _uiDelegate.showErrorMessage('PCGen', 'Failed to load sources: $e');
+      _uiDelegate.showErrorMessage(appDisplayName, 'Failed to load sources: $e');
     } finally {
       await sub.cancel();
     }
     if (_loadErrors.isNotEmpty) {
-      _uiDelegate.showErrorMessage('PCGen', loadErrorSummary(_loadErrors));
+      _uiDelegate.showErrorMessage(appDisplayName, loadErrorSummary(_loadErrors));
     }
   }
 
