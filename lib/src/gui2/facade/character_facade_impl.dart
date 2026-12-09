@@ -4143,6 +4143,14 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     return v.isEmpty || v == 'YES' || v == 'DISPLAY';
   }
 
+  /// FP-196: the items the Purchase list offers, as Java DataSet.initLists
+  /// (798: 207-212): the Equipment objects only, not the equipment
+  /// modifiers (Java's EquipmentModifier is another class; the port keeps
+  /// its EQMODs in [DataSet.equipment] as [EqModEquipment], FP-22), and only
+  /// those visible to display (VISIBLE:NO and EXPORT hidden).
+  static List<Equipment> purchasableEquipment(DataSet ds) =>
+      [for (final e in ds.equipment) if (e is! EqModEquipment && _visibleToDisplay(e)) e];
+
   /// Java DataSet.initLists: the races the Race tab lists (visible to display).
   List<Race> availableRaces() {
     final ds = _dataset;
