@@ -126,22 +126,7 @@ void main() {
   });
 
   group('1. the app data folder and its name', () {
-    test('the name lives in app_identity.dart and matches the build files', () {
-      String read(String f) => File(f).readAsStringSync();
-      expect(RegExp(r'^name: (\S+)', multiLine: true).firstMatch(read('pubspec.yaml'))!.group(1), appFolderName);
-      for (final f in ['windows/CMakeLists.txt', 'linux/CMakeLists.txt']) {
-        expect(RegExp(r'set\(BINARY_NAME "([^"]+)"\)').firstMatch(read(f))!.group(1), appFolderName, reason: f);
-      }
-      expect(RegExp(r'set\(APPLICATION_ID "([^"]+)"\)').firstMatch(read('linux/CMakeLists.txt'))!.group(1), appId);
-      final gradle = read(File('android/app/build.gradle.kts').existsSync() ? 'android/app/build.gradle.kts' : 'android/app/build.gradle');
-      expect(gradle, contains('namespace = "$appId"'));
-      expect(gradle, contains('applicationId = "$appId"'));
-      expect(read('windows/runner/Runner.rc'), contains('VALUE "ProductName", "$appFolderName"'));
-      expect(read('windows/runner/Runner.rc'), contains('VALUE "CompanyName", "$appCompany"'), reason: 'the settings folder name');
-      expect(RegExp(r'^PRODUCT_BUNDLE_IDENTIFIER = (\S+)', multiLine: true).firstMatch(read('macos/Runner/Configs/AppInfo.xcconfig'))!.group(1),
-          macBundleId);
-    });
-
+    // FP-207: the name and every build file are checked in fp207_app_name_test.dart.
     test('packs go to the app data folder, not <documents>/pcgen; an older pcgen folder is only noted', () async {
       final appData = UserFolders.appDataForTest!;
       expect(p.equals((await DataManager.baseDir).path, appData), isTrue);

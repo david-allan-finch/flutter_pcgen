@@ -5,10 +5,12 @@
 // same through these two helpers. Texts that only the port shows use keys
 // starting with `fp_` (assets/lang/port/<code>.json).
 
+import 'package:flutter_pcgen/src/app_identity.dart';
 import 'package:flutter_pcgen/src/system/language_bundle.dart';
 
 /// Java's Constants.APPLICATION_NAME: the program's name, never translated.
-const String applicationName = 'PCGen';
+/// FP-207: the port's own name ([appDisplayName]), not Java's "PCGen".
+const String applicationName = appDisplayName;
 
 /// The text of [key], formatted with [args] as Java's
 /// LanguageBundle.getFormattedString (MessageFormat only when there are
