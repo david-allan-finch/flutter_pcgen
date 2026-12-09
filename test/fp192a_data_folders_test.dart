@@ -310,8 +310,9 @@ void main() {
       for (final f in ConfigurationSettings.installFolders) {
         expect(ConfigurationSettings.isReadOnlyPath(p.join(install, f, 'x.txt')), isTrue, reason: f);
       }
-      expect(ConfigurationSettings.isReadOnlyPath(p.join(install, 'characters', 'a.pcgft')), isFalse,
-          reason: 'a folder the user picks in the install, outside what the app reads, stays allowed');
+      // FP-203 F1: the whole install, not only what the app reads (FP-192 D7).
+      expect(ConfigurationSettings.isReadOnlyPath(p.join(install, 'characters', 'a.pcgft')), isTrue,
+          reason: 'a folder the user picks in the install is refused too');
       expect(() => ConfigurationSettings.checkWritable(p.join(install, 'data', 'x.lst')), throwsA(isA<FileSystemException>()));
       // Install Data: a pack is never extracted into the install.
       final zip = File(p.join(tmp.path, 'pack.zip'));

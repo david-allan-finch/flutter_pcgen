@@ -11,7 +11,6 @@
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart' as fs;
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/gui2/startup/data_manager.dart';
 import 'package:flutter_pcgen/src/gui2/ui_text.dart';
@@ -67,8 +66,11 @@ class FirstRunScreen extends StatefulWidget {
 
   /// Uses [dir], which holds system/gameModes and data, as the data folder,
   /// and saves the settings. Returns false when it does not hold them.
+  /// FP-203 F2: a folder with Java PCGen's program in it is a Java install,
+  /// used read only as [useJavaInstall] does.
   static Future<bool> useDataFolder(String dir) async {
     if (!ConfigurationSettings.isJavaInstall(dir)) return false;
+    if (ConfigurationSettings.isJavaProgramFolder(dir)) return useJavaInstall(dir);
     ConfigurationSettings.useDataFolder(dir);
     await _save();
     return true;
