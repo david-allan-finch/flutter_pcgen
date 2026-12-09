@@ -93,6 +93,45 @@ void main() {
       expect(pcgenDataIn([...windows, ...bad]), (bad.map((b) => b.replaceAll(r'\', '/')).toList()..sort()));
     });
 
+    test('FP-192f check item 2: the extension net alone catches a PCGen file outside any PCGen folder', () {
+      // None of these is in a PCGen folder: only the extension net sees them.
+      const only = ['assets/flutter_assets/assets/misc/rsrd_races.lst', 'lib/arm64-v8a/srd.pcc', 'Contents/Resources/x.pcg'];
+      expect(pcgenDataIn(only), only.toList()..sort());
+    });
+
+    test('FP-192f check item 1: the name net (the OGL file, a game mode folder) anywhere; the app\'s own OGL copy allowed', () {
+      expect(pcgenDataIn(['assets/flutter_assets/assets/misc/opengaminglicense.10a.txt', 'data/flutter_assets/assets/x/gameModes/35e/a.json']),
+          ['assets/flutter_assets/assets/misc/opengaminglicense.10a.txt', 'data/flutter_assets/assets/x/gameModes/35e/a.json']);
+      expect(pcgenDataIn(['data/flutter_assets/assets/licences/ogl_1.0a.txt', 'assets/flutter_assets/assets/licences/ogl_1.0a.txt']), isEmpty);
+    });
+
+    test("FP-192f check item 1: the content net finds PCGen's files by their bytes, renamed and moved, LF or CRLF", () {
+      final pin = (jsonDecode(File('assets/data_packs/packs.json').readAsStringSync()) as Map<String, Object?>)['pin']! as String;
+      final pcgen = p.join('..', 'pcgen-java');
+      final blobs = pcgenBlobs(pcgen, pin, Directory.current.path);
+      expect(blobs.length, greaterThan(8000));
+      List<int> at(String f) => Process.runSync('git', ['-C', pcgen, 'show', '$pin:$f'], stdoutEncoding: null).stdout as List<int>;
+      final tips = at('system/gameModes/35e/tips.txt');
+      final ogl = at('system/opengaminglicense.10a.txt');
+      List<int> crlf(List<int> b) => [for (final c in b) ...(c == 10 ? [13, 10] : [c])];
+      final portFile = Directory('data').listSync(recursive: true).whereType<File>().firstWhere((f) => f.lengthSync() > 100);
+      final build = <String, List<int> Function()>{
+        'data/flutter_assets/assets/misc/notes.txt': () => tips, // a system .txt, renamed and moved
+        'data/flutter_assets/assets/misc/notes_win.txt': () => crlf(tips), // with Windows line ends
+        'data/flutter_assets/assets/licences/ogl_1.0a.txt': () => ogl, // the app's own copy: allowed
+        'data/flutter_assets/assets/misc/licence.txt': () => ogl, // the same bytes elsewhere: not
+        'data/flutter_assets/assets/misc/port.bin': portFile.readAsBytesSync, // the port's own data file
+        'data/flutter_assets/assets/lang/en.json': () => File('assets/lang/port/en.json').readAsBytesSync(),
+        'data/flutter_assets/assets/misc/short.txt': () => utf8.encode('x\n'),
+      };
+      expect(pcgenContentIn(build, blobs), [
+        'data/flutter_assets/assets/misc/licence.txt',
+        'data/flutter_assets/assets/misc/notes.txt',
+        'data/flutter_assets/assets/misc/notes_win.txt',
+        'data/flutter_assets/assets/misc/port.bin',
+      ]);
+    });
+
     test('--bundled allows the packs folder and nothing else', () {
       expect(pcgenDataIn(['assets/flutter_assets/assets/bundled_packs/packs.json'], bundled: true), isEmpty);
       expect(pcgenDataIn(['assets/flutter_assets/system/gameModes/35e/x.lst'], bundled: true), isNotEmpty);
