@@ -69,22 +69,22 @@ abstract class PackSource {
   /// computer only, file://…, or a local folder.
   static PackSource parse(String base, {http.Client? client}) {
     final b = base.trim();
-    if (b.isEmpty) throw PackDownloadException('No data download address is set');
+    if (b.isEmpty) throw PackDownloadException(tr('fp_dlNoAddress'));
     final uri = Uri.tryParse(b);
     final scheme = uri?.scheme.toLowerCase() ?? '';
     if (scheme == 'https' || scheme == 'http') {
       if (scheme == 'http' && !localHosts.contains(uri!.host)) {
-        throw PackDownloadException('A data download address must be https ($b); http is only for this computer');
+        throw PackDownloadException(tr('fp_dlHttpsOnly', [b]));
       }
       return HttpPackSource(uri!, client ?? http.Client());
     }
     if (scheme == 'file') return FolderPackSource(uri!.toFilePath());
-    if (scheme.length > 1) throw PackDownloadException('Not a data download address: $b');
+    if (scheme.length > 1) throw PackDownloadException(tr('fp_dlNotAddress', [b]));
     // A folder must be a full path (a Windows drive letter parses as a
     // 1-letter scheme): `packs.example.com/pcgen` is not taken as a folder
     // under the working folder (FP-192c review N4).
     if (!p.isAbsolute(b)) {
-      throw PackDownloadException('Not a data download address: $b. Give https://…, file://…, or a full folder path');
+      throw PackDownloadException(tr('fp_dlRelative', [b]));
     }
     return FolderPackSource(b);
   }
@@ -121,22 +121,22 @@ class HttpPackSource extends PackSource {
       try {
         r = await client.send(req).timeout(idle);
       } on TimeoutException {
-        throw PackDownloadException('$base did not answer within ${idle.inSeconds} s', resumable: true);
+        throw PackDownloadException(tr('fp_dlNoAnswer', [base, '${idle.inSeconds}']), resumable: true);
       } catch (e) {
-        throw PackDownloadException('Cannot reach $base ($e)', resumable: true);
+        throw PackDownloadException(tr('fp_dlCannotReach', [base, e]), resumable: true);
       }
       if (!r.isRedirect && !(r.statusCode >= 301 && r.statusCode <= 308 && r.headers['location'] != null)) break;
       unawaited(r.stream.drain<void>().catchError((_) {}));
       final next = url.resolve(r.headers['location']!);
-      if (hops >= 5) throw PackDownloadException('$name: too many redirects from $base');
-      if (!redirectAllowed(url, next)) throw PackDownloadException('$name: $base redirects to $next, which is not https');
+      if (hops >= 5) throw PackDownloadException(tr('fp_dlRedirects', [name, base]));
+      if (!redirectAllowed(url, next)) throw PackDownloadException(tr('fp_dlRedirectHttp', [name, base, next]));
       url = next;
     }
     if (r.statusCode == 206) {
       final m = RegExp(r'^bytes (\d+)-').firstMatch(r.headers['content-range'] ?? '');
       if (m == null || int.parse(m.group(1)!) != from) {
         unawaited(r.stream.drain<void>().catchError((_) {}));
-        throw PackDownloadException('$name: the server sent another range than asked for');
+        throw PackDownloadException(tr('fp_dlRange', [name]));
       }
       final total = RegExp(r'/(\d+)$').firstMatch(r.headers['content-range'] ?? '');
       return PackStream(r.stream, from, total == null ? null : int.parse(total.group(1)!));
@@ -145,10 +145,10 @@ class HttpPackSource extends PackSource {
     if (r.statusCode == 416 && from > 0) {
       // The server's file ends at or before `from` (review N2).
       unawaited(r.stream.drain<void>().catchError((_) {}));
-      throw RangeRefused('$name: the server has no bytes past $from');
+      throw RangeRefused(tr('fp_dlNoBytes', [name, '$from']));
     }
     unawaited(r.stream.drain<void>().catchError((_) {}));
-    throw PackDownloadException('$name: HTTP ${r.statusCode} from $base');
+    throw PackDownloadException(tr('fp_dlHttp', [name, '${r.statusCode}', base]));
   }
 }
 
@@ -159,7 +159,7 @@ class FolderPackSource extends PackSource {
   @override
   Future<PackStream> open(String name, int from) async {
     final f = File(p.join(folder, name));
-    if (!f.existsSync()) throw PackDownloadException('$name is not in $folder');
+    if (!f.existsSync()) throw PackDownloadException(tr('fp_dlNotInFolder', [name, folder]));
     final start = from <= f.lengthSync() ? from : 0;
     return PackStream(f.openRead(start), start);
   }
@@ -221,14 +221,13 @@ class PackDownloader {
         // The server's file ends before the listed size: no retry can finish
         // it (review N2).
         _reject(part, z);
-        throw PackDownloadException("${z.name} on the server is shorter than the app's data list says. "
-            'It was not installed; it is kept apart in ${rejected(z).path}');
+        throw PackDownloadException(tr('fp_dlShorter', [z.name, rejected(z).path]));
       }
       final total = s.total;
       if (total != null && total != z.size) {
         unawaited(s.bytes.drain<void>().catchError((_) {}));
         if (part.existsSync()) _reject(part, z);
-        throw PackDownloadException("${z.name} on the server is $total bytes; the app's data list says ${z.size}. It was not installed");
+        throw PackDownloadException(tr('fp_dlOtherSize', [z.name, '$total', '${z.size}']));
       }
       final sink = part.openWrite(mode: s.start == 0 ? FileMode.writeOnly : FileMode.writeOnlyAppend);
       var got = s.start;
@@ -246,18 +245,16 @@ class PackDownloader {
         await sink.close();
       }
       if (cut != null && got < z.size) {
-        throw PackDownloadException('${z.name}: the download stopped at $got of ${z.size} bytes ($cut); it goes on from there next time',
-            resumable: true);
+        throw PackDownloadException(tr('fp_dlStopped', [z.name, '$got', '${z.size}', cut]), resumable: true);
       }
     }
     final len = part.lengthSync();
     if (len < z.size) {
-      throw PackDownloadException('${z.name}: cut off at $len of ${z.size} bytes; it goes on from there next time', resumable: true);
+      throw PackDownloadException(tr('fp_dlCutOff', [z.name, '$len', '${z.size}']), resumable: true);
     }
     if (!await matches(part, z)) {
       _reject(part, z);
-      throw PackDownloadException("${z.name} does not match the app's data list (size or SHA-256). It was not installed; "
-          'it is kept apart in ${rejected(z).path}');
+      throw PackDownloadException(tr('fp_dlNoMatch', [z.name, rejected(z).path]));
     }
     part.renameSync(done.path);
     return done;
@@ -529,9 +526,9 @@ class DataDownloads {
 
   /// The zips set [setId] installs, in order: its own, then those it needs.
   static List<PackZip> zipsFor(PackList list, String setId) {
-    final set = list.sets.firstWhere((s) => s.id == setId, orElse: () => throw PackDownloadException('No data set $setId'));
+    final set = list.sets.firstWhere((s) => s.id == setId, orElse: () => throw PackDownloadException(tr('fp_dlNoSet', [setId])));
     return [
-      for (final n in set.needs) list.zip(n) ?? (throw PackDownloadException('The data list names $n but does not list it')),
+      for (final n in set.needs) list.zip(n) ?? (throw PackDownloadException(tr('fp_dlUnlisted', [n]))),
     ];
   }
 

@@ -175,8 +175,7 @@ class DataManager {
     final java = pack == null ? await readJavaDataSet(filePath) : null;
     final meta = pack ?? java;
     if (meta == null) {
-      throw Exception('Not a data pack: no pack.json (.pcglst) and no '
-          "install.lst (Java's .zip or .pcz data set)");
+      throw Exception(tr('fp_notDataPack'));
     }
     final only = java != null ? isJavaDataEntry : null;
 

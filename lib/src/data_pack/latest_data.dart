@@ -83,8 +83,7 @@ class GitHubSource {
 
   Future<Map<String, Object?>> _api(String path) async {
     if (apiCalls >= maxApiCalls) {
-      throw PackDownloadException("PCGen's file list is too large to read within GitHub's limit of 60 requests an hour "
-          'without a login ($apiCalls requests used); nothing was installed');
+      throw PackDownloadException(tr('fp_ghTooLarge', ['$apiCalls']));
     }
     apiCalls++;
     final url = api.resolve(path);
@@ -92,26 +91,26 @@ class GitHubSource {
     try {
       r = await client.get(url, headers: {'Accept': 'application/vnd.github+json'}).timeout(idle);
     } on TimeoutException {
-      throw PackDownloadException('GitHub did not answer within ${idle.inSeconds} s', resumable: true);
+      throw PackDownloadException(tr('fp_ghNoAnswer', ['${idle.inSeconds}']), resumable: true);
     } catch (e) {
-      throw PackDownloadException('Cannot reach GitHub ($e)', resumable: true);
+      throw PackDownloadException(tr('fp_ghCannotReach', [e]), resumable: true);
     }
     if ((r.statusCode == 403 || r.statusCode == 429) && r.headers['x-ratelimit-remaining'] == '0') {
       final reset = int.tryParse(r.headers['x-ratelimit-reset'] ?? '');
       final at = reset == null ? null : DateTime.fromMillisecondsSinceEpoch(reset * 1000);
-      final when = at == null ? 'an hour' : '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
-      throw PackDownloadException("GitHub's limit of 60 requests an hour without a login is used up; try again after $when");
+      final when = at == null ? tr('fp_ghAnHour') : '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
+      throw PackDownloadException(tr('fp_ghLimit', [when]));
     }
-    if (r.statusCode != 200) throw PackDownloadException('GitHub answered HTTP ${r.statusCode} for $path');
+    if (r.statusCode != 200) throw PackDownloadException(tr('fp_ghHttp', ['${r.statusCode}', path]));
     return jsonDecode(r.body) as Map<String, Object?>;
   }
 
   /// The default branch's head commit and date.
   Future<LatestCommit> resolve() async {
     final branch = (await _api('repos/$repo'))['default_branch'] as String? ??
-        (throw PackDownloadException('GitHub gave no default branch for $repo'));
+        (throw PackDownloadException(tr('fp_ghNoBranch', [repo])));
     final c = await _api('repos/$repo/commits/${Uri.encodeComponent(branch)}');
-    final sha = c['sha'] as String? ?? (throw PackDownloadException('GitHub gave no commit for $branch'));
+    final sha = c['sha'] as String? ?? (throw PackDownloadException(tr('fp_ghNoCommit', [branch])));
     final commit = c['commit'] as Map<String, Object?>? ?? const {};
     final date = ((commit['committer'] ?? commit['author']) as Map<String, Object?>?)?['date'] as String? ?? '';
     return LatestCommit(sha, branch, date);
@@ -147,7 +146,7 @@ class GitHubSource {
     }
 
     await walk(commit.sha, '');
-    if (blobs.isEmpty) throw PackDownloadException('GitHub gave no data files for ${commit.short}');
+    if (blobs.isEmpty) throw PackDownloadException(tr('fp_ghNoFiles', [commit.short]));
     return LatestTree(this, commit, blobs);
   }
 
@@ -158,11 +157,11 @@ class GitHubSource {
     try {
       r = await client.get(url).timeout(idle);
     } on TimeoutException {
-      throw PackDownloadException('GitHub did not send $path within ${idle.inSeconds} s', resumable: true);
+      throw PackDownloadException(tr('fp_ghNoFile', [path, '${idle.inSeconds}']), resumable: true);
     } catch (e) {
-      throw PackDownloadException('Cannot reach GitHub ($e)', resumable: true);
+      throw PackDownloadException(tr('fp_ghCannotReach', [e]), resumable: true);
     }
-    if (r.statusCode != 200) throw PackDownloadException('GitHub answered HTTP ${r.statusCode} for $path');
+    if (r.statusCode != 200) throw PackDownloadException(tr('fp_ghHttp', ['${r.statusCode}', path]));
     return r.bodyBytes;
   }
 }
@@ -197,7 +196,7 @@ class LatestTree implements SourceTree {
           if (!_read.containsKey(path))
             source.file(latest, path).then((bytes) {
               if (gitBlobSha(bytes) != blobs[path]?.sha) {
-                throw PackDownloadException("$path from GitHub does not match the tree's hash; nothing was installed");
+                throw PackDownloadException(tr('fp_ghHash', [path]));
               }
               _read[path] = bytes;
             }),
@@ -241,7 +240,7 @@ class LatestData {
             onProgress?.call(i / list.length, batch.first);
             final bytes = await tree.read(batch);
             for (final e in bytes.entries) {
-              final out = safeEntryPath(newDir.path, e.key) ?? (throw PackDownloadException('Unsafe path from GitHub: ${e.key}'));
+              final out = safeEntryPath(newDir.path, e.key) ?? (throw PackDownloadException(tr('fp_ghUnsafe', [e.key])));
               File(out)
                 ..parent.createSync(recursive: true)
                 ..writeAsBytesSync(e.value);
@@ -255,7 +254,7 @@ class LatestData {
                   name: s.name,
                   version: commit.short,
                   gameMode: s.gameMode,
-                  description: 'Not tested: PCGen ${commit.branch} ${commit.day}',
+                  description: tr('fp_latestDescription', [commit.branch, commit.day]),
                 ),
                 pin: commit.sha);
           }

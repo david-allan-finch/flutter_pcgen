@@ -510,6 +510,29 @@ void main() {
       expect(ConfigurationSettings.licencesAccepted(), {'s', 't'});
     });
 
+    testWidgets('192c ac-check finding 1: Install from a file is off while an install runs', (tester) async {
+      await pump(tester);
+      expect(tester.widget<ListTile>(find.byKey(const Key('install_from_file'))).enabled, isTrue);
+      // The queue is held in real time (runAsync): a future made in the
+      // test's fake time would never finish from real time.
+      final release = Completer<void>();
+      late Future<void> holding;
+      await tester.runAsync(() async {
+        holding = DataDownloads.exclusive(() => release.future); // not returned: that would wait for it
+      });
+      Future<void> free() async => tester.runAsync(() async {
+            if (!release.isCompleted) release.complete();
+            await holding;
+          });
+      addTearDown(free);
+      expect(DataDownloads.busy, isTrue);
+      await tester.pumpWidget(const MaterialApp(home: DataPacksScreen(key: ValueKey('again'))));
+      await settle(tester, () => find.byType(CircularProgressIndicator).evaluate().isEmpty);
+      expect(tester.widget<ListTile>(find.byKey(const Key('install_from_file'))).enabled, isFalse);
+      await free();
+      expect(DataDownloads.busy, isFalse);
+    });
+
     testWidgets('Update when the app carries a newer tested pin; Remove asks first', (tester) async {
       await tester.runAsync(() => install(v1, 's'));
       serve(v2.zips);

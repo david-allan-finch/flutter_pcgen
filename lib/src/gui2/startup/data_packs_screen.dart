@@ -363,6 +363,9 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
                   leading: const Icon(Icons.folder_open),
                   title: Text(tr('fp_packsInstallFile')),
                   subtitle: Text(tr('fp_packsInstallFileInfo')),
+                  // FP-192c ac-check finding 1: not while an install runs (the
+                  // file install also waits in the one queue).
+                  enabled: _downloadStates.isEmpty && !DataDownloads.busy,
                   onTap: _importFile,
                 ),
                 // Packs installed from a file (the data sets have their own rows).
