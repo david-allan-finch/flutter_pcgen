@@ -126,6 +126,7 @@
   "fp_archiveSummary": "{0} character(s)  •  {1}",
   "fp_archiveLevel": "Lv {0}",
   "fp_filePath": "File path",
+  "fp_readOnlyInstall": "{0} was not written: it is in the Java PCGen install {1}, which PCGen reads but never writes to. Choose another folder; the folders are set in {2}.",
   "fp_downloadFailed": "Download failed: {0}",
   "fp_packsFileTypes": "Data sets (.pcglst, .zip, .pcz)",
   "fp_fileNotFoundPath": "File not found: {0}",

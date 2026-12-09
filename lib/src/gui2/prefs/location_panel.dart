@@ -226,8 +226,10 @@ class LocationPrefs {
 
   /// Fills the read folders from the Java install [dir] (FP-192 D7). False
   /// when [dir] is not one.
-  bool useJavaInstall(String dir) {
-    if (!ConfigurationSettings.isJavaInstall(dir)) return false;
+  bool useJavaInstall(String chosen) {
+    // FP-204: the top of a jpackage image stands for its app folder.
+    final dir = ConfigurationSettings.javaInstallRootFor(chosen);
+    if (dir == null) return false;
     for (final f in locationFields) {
       if (f.installFolder != null) controllers[f.id]!.text = p.join(dir, f.installFolder!);
     }
@@ -236,9 +238,28 @@ class LocationPrefs {
     return true;
   }
 
+  /// FP-204 (FP-203 ac-check L2): a Data folder typed by hand as
+  /// `<install>/data` of a Java install (its program is there, or it is a
+  /// jpackage image's app folder) marks that install read only, as choosing
+  /// it does (FirstRunScreen.useDataFolder).
+  void detectTypedInstall() {
+    if (javaInstall != null) return;
+    for (final f in locationFields) {
+      if (f.installFolder != 'data') continue;
+      final v = controllers[f.id]!.text.trim();
+      if (v.isEmpty || v == _shown[f.id] || p.basename(p.normalize(v)) != 'data') continue;
+      final root = p.dirname(p.normalize(v));
+      if (ConfigurationSettings.isJavaInstall(root) && ConfigurationSettings.isJavaProgramFolder(root)) {
+        javaInstall = root;
+        _clearInstall = false;
+      }
+    }
+  }
+
   /// The labels of the folders the app writes that the fields put in a
   /// read-only folder (a Java install's); [apply] must not store them.
   List<String> refusedFields() {
+    detectTypedInstall();
     final install = javaInstall;
     bool readOnly(String path) {
       if (ConfigurationSettings.isReadOnlyPath(path)) return true;
@@ -264,6 +285,7 @@ class LocationPrefs {
   /// The caller checks [refusedFields] first.
   bool apply() {
     if (!loaded) return false;
+    detectTypedInstall();
     var dataChanged = false;
     if (javaInstall != null) {
       ConfigurationSettings.getInstance().setProperty(ConfigurationSettings.javaInstallPath, javaInstall!);
