@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:flutter_pcgen/src/app_identity.dart';
 import 'package:flutter_pcgen/src/gui2/ui_text.dart';
+import 'package:flutter_pcgen/src/version.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 String read(String f) => File(f).readAsStringSync();
@@ -116,7 +117,7 @@ void main() {
     'fp_locationRefused': 'the Java PCGen install',
   };
   const appKeys = [
-    'fp_aboutTitle', 'fp_aboutHeading', 'fp_frameTitle', 'fp_welcome', 'fp_sum_pcgen',
+    'fp_aboutTitle', 'fp_aboutHeading', 'fp_welcome', 'fp_sum_pcgen',
     'fp_firstRunIntro', 'fp_dataFolderError', 'fp_readOnlyInstall',
   ];
 
@@ -143,6 +144,14 @@ void main() {
       expect(calls[k], isNotNull, reason: '$k is used');
       expect(texts[k], contains('{'), reason: '$k has a place for the name');
     }
+  });
+
+  test('R1: the frame title is the name and the app version, from one place (appTitle)', () {
+    expect(appTitle, '$appDisplayName v$kVersionString');
+    expect(appTitle, isNot(contains(' 7 α')));
+    final frame = read('lib/src/gui2/pc_gen_frame.dart');
+    expect(RegExp("'fp_frameTitle'").hasMatch(frame), isFalse, reason: 'the frame uses appTitle');
+    expect(RegExp(r'\?\? appTitle\)').hasMatch(frame), isTrue);
   });
 
   test('R1: the README says the app is PCGenApp', () {

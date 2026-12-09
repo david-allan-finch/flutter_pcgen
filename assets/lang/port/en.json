@@ -45,7 +45,7 @@
   "fp_aboutHeading": "{0} — Character Generator",
   "fp_aboutPort": "Flutter/Dart port of the Java PCGen application.\nBased on PCGen 6.09.08 (Java).",
   "fp_aboutOriginal": "Original PCGen: https://pcgen.org",
-  "fp_frameTitle": "{0} 7 α",
+  "fp_frameTitle": "{0} v{1}",
   "fp_fileTypeLabel": "{0} files",
   "fp_replaceFileTitle": "Replace file?",
   "fp_replaceFileMessage": "{0} already exists in\n{1}.\n\nReplace it? The old file is kept as {0}.bak.",
