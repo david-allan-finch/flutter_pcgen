@@ -19,6 +19,7 @@
 
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
 import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 import 'package:flutter_pcgen/src/system/java_properties.dart';
 import 'package:flutter_pcgen/src/system/property_context.dart';
@@ -46,7 +47,24 @@ final class PCGenSettings extends PropertyContext {
   static const String optionAutoloadSourcesWithPc = 'autoloadSourcesWithPC';
   static const String optionAllowOverrideDuplicates = 'allowOverrideDuplicates';
 
-  PCGenSettings._() : super(fileName);
+  /// FP-192a: Java's location keys (PCGenSettings.java:77-80, 90-92).
+  static const String pcgSavePath = 'pcgen.files.characters';
+  static const String pcpSavePath = 'pcgen.files.parties';
+  static const String charPortraitsPath = 'pcgen.files.portaits'; // sic, Java's key
+  static const String backupPcgPath = 'pcgen.files.characters.backup';
+  static const String vendorDataDir = 'pcgen.files.vendordataPath';
+  static const String homebrewDataDir = 'pcgen.files.homebrewdataPath';
+  static const String customDataDir = 'pcgen.files.customPath';
+
+  /// Java's constructor defaults (PCGenSettings.java:104-113). The character
+  /// folders' default (Java defaultCharactersDir,
+  /// `<Documents>/PCGen/characters`) needs the documents folder, so [getPcgDir] and the others
+  /// give it when the key is unset.
+  PCGenSettings._() : super(fileName) {
+    setProperty(vendorDataDir, '@vendordata');
+    setProperty(homebrewDataDir, '@homebrewdata');
+    setProperty(customDataDir, '@data${Platform.pathSeparator}customsources');
+  }
 
   static const String fileName = 'options.ini';
 
@@ -76,9 +94,46 @@ final class PCGenSettings extends PropertyContext {
     ConfigurationSettings.storeProperties(await file(), _instance.toMap(), 'PCGen options');
   }
 
+  /// FP-192a: Java getVendorDataDir: the setting, `@` resolved. Before, the
+  /// key 'vendordataPath' with no default, so it was never scanned.
   static String getVendorDataDir() =>
-      _instance.getProperty('vendordataPath') ?? '';
+      ConfigurationSettings.resolve(_instance.getProperty(vendorDataDir) ?? '@vendordata');
 
   static String getHomebrewDataDir() =>
-      _instance.getProperty('homebrewdataPath') ?? '';
+      ConfigurationSettings.resolve(_instance.getProperty(homebrewDataDir) ?? '@homebrewdata');
+
+  /// Java defaultCharactersDir (PCGenSettings.java:122-143): `PCGen/
+  /// characters` in the documents folder. Never a Java install's folder.
+  static Future<String> defaultCharactersDir() async =>
+      p.join((await UserFolders.documents()).path, 'PCGen', 'characters');
+
+  static Future<String> _pathOrDefault(String key) async {
+    final v = _instance.getProperty(key);
+    return v == null || v.isEmpty ? defaultCharactersDir() : v;
+  }
+
+  /// Java getPcgDir: where characters are saved.
+  static Future<String> getPcgDir() => _pathOrDefault(pcgSavePath);
+
+  static Future<String> getBackupPcgDir() => _pathOrDefault(backupPcgPath);
+
+  static Future<String> getPortraitsDir() => _pathOrDefault(charPortraitsPath);
+
+  /// Java getCustomDir, `@` resolved; when that is a read-only folder (the
+  /// default `@data/customsources` of a Java install), the app's own
+  /// `customsources` folder instead ([ConfigurationSettings.packRoot], the
+  /// app data folder; FP-192 D7: the install is never written).
+  static String getCustomDir() {
+    final dir = ConfigurationSettings.resolve(_instance.getProperty(customDataDir) ?? '@data/customsources');
+    final own = ConfigurationSettings.packRoot;
+    if (!ConfigurationSettings.isReadOnlyPath(dir) || own == null) return dir;
+    return p.join(own, 'customsources');
+  }
+
+  /// FP-192a: vendor and homebrew data read from the Java install [dir]
+  /// (Java's folder names), alongside ConfigurationSettings.useJavaInstall.
+  static void useJavaInstall(String dir) {
+    _instance.setProperty(vendorDataDir, p.join(dir, 'vendordata'));
+    _instance.setProperty(homebrewDataDir, p.join(dir, 'homebrewdata'));
+  }
 }

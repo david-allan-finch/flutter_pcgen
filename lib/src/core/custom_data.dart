@@ -20,6 +20,8 @@
 // Translated from pcgen/core/CustomData.java
 // File I/O uses dart:io. PrerequisiteWriter and CampaignOutput are stubbed.
 
+import 'package:flutter_pcgen/src/system/p_c_gen_settings.dart';
+import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 import 'dart:io';
 
 import 'package:flutter_pcgen/src/core/globals.dart';
@@ -128,6 +130,7 @@ class CustomData {
   static void _ensureCustomDirExists() {
     final String dirPath = _customDirPath();
     final Directory dir = Directory(dirPath);
+    ConfigurationSettings.checkWritable(dirPath); // FP-192a
     if (!dir.existsSync()) {
       try {
         dir.createSync(recursive: true);
@@ -138,9 +141,8 @@ class CustomData {
   }
 
   static String _customDirPath() {
-    // stub: PCGenSettings.getCustomDir()
-    return '${Directory.current.path}${Platform.pathSeparator}custom'
-        '${Platform.pathSeparator}${SettingsHandler.getGameAsProperty().getName()}';
+    // FP-192a: Java PCGenSettings.getCustomDir (before, the working folder).
+    return '${PCGenSettings.getCustomDir()}${Platform.pathSeparator}${SettingsHandler.getGameAsProperty().getName()}';
   }
 
   static void writeCustomItems() {
@@ -235,8 +237,8 @@ class CustomData {
         gmName ?? SettingsHandler.getGameAsProperty().getName();
     String aString = '';
     if (usePath) {
-      // stub: PCGenSettings.getCustomDir()
-      aString = Directory.current.path;
+      // FP-192a: Java PCGenSettings.getCustomDir (before, the working folder).
+      aString = PCGenSettings.getCustomDir();
       aString += '${Platform.pathSeparator}$resolvedGmName';
     }
     return '$aString${Platform.pathSeparator}custom$type.lst';

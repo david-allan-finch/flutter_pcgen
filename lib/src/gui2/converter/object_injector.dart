@@ -17,6 +17,7 @@
 //
 // Translation of pcgen.gui2.converter.ObjectInjector
 
+import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 import 'dart:io';
 
 import 'package:flutter_pcgen/src/gui2/converter/lst_converter.dart';
@@ -115,6 +116,7 @@ class ObjectInjector {
   }
 
   void _writeFile(File f, List<String> lines) {
+    ConfigurationSettings.checkWritable(f.path); // FP-192a
     final sink = f.openWrite();
     sink.write(_getFileHeader());
     for (final line in lines) {
@@ -141,6 +143,7 @@ class ObjectInjector {
     final classNames = _campaignData[uri];
     if (classNames != null) {
       final campaignFile = _getNewOutputName(campaign.getSourceUri() as Uri);
+      ConfigurationSettings.checkWritable(campaignFile.path); // FP-192a
       final sink = campaignFile.openWrite(mode: FileMode.append);
       if (needHeader) sink.write(_getCampaignInsertInfo());
       for (final classEntry in classNames.entries) {
