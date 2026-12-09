@@ -524,12 +524,18 @@ void main() {
             if (!release.isCompleted) release.complete();
             await holding;
           });
-      addTearDown(free);
-      expect(DataDownloads.busy, isTrue);
-      await tester.pumpWidget(const MaterialApp(home: DataPacksScreen(key: ValueKey('again'))));
-      await settle(tester, () => find.byType(CircularProgressIndicator).evaluate().isEmpty);
-      expect(tester.widget<ListTile>(find.byKey(const Key('install_from_file'))).enabled, isFalse);
-      await free();
+      // Released in the test body even when an expect fails (runAsync in a
+      // tear-down after a failure does not run).
+      bool? enabled;
+      try {
+        expect(DataDownloads.busy, isTrue);
+        await tester.pumpWidget(const MaterialApp(home: DataPacksScreen(key: ValueKey('again'))));
+        await settle(tester, () => find.byType(CircularProgressIndicator).evaluate().isEmpty);
+        enabled = tester.widget<ListTile>(find.byKey(const Key('install_from_file'))).enabled;
+      } finally {
+        await free();
+      }
+      expect(enabled, isFalse);
       expect(DataDownloads.busy, isFalse);
     });
 
