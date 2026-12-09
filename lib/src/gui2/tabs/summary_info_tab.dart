@@ -18,6 +18,12 @@ import 'package:flutter_pcgen/src/gui2/tabs/todo_handler.dart';
 
 const _kDefaultStatKeys = ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'];
 
+/// The stat generation button's text for the character's action code
+/// ([CharacterFacadeImpl.statGenerationAction]): Java's "Set" for 'SET'
+/// (all the same), else Java's "Roll" (SummaryInfoTab 1283-1287).
+/// FP-194 review N4: the code is compared as a code, not with a text.
+String rollButtonText(String action) => action == 'SET' ? tr('in_sumGenerate_Set') : tr('in_sumGenerate_Rolls');
+
 class SummaryInfoTabWidget extends StatefulWidget implements TodoHandler {
   const SummaryInfoTabWidget({super.key});
 
@@ -644,7 +650,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
                   currentCharacter.notifyListeners();
                   setState(() => _statFieldGen++);
                 },
-          child: Text(action == tr('fp_sum_set') ? tr('fp_sum_set2') : tr('in_sumGenerate_Rolls'), style: const TextStyle(fontSize: 12)),
+          child: Text(rollButtonText(action), style: const TextStyle(fontSize: 12)),
         ),
       ],
     );

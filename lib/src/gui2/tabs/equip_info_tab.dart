@@ -131,7 +131,7 @@ class EquipInfoTabState extends State<EquipInfoTab> {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       child: Row(children: [
-        Text(tr('fp_equip_equipmentSet'), style: const TextStyle(fontSize: 13)),
+        Text(tr('in_equipSetLabel'), style: const TextStyle(fontSize: 13)),
         const SizedBox(width: 8),
         DropdownButton<EquipmentSetFacadeImpl>(
           key: const ValueKey('equip_set_chooser'),

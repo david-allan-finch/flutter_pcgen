@@ -70,9 +70,15 @@ final class LanguageBundle {
     'pt': {'in_sumStatTotal': '{0}'},
   };
 
-  /// [javaTexts] (Java's file for [code]) with [javaTextFixes] applied.
-  static Map<String, String> withJavaTextFixes(String code, Map<String, String> javaTexts) =>
-      {...javaTexts, ...?javaTextFixes[code]};
+  /// [javaTexts] (Java's file for [code]) with [javaTextFixes] applied, but
+  /// only while Java's file still has the bug: its `in_sumStatTotal` has no
+  /// {0}. A corrected Java file is then used as it is, its label included
+  /// (FP-194 review N3).
+  static Map<String, String> withJavaTextFixes(String code, Map<String, String> javaTexts) {
+    final fix = javaTextFixes[code];
+    if (fix == null || (javaTexts['in_sumStatTotal'] ?? '{0}').contains('{0}')) return javaTexts;
+    return {...javaTexts, ...fix};
+  }
 
   /// The old single-map form: [bundle] as the base, no chosen language.
   static void setBundle(Map<String, String> bundle) => setBundles(const {}, bundle);

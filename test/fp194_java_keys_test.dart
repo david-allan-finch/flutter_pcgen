@@ -10,6 +10,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter_pcgen/src/gui2/tabs/summary_info_tab.dart' show rollButtonText;
 import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 import 'package:flutter_pcgen/src/system/language_bundle.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -39,7 +40,6 @@ const kept = <String, String>{
   'fp_comp_companions': 'a heading inside the Companions tab, which Java does not have; the tab\'s title is the game mode\'s TAB name (FP-175b2)',
   'fp_desc_notes': 'Java\'s Description tab has no fixed Notes page (its pages are Biography, Portrait, Campaign Histories and added ones)',
   'fp_desc_appearance': 'in_Prefs_appearance is the Preferences Appearance page; the port\'s is a Description sub-tab',
-  'fp_equip_equipmentSet': 'in_mnuEditEquipmentSet is a menu item Java does not use; Java\'s set label is in_equipSetLabel, "Equip Set:" (EquipInfoTab 221), another text',
   'fp_equip_name': 'the port\'s equipment set name field; in_nameLabel is a table column head (EquipInfoTab 271)',
   'fp_skill_c': '"C" (class skill); the Java keys with that text are mnemonics',
   'fp_skill_skill': 'a column head; Java\'s Skills tab column is in_Name, and in_iskSkill is a temporary bonus target type',
@@ -68,20 +68,28 @@ const kept = <String, String>{
 
 /// The fp_ keys replaced by Java's (FP-194), with where Java shows it.
 const replaced = <String, String>{
-  'fp_abil_description': 'in_descrip', // Gui2InfoFactory 1602: the info pane's Description
+  // Java's ability info has in_InfoDescription (Gui2InfoFactory 547), HTML
+  // with {0}, no plain heading; in_descrip is Java's plain "Description"
+  // (the spell info's, 1602). R1 N2: the citation.
+  'fp_abil_description': 'in_descrip',
   'fp_class_class': 'in_class', // ClassInfoTab 647: the class level table's Class column
   'fp_class_qualified': 'in_igQualFilter', // ClassInfoTab 126
   'fp_race_qualified': 'in_igQualFilter', // RaceInfoTab's filter
   'fp_comp_areYouSureYouWant': 'in_companionConfirmRemovalMsg', // CompanionInfoTab 580
   'fp_equip_qty': 'in_equipQuantityAbbrev', // EquipInfoTab 289
-  'fp_buy_cost': 'in_igEqModelColCost', // the purchase table's Cost column
+  'fp_buy_cost': 'in_Prefs_cost', // R1 N1: the stat point-buy cost, as Java's purchase mode table (gui3 PurchaseMode.fxml 44)
   'fp_skill_class': 'in_classString', // SkillInfoTab 131: the class skills filter
   'fp_spell_description': 'in_descrip', // Gui2InfoFactory 1602: the spell info's Description
   'fp_sum_alignment': 'in_sumAlignment', // SummaryInfoTab 573
   'fp_sum_roll': 'in_sumGenerate_Rolls', // SummaryInfoTab 345
   'fp_temp_target': 'in_itmTarget', // TempBonusInfoTab 411, 419
   'fp_equip_carried': 'EquipLocation.Carried', // EquipmentLocation 130
+  'fp_equip_equipmentSet': 'in_equipSetLabel', // R1 N5: EquipInfoTab 221 (English "Equip Set:", Java's)
 };
+
+/// R1 N4: replaced although no language translates Java's key: the other
+/// half of the Roll button (SummaryInfoTab 1283-1287).
+const replacedUntranslated = <String, String>{'fp_sum_set2': 'in_sumGenerate_Set', 'fp_sum_set': 'in_sumGenerate_Set'};
 
 void main() {
   const dir = 'assets/lang';
@@ -117,14 +125,20 @@ void main() {
       expect(others.where((o) => o.containsKey(e.value)), isNotEmpty, reason: '${e.value} has a translation');
       expect(_norm(en[e.value]!), isNotEmpty);
     }
+    for (final e in replacedUntranslated.entries) {
+      expect([port.containsKey(e.key), en.containsKey(e.value)], [false, true], reason: e.key);
+    }
     // The port's code names no replaced key any more.
     final lib = Directory('lib').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart'));
     final left = [
       for (final f in lib)
-        for (final k in replaced.keys)
+        for (final k in [...replaced.keys, ...replacedUntranslated.keys])
           if (f.readAsStringSync().contains("'$k'")) '$k in ${f.path}',
     ];
     expect(left, isEmpty);
+    // ...and each Java key that replaced one is used.
+    final code = [for (final f in Directory('lib').listSync(recursive: true).whereType<File>()) if (f.path.endsWith('.dart')) f.readAsStringSync()].join('\n');
+    expect([for (final k in {...replaced.values, ...replacedUntranslated.values}) if (!code.contains("tr('$k'")) k], isEmpty);
   });
 
   group('2: the Summary stat total line (JB-29)', () {
@@ -154,11 +168,24 @@ void main() {
           'Ability Points Used: Attribute Gesamt:', reason: "Java's file as it is: no number");
     });
 
+    test('R1 N3: a Java file with the {0} is used as it is, its label included', () {
+      final fixedJava = {..._read('$dir/de.json'), 'in_sumStatTotalLabel': 'Punkte: ', 'in_sumStatTotal': 'Gesamt {0}'};
+      expect(LanguageBundle.withJavaTextFixes('de', fixedJava), fixedJava);
+      final fixedPt = {..._read('$dir/pt.json'), 'in_sumStatTotal': 'Total {0}'};
+      expect(LanguageBundle.withJavaTextFixes('pt', fixedPt), fixedPt);
+    });
+
     test('Portuguese (the same bug) shows its number; the others as Java', () {
       expect(line('pt'), 'Ability Points Used: 72');
       expect(line('es'), 'Puntos Usados: 72');
       expect(line('fr'), '${_read('$dir/fr.json')['in_sumStatTotalLabel']}72', reason: 'its own label (with a no-break space)');
       expect(line('en'), 'Ability Points Used: 72');
     });
+  });
+
+  test("R1 N4: the Roll button says Java's Set for the code 'SET', in any language", () {
+    LanguageBundle.setBundles({'in_sumGenerate_Set': 'Fijar', 'in_sumGenerate_Rolls': 'Tirar'}, {...en, ...port}, code: 'es');
+    addTearDown(LanguageBundle.clear);
+    expect([rollButtonText('SET'), rollButtonText('ROLL'), rollButtonText('')], ['Fijar', 'Tirar', 'Tirar']);
   });
 }
