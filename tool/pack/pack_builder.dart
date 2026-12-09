@@ -39,7 +39,8 @@ const List<SetSpec> defaultSets = [
   SetSpec('pf1_core', 'Pathfinder 1e core', 'Pathfinder', 'data/pathfinder/paizo/roleplaying_game/core_rulebook'),
   SetSpec('msrd', 'd20 Modern SRD', 'Modern', 'data/modern/wizards_of_the_coast/msrd'),
   SetSpec('3e_srd', '3e SRD', '3e', 'data/3e/wizards_of_the_coast/srd'),
-  SetSpec('5e_srd51', '5e SRD 5.1', '5e', 'data/5e/wizards_of_the_coast/srd5'),
+  // The pin's 5e set is the SRD 5.0 (_system_reference_document_5.0.pcc).
+  SetSpec('5e_srd50', '5e SRD 5.0', '5e', 'data/5e/wizards_of_the_coast/srd5'),
 ];
 
 /// The top folders the system zip holds, and the port additions compare.
@@ -67,13 +68,17 @@ class SetContents {
   bool ogl = false;
   bool licenceText = false;
 
+  /// The licence as the .pcc files declare it, then the OGL.txt files the
+  /// zip carries (named even when no .pcc declares a licence).
   String get licence {
     final parts = <String>[
       if (ogl) 'OGL 1.0a',
       if (licenceText) 'LICENSE text in .pcc',
       for (final f in licenceFiles.toList()..sort()) 'LICENSE FILE $f',
     ];
-    return parts.isEmpty ? 'not declared in its .pcc files' : parts.join('; ');
+    final declared = parts.isEmpty ? 'not declared in its .pcc files' : parts.join('; ');
+    final texts = [for (final f in files) if (p.posix.basename(f).toLowerCase() == 'ogl.txt') f]..sort();
+    return texts.isEmpty ? declared : '$declared; text: ${texts.join(', ')}';
   }
 }
 

@@ -180,7 +180,12 @@ void main() {
     });
 
     test('the licence as the .pcc files declare it', () {
-      expect(c.licence, 'OGL 1.0a; LICENSE text in .pcc; LICENSE FILE $set1/licence.html');
+      expect(c.licence,
+          'OGL 1.0a; LICENSE text in .pcc; LICENSE FILE $set1/licence.html; text: data/gm/pub/OGL.txt, data/gm/shared/OGL.txt');
+      // A set whose .pcc files declare nothing still names the OGL.txt it carries.
+      final bare = SetContents(const SetSpec('b', 'B', 'gm', 'data/b'))..files.addAll(['data/b/x.lst', 'data/b/OGL.txt']);
+      expect(bare.licence, 'not declared in its .pcc files; text: data/b/OGL.txt');
+      expect(SetContents(const SetSpec('c', 'C', 'gm', 'data/c')).licence, 'not declared in its .pcc files');
     });
 
     test("Java's prefixes, one by one", () {
