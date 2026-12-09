@@ -63,8 +63,10 @@ class FirstRunScreen extends StatefulWidget {
 
   /// Uses the Java PCGen install [dir] read only, and saves the settings.
   /// Returns false when [dir] is not one.
-  static Future<bool> useJavaInstall(String dir) async {
-    if (!ConfigurationSettings.isJavaInstall(dir)) return false;
+  static Future<bool> useJavaInstall(String chosen) async {
+    // FP-204: the top of a jpackage image stands for its app folder.
+    final dir = ConfigurationSettings.javaInstallRootFor(chosen);
+    if (dir == null) return false;
     ConfigurationSettings.useJavaInstall(dir);
     PCGenSettings.useJavaInstall(dir);
     await _save();
@@ -75,9 +77,11 @@ class FirstRunScreen extends StatefulWidget {
   /// and saves the settings. Returns false when it does not hold them.
   /// FP-203 F2: a folder with Java PCGen's program in it is a Java install,
   /// used read only as [useJavaInstall] does.
-  static Future<bool> useDataFolder(String dir) async {
-    if (!ConfigurationSettings.isJavaInstall(dir)) return false;
-    if (ConfigurationSettings.isJavaProgramFolder(dir)) return useJavaInstall(dir);
+  static Future<bool> useDataFolder(String chosen) async {
+    final dir = ConfigurationSettings.javaInstallRootFor(chosen);
+    if (dir == null) return false;
+    // FP-204: a jpackage image's app folder counts as a Java install too.
+    if (dir != chosen || ConfigurationSettings.isJavaProgramFolder(dir)) return useJavaInstall(dir);
     ConfigurationSettings.useDataFolder(dir);
     await _save();
     return true;
