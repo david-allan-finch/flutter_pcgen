@@ -29,6 +29,7 @@ String _norm(String s) {
 /// The fp_ texts kept although a translated Java key has the same English:
 /// Java shows that key in another kind of place, or nowhere like it.
 const kept = <String, String>{
+  'fp_advanced': 'FP-192d\'s data sets screen section for PCGen\'s latest data and the way back, the port\'s own; in_advanced is the gui3 source dialog\'s Advanced tab (AdvancedSourceSelection.fxml 19), which picks single sources',
   'fp_archiveExportTab': 'the character archive screen is the port\'s own; in_mnuFileExport is the File menu / toolbar Export',
   'fp_abil_remaining': 'Java\'s ability category table hard-codes "Remaining" (CategoryTableModel 82-85); in_iskRemain is the Skills tab',
   'fp_abil_total': 'Java\'s ability category table hard-codes "Total" (CategoryTableModel 82-85)',
