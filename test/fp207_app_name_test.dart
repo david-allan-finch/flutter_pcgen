@@ -154,6 +154,14 @@ void main() {
     expect(RegExp(r'\?\? appTitle\)').hasMatch(frame), isTrue);
   });
 
+  test('part 6: version 0.1, and pubspec.yaml agrees with version.dart (one version)', () {
+    expect((kVersionMajor, kVersionMinor), (0, 1), reason: 'David: "Can we start at 0.1"');
+    final q = kVersionQualifier.isEmpty ? '' : '-$kVersionQualifier';
+    expect(first(r'^version: (\S+)', 'pubspec.yaml'), '$kVersionMajor.$kVersionMinor.$kBuildNumber$q+$kBuildNumber',
+        reason: 'bump both; the +build is the Windows file version build and the Android versionCode');
+    expect(appTitle, '$appDisplayName v$kVersionMajor.$kVersionMinor.$kBuildNumber$q');
+  });
+
   test('R1: the README says the app is PCGenApp', () {
     expect(read('README.md'), contains('The app is called **$appDisplayName**'));
   });
