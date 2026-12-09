@@ -95,6 +95,7 @@ class PackList {
     required this.zips,
     required this.sets,
     this.removes = const [],
+    this.builtWith = const {},
   });
 
   static const int formatVersion = 1;
@@ -108,6 +109,11 @@ class PackList {
   /// the installer deletes them after the port additions.
   final List<String> removes;
 
+  /// What made the zips (FP-192b review N2): the zips' bytes depend on the
+  /// pack tool's version and the archive package's Deflate, e.g.
+  /// `{"archive": "4.7.1", "packTool": "1"}`.
+  final Map<String, String> builtWith;
+
   PackZip? zip(String name) {
     for (final z in zips) {
       if (z.name == name) return z;
@@ -116,6 +122,7 @@ class PackList {
   }
 
   Map<String, Object?> toJson() => {
+        'builtWith': builtWith,
         'format': formatVersion,
         'pin': pin,
         'portCommit': portCommit,
@@ -137,6 +144,7 @@ class PackList {
       zips: [for (final z in j['zips']! as List) PackZip.fromJson(z as Map<String, Object?>)],
       sets: [for (final s in j['sets']! as List) PackSet.fromJson(s as Map<String, Object?>)],
       removes: [for (final r in (j['removes'] as List?) ?? const []) r as String],
+      builtWith: {for (final e in ((j['builtWith'] as Map?) ?? const {}).entries) e.key as String: e.value as String},
     );
   }
 

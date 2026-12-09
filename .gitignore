@@ -29,6 +29,11 @@ migrate_working_dir/
 .pub/
 build/
 
+# FP-192f: the bundled Android flavor's packs (tool/pack_data.dart output);
+# only the folder's README is committed.
+assets/bundled_packs/*
+!assets/bundled_packs/README.md
+
 # Symbolication related
 app.*.symbols
 

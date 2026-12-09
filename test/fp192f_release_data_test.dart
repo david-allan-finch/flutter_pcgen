@@ -1,0 +1,206 @@
+// FP-192f: development keeps data/ and system/; release builds carry no
+// PCGen data; the Android "bundled" flavor (off by default) carries the
+// packs and installs them on the first start (FP-192 D6, D8).
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_pcgen/src/data_pack/bundled_packs.dart';
+import 'package:flutter_pcgen/src/data_pack/pack_list.dart';
+import 'package:flutter_pcgen/src/gui2/startup/data_manager.dart';
+import 'package:flutter_pcgen/src/system/configuration_settings.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+
+import '../tool/check_release_files.dart' show listBuild;
+import '../tool/pack/stable_zip.dart';
+import '../tool/release/release_files.dart';
+
+/// An asset bundle holding [files] (keys as in the app).
+class _Bundle extends CachingAssetBundle {
+  _Bundle(this.files);
+  final Map<String, Uint8List> files;
+  final loaded = <String>[];
+
+  @override
+  Future<ByteData> load(String key) async {
+    final f = files[key];
+    if (f == null) throw FlutterError('Unable to load asset: "$key".');
+    loaded.add(key);
+    return ByteData.sublistView(f);
+  }
+}
+
+Uint8List zipOf(Map<String, String> files) {
+  final z = StableZip(DateTime.utc(2025));
+  files.forEach((k, v) => z.add(k, Uint8List.fromList(utf8.encode(v))));
+  return z.encode();
+}
+
+PackZip entry(String name, Uint8List bytes, int files) =>
+    PackZip(name: name, size: bytes.length, sha256: sha256.convert(bytes).toString(), files: files);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('1. development and tests find the data as now', () {
+    test('data/ and system/ stay in the repository and are what the lookup finds', () {
+      expect(Directory('data').existsSync() && Directory('system/gameModes').existsSync(), isTrue);
+      expect(p.equals(ConfigurationSettings.getPccFilesDir(), p.join(Directory.current.path, 'data')), isTrue);
+    });
+  });
+
+  group('2. release builds carry no PCGen data', () {
+    const windows = [
+      'flutter_pcgen.exe', 'flutter_windows.dll', 'data/icudtl.dat', 'data/app.so',
+      'data/flutter_assets/AssetManifest.bin', 'data/flutter_assets/assets/lang/en.json',
+      'data/flutter_assets/assets/images/pcgen_logo.png',
+    ];
+    const apk = ['classes.dex', 'lib/arm64-v8a/libapp.so', 'assets/flutter_assets/assets/lang/en.json', 'AndroidManifest.xml'];
+    const mac = ['Contents/MacOS/flutter_pcgen', 'Contents/Frameworks/App.framework/Resources/flutter_assets/assets/lang/en.json'];
+
+    test("Flutter's own files pass on every platform", () {
+      expect(pcgenDataIn(windows), isEmpty);
+      expect(pcgenDataIn(apk), isEmpty);
+      expect(pcgenDataIn(mac), isEmpty);
+    });
+
+    test('any PCGen data is caught', () {
+      const bad = [
+        'data/35e/wizards_of_the_coast/rsrd/rsrd_races.lst', // a desktop data folder
+        r'data\35e\readme.txt', // Windows separators, a non-lst file under data/
+        'data/flutter_assets/system/gameModes/35e/miscinfo.lst', // data as Flutter assets
+        'assets/flutter_assets/data/x.pcc',
+        'Contents/Resources/outputsheets/d20/base.xml', // output sheets
+        'preview/35e_info.html.ftl',
+        'data/flutter_assets/assets/bundled_packs/packs.json', // the bundled flavor's folder
+        'assets/flutter_assets/assets/bundled_packs/35e_rsrd.zip',
+      ];
+      expect(pcgenDataIn([...windows, ...bad]), (bad.map((b) => b.replaceAll(r'\', '/')).toList()..sort()));
+    });
+
+    test('--bundled allows the packs folder and nothing else', () {
+      expect(pcgenDataIn(['assets/flutter_assets/assets/bundled_packs/packs.json'], bundled: true), isEmpty);
+      expect(pcgenDataIn(['assets/flutter_assets/system/gameModes/35e/x.lst'], bundled: true), isNotEmpty);
+    });
+
+    test('a build folder and an archive are listed', () {
+      final tmp = Directory.systemTemp.createTempSync('fp192f_list_');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      File(p.join(tmp.path, 'data', 'icudtl.dat'))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync('x');
+      expect(listBuild(tmp.path), ['data/icudtl.dat']);
+      final apkFile = File(p.join(tmp.path, 'app.apk'))..writeAsBytesSync(zipOf({'assets/flutter_assets/a.json': '{}', 'data/x.lst': 'x'}));
+      expect(listBuild(apkFile.path), ['assets/flutter_assets/a.json', 'data/x.lst']);
+    });
+
+    test('pubspec: no asset names data/, system/, preview/ or outputsheets/; the packs folder only in the bundled flavor', () {
+      final lines = const LineSplitter().convert(File('pubspec.yaml').readAsStringSync());
+      final start = lines.indexWhere((l) => l.trimRight() == '  assets:');
+      final assets = <String>[];
+      for (var i = start + 1; i < lines.length && (lines[i].startsWith('    ') || lines[i].trim().isEmpty); i++) {
+        assets.add(lines[i]);
+      }
+      final text = assets.join('\n');
+      for (final f in ['data/', 'system/', 'preview/', 'outputsheets/']) {
+        expect(RegExp('[ /]$f').hasMatch(text.replaceAll('bundled_packs/', '')), isFalse, reason: f);
+      }
+      expect(text, contains('    - path: assets/bundled_packs/\n      flavors:\n        - bundled'));
+      expect(RegExp(r'^\s*- assets/bundled_packs', multiLine: true).hasMatch(text), isFalse, reason: 'never unflavored');
+      expect(lines, contains('  default-flavor: standard'));
+      final gradle = File('android/app/build.gradle.kts').readAsStringSync();
+      expect(gradle, contains('create("standard")'));
+      expect(gradle, contains('create("bundled")'));
+    });
+
+    test('the packs folder is gitignored apart from its README', () {
+      bool ignored(String path) => Process.runSync('git', ['check-ignore', '-q', '--no-index', path]).exitCode == 0;
+      expect(ignored('assets/bundled_packs/35e_rsrd.zip'), isTrue);
+      expect(ignored('assets/bundled_packs/packs.json'), isTrue);
+      expect(ignored('assets/bundled_packs/README.md'), isFalse);
+      expect(File('assets/bundled_packs/README.md').existsSync(), isTrue);
+    });
+  });
+
+  group('3. the bundled flavor (off by default)', () {
+    late Directory base;
+    late Map<String, Uint8List> files;
+    late PackList list;
+
+    setUp(() {
+      base = Directory.systemTemp.createTempSync('fp192f_packs_');
+      DataManager.baseDirForTest = base.path;
+      final setZip = zipOf({'data/gm/set/a.lst': 'set A', 'data/gm/set/old.lst': 'to remove'});
+      final sys = zipOf({'system/gameModes/gm/miscinfo.lst': 'GM'});
+      final add = zipOf({'data/gm/set/a.lst': 'port A', 'data/gm/set/new.lst': 'new'});
+      list = PackList(
+        pin: '0123456789abcdef',
+        portCommit: 'feed',
+        zips: [entry('s.zip', setZip, 2), entry('system.zip', sys, 1), entry('port-additions.zip', add, 2)],
+        sets: const [
+          PackSet(id: 's', name: 'Set', gameMode: 'gm', source: 'data/gm/set', licence: 'OGL 1.0a', size: 0,
+              needs: ['s.zip', 'system.zip', 'port-additions.zip'], folders: []),
+        ],
+        removes: const ['data/gm/set/old.lst'],
+      );
+      files = {
+        '${BundledPacks.folder}/packs.json': Uint8List.fromList(utf8.encode(list.encode())),
+        '${BundledPacks.folder}/s.zip': setZip,
+        '${BundledPacks.folder}/system.zip': sys,
+        '${BundledPacks.folder}/port-additions.zip': add,
+      };
+    });
+    tearDown(() {
+      DataManager.baseDirForTest = null;
+      BundledPacks.enabledForTest = null;
+      base.deleteSync(recursive: true);
+    });
+
+    test('off by default: a test (or standard) build is not the bundled flavor', () {
+      expect(BundledPacks.enabled, isFalse);
+      expect(appFlavor, isNot('bundled'));
+    });
+
+    test('installs: sets, then system, then the port additions over them; removes; records the sets', () async {
+      final bundle = _Bundle(files);
+      final dm = DataManager();
+      expect(await dm.isDataReady(), isFalse);
+      expect(await BundledPacks.install(dm, bundle), ['Set']);
+      String read(String f) => File(p.join(base.path, f)).readAsStringSync();
+      expect(read('data/gm/set/a.lst'), 'port A', reason: 'the additions come last');
+      expect(read('data/gm/set/new.lst'), 'new');
+      expect(read('system/gameModes/gm/miscinfo.lst'), 'GM');
+      expect(File(p.join(base.path, 'data/gm/set/old.lst')).existsSync(), isFalse, reason: 'removes');
+      expect(base.listSync().where((e) => p.basename(e.path).startsWith('_bundled_')), isEmpty, reason: 'temp files gone');
+      expect(bundle.loaded.where((k) => k.endsWith('.zip')).toList(),
+          ['${BundledPacks.folder}/s.zip', '${BundledPacks.folder}/system.zip', '${BundledPacks.folder}/port-additions.zip']);
+      expect(await dm.isPackInstalled('s'), isTrue);
+      expect(await dm.isDataReady(), isTrue);
+    });
+
+    test('a zip that does not match packs.json stops the install before it is unpacked', () async {
+      files['${BundledPacks.folder}/system.zip'] = zipOf({'system/gameModes/gm/miscinfo.lst': 'TAMPERED'});
+      await expectLater(BundledPacks.install(DataManager(), _Bundle(files)), throwsStateError);
+      expect(File(p.join(base.path, 'system/gameModes/gm/miscinfo.lst')).existsSync(), isFalse);
+      expect(File(p.join(base.path, 'data/gm/set/new.lst')).existsSync(), isFalse, reason: 'nothing after it');
+      expect(await DataManager().isPackInstalled('s'), isFalse);
+    });
+
+    test('a build without the folder has no bundled list', () async {
+      expect(await BundledPacks.list(_Bundle({})), isNull);
+      await expectLater(BundledPacks.install(DataManager(), _Bundle({})), throwsStateError);
+    });
+
+    test('order: every set zip, then each shared zip once', () {
+      final two = const PackList(pin: 'x', portCommit: 'y', zips: [], sets: [
+        PackSet(id: 'a', name: 'A', gameMode: 'g', source: '', licence: '', size: 0, needs: ['a.zip', 'system.zip', 'port-additions.zip'], folders: []),
+        PackSet(id: 'b', name: 'B', gameMode: 'g', source: '', licence: '', size: 0, needs: ['b.zip', 'system.zip', 'port-additions.zip'], folders: []),
+      ]);
+      expect(BundledPacks.order(two), ['a.zip', 'b.zip', 'system.zip', 'port-additions.zip']);
+    });
+  });
+}

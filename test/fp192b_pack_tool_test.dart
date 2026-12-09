@@ -301,6 +301,26 @@ void main() {
       expect(tree(pcgen), before);
     });
 
+    test("FP-192f: the port's assets/bundled_packs is the one in-repo output, and only while git ignores it", () async {
+      final bundled = p.join(port, 'assets', 'bundled_packs');
+      await expectLater(builder(bundled).build(), throwsArgumentError, reason: 'not ignored yet');
+      final ignore = File(p.join(port, '.gitignore'))..writeAsStringSync('assets/bundled_packs/*\n!assets/bundled_packs/README.md\n');
+      addTearDown(ignore.deleteSync);
+      final r = await builder(bundled).build();
+      expect(File(p.join(bundled, 'packs.json')).existsSync(), isTrue);
+      expect(r.list.zips, hasLength(3));
+      await expectLater(builder(p.join(port, 'assets', 'other')).build(), throwsArgumentError);
+      await expectLater(builder(p.join(bundled, 'sub')).build(), throwsArgumentError);
+    });
+
+    test('FP-192b review N2: packs.json records the archive version and the tool version', () async {
+      final l = PackList.decode(File(p.join(outDir('a'), 'packs.json')).readAsStringSync());
+      final lock = File('pubspec.lock').readAsStringSync().replaceAll('\r\n', '\n');
+      final v = RegExp(r'\n  archive:\n(?:    .*\n)*?    version: "([^"]+)"').firstMatch(lock)!.group(1);
+      expect(l.builtWith, {'archive': v, 'packTool': packToolVersion});
+      expect(File('pubspec.yaml').readAsStringSync(), contains('  archive: $v'), reason: 'pinned exactly');
+    });
+
     test('StableZip refuses paths that could leave the install folder', () {
       final z = StableZip(DateTime.utc(2025));
       for (final bad in ['/abs', r'a\b', '../x', 'a/../../x', '']) {

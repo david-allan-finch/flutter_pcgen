@@ -12,6 +12,7 @@
 // installer unpacks every zip into one folder.
 
 import 'dart:io';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -49,6 +50,25 @@ const String oglText = 'system/opengaminglicense.10a.txt';
 const String systemZip = 'system.zip';
 const String additionsZip = 'port-additions.zip';
 const String listFile = 'packs.json';
+
+/// The pack tool's version: raise it when a change alters the zips' bytes
+/// (FP-192b review N2).
+const String packToolVersion = '1';
+
+/// The archive package version this tool runs with (its Deflate makes the
+/// zips' bytes): from the package config of the package it runs in (the
+/// port repository; `dart run tool/pack_data.dart` and the tests both run
+/// from its root), whose `archive` entry is the resolved `archive-<version>`.
+Future<String> archiveVersion([String root = '.']) async {
+  final config = File(p.join(root, '.dart_tool', 'package_config.json'));
+  final j = jsonDecode(await config.readAsString()) as Map<String, Object?>;
+  for (final pkg in (j['packages']! as List).cast<Map<String, Object?>>()) {
+    if (pkg['name'] != 'archive') continue;
+    final m = RegExp(r'archive-([0-9][^/]*)/?$').firstMatch(pkg['rootUri']! as String);
+    if (m != null) return m.group(1)!;
+  }
+  throw StateError('Cannot tell the archive package version from ${config.path}');
+}
 
 /// What one set's .pcc files reach.
 class SetContents {
@@ -106,16 +126,26 @@ class PackBuilder {
     return p.normalize(d.existsSync() ? d.resolveSymbolicLinksSync() : p.absolute(dir));
   }
 
-  /// Refuses an output folder inside (or equal to) either repository.
+  /// The one folder inside the port repository the tool may write to
+  /// (FP-192f): the bundled Android flavor's assets, gitignored apart from
+  /// its README.
+  static const String bundledFolder = 'assets/bundled_packs';
+
+  /// Refuses an output folder inside (or equal to) either repository, except
+  /// the port's [bundledFolder] when git confirms its contents are ignored.
   void checkOut() {
     final o = _canon(out);
     for (final repo in [pcgen, port]) {
       final r = _canon(repo);
       if (p.equals(o, r) || p.isWithin(r, o)) {
+        if (repo == port && p.equals(o, p.join(r, bundledFolder)) && _ignored(r, '$bundledFolder/$listFile')) continue;
         throw ArgumentError('The output folder $out is inside the repository $repo: the tool never writes there');
       }
     }
   }
+
+  static bool _ignored(String repo, String path) =>
+      Process.runSync('git', ['-C', repo, 'check-ignore', '-q', '--no-index', path]).exitCode == 0;
 
   static bool _under(String path, String folder) => path.startsWith('$folder/');
 
@@ -243,7 +273,14 @@ class PackBuilder {
         if ((_under(f, dataDir) || _under(f, 'system')) && !portTree.blobs.containsKey(f)) f,
     ]..sort();
 
-    final list = PackList(pin: pinTree.commit, portCommit: portTree.commit, zips: zips, sets: packSets, removes: removes);
+    final list = PackList(
+      pin: pinTree.commit,
+      portCommit: portTree.commit,
+      zips: zips,
+      sets: packSets,
+      removes: removes,
+      builtWith: {'archive': await archiveVersion(), 'packTool': packToolVersion},
+    );
     File(p.join(out, listFile)).writeAsStringSync(list.encode());
     skipped.sort();
     return BuildResult(list, reached, skipped);

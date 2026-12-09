@@ -30,6 +30,19 @@ android {
         versionName = flutter.versionName
     }
 
+    // FP-192f (D8 interim): "bundled" carries the data packs inside the APK
+    // (assets/bundled_packs, docs/bundled-android.md); "standard" is the
+    // default (pubspec default-flavor) and carries no data.
+    flavorDimensions += "data"
+    productFlavors {
+        create("standard") {
+            dimension = "data"
+        }
+        create("bundled") {
+            dimension = "data"
+        }
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.
