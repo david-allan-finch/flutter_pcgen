@@ -19,7 +19,7 @@ here, and host that run's zips (all from the same run).
 One setting, `fpDataBaseUrl` (Data Packs › Download address):
 
 - `https://…` (the hosting, FP-193); empty until it is chosen;
-- a local folder or `file://…` (a folder holding the zips);
+- a full local folder path or `file://…` (a folder holding the zips; a relative path is refused);
 - `http://` only for `127.0.0.1` / `localhost` (tests, `tool/serve_packs.dart`).
 
 With no address the app lists the sets with Download off, and "Install from a
