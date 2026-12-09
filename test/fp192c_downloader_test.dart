@@ -58,7 +58,7 @@ PackList fixtureList() => PackList(
 class TestServer {
   late HttpServer server;
   int? cutAfter;
-  bool ignoreRange = false, tamper = false;
+  bool ignoreRange = false, tamper = false, stall = false;
   int extra = 0;
   final List<String?> ranges = [];
   final List<String> asked = [];
@@ -89,6 +89,16 @@ class TestServer {
       }
       final body = bytes.sublist(from);
       req.response.contentLength = body.length;
+      if (stall) {
+        stall = false;
+        req.response.add(body.sublist(0, 50));
+        await req.response.flush();
+        await Future<void>.delayed(const Duration(seconds: 3)); // then the client has gone
+        try {
+          await req.response.close();
+        } catch (_) {}
+        return;
+      }
       final cut = cutAfter;
       if (cut != null && cut < body.length) {
         cutAfter = null;
@@ -236,6 +246,17 @@ void main() {
       expect(srv.ranges, contains('bytes=100-'), reason: 'resumed with a Range request');
       expect(part.existsSync(), isFalse);
       expect(read('data/gm/set/s.pcc'), 'CAMPAIGN:S\n');
+    });
+
+    test('a stalled server: the download stops after the idle time and resumes', () async {
+      final s = list.zip('s.zip')!;
+      srv.stall = true;
+      final d = PackDownloader(PackSource.parse(srv.base), p.join(base.path, 'downloads'), idle: const Duration(milliseconds: 500));
+      await expectLater(d.fetch(s), throwsA(isA<PackDownloadException>().having((e) => e.resumable, 'resumable', isTrue)));
+      final kept = d.partial(s).lengthSync(); // what arrived before the stall (buffering decides)
+      expect(kept, lessThanOrEqualTo(50));
+      expect(await PackDownloader.matches(await d.fetch(s), s), isTrue);
+      expect(srv.ranges.last, kept > 0 ? 'bytes=$kept-' : null);
     });
 
     test('a server that ignores Range: the download starts again', () async {

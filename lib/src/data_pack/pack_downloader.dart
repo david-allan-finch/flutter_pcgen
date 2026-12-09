@@ -140,9 +140,14 @@ class AssetPackSource extends PackSource {
 /// Fetches zips into a downloads folder and checks them against the app's
 /// list.
 class PackDownloader {
-  PackDownloader(this.source, this.folder);
+  PackDownloader(this.source, this.folder, {this.idle = defaultIdle});
   final PackSource source;
   final String folder;
+
+  /// A download with no bytes for this long stops (resumable), so a stalled
+  /// server cannot hang the app.
+  final Duration idle;
+  static const Duration defaultIdle = Duration(seconds: 30);
 
   String _key(PackZip z) => '${z.name}.${z.sha256.substring(0, 8)}';
   File verified(PackZip z) => File(p.join(folder, _key(z)));
@@ -171,7 +176,7 @@ class PackDownloader {
       var got = s.start;
       Object? cut;
       try {
-        await for (final chunk in s.bytes) {
+        await for (final chunk in s.bytes.timeout(idle)) {
           sink.add(chunk);
           got += chunk.length;
           onBytes?.call(got, z.size);
