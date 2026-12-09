@@ -627,9 +627,9 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
         ),
         if (c.statMethod() == GameMode.statMethodAllTheSame)
           DropdownButton<int>(
-            value: c.allStatsValue(),
+            value: c.allStatsValue().clamp(c.statRange().min, c.statRange().max),
             isDense: true,
-            items: [for (var v = 3; v <= 18; v++) DropdownMenuItem(value: v, child: Text('$v', style: const TextStyle(fontSize: 12)))],
+            items: [for (var v = c.statRange().min; v <= c.statRange().max; v++) DropdownMenuItem(value: v, child: Text('$v', style: const TextStyle(fontSize: 12)))],
             onChanged: (v) {
               if (v == null) return;
               c.chooseStatMethod(GameMode.statMethodAllTheSame, value: v);

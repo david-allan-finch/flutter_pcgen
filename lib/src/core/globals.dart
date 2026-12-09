@@ -27,12 +27,16 @@ import 'package:flutter_pcgen/src/core/settings_handler.dart';
 class Globals {
   Globals._();
 
-  static GameMode? _gameMode;
   static DataSet? _currentDataSet;
   static final List<PlayerCharacter> _pcList = [];
   static int _currentPCIndex = 0;
 
-  static GameMode? get gameMode => _gameMode;
+  /// The current game mode, as Java's SettingsHandler.getGameAsProperty():
+  /// the one SettingsHandler.setGame chose (SourceFileLoader sets it when
+  /// sources load, as Java's load does). FP-202: before, a field of its own
+  /// that nothing set, so its readers (SkillCost.getCost, the skill
+  /// multiplier, the stat limits) always fell back to fixed 3.5e numbers.
+  static GameMode get gameMode => SettingsHandler.getGameAsProperty();
 
   /// Java Globals.checkRule (798: 531): false when [mode]'s rules.lst has
   /// no rule [key]; else the user's house-rule choice if there is one
@@ -61,7 +65,6 @@ class Globals {
     if (d == null) return false;
     return SettingsHandler.hasRuleCheck(key) ? SettingsHandler.getRuleCheck(key) : d;
   }
-  static void setGameMode(GameMode mode) { _gameMode = mode; }
 
   static DataSet? get currentDataSet => _currentDataSet;
   static void setCurrentDataSet(DataSet ds) { _currentDataSet = ds; }
@@ -82,11 +85,11 @@ class Globals {
   }
 
   static int getSkillMultiplierForLevel(int level) {
-    return _gameMode?.getSkillMultiplierForLevel(level) ?? (level <= 1 ? 4 : 2);
+    return gameMode.getSkillMultiplierForLevel(level);
   }
 
-  static int maxPCStatValue() => _gameMode?.getStatMax() ?? 18;
-  static int minPCStatValue() => _gameMode?.getStatMin() ?? 3;
+  static int maxPCStatValue() => gameMode.getStatMax();
+  static int minPCStatValue() => gameMode.getStatMin();
 
   static List<PCClass> getClassList() => _currentDataSet?.classes ?? [];
 
@@ -130,7 +133,6 @@ class Globals {
     _currentPCIndex = 0;
     _currentDataSet = null;
     _campaignList.clear();
-    // Note: _gameMode is intentionally retained
   }
 
   /// Initialise default preferences (called after emptyLists on source load).
