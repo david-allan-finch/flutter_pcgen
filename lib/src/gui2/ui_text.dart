@@ -10,7 +10,7 @@ import 'package:flutter_pcgen/src/system/language_bundle.dart';
 import 'package:flutter_pcgen/src/version.dart';
 
 /// Java's Constants.APPLICATION_NAME: the program's name, never translated.
-/// FP-207: the port's own name ([appDisplayName]), not Java's "PCGen".
+/// FP-207: the port's own name ([appDisplayName]), not Java's name PCGen.
 const String applicationName = appDisplayName;
 
 /// FP-207 R1: the frame title, the app's name and its version, as Java's
