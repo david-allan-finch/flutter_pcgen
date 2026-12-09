@@ -14,6 +14,28 @@ String read(String f) => File(f).readAsStringSync();
 
 String? first(String pattern, String file) => RegExp(pattern, multiLine: true).firstMatch(read(file))?.group(1);
 
+/// FP-207 R3: the tracked files (git ls-files) under the platform folders of
+/// [root] that still say the old name. Untracked and gitignored files are
+/// Flutter's generated ones (Generated.xcconfig holds the checkout path,
+/// which may itself be named flutter_pcgen) and do not count.
+List<String> oldNameHits(String root) {
+  final old = RegExp(r'flutter_pcgen|flutterPcgen|Flutter Pcgen|com\.example', caseSensitive: false);
+  final r = Process.runSync('git', ['-C', root, 'ls-files', '--', 'windows', 'linux', 'macos', 'ios', 'android', 'web']);
+  if (r.exitCode != 0) throw StateError('git ls-files failed: ${r.stderr}');
+  final hits = <String>[];
+  for (final path in (r.stdout as String).split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty)) {
+    if (RegExp(r'\.(png|ico|jar|icns)$').hasMatch(path)) continue; // binary assets
+    String text;
+    try {
+      text = File('$root/$path').readAsStringSync();
+    } on FileSystemException {
+      continue; // not text
+    }
+    if (old.hasMatch(text)) hits.add(path);
+  }
+  return hits;
+}
+
 void main() {
   test('the constants', () {
     expect(appDisplayName, 'PCGenApp');
@@ -72,26 +94,29 @@ void main() {
   });
 
   test('no build or platform file still says flutter_pcgen, flutterPcgen or com.example', () {
-    final old = RegExp(r'flutter_pcgen|flutterPcgen|Flutter Pcgen|com\.example', caseSensitive: false);
-    final hits = <String>[];
-    for (final dir in ['windows', 'linux', 'macos', 'ios', 'android', 'web']) {
-      for (final f in Directory(dir).listSync(recursive: true).whereType<File>()) {
-        final path = f.path.replaceAll('\\', '/');
-        // Flutter's generated files (git-ignored) and binary assets.
-        if (path.contains('/ephemeral/') || path.contains('/.gradle/') || path.contains('/build/') ||
-            path.contains('GeneratedPlugin') || RegExp(r'\.(png|ico|jar|icns)$').hasMatch(path)) {
-          continue;
-        }
-        String text;
-        try {
-          text = f.readAsStringSync();
-        } on FileSystemException {
-          continue; // not text
-        }
-        if (old.hasMatch(text)) hits.add(path);
-      }
+    expect(oldNameHits('.'), isEmpty);
+  });
+
+  test('R3: only tracked files count; a gitignored generated file with the old name does not', () {
+    final repo = Directory.systemTemp.createTempSync('fp207_git_');
+    addTearDown(() => repo.deleteSync(recursive: true));
+    void git(List<String> a) {
+      final r = Process.runSync('git', ['-C', repo.path, ...a]);
+      expect(r.exitCode, 0, reason: '${r.stdout}${r.stderr}');
     }
-    expect(hits, isEmpty);
+
+    git(['init', '-q']);
+    File('${repo.path}/.gitignore').writeAsStringSync('ios/Flutter/Generated.xcconfig\n');
+    File('${repo.path}/ios/Flutter/Generated.xcconfig')
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync(r'FLUTTER_APPLICATION_PATH=C:\wt\flutter_pcgen' '\n');
+    File('${repo.path}/ios/Runner/Info.plist')
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync('<string>$appDisplayName</string>\n');
+    git(['add', '-A']);
+    expect(oldNameHits(repo.path), isEmpty, reason: 'the checkout path in an ignored file');
+    File('${repo.path}/ios/Runner/Info.plist').writeAsStringSync('<string>flutter_pcgen</string>\n');
+    expect(oldNameHits(repo.path), ['ios/Runner/Info.plist'], reason: 'a tracked file still counts');
   });
 
   // R1 (review F1): the port's own texts. "PCGen" stays only where it means
