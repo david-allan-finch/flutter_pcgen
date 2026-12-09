@@ -131,7 +131,7 @@ class EquipInfoTabState extends State<EquipInfoTab> {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       child: Row(children: [
-        Text(tr('fp_equip_equipmentSet'), style: const TextStyle(fontSize: 13)),
+        Text(tr('in_equipSetLabel'), style: const TextStyle(fontSize: 13)),
         const SizedBox(width: 8),
         DropdownButton<EquipmentSetFacadeImpl>(
           key: const ValueKey('equip_set_chooser'),
@@ -243,7 +243,7 @@ class EquipInfoTabState extends State<EquipInfoTab> {
             children: [
               Expanded(child: Text(tr('fp_equip_gear'),
                   style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13))),
-              SizedBox(width: 32, child: Text(tr('fp_equip_qty'),
+              SizedBox(width: 32, child: Text(tr('in_equipQuantityAbbrev'),
                   textAlign: TextAlign.center,
                   style: const TextStyle(fontSize: 11, color: Colors.grey))),
             ],
@@ -277,7 +277,7 @@ class EquipInfoTabState extends State<EquipInfoTab> {
                     .map((e) => _slotName(e.key))
                     .toList();
                 final subtitle = isCarried
-                    ? tr('fp_equip_carried')
+                    ? tr('EquipLocation.Carried')
                     : isSlotted
                         ? slotLabels.join(', ')
                         : null;
