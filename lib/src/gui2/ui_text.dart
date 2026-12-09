@@ -14,7 +14,7 @@ import 'package:flutter_pcgen/src/version.dart';
 const String applicationName = appDisplayName;
 
 /// FP-207 R1: the frame title, the app's name and its version, as Java's
-/// frame ends in "PCGen v<version>" (PCGenFrame.updateTitle 1347-1349). The
+/// frame ends in `PCGen v<version>` (PCGenFrame.updateTitle 1347-1349). The
 /// version is the app's own (version.dart), not Java's.
 String get appTitle => tr('fp_frameTitle', [applicationName, kVersionString]);
 
