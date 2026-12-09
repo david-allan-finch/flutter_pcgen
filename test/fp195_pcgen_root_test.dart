@@ -5,6 +5,7 @@
 import 'dart:io';
 
 import 'package:flutter_pcgen/src/system/configuration_settings.dart';
+import 'package:flutter_pcgen/src/system/p_c_gen_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -79,6 +80,19 @@ void main() {
     ConfigurationSettings.environmentForTest = {'FP_PCGEN_ROOT': bad.parent.path};
     expect(ConfigurationSettings.pcgenRoot, isNull);
     expect(p.equals(ConfigurationSettings.getPccFilesDir(), p.join(cwd(), 'data')), isTrue);
+  });
+
+  test('R1: the checkout is read-only: a write under it is refused, customsources goes to the app data folder', () {
+    final root = checkout('readonly');
+    final pack = checkout('readonly_pack');
+    ConfigurationSettings.setPackRoot(pack);
+    expect(ConfigurationSettings.isReadOnlyPath(p.join(root, 'data', 'customsources')), isFalse, reason: 'unset');
+    ConfigurationSettings.environmentForTest = {'FP_PCGEN_ROOT': root};
+    for (final w in [root, p.join(root, 'data', 'customsources', 'x.lst'), p.join(root, 'settings')]) {
+      expect(() => ConfigurationSettings.checkWritable(w), throwsA(isA<ReadOnlyInstallException>()), reason: w);
+    }
+    expect(() => ConfigurationSettings.checkWritable(p.join(pack, 'customsources')), returnsNormally);
+    expect(PCGenSettings.getCustomDir(), p.join(pack, 'customsources'));
   });
 
   test('a release build never reads FP_PCGEN_ROOT', () {

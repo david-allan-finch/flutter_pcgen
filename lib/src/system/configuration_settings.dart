@@ -451,10 +451,14 @@ class ConfigurationSettings extends PropertyContext {
   /// writes to them"), not only the [installFolders] it reads: also, for
   /// example, `<install>/characters` and `<install>/settings` (Java's
   /// settings folder, ConfigurationSettings.java:362).
+  ///
+  /// FP-195 R1 (review N1): also the PCGen checkout of [pcgenRoot], so
+  /// getCustomDir and every writer that checks ([checkWritable]) never write
+  /// into the checkout (its customsources included).
   static List<String> readOnlyFolders() {
     final install = getJavaInstall();
-    if (install == null) return const [];
-    return [install];
+    final pcgen = pcgenRoot;
+    return [if (install != null) install, if (pcgen != null) pcgen];
   }
 
   /// True when [path] is in, or is, a read-only folder.

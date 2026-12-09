@@ -43,7 +43,8 @@ run`, `flutter test`, the compat and dd checks) then takes `system`, `data`, `ou
 `preview` and `docs` from it before anything else, also before the app's own data folder;
 export then uses the checkout's `outputsheets`. A folder the checkout lacks is looked up in
 the order above. A value without `system/gameModes` is reported once and not used. Unset (the
-default), nothing changes.
+default), nothing changes. The checkout is only read: like a Java install it is a read-only
+folder, so the app never writes into it (custom sources go to the app's own data folder).
 
 ```
 $env:FP_PCGEN_ROOT = 'P:\path\to\pcgen'      # a PCGen checkout
@@ -55,9 +56,10 @@ folder or next to the executable, or in the folders the Location settings name. 
 release build on a PCGen checkout, choose it as a Java install in Preferences > Location (or
 on the first-run screen); the app then reads it and never writes to it.
 
-The dd comparison takes the same choice as an option: `python dd_compare.py <worktree>
---root <PCGen checkout>` copies the checkout's `data` and `system` into its data root instead
-of the worktree's, in a work folder of its own (`work\<worktree>-root-<checkout>`).
+The dd comparison does not read `FP_PCGEN_ROOT`: its harness sets its own data folder, which
+comes before the variable. It takes the checkout as an option instead: `python dd_compare.py
+<worktree> --root <PCGen checkout>` copies the checkout's `data` and `system` into its data
+root instead of the worktree's, in a work folder of its own (`work\<worktree>-root-<checkout>`).
 
 **The app's name is PCGenApp (FP-207).** The program is `PCGenApp.exe` (Linux and macOS:
 `PCGenApp`), its window says "PCGenApp", and it keeps its own data in `%LOCALAPPDATA%\PCGenApp`
