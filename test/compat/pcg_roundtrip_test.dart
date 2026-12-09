@@ -35,7 +35,13 @@
 // examples, companions, dragons-delve (FP_TESTDATA), or all. Every figure
 // before FP-201 (the tables, "files" in the JSON) stays of pcgfiles; the
 // other sets' rows are "otherSets", with no lines, and Dragon's Delve files
-// (its set, companions/dd) numbered, never named.
+// (its set, companions/dd) numbered, never named. FP_RT_ROOT: a merged root
+// (system/ and data/, e.g. tools/dd-compare/work/<worktree>/root) to load
+// the other sets' game modes and sources from (Bahamut35e, the DD and WotC
+// sources are not in the port's data); pcgfiles always loads the worktree's.
+// R1: a file with a re-save that the port cannot load counts 0 equal of all
+// its Java lines; the port's lines not in Java's are counted apart
+// ("portOnly").
 //
 // Run:  flutter test --tags compat test/compat/pcg_roundtrip_test.dart
 
@@ -196,7 +202,7 @@ class PcgRow {
   // 798's own re-save of it (testdata/java-resave/<set>/<path>).
   String set = 'pcgfiles';
   bool javaResave = false;
-  int resaveLines = 0, resaveEqual = 0;
+  int resaveLines = 0, resaveEqual = 0, resavePortOnly = 0;
   PcgRow(this.file);
 
   bool get is6x => version.startsWith('6.');
@@ -214,6 +220,7 @@ class PcgRow {
         'reloadSheetOff': reloadSheetOff, 'reloadError': reloadError,
         'weaponProfsInSheet': weaponProfsInSheet, 'weaponProfsEqual': weaponProfsEqual,
         'set': set, 'javaResave': javaResave, 'resaveLines': resaveLines, 'resaveEqual': resaveEqual,
+        'resavePortOnly': resavePortOnly,
       };
 }
 
@@ -246,15 +253,23 @@ void main() {
     }
 
     await guardedZone(() async {
-      if (dataRoot != null) {
-        ConfigurationSettings.getInstance()
-          ..setProperty(ConfigurationSettings.systemsDir, '$dataRoot${Platform.pathSeparator}system')
-          ..setProperty(ConfigurationSettings.pccFilesDir, '$dataRoot${Platform.pathSeparator}data');
-      }
+      // R1 N3: upstream's PCGfiles load from the worktree's data, as before
+      // FP-201, so FP_RT_ROOT cannot change their figures; the root's game
+      // modes and sources are loaded when the first other set starts.
+      var onRoot = false;
       await GameModeFileLoader().run();
       await CampaignFileLoader().run();
 
       for (final (set, rel) in work) {
+        if (dataRoot != null && set != 'pcgfiles' && !onRoot) {
+          onRoot = true;
+          ConfigurationSettings.getInstance()
+            ..setProperty(ConfigurationSettings.systemsDir, '$dataRoot${Platform.pathSeparator}system')
+            ..setProperty(ConfigurationSettings.pccFilesDir, '$dataRoot${Platform.pathSeparator}data');
+          Globals.emptyLists(); // the campaign list: the root's copies, not the worktree's
+          await GameModeFileLoader().run();
+          await CampaignFileLoader().run();
+        }
         final f = File('${setDirs[set]}/$rel');
         // Dragon's Delve characters: numbered, never named (counts only).
         final private = isPrivateRoundTripFile(set, rel);
@@ -268,6 +283,10 @@ void main() {
         if (set == 'pcgfiles') rows.add(row);
         final javaResave = javaResaveFor(set, rel);
         row.javaResave = javaResave != null;
+        // R1 F1: Java's lines count before the load, so a file the port
+        // cannot load is 0 equal of them, not left out of the set's total.
+        final javaLines = javaResave == null ? null : normalise(javaResave.readAsStringSync());
+        if (javaLines != null) row.resaveLines = againstJavaResave(null, javaLines).total;
         final content = f.readAsStringSync();
         for (final l in content.split(RegExp(r'\r\n?|\n'))) {
           if (l.startsWith('VERSION:')) row.version = l.substring(8).trim();
@@ -333,10 +352,11 @@ void main() {
           if (set != 'pcgfiles') row.samples = [];
           // FP-201: the written file against Java 798's re-save of the
           // original, when there is one (else "no Java re-save").
-          if (javaResave != null) {
-            final r = againstJavaResave(b, normalise(javaResave.readAsStringSync()));
+          if (javaLines != null) {
+            final r = againstJavaResave(b, javaLines);
             row.resaveEqual = r.equal;
             row.resaveLines = r.total;
+            row.resavePortOnly = r.portOnly;
           }
           // FP-109: "stable" compares the second write with the first, so a
           // field both drop is not seen. Export the character as read and
@@ -463,12 +483,13 @@ void main() {
         ..writeln("Each written file against Java 798's own re-save of the same original "
             '(`${javaResaveDir().replaceAll('\\', '/')}/<set>/<path>`), normalised as above: the lines of Java\'s '
             "re-save that the port's has, in order, of all Java's lines. A file with no re-save yet is "
-            '"no Java re-save", not a failure; a file the port could not load counts 0 equal. '
+            '"no Java re-save", not a failure; a file the port could not load counts 0 equal of all its Java lines. '
+            "Port-only lines: the written file's lines not in Java's re-save (the share does not count them). "
             "Dragon's Delve files are numbered, not named. "
-            '${dataRoot == null ? "Game modes and sources: the worktree's only (no FP_RT_ROOT): the sets other than pcgfiles miss David's extra sources." : "Game modes and sources: FP_RT_ROOT `${dataRoot.replaceAll('\\', '/')}`."}')
+            '${dataRoot == null ? "Game modes and sources: the worktree's only (no FP_RT_ROOT): the sets other than pcgfiles miss David's extra sources." : "Game modes and sources: the worktree's for pcgfiles; FP_RT_ROOT `${dataRoot.replaceAll('\\', '/')}` for the other sets."}')
         ..writeln()
-        ..writeln('| Set | Files | With a Java re-save | Loaded (of those) | Lines equal / Java lines | Against the original: equal / lines |')
-        ..writeln('|---|---|---|---|---|---|');
+        ..writeln('| Set | Files | With a Java re-save | Loaded (of those) | Lines equal / Java lines | Port-only lines | Against the original: equal / lines |')
+        ..writeln('|---|---|---|---|---|---|---|');
       for (final s in sets) {
         final g = allRows.where((r) => r.set == s).toList();
         final w = g.where((r) => r.javaResave).toList();
@@ -480,25 +501,27 @@ void main() {
           'loaded': w.where((r) => r.loaded).length,
           'lines': sum(w, (r) => r.resaveLines),
           'equal': sum(w, (r) => r.resaveEqual),
+          'portOnly': sum(w, (r) => r.resavePortOnly),
           'origLines': sum(g, (r) => r.origLines),
           'origEqual': sum(g, (r) => r.equal),
         };
         final m = resave[s]!;
         md.writeln('| $s | ${m['files']} | ${m['withJavaResave']} | ${m['loaded']} | '
-            '${m['equal']} / ${m['lines']} (${pct(m['equal']!, m['lines']!)}) | '
+            '${m['equal']} / ${m['lines']} (${pct(m['equal']!, m['lines']!)}) | ${m['portOnly']} | '
             '${m['origEqual']} / ${m['origLines']} (${pct(m['origEqual']!, m['origLines']!)}) |');
       }
       md
         ..writeln()
-        ..writeln('| Set | File | Lines equal / Java lines | Against the original: equal / lines |')
-        ..writeln('|---|---|---|---|');
+        ..writeln('| Set | File | Lines equal / Java lines | Port-only lines | Against the original: equal / lines |')
+        ..writeln('|---|---|---|---|---|');
       for (final r in allRows) {
         final vs = !r.javaResave
             ? 'no Java re-save'
             : r.loaded
                 ? '${r.resaveEqual} / ${r.resaveLines} (${pct(r.resaveEqual, r.resaveLines)})'
-                : '**not loaded** ${r.error}';
-        md.writeln('| ${r.set} | ${r.file} | $vs | ${r.equal} / ${r.origLines} |');
+                : '**not loaded** ${r.error}: 0 / ${r.resaveLines}';
+        final only = r.javaResave && r.loaded ? '${r.resavePortOnly}' : '';
+        md.writeln('| ${r.set} | ${r.file} | $vs | $only | ${r.equal} / ${r.origLines} |');
       }
       md.writeln();
     }
@@ -613,7 +636,7 @@ void main() {
       // ignore: avoid_print
       print("Against Java 798's re-save, ${e.key}: ${e.value['withJavaResave']} of ${e.value['files']} files have one; "
           'lines equal ${e.value['equal']}/${e.value['lines']} (${pct(e.value['equal']!, e.value['lines']!)}); '
-          'no Java re-save: ${e.value['noJavaResave']}.');
+          'port-only lines ${e.value['portOnly']}; loaded ${e.value['loaded']}; no Java re-save: ${e.value['noJavaResave']}.');
     }
   }, timeout: Timeout(Duration(minutes: 30 * roundTripSets().length)));
 }

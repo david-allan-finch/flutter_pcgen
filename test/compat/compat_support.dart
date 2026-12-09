@@ -343,6 +343,12 @@ bool isPrivateRoundTripFile(String set, String rel) =>
 
 /// FP-201: the port's re-save [port] against Java's re-save [java] (both
 /// normalised): the lines of Java's that the port's has (in order, by
-/// longest common subsequence), and Java's line count.
-({int equal, int total}) againstJavaResave(List<String> port, List<String> java) =>
-    (equal: diffLines(java, port, maxSamples: 0).equal, total: java.length);
+/// longest common subsequence), and Java's line count. FP-201 R1: [port]
+/// null (the port could not load or write the file) is 0 equal of all
+/// Java's lines (review F1); [portOnly] is the port's lines not in Java's
+/// (review N1), which the share does not show.
+({int equal, int total, int portOnly}) againstJavaResave(List<String>? port, List<String> java) {
+  if (port == null) return (equal: 0, total: java.length, portOnly: 0);
+  final equal = diffLines(java, port, maxSamples: 0).equal;
+  return (equal: equal, total: java.length, portOnly: port.length - equal);
+}

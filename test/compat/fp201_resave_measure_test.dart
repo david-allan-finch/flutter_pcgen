@@ -48,9 +48,12 @@ void main() {
   });
 
   test("against Java's re-save: Java's lines the port has, in order, of Java's lines", () {
-    expect(againstJavaResave(['A', 'B', 'C'], ['A', 'X', 'C', 'D']), (equal: 2, total: 4));
-    expect(againstJavaResave(['C', 'A'], ['A', 'C']), (equal: 1, total: 2), reason: 'order counts');
-    expect(againstJavaResave(['A', 'B', 'Z'], ['A', 'B']), (equal: 2, total: 2), reason: 'extra port lines do not lower it');
-    expect(againstJavaResave([], []), (equal: 0, total: 0));
+    expect(againstJavaResave(['A', 'B', 'C'], ['A', 'X', 'C', 'D']), (equal: 2, total: 4, portOnly: 1));
+    expect(againstJavaResave(['C', 'A'], ['A', 'C']), (equal: 1, total: 2, portOnly: 1), reason: 'order counts');
+    expect(againstJavaResave(['A', 'B', 'Z'], ['A', 'B']), (equal: 2, total: 2, portOnly: 1),
+        reason: 'extra port lines do not lower the share; they are counted apart (R1 N1)');
+    expect(againstJavaResave([], []), (equal: 0, total: 0, portOnly: 0));
+    // R1 F1: a file the port could not load is 0 equal of all Java's lines.
+    expect(againstJavaResave(null, ['A', 'B', 'C']), (equal: 0, total: 3, portOnly: 0));
   });
 }
