@@ -7320,6 +7320,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   List<InnateSpell>? _innateCache;
 
+  /// FP-197a: the equipped items and their EQMODs, as the bonus pass found
+  /// them (Java's ActiveEquipmentFacet and ActiveEqModFacet, which feed
+  /// EquipmentConsolidationFacet, so CDOMObjectFacet and SpellsFacet).
+  List<Object> _activeEquipObjects = const [];
+
   /// The character's innate spells as Java's ActiveSpellsFacet.process
   /// (112-133): every SPELLS token of every object it has (Java
   /// SpellsFacet over CDOMObjectSourceFacet; here [_saSources] and its
@@ -7328,7 +7333,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// token's book. TIMES is worked out now (ATWILL is -1, At Will);
   /// TIMEUNIT defaults to "Day" (SpellsFacet 75-79). Sorted as Java's
   /// CharacterSpell.compareTo: by spell, then fixed caster level (none
-  /// first). Equipped items' SPELLS are not read yet.
+  /// first). FP-197a: and the equipped items' and their EQMODs' SPELLS
+  /// (Java FacetInitialization 173-177).
   List<InnateSpell> innateSpells() {
     final cached = _innateCache;
     if (cached != null) return cached;
@@ -7338,7 +7344,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     try {
       final ctx = _grantPrereqCtx(ds);
       final levels = _saClassLevels(ds);
-      final sources = <Object>[..._saSources(ds)];
+      final sources = <Object>[..._saSources(ds), ..._activeEquipObjects];
       for (final e in levels.entries) {
         for (var l = 1; l <= e.value; l++) {
           try {
@@ -9157,6 +9163,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // ActiveEqModFacet: their DEFINEs count (Fantasy Craft's DP modifier
     // DEFINEs ArmorDPValue, which its BONUS:VAR|ArmorDPValue|%CHOICE sets).
     final activeEqMods = <Object>[];
+    final activeItems = <Object>[]; // FP-197a
     final equipStart = allBonuses.length;
     final itemAcChecks = <({dynamic item, int acCheck, List<ParsedBonus> bonuses, List<String> types, int? maxDex, List<ParsedBonus> maxDexBonuses})>[];
     try {
@@ -9242,6 +9249,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         final item = itemByKey[(g?['dsKey'] as String?) ?? v];
         if (item == null) continue;
         final itemStart = allBonuses.length; // FP-75 rework
+        activeItems.add(item as Object);
         usedMods.clear();
         collect(item);
         collectItemMods(g, item);
@@ -9517,6 +9525,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         if (equippedKeys.contains(e.getKeyName())) addDefined(e);
       }
       activeEqMods.forEach(addDefined); // FP-151 G2
+      _activeEquipObjects = [...activeItems, ...activeEqMods]; // FP-197a
       // Review D1: the skills Java's SkillFacet holds, e.g. Pathfinder's
       // Swim, which DEFINEs RacialBonus_Swim. FP-84: with the skills usable
       // untrained too (UsableSkillsFacet), as the bonuses above.
