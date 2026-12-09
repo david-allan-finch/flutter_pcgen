@@ -7885,14 +7885,24 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final ds = _dataset;
     final gm = SystemCollections.getGameModeNamed(getGameMode());
     if (gm != null && gm.hasCodeControl('FACE')) return _controlledFace(gm.getFaceLabel(), ds);
-    var face = read(_raceRef.get()) ?? (0.0, 0.0);
+    // FP-198a: Java's race and template FACE token is `MODIFY:Face|SET|x,y`
+    // at PRIORITY 10 (plugin/lsttokens/race/FaceToken 52, 98) on the Face
+    // variable, which the default global modifiers set to 5,0 at PRIORITY 5
+    // (compatibilityGlobalModifier.lst); so a race with no FACE is 5 ft.
+    // Before, (0, 0) when the race and templates had none.
+    final extra = <String>[];
+    void face(Object? o) {
+      final f = read(o);
+      if (f != null) extra.add('Face|SET|${f.$1},${f.$2}|PRIORITY=10');
+    }
+    face(_raceRef.get());
     if (ds is DataSet) {
       final byKey = {for (final t in ds.templates) t.getKeyName(): t};
       for (final k in getAppliedTemplateKeys()) {
-        face = read(byKey[k]) ?? face;
+        face(byKey[k]);
       }
     }
-    return face;
+    return _controlledFace('Face', ds, extra: extra); // CControl.FACE's default
   }
 
   /// FP-186 R1 F1: with the FACE code control (Pathfinder, Starfinder:
@@ -7904,7 +7914,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// Java applies modifiers by priority, lowest first (PRIORITY=n, 0 when
   /// unset: SetModifierFactory 173), so the highest SET wins; at equal
   /// priority the later one here.
-  (double, double) _controlledFace(String varName, Object? ds) {
+  (double, double) _controlledFace(String varName, Object? ds, {List<String> extra = const []}) {
     final sets = <String>[];
     void from(Object? o) {
       try {
@@ -7927,6 +7937,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         from(byKey[k]);
       }
     }
+    sets.addAll(extra); // FP-198a: the FACE tokens, after the MODIFYs
     (double, double) face = (0.0, 0.0);
     var best = -1 << 31;
     for (final m in sets) {
