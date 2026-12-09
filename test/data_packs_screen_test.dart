@@ -78,7 +78,7 @@ void main() {
   });
 
   testWidgets("a data set whose game mode's data is here is shown as installed; "
-      'one whose is not offers Download (point 6)', (tester) async {
+      'one whose is not can be chosen for download (point 6)', (tester) async {
     final c = Campaign()
       ..setName('FP69 Present 35e')
       ..setKeyName('FP69 Present 35e');
@@ -90,10 +90,9 @@ void main() {
     final srd = find.byKey(const Key('pack_set_35e_rsrd'));
     expect(srd, findsOneWidget);
     expect(find.descendant(of: srd, matching: find.text('Installed')), findsOneWidget);
-    expect(find.descendant(of: srd, matching: find.text('Download')), findsNothing);
-    final pf1 = find.byKey(const Key('pack_set_pf1_core'));
-    expect(find.descendant(of: pf1, matching: find.text('Download')), findsOneWidget,
-        reason: 'no Pathfinder data here');
+    // FP-192d: a set is chosen with its box (then "Download selected").
+    expect(find.byKey(const Key('choose_35e_rsrd')), findsNothing);
+    expect(find.byKey(const Key('choose_pf1_core')), findsOneWidget, reason: 'no Pathfinder data here');
   });
 
   testWidgets("Install from a file: a Java data set's data/ files are installed "
