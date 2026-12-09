@@ -163,9 +163,13 @@ final class GameModeLoader {
         if (pipe > 0) {
           gm.addSpellRange(value.substring(0, pipe), value.substring(pipe + 1));
         }
-      case 'STATMAX':
+      // FP-206: Java's tokens are STARTSTATMAX and STARTSTATMIN
+      // (plugin/lsttokens/gamemode/StartStatMaxToken.java 34 and
+      // StartStatMinToken.java 34, the only callers of GameMode.setStatMax
+      // and setStatMin). STATMAX/STATMIN are not Java tokens: unknown, as there.
+      case 'STARTSTATMAX':
         gm.setStatMax(int.tryParse(value) ?? gm.getStatMax());
-      case 'STATMIN':
+      case 'STARTSTATMIN':
         gm.setStatMin(int.tryParse(value) ?? gm.getStatMin());
       case 'TABNAME':
         gm.setTabName(value);
