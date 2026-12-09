@@ -123,8 +123,11 @@ void main() {
         'data/flutter_assets/assets/misc/port.bin': portFile.readAsBytesSync, // the port's own data file
         'data/flutter_assets/assets/lang/en.json': () => File('assets/lang/port/en.json').readAsBytesSync(),
         'data/flutter_assets/assets/misc/short.txt': () => utf8.encode('x\n'),
+        // 192d review N2: the allowed path with other bytes is not allowed.
+        'assets/flutter_assets/assets/licences/ogl_1.0a.txt': () => tips,
       };
-      expect(pcgenContentIn(build, blobs), [
+      expect(pcgenContentIn(build, blobs, oglBlob: pinOglBlob(pcgen, pin)), [
+        'assets/flutter_assets/assets/licences/ogl_1.0a.txt',
         'data/flutter_assets/assets/misc/licence.txt',
         'data/flutter_assets/assets/misc/notes.txt',
         'data/flutter_assets/assets/misc/notes_win.txt',

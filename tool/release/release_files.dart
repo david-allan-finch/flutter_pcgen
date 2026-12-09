@@ -108,13 +108,26 @@ Set<String> pcgenBlobs(String pcgen, String pin, String port) {
 
 const String _emptyBlob = 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391';
 
+/// The git blob of PCGen's OGL text at [pin] in the checkout [pcgen]: the
+/// only bytes the app's own copy ([allowedCopies]) may hold.
+String pinOglBlob(String pcgen, String pin) {
+  final r = Process.runSync('git', ['-C', pcgen, 'rev-parse', '$pin:system/opengaminglicense.10a.txt']);
+  if (r.exitCode != 0) throw StateError('no OGL text at $pin in $pcgen: ${r.stderr}');
+  return (r.stdout as String).trim();
+}
+
 /// The files of [files] (path to bytes) whose bytes are a PCGen file of
 /// [blobs], as they are or with CRLF line ends turned to LF. Files under 16
-/// bytes are not compared (too short to tell), nor [allowedCopies].
-List<String> pcgenContentIn(Map<String, List<int> Function()> files, Set<String> blobs) {
+/// bytes are not compared (too short to tell). An [allowedCopies] path
+/// passes only when its bytes are [oglBlob] (192d review N2): any other
+/// content under that name is flagged.
+List<String> pcgenContentIn(Map<String, List<int> Function()> files, Set<String> blobs, {required String oglBlob}) {
   final bad = <String>[];
   for (final e in files.entries) {
-    if (isAllowedCopy(e.key)) continue;
+    if (isAllowedCopy(e.key)) {
+      if (gitBlob(e.value()) != oglBlob) bad.add(e.key);
+      continue;
+    }
     final bytes = e.value();
     if (bytes.length < 16) continue;
     if (blobs.contains(gitBlob(bytes))) {

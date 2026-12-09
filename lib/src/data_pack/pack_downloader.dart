@@ -532,8 +532,9 @@ class DataDownloads {
     ];
   }
 
-  /// FP-192d (found in the app run): whether zip entry [name] is installed
-  /// with [set]. The port additions zip is shared by every set and carries
+  /// FP-192d (found in the app run): whether entry [name] of a shared zip is
+  /// installed with [set] (the set's own zip is installed whole). The port
+  /// additions zip is shared by every set and carries
   /// fixes for all of them; a set takes only the data files under its own
   /// folders (its root and the folders its .pcc files include), so installing
   /// 3.5e does not bring in a 5e campaign. Files outside data/ (system,
@@ -608,8 +609,12 @@ class DataDownloads {
     }
     onProgress?.call(0.9, set.name);
     await PackInstaller(base).install(setId, (newDir) async {
-      for (final z in files) {
-        await DataManager.extractPack(z, newDir, only: (name) => belongsTo(set, name));
+      for (var i = 0; i < files.length; i++) {
+        // The set's own zip is installed whole (its closure also carries
+        // single files outside its folders: LOGO/COVER, an OGL.txt above);
+        // only the shared zips are filtered to the set (192d review N1).
+        final own = zips[i].name == set.needs.first;
+        await DataManager.extractPack(files[i], newDir, only: own ? null : (name) => belongsTo(set, name));
       }
     }, list.removes, () => dm.recordInstalled(
           PackMetadata(

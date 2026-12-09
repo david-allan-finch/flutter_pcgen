@@ -249,6 +249,21 @@ void main() {
     });
   });
 
+  test("192d review N1: a set's own zip installs every file it carries, also outside its folders", () async {
+    final own = zipOf({'data/gm/s/s.pcc': 'CAMPAIGN:S\n', 'data/publisher_logos/pub.png': 'logo', 'data/gm/OGL.txt': 'ogl'});
+    final shared = zipOf({'data/publisher_logos/other.png': 'not for s', 'system/x.lst': 'x'});
+    final list = PackList(pin: '1' * 40, portCommit: 'c' * 40, zips: [entry('s.zip', own), entry('port-additions.zip', shared)], sets: [
+      PackSet(id: 's', name: 'S', gameMode: 'gm', source: 'data/gm/s', licence: 'OGL 1.0a', size: 0,
+          needs: const ['s.zip', 'port-additions.zip'], folders: const []),
+    ]);
+    serve({'s.zip': own, 'port-additions.zip': shared});
+    await DataDownloads.installSet(DataManager(), list, 's', FolderPackSource(served.path));
+    expect(read('data/publisher_logos/pub.png'), 'logo', reason: "the set's own zip, whole");
+    expect(read('data/gm/OGL.txt'), 'ogl');
+    expect(has('data/publisher_logos/other.png'), isFalse, reason: 'a shared zip is filtered to the set');
+    expect(read('system/x.lst'), 'x');
+  });
+
   test("found in the app run: installing a set does not bring in another set's data from the shared additions", () async {
     await install(v1, 's');
     expect(has('data/gm/s/a.lst'), isTrue);
@@ -551,7 +566,8 @@ void main() {
       expect(File(p.join(base.path, 'data/gm/s/new.lst')).existsSync(), isTrue);
       await tester.tap(find.byKey(const Key('remove_s')));
       await tester.pumpAndSettle();
-      expect(find.textContaining('any files you added yourself'), findsOneWidget);
+      expect(find.textContaining('with any changes you made to them'), findsOneWidget);
+      expect(find.textContaining('Files you added yourself stay'), findsOneWidget);
       await tester.tap(find.byKey(const Key('remove_confirm')));
       await settle(tester, () => find.byKey(const Key('choose_s')).evaluate().isNotEmpty);
       expect(File(p.join(base.path, 'data/gm/s/s.pcc')).existsSync(), isFalse);

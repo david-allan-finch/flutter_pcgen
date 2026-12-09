@@ -40,6 +40,9 @@ file" (.pcglst, or Java's .zip/.pcz) still works.
   other installed set lists, and any port-addition file left in the set's own
   folder. A file the user put in the set's folder stays. Empty folders go. Its
   cached zip goes too.
+- **Your changes to a set's own files** (a file at a path the set installed)
+  are replaced by an update and deleted by Remove. Only files the set did not
+  install are yours: keep edits in your own files or homebrew folder.
 - **One at a time.** Downloads, removals, file installs and the latest copy run
   in one queue; a waiting one shows "Queued".
 
@@ -79,6 +82,15 @@ to it (`fpDataChannel=latest`), "Back to the tested version" switches back, and
 
 Cached zips the app's list no longer names (an older pin's) are deleted after
 each install and removal.
+
+A set takes its own zip whole, and from the shared zips (system, the port
+additions) only the data files under its own folders and everything outside
+data/.
+
+**Known limit:** a set installed before FP-192d (by FP-192c, only in test and
+app-run folders; no release shipped it) has no file list: no update is
+offered for it, and Remove deletes only its record. Remove that data folder
+once by hand.
 
 A set's zips (its own, system, the port additions) install together or not at
 all: they are unpacked into `staging/<set>/new`, then moved into place under a

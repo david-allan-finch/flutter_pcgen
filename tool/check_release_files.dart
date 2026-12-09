@@ -35,7 +35,7 @@ Future<void> main(List<String> args) async {
   if (pcgen != null) {
     final pin = (jsonDecode(File('assets/data_packs/packs.json').readAsStringSync()) as Map<String, Object?>)['pin']! as String;
     final blobs = pcgenBlobs(pcgen, pin, Directory.current.path);
-    final content = pcgenContentIn(readBuild(rest.single), blobs);
+    final content = pcgenContentIn(readBuild(rest.single), blobs, oglBlob: pinOglBlob(pcgen, pin));
     stdout.writeln('content net: ${blobs.length} PCGen files at ${pin.substring(0, 10)}; ${content.length} copies found');
     bad.addAll(content);
   } else {

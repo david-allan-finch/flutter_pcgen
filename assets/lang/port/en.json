@@ -190,7 +190,7 @@
   "fp_packsUpdate": "Update",
   "fp_packsUpdateDetail": "Update: the tested data of this app version (commit {0}; installed: {1})",
   "fp_packsRemoveSetTitle": "Remove {0}",
-  "fp_packsRemoveSetMessage": "Remove the data set \"{0}\"? Its files are deleted, except those another installed set uses and any files you added yourself.",
+  "fp_packsRemoveSetMessage": "Remove the data set \"{0}\"? Its files are deleted, with any changes you made to them, except those another installed set uses. Files you added yourself stay.",
   "fp_licenceTitle": "Licence: {0}",
   "fp_licenceHeader": "{0} is published under: {1}. Read the Open Game License below; downloading the set means you accept it.",
   "fp_licenceAccept": "Accept and download",
