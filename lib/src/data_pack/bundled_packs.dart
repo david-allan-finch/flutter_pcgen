@@ -5,21 +5,16 @@
 // `flutter build apk --flavor bundled` includes the folder (pubspec
 // `flavors: [bundled]`); see docs/bundled-android.md.
 //
-// The install uses the same steps a download will: check each zip's size and
-// SHA-256 against packs.json, unzip it into the packs folder
-// (DataManager.extractPack: zip-slip and characters-folder checks), set zips
-// first, then system, then the port additions, then delete `removes`.
+// FP-192c: the install is the downloader's (DataDownloads.installSet), set by
+// set, with the bundle as the source: each zip's size and SHA-256 checked
+// against the bundled packs.json, then the set's zips (its own, system, the
+// port additions) installed together or not at all.
 
-import 'dart:io';
-
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_pcgen/src/data_pack/pack_downloader.dart';
 import 'package:flutter_pcgen/src/data_pack/pack_list.dart';
-import 'package:flutter_pcgen/src/gui2/startup/archive_paths.dart';
 import 'package:flutter_pcgen/src/gui2/startup/data_manager.dart';
-import 'package:flutter_pcgen/src/gui2/startup/pack_metadata.dart';
-import 'package:path/path.dart' as p;
 
 class BundledPacks {
   BundledPacks._();
@@ -78,47 +73,17 @@ class BundledPacks {
     return [...sets, ...shared.where((n) => !sets.contains(n))];
   }
 
-  /// Installs every bundled pack into [DataManager.baseDir]. Returns the
-  /// installed sets' names. Throws when a zip's size or hash differs from
-  /// packs.json (nothing after it is installed).
+  /// Installs every bundled set into [DataManager.baseDir], one set at a
+  /// time, each all or nothing. Returns the installed sets' names. Throws
+  /// when a zip's size or hash differs from packs.json (that set, and every
+  /// set after it, is not installed).
   static Future<List<String>> install(DataManager dm, AssetBundle bundle,
-      {void Function(double progress, String status)? onProgress}) async {
+      {void Function(double? progress, String status)? onProgress}) async {
     final l = await list(bundle);
     if (l == null) throw StateError('This build carries no bundled packs ($folder/packs.json)');
-    final base = await DataManager.baseDir;
-    final names = order(l);
-    for (var i = 0; i < names.length; i++) {
-      final name = names[i];
-      onProgress?.call(i / names.length, name);
-      final z = l.zip(name);
-      if (z == null) throw StateError('packs.json names $name but does not list it');
-      final data = await bundle.load('$folder/$name');
-      final bytes = Uint8List.sublistView(data);
-      if (bytes.length != z.size || sha256.convert(bytes).toString() != z.sha256) {
-        throw StateError('$name does not match packs.json (size or SHA-256)');
-      }
-      final tmp = File(p.join(base.path, '_bundled_$name'));
-      await tmp.writeAsBytes(bytes, flush: true);
-      try {
-        await DataManager.extractPack(tmp, base);
-      } finally {
-        if (tmp.existsSync()) tmp.deleteSync();
-      }
-    }
-    for (final r in l.removes) {
-      final path = safeEntryPath(base.path, r);
-      if (path != null && File(path).existsSync()) File(path).deleteSync();
-    }
     for (final s in l.sets) {
-      await dm.recordInstalled(PackMetadata(
-        id: s.id,
-        name: s.name,
-        version: l.pin.length > 10 ? l.pin.substring(0, 10) : l.pin,
-        gameMode: s.gameMode,
-        description: 'Bundled with this build (${s.source})',
-      ));
+      await DataDownloads.installSet(dm, l, s.id, AssetPackSource(bundle, folder), onProgress: onProgress, keepCache: false);
     }
-    onProgress?.call(1, '');
     return [for (final s in l.sets) s.name];
   }
 }

@@ -7,7 +7,7 @@ import 'package:flutter_pcgen/src/gui2/pc_gen_frame.dart';
 import 'package:flutter_pcgen/src/gui2/startup/data_manager.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_pcgen/src/data_pack/bundled_packs.dart';
-import 'package:flutter_pcgen/src/gui2/startup/data_download_screen.dart';
+import 'package:flutter_pcgen/src/data_pack/pack_downloader.dart';
 import 'package:flutter_pcgen/src/gui3/preloader/pc_gen_preloader.dart';
 import 'package:flutter_pcgen/src/gui3/preloader/pc_gen_preloader_controller.dart';
 import 'package:flutter_pcgen/src/gui2/ui_context.dart';
@@ -90,6 +90,8 @@ class _PCGenRootState extends State<_PCGenRoot> {
     // game mode is read (its `in_` values are read from the bundle).
     await LanguageBundle.start();
     if (!mounted) return;
+    // FP-192c: an install a crash left half done is rolled back first.
+    await DataDownloads.recoverAtStart();
     // Only mobile platforms need the download gate.
     if (Platform.isAndroid || Platform.isIOS) {
       // FP-192f (D8 interim): the "bundled" flavor installs the packs it
@@ -144,9 +146,10 @@ class _PCGenRootState extends State<_PCGenRoot> {
 
   @override
   Widget build(BuildContext context) {
-    // Show download screen on mobile when data files are absent.
+    // Mobile with no data: the first-run screen (FP-192c: the same data set
+    // list as desktop; no Java install or folder choice there).
     if (_needsDownload) {
-      return DataDownloadScreen(
+      return FirstRunScreen(
         onComplete: () {
           setState(() => _needsDownload = false);
           _initialise();

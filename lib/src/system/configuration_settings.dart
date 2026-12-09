@@ -49,6 +49,15 @@ class ConfigurationSettings extends PropertyContext {
   /// folders the app reads from it are never written ([isReadOnlyPath]).
   static const String javaInstallPath = 'fpJavaInstallPath';
 
+  /// FP-192c (FP-192 D2): the one base address data set zips are
+  /// downloaded from (https, a local folder or file://). The port's own key;
+  /// empty until the hosting is chosen (FP-193).
+  static const String dataBaseUrl = 'fpDataBaseUrl';
+
+  static String getDataBaseUrl() => getInstance().getProperty(dataBaseUrl) ?? '';
+
+  static void setDataBaseUrl(String url) => getInstance().setProperty(dataBaseUrl, url.trim());
+
   /// FP-192a: the folders of an install the app reads, under Java's names
   /// (the `@` tokens of ConfigurationSettings and PCGenSettings).
   static const List<String> installFolders = [

@@ -9,6 +9,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_pcgen/src/data_pack/bundled_packs.dart';
+import 'package:flutter_pcgen/src/data_pack/pack_downloader.dart';
 import 'package:flutter_pcgen/src/data_pack/pack_list.dart';
 import 'package:flutter_pcgen/src/gui2/startup/data_manager.dart';
 import 'package:flutter_pcgen/src/system/configuration_settings.dart';
@@ -187,6 +188,9 @@ void main() {
       expect(read('system/gameModes/gm/miscinfo.lst'), 'GM');
       expect(File(p.join(base.path, 'data/gm/set/old.lst')).existsSync(), isFalse, reason: 'removes');
       expect(base.listSync().where((e) => p.basename(e.path).startsWith('_bundled_')), isEmpty, reason: 'temp files gone');
+      expect(Directory(p.join(base.path, 'downloads')).listSync().whereType<File>(), isEmpty,
+          reason: 'FP-192c: no cache copy of zips the app carries');
+      expect(Directory(p.join(base.path, 'staging')).existsSync(), isFalse);
       expect(bundle.loaded.where((k) => k.endsWith('.zip')).toList(),
           ['${BundledPacks.folder}/s.zip', '${BundledPacks.folder}/system.zip', '${BundledPacks.folder}/port-additions.zip']);
       expect(await dm.isPackInstalled('s'), isTrue);
@@ -195,7 +199,8 @@ void main() {
 
     test('a zip that does not match packs.json stops the install before it is unpacked', () async {
       files['${BundledPacks.folder}/system.zip'] = zipOf({'system/gameModes/gm/miscinfo.lst': 'TAMPERED'});
-      await expectLater(BundledPacks.install(DataManager(), _Bundle(files)), throwsStateError);
+      // FP-192c: the downloader's check (PackDownloadException), all or nothing.
+      await expectLater(BundledPacks.install(DataManager(), _Bundle(files)), throwsA(isA<PackDownloadException>()));
       expect(File(p.join(base.path, 'system/gameModes/gm/miscinfo.lst')).existsSync(), isFalse);
       expect(File(p.join(base.path, 'data/gm/set/new.lst')).existsSync(), isFalse, reason: 'nothing after it');
       expect(await DataManager().isPackInstalled('s'), isFalse);

@@ -395,7 +395,7 @@ void main() {
       expect(ConfigurationSettings.isJavaInstall(scratchInstall('java_yes')), isTrue);
     });
 
-    testWidgets('three ways, no download (hidden until FP-192c); a Java install completes it', (tester) async {
+    testWidgets('four ways (FP-192c added the download); a Java install completes it', (tester) async {
       final install = scratchInstall('java_first');
       var done = 0;
       FirstRunScreen.pickFolderForTest = () async => install;
@@ -405,7 +405,7 @@ void main() {
       expect(find.byKey(const ValueKey('firstRunFile')), findsOneWidget);
       expect(find.byKey(const ValueKey('firstRunJava')), findsOneWidget);
       expect(find.byKey(const ValueKey('firstRunFolder')), findsOneWidget);
-      expect(find.textContaining('Download'), findsNothing);
+      expect(find.byKey(const ValueKey('firstRunDownload')), findsOneWidget);
       await tester.runAsync(() async {
         await tester.tap(find.byKey(const ValueKey('firstRunJava')));
         await Future<void>.delayed(const Duration(milliseconds: 200));

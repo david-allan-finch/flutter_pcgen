@@ -1,10 +1,14 @@
 // Data Packs management screen.
-// Shows installed packs, available catalogue packs to download,
-// and an option to import a .pcglst file directly.
+// Shows installed packs, the data sets to download (FP-192c: the list the
+// app carries, from the one download address), and installing a data set
+// from a file (.pcglst, or Java's .zip/.pcz).
 
 import 'dart:io';
 import 'package:file_selector/file_selector.dart' as fs;
 import 'package:flutter/material.dart';
+
+import 'package:flutter_pcgen/src/data_pack/pack_downloader.dart';
+import 'package:flutter_pcgen/src/data_pack/pack_list.dart';
 import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/globals.dart';
@@ -20,6 +24,10 @@ class DataPacksScreen extends StatefulWidget {
   @visibleForTesting
   static Future<String?> Function()? pickFileForTest;
 
+  /// FP-192c: tests give the app's data set list here.
+  @visibleForTesting
+  static AssetBundle? bundleForTest;
+
   @override
   State<DataPacksScreen> createState() => _DataPacksScreenState();
 }
@@ -29,6 +37,8 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
   List<InstalledPack> _installed = [];
   bool _loading = true;
   String? _installDir; // FP-69: where packs are written
+  PackList? _list; // FP-192c: the data sets the app offers
+  String? _listError;
 
   // Per-entry download state: packId → progress (null=indeterminate, 1.0=done)
   final Map<String, _DownloadState> _downloadStates = {};
@@ -42,6 +52,13 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
   Future<void> _reload() async {
     setState(() => _loading = true);
     _installed = await _mgr.getInstalledPacks();
+    if (_list == null) {
+      try {
+        _list = await DataDownloads.appList(DataPacksScreen.bundleForTest);
+      } catch (e) {
+        _listError = '$e';
+      }
+    }
     try {
       _installDir = await DataManager.installedDataDir;
     } catch (_) {
@@ -52,7 +69,7 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
 
   bool _isInstalled(String id) => _installed.any((p) => p.metadata.id == id);
 
-  /// FP-69 (auditor, point 6): a catalogue pack's game mode already has data
+  /// FP-69 (auditor, point 6): a data set's game mode already has data
   /// here (the app's own data, or a pack installed before).
   bool _gameModeHasData(String? mode) {
     if (mode == null) return false;
@@ -62,22 +79,59 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
             .any((m) => m.toLowerCase() == mode.toLowerCase()));
   }
 
-  Future<void> _download(CatalogueEntry entry) async {
-    setState(() => _downloadStates[entry.metadata.id] = _DownloadState(null, tr('fp_starting')));
+  /// FP-192c: downloads and installs data set [set] from the address.
+  Future<void> _download(PackSet set) async {
+    setState(() => _downloadStates[set.id] = _DownloadState(null, tr('fp_starting')));
     try {
-      await _mgr.downloadAndInstall(
-        entry.url,
-        onProgress: (p, s) {
-          if (mounted) setState(() => _downloadStates[entry.metadata.id] = _DownloadState(p, s));
-        },
-      );
+      final source = PackSource.parse(ConfigurationSettings.getDataBaseUrl());
+      await DataDownloads.installSet(_mgr, _list!, set.id, source, onProgress: (p, s) {
+        if (mounted) setState(() => _downloadStates[set.id] = _DownloadState(p, s));
+      });
+      if (Platform.isAndroid || Platform.isIOS) {
+        await _mgr.configureDataRoot();
+      } else {
+        await _mgr.configurePackRoot();
+      }
+      _downloadStates.remove(set.id);
       await _reload();
     } catch (e) {
       if (mounted) {
-        setState(() => _downloadStates.remove(entry.metadata.id));
+        setState(() => _downloadStates.remove(set.id));
         _showError(tr('fp_downloadFailed', [e]));
       }
     }
+  }
+
+  /// FP-192c: sets the one download address (a setting).
+  Future<void> _editAddress() async {
+    final ctrl = TextEditingController(text: ConfigurationSettings.getDataBaseUrl());
+    final value = await showDialog<String>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text(tr('fp_packsAddress')),
+        content: TextField(
+          key: const Key('packs_address_field'),
+          controller: ctrl,
+          decoration: InputDecoration(hintText: tr('fp_packsAddressHint')),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(buttonText('in_cancel'))),
+          TextButton(key: const Key('packs_address_ok'), onPressed: () => Navigator.pop(context, ctrl.text), child: Text(buttonText('in_ok'))),
+        ],
+      ),
+    );
+    if (value == null) return;
+    if (value.trim().isNotEmpty) {
+      try {
+        PackSource.parse(value);
+      } on PackDownloadException catch (e) {
+        _showError(tr('fp_packsAddressBad', [e]));
+        return;
+      }
+    }
+    ConfigurationSettings.setDataBaseUrl(value);
+    await ConfigurationSettings.save();
+    if (mounted) setState(() {});
   }
 
   /// The file to install: the platform's file dialog on desktop, a path
@@ -174,8 +228,19 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
                   _sectionHeader(tr('fp_packsInstalled')),
                   ..._installed.map(_buildInstalledTile),
                 ],
-                _sectionHeader(tr('fp_packsAvailable')),
-                ...DataManager.catalogue.map(_buildCatalogueTile),
+                _sectionHeader(tr('fp_packsDownloadSets')),
+                ListTile(
+                  key: const Key('packs_address'),
+                  leading: const Icon(Icons.link),
+                  title: Text(tr('fp_packsAddress')),
+                  subtitle: Text(ConfigurationSettings.getDataBaseUrl().isEmpty
+                      ? tr('fp_packsAddressNone')
+                      : ConfigurationSettings.getDataBaseUrl()),
+                  onTap: _editAddress,
+                ),
+                if (_listError != null)
+                  ListTile(key: const Key('packs_list_error'), title: Text(tr('fp_packsListError', [_listError]))),
+                ...?_list?.sets.map(_buildSetTile),
                 if (_downloadStates.containsKey('_import'))
                   _buildProgressTile('Importing…', _downloadStates['_import']!),
                 const SizedBox(height: 24),
@@ -205,43 +270,31 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
     );
   }
 
-  Widget _buildCatalogueTile(CatalogueEntry entry) {
-    final m = entry.metadata;
-    final ds = _downloadStates[m.id];
-    final installed = _isInstalled(m.id);
-    // FP-69: data for its game mode is here already, not from this pack.
-    final present = !installed && _gameModeHasData(m.gameMode);
+  /// FP-192c: one data set of the app's list. Its size counts every zip it
+  /// installs (its own, system, the port additions).
+  Widget _buildSetTile(PackSet set) {
+    final ds = _downloadStates[set.id];
+    final installed = _isInstalled(set.id);
+    // FP-69: data for its game mode is here already, not from this set.
+    final present = !installed && _gameModeHasData(set.gameMode);
 
-    if (ds != null) return _buildProgressTile(m.name, ds);
-    if (present) {
-      return ListTile(
-        key: Key('pack_present_${m.id}'),
-        leading: const Icon(Icons.check_circle, color: Colors.green),
-        title: Text(m.name),
-        subtitle: Text(tr('fp_packsPresent', [m.gameMode])),
-        trailing: Text(tr('fp_packsInstalledShort')),
-      );
-    }
-
+    if (ds != null) return _buildProgressTile(set.name, ds);
+    final size = (DataDownloads.zipsFor(_list!, set.id).fold<int>(0, (n, z) => n + z.size) / 1048576).toStringAsFixed(1);
+    final canDownload = ConfigurationSettings.getDataBaseUrl().isNotEmpty && !installed;
     return ListTile(
-      leading: Icon(
-        installed ? Icons.refresh : Icons.download_outlined,
-        color: installed ? Colors.orange : Colors.blue,
-      ),
-      title: Text(m.name),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (m.description != null) Text(m.description!, maxLines: 2),
-          Text(tr('fp_packSizeVersion', [entry.sizeMb, m.version]),
-              style: const TextStyle(fontSize: 11, color: Colors.grey)),
-        ],
-      ),
-      isThreeLine: m.description != null,
-      trailing: TextButton(
-        onPressed: () => _download(entry),
-        child: Text(installed ? tr('fp_packsUpdate') : tr('in_diInstall')),
-      ),
+      key: Key('pack_set_${set.id}'),
+      leading: Icon(installed || present ? Icons.check_circle : Icons.download_outlined,
+          color: installed || present ? Colors.green : Colors.blue),
+      title: Text(set.name),
+      subtitle: Text(present ? tr('fp_packsPresent', [set.gameMode]) : tr('fp_packsSetDetail', [size, set.licence]),
+          maxLines: 2),
+      trailing: installed || present
+          ? Text(tr('fp_packsInstalledShort'))
+          : TextButton(
+              key: Key('download_${set.id}'),
+              onPressed: canDownload ? () => _download(set) : null,
+              child: Text(tr('fp_packsDownload')),
+            ),
     );
   }
 

@@ -17,7 +17,6 @@ import 'package:flutter_pcgen/src/core/globals.dart';
 import 'package:flutter_pcgen/src/gui2/pc_gen_frame.dart' show missingSourcesNotOffered;
 import 'package:flutter_pcgen/src/gui2/startup/archive_paths.dart';
 import 'package:flutter_pcgen/src/gui2/startup/data_manager.dart';
-import 'package:flutter_pcgen/src/gui2/startup/pack_metadata.dart';
 import 'package:flutter_pcgen/src/persistence/campaign_file_loader.dart';
 import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -149,17 +148,10 @@ void main() {
     expect(Directory(p.join(docs.path, 'data')).existsSync(), isFalse);
   });
 
-  test("the question names the missing sources no catalogue pack holds", () {
-    const withContents = [
-      CatalogueEntry(
-        metadata: PackMetadata(id: 'x', name: 'X', version: '1', contents: ['Book One']),
-        url: 'https://example.invalid/x.pcglst',
-        sizeMb: '1',
-      ),
-    ];
-    expect(missingSourcesNotOffered(['book one', 'Book Two'], withContents), ['Book Two']);
+  test("the question names the missing sources no offered pack holds", () {
+    expect(missingSourcesNotOffered(['book one', 'Book Two'], ['Book One']), ['Book Two']);
     expect(missingSourcesNotOffered(['Book One']), ['Book One'],
-        reason: 'the built-in catalogue lists no contents');
+        reason: 'FP-192c: the data sets list no campaign keys');
   });
 
   test('Android and iOS: the packs folder is @data itself, scanned once', () async {
