@@ -31,6 +31,7 @@ import 'package:flutter_pcgen/src/gui2/startup/archive_paths.dart';
 import 'package:flutter_pcgen/src/gui2/startup/data_manager.dart';
 import 'package:flutter_pcgen/src/gui2/startup/pack_metadata.dart';
 import 'package:flutter_pcgen/src/gui2/ui_text.dart';
+import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 import 'package:http/http.dart' as http;
 
 /// The head commit of PCGen's default branch.
@@ -221,7 +222,9 @@ class LatestData {
         }
         final list = files.toList()..sort();
         final dm = DataManager(latest: true);
-        final root = (await dm.root)..createSync(recursive: true);
+        final root = await dm.root;
+        ConfigurationSettings.checkWritable(root.path); // before anything is made
+        root.createSync(recursive: true);
         await PackInstaller(root.path).install(unit, (newDir) async {
           for (var i = 0; i < list.length; i += 64) {
             final batch = list.skip(i).take(64).toList();
