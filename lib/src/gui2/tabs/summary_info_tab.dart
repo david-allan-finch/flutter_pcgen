@@ -18,6 +18,12 @@ import 'package:flutter_pcgen/src/gui2/tabs/todo_handler.dart';
 
 const _kDefaultStatKeys = ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'];
 
+/// The stat generation button's text for the character's action code
+/// ([CharacterFacadeImpl.statGenerationAction]): Java's "Set" for 'SET'
+/// (all the same), else Java's "Roll" (SummaryInfoTab 1283-1287).
+/// FP-194 review N4: the code is compared as a code, not with a text.
+String rollButtonText(String action) => action == 'SET' ? tr('in_sumGenerate_Set') : tr('in_sumGenerate_Rolls');
+
 class SummaryInfoTabWidget extends StatefulWidget implements TodoHandler {
   const SummaryInfoTabWidget({super.key});
 
@@ -327,7 +333,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
                 if (alignments.isNotEmpty)
                   Row(children: [
                     SizedBox(width: 80,
-                        child: Text(tr('fp_sum_alignment'), style: const TextStyle(fontWeight: FontWeight.bold))),
+                        child: Text(tr('in_sumAlignment'), style: const TextStyle(fontWeight: FontWeight.bold))),
                     Expanded(
                       child: DropdownButton<String>(
                         isExpanded: true,
@@ -350,7 +356,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
                               yes = await showDialog<bool>(
                                     context: context,
                                     builder: (d) => AlertDialog(
-                                      title: Text(tr('fp_sum_pcgen')),
+                                      title: const Text(applicationName), // FP-207: the app's name, no text key
                                       content: Text(tr('fp_sum_exClassWarning', [ex.join(', ')])),
                                       actions: [
                                         TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tr('in_no'))),
@@ -598,6 +604,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
       _ => 'user',
     };
     final action = c.statGenerationAction();
+    final range = c.statRange(); // FP-202 review N2: once
     return Wrap(
       spacing: 8,
       runSpacing: 4,
@@ -627,9 +634,10 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
         ),
         if (c.statMethod() == GameMode.statMethodAllTheSame)
           DropdownButton<int>(
-            value: c.allStatsValue().clamp(c.statRange().min, c.statRange().max),
+            // Java clamps the value into the range (CharacterStatsController 242-245).
+            value: c.allStatsValue().clamp(range.min, range.max),
             isDense: true,
-            items: [for (var v = c.statRange().min; v <= c.statRange().max; v++) DropdownMenuItem(value: v, child: Text('$v', style: const TextStyle(fontSize: 12)))],
+            items: [for (var v = range.min; v <= range.max; v++) DropdownMenuItem(value: v, child: Text('$v', style: const TextStyle(fontSize: 12)))],
             onChanged: (v) {
               if (v == null) return;
               c.chooseStatMethod(GameMode.statMethodAllTheSame, value: v);
@@ -644,7 +652,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
                   currentCharacter.notifyListeners();
                   setState(() => _statFieldGen++);
                 },
-          child: Text(action == tr('fp_sum_set') ? tr('fp_sum_set2') : tr('fp_sum_roll'), style: const TextStyle(fontSize: 12)),
+          child: Text(rollButtonText(action), style: const TextStyle(fontSize: 12)),
         ),
       ],
     );

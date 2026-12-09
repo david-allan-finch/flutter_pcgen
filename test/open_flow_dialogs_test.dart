@@ -8,6 +8,7 @@
 // since FP-14.
 import 'dart:io';
 
+import 'package:flutter_pcgen/src/app_identity.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
@@ -131,7 +132,7 @@ void main() {
     await settle(tester);
 
     expect(box, findsNothing, reason: 'the loading box closes');
-    final error = find.widgetWithText(AlertDialog, 'PCGen');
+    final error = find.widgetWithText(AlertDialog, appDisplayName);
     expect(error, findsOneWidget, reason: 'the load problem is shown');
     expect(find.textContaining('Nobody not found'), findsOneWidget);
     expect((currentCharacter.value as CharacterFacadeImpl).getNameRef().get(), 'Pat');
@@ -171,7 +172,7 @@ void main() {
     await pumpUntil(tester, () => olga.evaluate().isNotEmpty);
     expect(find.text('Open Character'), findsOneWidget);
     await tester.tap(olga.first);
-    final error = find.widgetWithText(AlertDialog, 'PCGen');
+    final error = find.widgetWithText(AlertDialog, appDisplayName);
     await pumpUntil(tester, () => error.evaluate().isNotEmpty && currentCharacter.value != null);
 
     expect(find.text('Open Character'), findsNothing, reason: 'the Open dialog closed');
@@ -200,7 +201,7 @@ void main() {
     final dialogRoute = ModalRoute.of(tester.element(find.text('Load')))!;
     events.log.clear();
     await tester.tap(find.text('Load'));
-    final error = find.widgetWithText(AlertDialog, 'PCGen');
+    final error = find.widgetWithText(AlertDialog, appDisplayName);
     await pumpUntil(tester, () => error.evaluate().isNotEmpty);
     // The order of route events: the dialog closes, then the error opens.
     final closed = events.log.indexWhere((e) => e.$1 != 'push' && identical(e.$2, dialogRoute));
@@ -229,7 +230,7 @@ void main() {
     final stan = find.textContaining('Stan');
     await pumpUntil(tester, () => stan.evaluate().isNotEmpty);
     await tester.tap(stan.first);
-    final error = find.widgetWithText(AlertDialog, 'PCGen');
+    final error = find.widgetWithText(AlertDialog, appDisplayName);
     await pumpUntil(tester, () => error.evaluate().isNotEmpty && currentCharacter.value != null);
 
     expect(box, findsNothing, reason: 'the loading box closed');
@@ -252,7 +253,7 @@ void main() {
     await tester.runAsync(() => frame.openCharacterForTest(file.path,
         {'gameMode': _mode, 'campaigns': 'Over Problem'}));
     await settle(tester);
-    final error = find.widgetWithText(AlertDialog, 'PCGen');
+    final error = find.widgetWithText(AlertDialog, appDisplayName);
     expect(error, findsOneWidget);
 
     // Another route above the error dialog.

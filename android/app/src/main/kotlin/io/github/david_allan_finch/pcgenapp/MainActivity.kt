@@ -1,4 +1,4 @@
-package com.example.flutter_pcgen
+package io.github.david_allan_finch.pcgenapp
 
 import io.flutter.embedding.android.FlutterActivity
 

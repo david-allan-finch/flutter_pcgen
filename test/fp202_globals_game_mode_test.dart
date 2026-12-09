@@ -126,6 +126,15 @@ void main() {
       expect(load().statRange(), (min: 1, max: 20));
     });
 
+    test("the stat range is SettingsHandler's mode, as Java's (CharacterStatsController 105)", () {
+      final c = load();
+      final plain = GameMode('FP202Plain2');
+      SystemCollections.addToGameModeList(plain);
+      SettingsHandler.setGame('FP202Plain2');
+      addTearDown(() => SettingsHandler.setGame(_mode));
+      expect(c.statRange(), (min: 3, max: 18), reason: "the character's mode is still 1 to 20; Java reads SettingsHandler's");
+    });
+
     testWidgets('the Summary tab offers 1 to 20 for "all the same"', (tester) async {
       final c = load();
       c.chooseStatMethod(GameMode.statMethodAllTheSame, value: 20);
@@ -144,5 +153,28 @@ void main() {
       expect([for (final i in dd.items!) i.value], [for (var v = 1; v <= 20; v++) v]);
       expect(dd.value, 20);
     });
+
+    // FP-202 check B7: a value outside the range shows clamped into it, as
+    // Java's (CharacterStatsController 242-245).
+    for (final (value, shown) in [(25, 20), (0, 1)]) {
+      testWidgets('"all the same" $value shows as $shown, inside 1 to 20', (tester) async {
+        final c = load();
+        c.chooseStatMethod(GameMode.statMethodAllTheSame, value: value);
+        addTearDown(() => c.chooseStatMethod(GameMode.statMethodAllTheSame, value: 10));
+        tester.view.physicalSize = const Size(1600, 2400);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        addTearDown(() {
+          loadedDataSet.value = null;
+          currentCharacter.value = null;
+        });
+        loadedDataSet.value = ds;
+        currentCharacter.value = c;
+        await tester.pumpWidget(const MaterialApp(home: Scaffold(body: SummaryInfoTabWidget())));
+        await tester.pump();
+        expect(c.allStatsValue(), value);
+        expect(tester.widget<DropdownButton<int>>(find.byType(DropdownButton<int>)).value, shown);
+      });
+    }
   });
 }

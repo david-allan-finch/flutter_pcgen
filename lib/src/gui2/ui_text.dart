@@ -5,10 +5,18 @@
 // same through these two helpers. Texts that only the port shows use keys
 // starting with `fp_` (assets/lang/port/<code>.json).
 
+import 'package:flutter_pcgen/src/app_identity.dart';
 import 'package:flutter_pcgen/src/system/language_bundle.dart';
+import 'package:flutter_pcgen/src/version.dart';
 
 /// Java's Constants.APPLICATION_NAME: the program's name, never translated.
-const String applicationName = 'PCGen';
+/// FP-207: the port's own name ([appDisplayName]), not Java's name PCGen.
+const String applicationName = appDisplayName;
+
+/// FP-207 R1: the frame title, the app's name and its version, as Java's
+/// frame ends in `PCGen v<version>` (PCGenFrame.updateTitle 1347-1349). The
+/// version is the app's own (version.dart), not Java's.
+String get appTitle => tr('fp_frameTitle', [applicationName, kVersionString]);
 
 /// The text of [key], formatted with [args] as Java's
 /// LanguageBundle.getFormattedString (MessageFormat only when there are

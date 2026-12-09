@@ -13,6 +13,7 @@ library;
 
 import 'dart:io';
 
+import 'package:flutter_pcgen/src/app_identity.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
@@ -64,7 +65,7 @@ void main() {
     final c = currentCharacter.value as CharacterFacadeImpl?;
     expect(c?.getNameRef().get(), contains('Tordek'));
     // Any load-error dialog is still there for the user, and closes on OK.
-    final errors = find.widgetWithText(AlertDialog, 'PCGen');
+    final errors = find.widgetWithText(AlertDialog, appDisplayName);
     // ignore: avoid_print
     print('FP-57: load-error dialogs shown: ${errors.evaluate().length}');
     if (errors.evaluate().isNotEmpty) {

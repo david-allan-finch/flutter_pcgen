@@ -20,6 +20,7 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
+import 'package:flutter_pcgen/src/app_identity.dart';
 import 'package:flutter_pcgen/src/system/java_properties.dart';
 import 'package:flutter_pcgen/src/system/language_bundle.dart';
 import 'package:flutter_pcgen/src/system/property_context.dart';
@@ -345,7 +346,7 @@ class ConfigurationSettings extends PropertyContext {
     final root = _packRoot;
     if (root != null) return p.join(root, relative);
     if (devLookup) return p.join(_cwd, relative);
-    throw StateError('PCGen has no data folder: "$relative" was not found and the app data folder is not set');
+    throw StateError('$appDisplayName has no data folder: "$relative" was not found and the app data folder is not set');
   }
 
   /// FP-192a: true when the app has data to load: the game modes folder
@@ -521,7 +522,7 @@ class ReadOnlyInstallException extends FileSystemException {
     }
 
     final where = [label('in_mnuTools'), label('in_mnuToolsPreferences'), label('in_Prefs_location')].join(' > ');
-    return LanguageBundle.getFormattedString('fp_readOnlyInstall', [path, install, where]);
+    return LanguageBundle.getFormattedString('fp_readOnlyInstall', [path, install, where, appDisplayName]);
   }
 
   @override

@@ -26,7 +26,7 @@ flutter pub get
 flutter build windows --debug
 ```
 
-The program is then `build\windows\x64\runner\Debug\flutter_pcgen.exe`. `flutter run -d windows`
+The program is then `build\windows\x64\runner\Debug\PCGenApp.exe`. `flutter run -d windows`
 builds and starts it in one step.
 
 **The program reads its game data from the folder it is started in.** It looks for `data`,
@@ -59,6 +59,15 @@ The dd comparison takes the same choice as an option: `python dd_compare.py <wor
 --root <PCGen checkout>` copies the checkout's `data` and `system` into its data root instead
 of the worktree's, in a work folder of its own (`work\<worktree>-root-<checkout>`).
 
+**The app's name is PCGenApp (FP-207).** The program is `PCGenApp.exe` (Linux and macOS:
+`PCGenApp`), its window says "PCGenApp", and it keeps its own data in `%LOCALAPPDATA%\PCGenApp`
+(settings in `%APPDATA%\io.github.david_allan_finch\PCGenApp`). The app id is
+`io.github.david_allan_finch.pcgenapp` (Apple: `io.github.david-allan-finch.pcgenapp`). The
+Dart package and the repository keep the name `flutter_pcgen`. Builds from before FP-207 used
+`flutter_pcgen` for these folders (and `com.example` for the settings folder); no release
+shipped them, so the app does not move them. If you ran such a build, move what you want to
+keep from the old folders by hand, or delete them.
+
 ### Keep it away from your real characters
 
 The program keeps characters in `Documents\PCGen\characters`, the same folder Java PCGen
@@ -70,7 +79,7 @@ In PowerShell:
 
 ```
 $env:USERPROFILE = '<your-test-home>'
-Start-Process '<repo>\build\windows\x64\runner\Debug\flutter_pcgen.exe' -WorkingDirectory '<repo>'
+Start-Process '<repo>\build\windows\x64\runner\Debug\PCGenApp.exe' -WorkingDirectory '<repo>'
 ```
 
 Put copies of the characters you want to test with into the `Documents\PCGen\characters`
