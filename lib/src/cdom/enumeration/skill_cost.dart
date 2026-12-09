@@ -27,11 +27,11 @@ enum SkillCost {
   int getCost() {
     switch (this) {
       case SkillCost.classSkill:
-        return Globals.gameMode?.skillCostClass ?? 1;
+        return Globals.gameMode.skillCostClass;
       case SkillCost.crossClass:
-        return Globals.gameMode?.skillCostCrossClass ?? 2;
+        return Globals.gameMode.skillCostCrossClass;
       case SkillCost.exclusive:
-        return Globals.gameMode?.skillCostExclusive ?? 0;
+        return Globals.gameMode.skillCostExclusive;
     }
   }
 }
