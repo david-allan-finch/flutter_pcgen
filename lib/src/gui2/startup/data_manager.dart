@@ -13,43 +13,12 @@ import 'package:flutter_pcgen/src/system/user_folders.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:archive/archive_io.dart';
-import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:flutter_pcgen/src/gui2/startup/archive_paths.dart';
 import 'package:flutter_pcgen/src/gui2/startup/pack_metadata.dart';
 import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 
 class DataManager {
-  // ── Built-in catalogue ────────────────────────────────────────────────────
-  // Update these URLs when you publish releases.
-
-  static const List<CatalogueEntry> catalogue = [
-    CatalogueEntry(
-      metadata: PackMetadata(
-        id: 'srd35',
-        name: '3.5e SRD',
-        version: '1.0.0',
-        gameMode: '35e',
-        description: 'D&D 3.5 System Reference Document — core rules and monsters',
-        author: 'PCGen Community',
-      ),
-      url: 'https://github.com/david-allan-finch/flutter_pcgen/releases/download/pcglst-v1/srd35.pcglst',
-      sizeMb: '~45 MB',
-    ),
-    CatalogueEntry(
-      metadata: PackMetadata(
-        id: 'pathfinder1e',
-        name: 'Pathfinder 1e',
-        version: '1.0.0',
-        gameMode: 'Pathfinder',
-        description: 'Pathfinder 1st Edition core rules',
-        author: 'PCGen Community',
-      ),
-      url: 'https://github.com/david-allan-finch/flutter_pcgen/releases/download/pcglst-v1/pathfinder1e.pcglst',
-      sizeMb: '~60 MB',
-    ),
-  ];
-
   // ── Paths ─────────────────────────────────────────────────────────────────
 
   /// FP-69: tests set this to a temp folder, so no test installs into, or
@@ -103,10 +72,12 @@ class DataManager {
 
   /// Records [meta] as installed (replacing an older record of the same id),
   /// for packs installed by another path (FP-192f: the bundled packs).
-  Future<void> recordInstalled(PackMetadata meta) async {
+  /// FP-192c: a downloaded set also records its [pin], [portCommit] and
+  /// [zips] (name to SHA-256).
+  Future<void> recordInstalled(PackMetadata meta, {String? pin, String? portCommit, Map<String, String>? zips}) async {
     final packs = await getInstalledPacks();
     packs.removeWhere((p) => p.metadata.id == meta.id);
-    packs.add(InstalledPack(metadata: meta, installedAt: DateTime.now()));
+    packs.add(InstalledPack(metadata: meta, installedAt: DateTime.now(), pin: pin, portCommit: portCommit, zips: zips));
     await _saveInstalledPacks(packs);
   }
 
@@ -145,40 +116,6 @@ class DataManager {
   /// folder its Install Data wrote to.
   Future<void> configurePackRoot() async {
     ConfigurationSettings.setPackRoot((await baseDir).path);
-  }
-
-  // ── Download + install from URL ───────────────────────────────────────────
-
-  Future<void> downloadAndInstall(
-    String url, {
-    required void Function(double? progress, String status) onProgress,
-  }) async {
-    final base = await baseDir;
-    final tmpFile = File('${base.path}/_download.pcglst');
-
-    // Download
-    onProgress(0.0, 'Connecting…');
-    final request = http.Request('GET', Uri.parse(url));
-    final response = await request.send();
-    if (response.statusCode != 200) {
-      throw Exception('Download failed: HTTP ${response.statusCode}');
-    }
-
-    final total = response.contentLength ?? 0;
-    int received = 0;
-    final sink = tmpFile.openWrite();
-    await for (final chunk in response.stream) {
-      sink.add(chunk);
-      received += chunk.length;
-      final frac = total > 0 ? received / total * 0.8 : null;
-      onProgress(frac, 'Downloading… ${_mb(received)}${total > 0 ? " / ${_mb(total)}" : ""} MB');
-    }
-    await sink.flush();
-    await sink.close();
-
-    // Install from the downloaded file
-    await installFromFile(tmpFile.path, onProgress: onProgress);
-    await tmpFile.delete();
   }
 
   // ── Install from a local file ─────────────────────────────────────────────
@@ -325,5 +262,4 @@ class DataManager {
     }
   }
 
-  String _mb(int bytes) => (bytes / 1048576).toStringAsFixed(1);
 }

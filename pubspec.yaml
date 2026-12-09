@@ -62,6 +62,9 @@ flutter:
     - assets/tips/
     - assets/lang/
     - assets/lang/port/
+    # FP-192c: the data sets the app offers, and the size and SHA-256 each
+    # download is checked against (tool/pack_data.dart; docs/data-downloads.md).
+    - assets/data_packs/
     # FP-192f (D8 interim): the pack tool's output, in the Android "bundled"
     # flavor only (docs/bundled-android.md). Every other build leaves it out.
     - path: assets/bundled_packs/

@@ -77,8 +77,8 @@ void main() {
         findsOneWidget, reason: "and that the app's data folder is read too");
   });
 
-  testWidgets("a pack whose game mode's data is here is shown as installed; "
-      'one whose is not still offers Install (point 6)', (tester) async {
+  testWidgets("a data set whose game mode's data is here is shown as installed; "
+      'one whose is not offers Download (point 6)', (tester) async {
     final c = Campaign()
       ..setName('FP69 Present 35e')
       ..setKeyName('FP69 Present 35e');
@@ -86,13 +86,14 @@ void main() {
     Globals.addCampaign(c);
     await pumpScreen(tester);
 
-    final srd = find.byKey(const Key('pack_present_srd35'));
+    // FP-192c: the data sets of the list the app carries.
+    final srd = find.byKey(const Key('pack_set_35e_rsrd'));
     expect(srd, findsOneWidget);
     expect(find.descendant(of: srd, matching: find.text('Installed')), findsOneWidget);
-    expect(find.descendant(of: srd, matching: find.text('Install')), findsNothing);
-    expect(find.byKey(const Key('pack_present_pathfinder1e')), findsNothing,
+    expect(find.descendant(of: srd, matching: find.text('Download')), findsNothing);
+    final pf1 = find.byKey(const Key('pack_set_pf1_core'));
+    expect(find.descendant(of: pf1, matching: find.text('Download')), findsOneWidget,
         reason: 'no Pathfinder data here');
-    expect(find.widgetWithText(TextButton, 'Install'), findsOneWidget);
   });
 
   testWidgets("Install from a file: a Java data set's data/ files are installed "

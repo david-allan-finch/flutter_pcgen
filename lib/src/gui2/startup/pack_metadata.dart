@@ -52,33 +52,34 @@ class InstalledPack {
   final PackMetadata metadata;
   final DateTime installedAt;
 
-  const InstalledPack({required this.metadata, required this.installedAt});
+  /// FP-192c: for a downloaded set, the PCGen commit and port commit its
+  /// list was built from, and its zips' SHA-256 by name (FP-192d compares
+  /// them with a newer list). Null for packs installed from a file, and in
+  /// records written before FP-192c.
+  final String? pin;
+  final String? portCommit;
+  final Map<String, String>? zips;
+
+  const InstalledPack({required this.metadata, required this.installedAt, this.pin, this.portCommit, this.zips});
 
   factory InstalledPack.fromJson(Map<String, dynamic> j) => InstalledPack(
         metadata: PackMetadata.fromJson(j['metadata'] as Map<String, dynamic>),
         installedAt: DateTime.tryParse(j['installedAt'] as String? ?? '') ??
             DateTime.now(),
+        pin: j['pin'] as String?,
+        portCommit: j['portCommit'] as String?,
+        zips: (j['zips'] as Map<String, dynamic>?)?.map((k, v) => MapEntry(k, v as String)),
       );
 
   Map<String, dynamic> toJson() => {
         'metadata': metadata.toJson(),
         'installedAt': installedAt.toIso8601String(),
+        if (pin != null) 'pin': pin,
+        if (portCommit != null) 'portCommit': portCommit,
+        if (zips != null) 'zips': zips,
       };
 }
 
-// ─── Catalogue entry (available for download) ─────────────────────────────────
-
-class CatalogueEntry {
-  final PackMetadata metadata;
-  final String url;
-  final String sizeMb;
-
-  const CatalogueEntry({
-    required this.metadata,
-    required this.url,
-    required this.sizeMb,
-  });
-}
 
 // ─── Character archive metadata (.pcgch) ──────────────────────────────────────
 

@@ -28,9 +28,7 @@ import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 import 'package:flutter_pcgen/src/gui2/character_file_groups.dart';
-import 'package:flutter_pcgen/src/gui2/startup/data_manager.dart';
 import 'package:flutter_pcgen/src/gui2/startup/data_packs_screen.dart';
-import 'package:flutter_pcgen/src/gui2/startup/pack_metadata.dart';
 import 'package:flutter_pcgen/src/persistence/campaign_file_loader.dart';
 import 'package:flutter_pcgen/src/gui2/startup/character_archive_screen.dart';
 import 'package:flutter/services.dart';
@@ -1062,12 +1060,11 @@ class _FrameUIDelegate implements UIDelegate {
   bool showCustomSpellDialog(dynamic spellBuilderFacade) => false;
 }
 
-/// The missing sources no pack in Install Data's catalogue lists in its
-/// contents (FP-69). A catalogue pack names what it holds by campaign key.
-List<String> missingSourcesNotOffered(List<String> missing,
-    [List<CatalogueEntry> catalogue = DataManager.catalogue]) {
-  bool offered(String m) => catalogue.any((e) =>
-      e.metadata.contents.any((c) => c.toLowerCase() == m.toLowerCase()));
+/// The missing sources no pack on offer is known to hold (FP-69), by
+/// campaign key. FP-192c: the data sets on offer do not list campaign keys,
+/// so none is known to be offered unless [offeredKeys] names it.
+List<String> missingSourcesNotOffered(List<String> missing, [Iterable<String> offeredKeys = const []]) {
+  bool offered(String m) => offeredKeys.any((c) => c.toLowerCase() == m.toLowerCase());
   return [for (final m in missing) if (!offered(m)) m];
 }
 

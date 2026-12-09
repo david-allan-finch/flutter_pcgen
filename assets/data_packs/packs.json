@@ -1,0 +1,150 @@
+{
+  "builtWith": {
+    "archive": "4.7.1",
+    "packTool": "1"
+  },
+  "format": 1,
+  "pin": "798dca368ee9b93848cbeddbdfbcade216f06751",
+  "portCommit": "3de4d324c3e9fe822374a836f6f89dee0b6476a7",
+  "removes": [],
+  "sets": [
+    {
+      "folders": [
+        "data/_universal",
+        "data/homebrew/conversion_support"
+      ],
+      "gameMode": "35e",
+      "id": "35e_rsrd",
+      "licence": "OGL 1.0a; text: data/35e/wizards_of_the_coast/rsrd/OGL.txt",
+      "name": "3.5e SRD",
+      "needs": [
+        "35e_rsrd.zip",
+        "system.zip",
+        "port-additions.zip"
+      ],
+      "size": 1029898,
+      "source": "data/35e/wizards_of_the_coast/rsrd"
+    },
+    {
+      "folders": [
+        "data/_universal",
+        "data/homebrew/conversion_support",
+        "data/pathfinder/paizo/roleplaying_game/core_essentials",
+        "data/pathfinder/paizo/roleplaying_game/core_essentials/races/dwarf",
+        "data/pathfinder/paizo/roleplaying_game/core_essentials/races/elf",
+        "data/pathfinder/paizo/roleplaying_game/core_essentials/races/gnome",
+        "data/pathfinder/paizo/roleplaying_game/core_essentials/races/half_elf",
+        "data/pathfinder/paizo/roleplaying_game/core_essentials/races/half_orc",
+        "data/pathfinder/paizo/roleplaying_game/core_essentials/races/halfling",
+        "data/pathfinder/paizo/roleplaying_game/core_essentials/races/human",
+        "data/pathfinder/paizo/roleplaying_game/core_essentials/races/orc"
+      ],
+      "gameMode": "Pathfinder",
+      "id": "pf1_core",
+      "licence": "OGL 1.0a; text: data/pathfinder/paizo/roleplaying_game/core_rulebook/OGL.txt, data/pathfinder/paizo/roleplaying_game/core_rulebook/_pfs/OGL.txt",
+      "name": "Pathfinder 1e core",
+      "needs": [
+        "pf1_core.zip",
+        "system.zip",
+        "port-additions.zip"
+      ],
+      "size": 1080982,
+      "source": "data/pathfinder/paizo/roleplaying_game/core_rulebook"
+    },
+    {
+      "folders": [
+        "data/_universal",
+        "data/homebrew/conversion_support"
+      ],
+      "gameMode": "Modern",
+      "id": "msrd",
+      "licence": "OGL 1.0a; text: data/modern/wizards_of_the_coast/msrd/OGL.txt",
+      "name": "d20 Modern SRD",
+      "needs": [
+        "msrd.zip",
+        "system.zip",
+        "port-additions.zip"
+      ],
+      "size": 448725,
+      "source": "data/modern/wizards_of_the_coast/msrd"
+    },
+    {
+      "folders": [
+        "data/_universal",
+        "data/homebrew/conversion_support"
+      ],
+      "gameMode": "3e",
+      "id": "3e_srd",
+      "licence": "OGL 1.0a; text: data/3e/wizards_of_the_coast/srd/OGL.txt",
+      "name": "3e SRD",
+      "needs": [
+        "3e_srd.zip",
+        "system.zip",
+        "port-additions.zip"
+      ],
+      "size": 413999,
+      "source": "data/3e/wizards_of_the_coast/srd"
+    },
+    {
+      "folders": [
+        "data/5e/wizards_of_the_coast/universal_rules",
+        "data/_universal"
+      ],
+      "gameMode": "5e",
+      "id": "5e_srd50",
+      "licence": "not declared in its .pcc files; text: data/5e/wizards_of_the_coast/srd5/OGL.txt",
+      "name": "5e SRD 5.0",
+      "needs": [
+        "5e_srd50.zip",
+        "system.zip",
+        "port-additions.zip"
+      ],
+      "size": 284151,
+      "source": "data/5e/wizards_of_the_coast/srd5"
+    }
+  ],
+  "zips": [
+    {
+      "files": 105,
+      "name": "35e_rsrd.zip",
+      "sha256": "4cb6edfbf15be2bdea8574a7c0aefa6229870a0917ee10cb70e5cf71f8a9c6d2",
+      "size": 1029898
+    },
+    {
+      "files": 170,
+      "name": "pf1_core.zip",
+      "sha256": "8a025a53edb5c7e8dd9fe56e13c36b76bddaef142f4d14e01d25960f06e027ca",
+      "size": 1080982
+    },
+    {
+      "files": 181,
+      "name": "msrd.zip",
+      "sha256": "16e3f972a637b4d34851ee63517a30cf0803da39a332d9a291cf63da9ce4c5ac",
+      "size": 448725
+    },
+    {
+      "files": 117,
+      "name": "3e_srd.zip",
+      "sha256": "079c95119f5b98fa9bc4bb51bab67ace2aeeac61e80fa02ebcfb1e848da17553",
+      "size": 413999
+    },
+    {
+      "files": 39,
+      "name": "5e_srd50.zip",
+      "sha256": "f1817ee6bd2b0fa1998b64ea6263aba69a7a851fbcb3759c85c7b4b6e63da0a2",
+      "size": 284151
+    },
+    {
+      "files": 958,
+      "name": "system.zip",
+      "sha256": "cb81808cf95ca06f4de5305031252953324bd4454339d2726fe9bd1863a772cb",
+      "size": 3645509
+    },
+    {
+      "files": 4,
+      "name": "port-additions.zip",
+      "sha256": "9f4c745f363b7440fdf54ff9472792f0c95846c32b23ab199090a917e855990a",
+      "size": 8450
+    }
+  ]
+}

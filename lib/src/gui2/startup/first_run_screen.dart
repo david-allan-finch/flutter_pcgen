@@ -4,16 +4,17 @@
 //     data folder (DataManager.installFromFile);
 //   - use an existing Java PCGen install, read only (FP-192 D7);
 //   - choose a folder that holds system/ and data/.
-// The download choice is hidden until FP-192c (the leader, 2026-12-08: no
-// button that leads to a list that does not exist). Java has no such
-// screen: it ships its data. The texts are the port's own fp_ keys.
+// FP-192c adds the fourth: download data sets (DataPacksScreen). On Android
+// and iOS the screen offers only the download and the file (no Java install
+// or folder to point at). Java has no such screen: it ships its data. The
+// texts are the port's own fp_ keys.
 
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart' as fs;
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/gui2/startup/data_manager.dart';
+import 'package:flutter_pcgen/src/gui2/startup/data_packs_screen.dart';
 import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 import 'package:flutter_pcgen/src/system/p_c_gen_settings.dart';
@@ -54,6 +55,11 @@ class FirstRunScreen extends StatefulWidget {
   /// Tests answer the file and folder dialogs.
   @visibleForTesting
   static Future<String?> Function()? pickFileForTest, pickFolderForTest;
+
+  /// Android or iOS: data goes only into the app's own folder.
+  static bool get mobile => mobileForTest ?? (Platform.isAndroid || Platform.isIOS);
+  @visibleForTesting
+  static bool? mobileForTest;
 
   /// Uses the Java PCGen install [dir] read only, and saves the settings.
   /// Returns false when [dir] is not one.
@@ -141,6 +147,19 @@ class _FirstRunScreenState extends State<FirstRunScreen> {
     }
   }
 
+  /// FP-192c: the data set list; back here once the user leaves it.
+  Future<void> _download() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DataPacksScreen()));
+    final mgr = DataManager();
+    if (!await mgr.isDataReady()) return;
+    if (FirstRunScreen.mobile) {
+      await mgr.configureDataRoot();
+    } else {
+      await mgr.configurePackRoot();
+    }
+    if (mounted) _done();
+  }
+
   Future<void> _javaInstall() async {
     final dir = await _pickFolder(tr('fp_firstRunJava'));
     if (dir == null || dir.isEmpty) return;
@@ -186,9 +205,12 @@ class _FirstRunScreenState extends State<FirstRunScreen> {
               const SizedBox(height: 12),
               Text(tr('fp_firstRunIntro')),
               const SizedBox(height: 16),
+              _choice('firstRunDownload', Icons.download_outlined, tr('fp_firstRunDownload'), tr('fp_firstRunDownloadDetail'), _download),
               _choice('firstRunFile', Icons.archive_outlined, tr('fp_firstRunFile'), tr('fp_firstRunFileDetail'), _installFile),
-              _choice('firstRunJava', Icons.folder_special_outlined, tr('fp_firstRunJava'), tr('fp_firstRunJavaDetail'), _javaInstall),
-              _choice('firstRunFolder', Icons.folder_open, tr('fp_firstRunFolder'), tr('fp_firstRunFolderDetail'), _folder),
+              if (!FirstRunScreen.mobile) ...[
+                _choice('firstRunJava', Icons.folder_special_outlined, tr('fp_firstRunJava'), tr('fp_firstRunJavaDetail'), _javaInstall),
+                _choice('firstRunFolder', Icons.folder_open, tr('fp_firstRunFolder'), tr('fp_firstRunFolderDetail'), _folder),
+              ],
               if (_busy) ...[const SizedBox(height: 12), const LinearProgressIndicator()],
               if (_status != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_status!)),
               if (_error != null)
