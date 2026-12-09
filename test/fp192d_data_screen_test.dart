@@ -303,6 +303,10 @@ void main() {
         }));
       final release = Completer<void>();
       final holding = DataDownloads.exclusive(() => release.future); // an install running
+      addTearDown(() async {
+        if (!release.isCompleted) release.complete(); // a failure here must not hold the queue
+        await holding;
+      });
       final status = <String>[];
       var done = false;
       final file = DataManager().installFromFile(pack.path, onProgress: (_, s) => status.add(s)).then((_) => done = true);
