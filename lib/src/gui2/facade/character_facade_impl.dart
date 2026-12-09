@@ -9033,18 +9033,44 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // counted, in any category.
     final chosenAbilities = <Ability>{};
     final choicesOf = Map<Ability, List<String>>.identity();
+    // FP-189: a granted ability's choices, from its grants and from its own
+    // selections (Java's getConsolidatedAssociationList: one ability, every
+    // association). Its plain bonuses are in once (collect, above); each
+    // %LIST bonus counts once per choice. Before FP-189, a chosen ability
+    // also granted (35e_Bob's Weapon Focus, chosen for the Uber Sword and
+    // granted Weapon Focus (Longsword) by a class level) lost its chosen
+    // choices' bonuses: the Uber Sword +1 to hit.
+    final grantedChoices = Map<Ability, Set<String>>.identity();
+    for (final a in chainAbilities) {
+      final ch = grantedChoicesOf(a);
+      if (ch.isNotEmpty) grantedChoices[a] = {...ch};
+    }
     try {
       for (final cat in selectedAbilities.keys) {
         final keys = (selectedAbilities[cat] as List?)?.cast<String>() ?? [];
         for (final key in keys) {
           final ab = dataset is DataSet ? dataset.findSelectedAbility(cat as String, key) : null;
-          // FP-21: one the race's chain already granted is not counted twice.
-          if (ab == null || chainAbilities.contains(ab)) continue;
+          if (ab == null) continue;
           final sep = key.indexOf('|');
-          (choicesOf[ab] ??= <String>[]).addAll((sep < 0 ? '' : key.substring(sep + 1)).split(','));
+          final choices = (sep < 0 ? '' : key.substring(sep + 1)).split(',');
+          // FP-21: one the race's chain already granted is not counted twice.
+          if (chainAbilities.contains(ab)) {
+            final cs = [for (final c in choices) if (c.trim().isNotEmpty) c.trim()];
+            if (cs.isNotEmpty) (grantedChoices[ab] ??= <String>{}).addAll(cs);
+            continue;
+          }
+          (choicesOf[ab] ??= <String>[]).addAll(choices);
         }
       }
     } catch (_) {}
+    grantedChoices.forEach((ab, choices) {
+      for (final b in ab.getSafeListFor(ListKey.getConstant<ParsedBonus>('PARSED_BONUS'))) {
+        for (final c in choices) {
+          final r = bonusForChoice(b, c);
+          if (!identical(r, b)) allBonuses.add(r);
+        }
+      }
+    });
     choicesOf.forEach((ab, choices) {
       defineStats(ab);
       chosenAbilities.add(ab);
@@ -11420,18 +11446,27 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       walk(a, choices);
     }
 
+    // FP-189: "Key(%LIST)" (one choice, %LIST) is Java's
+    // AbilityTargetSelector (AbilityLst 237-243): the ability with each of
+    // the granting object's own choices; none when it has none (a domain's
+    // CHOOSE, which the port does not make yet: as before, nothing).
+    List<String>? own(List<String> g, List<String> parent) =>
+        g.length == 1 && g.single.toUpperCase() == '%LIST' ? (parent.isEmpty ? null : parent) : g;
+
     walk = (Object obj, [List<String> choices = const []]) {
       // FP-79: a template is walked once, from wherever it is granted.
       if (obj is PCTemplate && !seenTemplates.add(obj)) return;
       for (final g in ds.autoGrants(obj, seen, q)) {
-        grant(g.ability, g.choices, false);
+        final ch = own(g.choices, choices);
+        if (ch != null) grant(g.ability, ch, false);
       }
       // FP-130: VIRTUAL grants apply as AUTOMATIC ones (Java: the
       // abilities of every nature give their bonuses and grants), e.g. the
       // 3.5e familiar's "Master Granted / Companion ~ Cat" grants its master
       // VIRTUAL Alertness. Kept apart for the nature ([virtualGranted]).
       for (final g in ds.autoGrants(obj, seen, q, true)) {
-        grant(g.ability, g.choices, true);
+        final ch = own(g.choices, choices);
+        if (ch != null) grant(g.ability, ch, true);
       }
       // FP-189: `ABILITY:<category>|AUTOMATIC|%LIST` (or VIRTUAL) on an
       // ability with CHOOSE:ABILITYSELECTION grants each of its choices
@@ -11473,8 +11508,10 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
           // FP-189: "Key(choice)" as Java ([DataSet.findDecoratedAbility]).
           final found = ds.findDecoratedAbility(p[1], p[3]);
           if (found == null || !q(p.sublist(4), found.$1)) continue;
+          final ch = own(found.$2, const []); // a class level has no choices
+          if (ch == null) continue;
           seen.add(ref);
-          grant(found.$1, found.$2, nature == 'VIRTUAL');
+          grant(found.$1, ch, nature == 'VIRTUAL');
         }
       }
       // FP-79: the templates [obj] grants (TEMPLATE:, a class's level lines

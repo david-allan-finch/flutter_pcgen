@@ -41,6 +41,12 @@ const abilities = [
   // As pcgen_test_advanced's AutoFeat_ParentThingyType1..8 and ParentThingyType1..8.
   'Parent\tCATEGORY:FEAT\tABILITY:FEAT|AUTOMATIC|Giver(Plain)|Giver(Choice(Ride))|Giver(Brackets (comment))',
   'VParent\tCATEGORY:FEAT\tABILITY:FEAT|VIRTUAL|VGiver(NoCh)',
+  // Key(%LIST): the granter's own choices (Java AbilityTargetSelector), as
+  // pcgen_test_advanced's "Feat Main" (Feat Choice (%LIST)); with none,
+  // nothing (the Bar Ball domain's Weapon Focus(%LIST) in 35e_Bob).
+  'Targeter\tCATEGORY:FEAT\tMULT:YES\tCHOOSE:SKILL|ANY\tABILITY:FEAT|AUTOMATIC|Choice(%LIST)',
+  'Lone\tCATEGORY:FEAT\tTYPE:X',
+  'Lonely\tCATEGORY:FEAT\tABILITY:FEAT|AUTOMATIC|Lone(%LIST)',
 ];
 
 Future<PcgenTokenContext> sheet() async {
@@ -66,6 +72,8 @@ Future<PcgenTokenContext> sheet() async {
     'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:VParent|TYPE:',
     // As 35e_Dave's "Choose Feat Selection": the chosen feat's choices grant.
     'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:Picker|APPLIEDTO:Picked|TYPE:G',
+    'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:Targeter|APPLIEDTO:Swim|TYPE:',
+    'ABILITY:FEAT|TYPE:NORMAL|CATEGORY:FEAT|KEY:Lonely|TYPE:',
   ].join('\n'), dataset: ds)
     ..restoreFromDataset(ds);
   return PcgenTokenContext(c, ds);
@@ -85,14 +93,16 @@ void main() {
     final t = await sheet();
     expect(list(t, 'FEATAUTO.VISIBLE', 'COUNT[FEATSAUTO]'), [
       'Brackets (comment)', // a key with brackets, through Giver's %LIST
-      'Choice (Climb, Ride)', // the class level line's and Giver's choice
+      'Choice (Climb, Ride, Swim)', // the class level line's, Giver's, and Targeter's own (%LIST)
       'Giver (Brackets (comment), Choice (Ride), Plain)', // three grants, one row; "Key (sel)"
       'NoCh', // from VIRTUAL VGiver's AUTOMATIC %LIST
       'Picked', // the chosen Picker's choice
       'Plain',
     ]);
     expect(list(t, 'VFEAT.VISIBLE', 'COUNT[VFEATS]'), ['VGiver (NoCh)']);
-    expect(list(t, 'FEAT.VISIBLE', 'COUNT[FEATS]'), ['Parent', 'Picker (Picked)', 'VParent']);
+    expect(list(t, 'FEAT.VISIBLE', 'COUNT[FEATS]'), ['Lonely', 'Parent', 'Picker (Picked)', 'Targeter (Swim)', 'VParent']);
+    expect(list(t, 'FEATAUTO.VISIBLE', 'COUNT[FEATSAUTO]'), isNot(contains(startsWith('Lone '))),
+        reason: 'Lone(%LIST) from Lonely, which has no choices: nothing, not "Lone (%LIST)"');
   });
 
   test('the associations: ABILITYSELECTION as "Key (sel)", NOCHOICE one ""', () async {
