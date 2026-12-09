@@ -56,4 +56,43 @@ void main() {
     // R1 F1: a file the port could not load is 0 equal of all Java's lines.
     expect(againstJavaResave(null, ['A', 'B', 'C']), (equal: 0, total: 3, portOnly: 0));
   });
+
+  // The blind check's gap: the measure itself, not only the helper. A file
+  // with a Java re-save that the port cannot load (no portWrote) keeps all
+  // Java's lines in its set's total, 0 of them equal.
+  group('a set measured against its re-saves, with a file the port cannot load', () {
+    late Directory tmp;
+    setUp(() => tmp = Directory.systemTemp.createTempSync('fp201u_'));
+    tearDown(() => tmp.deleteSync(recursive: true));
+
+    test("the unloaded file's Java lines are in the total, none equal", () {
+      final dir = '${tmp.path}/resave';
+      File('$dir/examples/Good.pcg')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('A\nB\nC\nD\n');
+      File('$dir/examples/Bad.pcg')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('A\nB\nC\n');
+      ResaveMeasure measure(String rel) {
+        final f = javaResaveFor('examples', rel, dir);
+        return ResaveMeasure(f?.readAsLinesSync());
+      }
+
+      final good = measure('Good.pcg')..portWrote(['A', 'B', 'X', 'D', 'Y']);
+      final bad = measure('Bad.pcg'); // the port's load failed: nothing written
+      final none = measure('None.pcg'); // no Java re-save
+      expect([bad.lines, bad.equal, bad.portOnly], [3, 0, 0]);
+      expect(resaveSetTotals([
+        (loaded: true, resave: good),
+        (loaded: false, resave: bad),
+        (loaded: true, resave: none),
+      ]), {'withJavaResave': 2, 'loaded': 1, 'lines': 7, 'equal': 3, 'portOnly': 2},
+          reason: 'Good 3 of 4 (2 port-only), Bad 0 of 3; None has no re-save and is not counted');
+    });
+
+    test('a file with no Java re-save counts nothing, written or not', () {
+      final m = ResaveMeasure(null)..portWrote(['A']);
+      expect([m.hasJavaResave, m.lines, m.equal, m.portOnly], [false, 0, 0, 0]);
+    });
+  });
 }

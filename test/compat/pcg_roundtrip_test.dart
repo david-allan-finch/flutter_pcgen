@@ -201,8 +201,11 @@ class PcgRow {
   // FP-201: the set the file is from, and the written file against Java
   // 798's own re-save of it (testdata/java-resave/<set>/<path>).
   String set = 'pcgfiles';
-  bool javaResave = false;
-  int resaveLines = 0, resaveEqual = 0, resavePortOnly = 0;
+  ResaveMeasure resave = ResaveMeasure(null);
+  bool get javaResave => resave.hasJavaResave;
+  int get resaveLines => resave.lines;
+  int get resaveEqual => resave.equal;
+  int get resavePortOnly => resave.portOnly;
   PcgRow(this.file);
 
   bool get is6x => version.startsWith('6.');
@@ -282,11 +285,10 @@ void main() {
         allRows.add(row);
         if (set == 'pcgfiles') rows.add(row);
         final javaResave = javaResaveFor(set, rel);
-        row.javaResave = javaResave != null;
         // R1 F1: Java's lines count before the load, so a file the port
-        // cannot load is 0 equal of them, not left out of the set's total.
-        final javaLines = javaResave == null ? null : normalise(javaResave.readAsStringSync());
-        if (javaLines != null) row.resaveLines = againstJavaResave(null, javaLines).total;
+        // cannot load is 0 equal of them, not left out of the set's total
+        // ([ResaveMeasure], tested in fp201_resave_measure_test).
+        row.resave = ResaveMeasure(javaResave == null ? null : normalise(javaResave.readAsStringSync()));
         final content = f.readAsStringSync();
         for (final l in content.split(RegExp(r'\r\n?|\n'))) {
           if (l.startsWith('VERSION:')) row.version = l.substring(8).trim();
@@ -352,12 +354,7 @@ void main() {
           if (set != 'pcgfiles') row.samples = [];
           // FP-201: the written file against Java 798's re-save of the
           // original, when there is one (else "no Java re-save").
-          if (javaLines != null) {
-            final r = againstJavaResave(b, javaLines);
-            row.resaveEqual = r.equal;
-            row.resaveLines = r.total;
-            row.resavePortOnly = r.portOnly;
-          }
+          row.resave.portWrote(b);
           // FP-109: "stable" compares the second write with the first, so a
           // field both drop is not seen. Export the character as read and
           // as read back from the written file: every line should be equal.
@@ -492,16 +489,16 @@ void main() {
         ..writeln('|---|---|---|---|---|---|---|');
       for (final s in sets) {
         final g = allRows.where((r) => r.set == s).toList();
-        final w = g.where((r) => r.javaResave).toList();
         int sum(Iterable<PcgRow> x, int Function(PcgRow) f) => x.fold(0, (a, r) => a + f(r));
+        final t = resaveSetTotals([for (final r in g) (loaded: r.loaded, resave: r.resave)]);
         resave[s] = {
           'files': g.length,
-          'withJavaResave': w.length,
-          'noJavaResave': g.length - w.length,
-          'loaded': w.where((r) => r.loaded).length,
-          'lines': sum(w, (r) => r.resaveLines),
-          'equal': sum(w, (r) => r.resaveEqual),
-          'portOnly': sum(w, (r) => r.resavePortOnly),
+          'withJavaResave': t['withJavaResave']!,
+          'noJavaResave': g.length - t['withJavaResave']!,
+          'loaded': t['loaded']!,
+          'lines': t['lines']!,
+          'equal': t['equal']!,
+          'portOnly': t['portOnly']!,
           'origLines': sum(g, (r) => r.origLines),
           'origEqual': sum(g, (r) => r.equal),
         };

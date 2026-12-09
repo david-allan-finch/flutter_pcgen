@@ -352,3 +352,47 @@ bool isPrivateRoundTripFile(String set, String rel) =>
   final equal = diffLines(java, port, maxSamples: 0).equal;
   return (equal: equal, total: java.length, portOnly: port.length - equal);
 }
+
+/// FP-201 (blind check gap): one file's measure against its Java re-save.
+/// Made from Java's re-save lines (null: there is none) before the port
+/// loads the file, so Java's lines are counted from the start: a file the
+/// port cannot load or write stays 0 equal of all of them (R1 F1), and is
+/// not left out of its set's total. [portWrote] counts the port's written
+/// lines against them.
+class ResaveMeasure {
+  /// Java's re-save, normalised; null when there is none.
+  final List<String>? java;
+  int lines = 0, equal = 0, portOnly = 0;
+
+  ResaveMeasure(this.java) {
+    final j = java;
+    if (j != null) lines = againstJavaResave(null, j).total;
+  }
+
+  bool get hasJavaResave => java != null;
+
+  /// The port's written file [port] (normalised).
+  void portWrote(List<String> port) {
+    final j = java;
+    if (j == null) return;
+    final r = againstJavaResave(port, j);
+    lines = r.total;
+    equal = r.equal;
+    portOnly = r.portOnly;
+  }
+}
+
+/// FP-201: a set's totals against Java's re-saves: the files with one, those
+/// the port loaded, and the lines (Java's, equal, port-only) of every file
+/// with one, loaded or not.
+Map<String, int> resaveSetTotals(Iterable<({bool loaded, ResaveMeasure resave})> files) {
+  final w = files.where((f) => f.resave.hasJavaResave).toList();
+  int sum(int Function(ResaveMeasure) f) => w.fold(0, (a, x) => a + f(x.resave));
+  return {
+    'withJavaResave': w.length,
+    'loaded': w.where((f) => f.loaded).length,
+    'lines': sum((m) => m.lines),
+    'equal': sum((m) => m.equal),
+    'portOnly': sum((m) => m.portOnly),
+  };
+}
