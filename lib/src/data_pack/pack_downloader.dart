@@ -28,6 +28,7 @@ import 'package:flutter_pcgen/src/data_pack/pack_list.dart';
 import 'package:flutter_pcgen/src/gui2/startup/archive_paths.dart';
 import 'package:flutter_pcgen/src/gui2/startup/data_manager.dart';
 import 'package:flutter_pcgen/src/gui2/startup/pack_metadata.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
@@ -352,9 +353,16 @@ class PackInstaller {
       Future<void> Function() record) async {
     await recover();
     final stageDir = p.join(stagingRoot, setId);
+    ConfigurationSettings.checkWritable(stageDir); // before anything is made
     final newDir = Directory(p.join(stageDir, 'new'))..createSync(recursive: true);
-    ConfigurationSettings.checkWritable(newDir.path);
-    await stage(newDir);
+    try {
+      await stage(newDir);
+    } catch (_) {
+      // Nothing was moved yet: drop the staged files.
+      Directory(stageDir).deleteSync(recursive: true);
+      _removeEmptyStaging();
+      rethrow;
+    }
     // `removes`: files the port deleted. A zip from the pin may still carry
     // one; it is not installed, and an installed copy is removed.
     final removed = {for (final r in removes) if (safeEntryPath(base, r) != null) r};
@@ -379,11 +387,21 @@ class PackInstaller {
   /// Removes set [setId]: the files it lists that no other installed set
   /// lists, and its list; then [record] (dropping its record). All or
   /// nothing, as [install].
-  Future<void> remove(String setId, Future<void> Function() record) async {
+  /// [ownFolders]: files under these folders go even when another set lists
+  /// them (a set installs the shared port additions, which carry fixes for
+  /// other sets' folders); [keepFolders] (other sets' folders inside them)
+  /// are kept.
+  Future<void> remove(String setId, Future<void> Function() record,
+      {Iterable<String> ownFolders = const [], Iterable<String> keepFolders = const []}) async {
     await recover();
     final stageDir = p.join(stagingRoot, setId);
     final claimed = claimedExcept(setId);
-    final gone = {for (final f in filesOf(setId)) if (!claimed.contains(f)) f, _listPath(setId)};
+    bool under(String f, Iterable<String> dirs) => dirs.any((d) => f.startsWith('$d/'));
+    final own = [
+      for (final f in claimed)
+        if (under(f, ownFolders) && !under(f, keepFolders) && File(_target(f)).existsSync()) f
+    ];
+    final gone = {for (final f in filesOf(setId)) if (!claimed.contains(f)) f, ...own, _listPath(setId)};
     await _commit(stageDir, setId, null, gone, record);
     _pruneEmpty(gone);
   }
@@ -546,8 +564,9 @@ class DataDownloads {
       exclusive(() => _installSet(dm, list, setId, source, onProgress: onProgress, keepCache: keepCache),
           onQueued: () => onProgress?.call(null, queuedStatus));
 
-  /// The status shown while an install waits for another to finish.
-  static const String queuedStatus = 'Queued';
+  /// The status shown while an install waits for another to finish (a
+  /// LanguageBundle text: FP-192c review N7).
+  static String get queuedStatus => tr('fp_packsQueued');
 
   static Future<void> _tail = Future.value();
   static int _waiting = 0;
@@ -559,12 +578,14 @@ class DataDownloads {
   /// (FP-192c review F1: sets share the system and additions downloads, and
   /// an install's recovery must not touch another's staging folder).
   static Future<T> exclusive<T>(Future<T> Function() job, {void Function()? onQueued}) async {
-    final before = _tail;
+    // Nothing running: start at once. (Not awaiting a finished job's future
+    // also keeps a job from waiting on a zone that is gone, as a test's.)
+    final before = _waiting > 0 ? _tail : null;
     final done = Completer<void>();
     _tail = done.future;
     if (_waiting++ > 0) onQueued?.call();
     try {
-      await before;
+      if (before != null) await before;
       return await job();
     } finally {
       _waiting--;
@@ -616,8 +637,13 @@ class DataDownloads {
   /// record), and its own zip from the download cache.
   static Future<void> removeSet(DataManager dm, String setId, {PackList? list}) => exclusive(() async {
         final base = (await DataManager.baseDir).path;
-        await PackInstaller(base).remove(setId, () => dm.removePack(setId));
-        final own = list?.sets.where((s) => s.id == setId).firstOrNull?.needs.first;
+        final set = list?.sets.where((s) => s.id == setId).firstOrNull;
+        // The set's own root (PackSet.source); another set's root inside it is kept.
+        final others = [for (final s in list?.sets ?? const <PackSet>[]) if (s.id != setId) s.source];
+        await PackInstaller(base).remove(setId, () => dm.removePack(setId),
+            ownFolders: [?set?.source],
+            keepFolders: [for (final o in others) if (set != null && o.startsWith('${set.source}/')) o]);
+        final own = set?.needs.first;
         final z = own == null ? null : list!.zip(own);
         if (z != null) {
           final cached = PackDownloader(FolderPackSource(base), p.join(base, 'downloads')).verified(z);

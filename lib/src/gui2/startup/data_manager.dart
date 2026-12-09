@@ -15,7 +15,9 @@ import 'dart:io';
 import 'package:archive/archive_io.dart';
 import 'package:path/path.dart' as p;
 import 'package:flutter_pcgen/src/gui2/startup/archive_paths.dart';
+import 'package:flutter_pcgen/src/data_pack/pack_downloader.dart';
 import 'package:flutter_pcgen/src/gui2/startup/pack_metadata.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 
 class DataManager {
@@ -155,11 +157,17 @@ class DataManager {
   ///   writes them to the data or vendor data folder; see FP-69's report).
   ///   Its other entries (outputsheets/, or ones Java asks about) are not
   ///   installed, and the returned description says how many.
+  ///
+  /// FP-192c review N8: in the one install queue, never beside a download.
   Future<PackMetadata> installFromFile(
     String filePath, {
     required void Function(double? progress, String status) onProgress,
-  }) async {
-    onProgress(null, 'Reading pack…');
+  }) =>
+      DataDownloads.exclusive(() => _installFromFile(filePath, onProgress),
+          onQueued: () => onProgress(null, DataDownloads.queuedStatus));
+
+  Future<PackMetadata> _installFromFile(String filePath, void Function(double? progress, String status) onProgress) async {
+    onProgress(null, tr('fp_packReading'));
     final base = await baseDir;
 
     // Read pack.json from zip without full extraction first
@@ -172,10 +180,10 @@ class DataManager {
     }
     final only = java != null ? isJavaDataEntry : null;
 
-    onProgress(null, 'Installing ${meta.name}…');
+    onProgress(null, tr('fp_packInstalling', [meta.name]));
     await extractPack(File(filePath), base, only: only);
     // FP-69: the campaign scan reads this folder from now on.
-    ConfigurationSettings.setPackRoot(base.path);
+    ConfigurationSettings.setPackRoot((await activeDir).path); // FP-192d: the latest copy stays in use if chosen
 
     // Update manifest
     final packs = await getInstalledPacks();
@@ -183,7 +191,7 @@ class DataManager {
     packs.add(InstalledPack(metadata: meta, installedAt: DateTime.now()));
     await _saveInstalledPacks(packs);
 
-    onProgress(1.0, 'Installed ${meta.name}');
+    onProgress(1.0, tr('fp_packInstalledName', [meta.name]));
     return meta;
   }
 
