@@ -194,8 +194,7 @@ class PlayerCharacter {
   bool _useHigherKnownSlots = true;
   bool _useHigherPreppedSlots = true;
 
-  // Bonuses (cached)
-  final Map<String, double> _bonusCache = {};
+  // Bonuses
   final Map<String, double> _tempBonusFilters = {};
   bool _useTempMods = true;
 
@@ -853,16 +852,10 @@ class PlayerCharacter {
   // Bonuses
   // ---------------------------------------------------------------------------
 
-  /// Returns the total bonus to [bonusType].[bonusName].
-  double getTotalBonusTo(String bonusType, String bonusName) {
-    // FP-126: case-free, as the accumulator (targets keep their written case).
-    return _bonusCache['$bonusType.$bonusName'.toUpperCase()] ?? 0.0;
-  }
-
-  /// Sets a cached bonus value (used during bonus recalculation).
-  void setBonusCache(String bonusType, String bonusName, double value) {
-    _bonusCache['$bonusType.$bonusName'.toUpperCase()] = value;
-  }
+  /// Returns the total bonus to [bonusType].[bonusName]: always 0 here.
+  /// FP-199: the cache it read was never filled (nothing called its setter),
+  /// so the cache and setBonusCache were removed; the value is unchanged.
+  double getTotalBonusTo(String bonusType, String bonusName) => 0.0;
 
   /// Returns bonus from a specific bonus type breakdown.
   double getBonus(String bonusType, String bonusName) =>
