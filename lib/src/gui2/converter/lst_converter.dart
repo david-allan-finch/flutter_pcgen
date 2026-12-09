@@ -17,6 +17,7 @@
 //
 // Translation of pcgen.gui2.converter.LSTConverter
 
+import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 import 'dart:io';
 
 import 'package:flutter_pcgen/src/gui2/converter/conversion_decider.dart';
@@ -158,6 +159,7 @@ class LSTConverter {
           changeLogWriter.writeln('\nProcessing $inFile');
           final result = _load(uri, loader);
           if (result != null) {
+            ConfigurationSettings.checkWritable(outFile.path); // FP-192a
             outFile.writeAsStringSync(result);
           }
         } catch (e) {
@@ -274,6 +276,7 @@ class LSTConverter {
 
   void _ensureParents(Directory dir) {
     if (!dir.existsSync()) {
+      ConfigurationSettings.checkWritable(dir.path); // FP-192a
       _ensureParents(dir.parent);
       dir.createSync();
     }
