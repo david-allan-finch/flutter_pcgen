@@ -17,7 +17,8 @@ Flutter/Dart desktop port of Java PCGen 6.09.08 (open-source tabletop RPG charac
 
 ### After making changes
 1. Run `dart analyze` — fix any new errors before committing.
-2. Increment `kBuildNumber` in `lib/src/version.dart`.
+2. Increment `kBuildNumber` in `lib/src/version.dart`, and the build number in `pubspec.yaml`
+   `version:` with it (both places: `0.1.<build>-alpha+<build>`; a test checks they agree).
 3. Commit with message format: `Build NNN: short description of what changed`
 4. Push immediately after committing.
 
@@ -81,9 +82,9 @@ This matches `IOConstants.TAG_PREVIEWSHEETVAR` in Java's `PCGVer2Creator/PCGVer2
 ### Version / build number
 ```dart
 // lib/src/version.dart
-const int kBuildNumber = 156;   // increment on every commit
-const int kVersionMajor = 7;
-const int kVersionMinor = 0;
+const int kBuildNumber = 156;   // increment on every commit (and pubspec.yaml's version)
+const int kVersionMajor = 0;
+const int kVersionMinor = 1;
 const String kVersionQualifier = 'alpha';
 ```
 

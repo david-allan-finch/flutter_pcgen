@@ -19,6 +19,7 @@
 //
 // Translation of pcgen.gui2.util.ShowMessageGuiObserver
 
+import 'package:flutter_pcgen/src/app_identity.dart';
 import 'package:flutter_pcgen/src/core/utils/message_type.dart';
 import 'package:flutter_pcgen/src/core/utils/message_wrapper.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
@@ -38,7 +39,7 @@ class ShowMessageGuiObserver {
 
   void showMessageDialog(MessageWrapper messageWrapper) {
     final MessageType mt = messageWrapper.messageType;
-    String title = messageWrapper.title ?? 'PCGen';
+    String title = messageWrapper.title ?? appDisplayName; // FP-207
     final String message = messageWrapper.message?.toString() ?? '';
 
     if (mt == MessageType.warning) {

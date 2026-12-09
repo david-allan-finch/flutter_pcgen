@@ -429,8 +429,8 @@ class PCGenFrameState extends State<PCGenFrame> {
     try { name = (char as dynamic)?.getName() as String?; } catch (_) {}
     setState(() {
       _title = (char != null && name != null && name.isNotEmpty)
-          ? '$applicationName — $name'
-          : applicationName;
+          ? '$appTitle — $name'
+          : appTitle;
     });
   }
 
@@ -820,7 +820,7 @@ class PCGenFrameState extends State<PCGenFrame> {
     showDialog(
       context: context,
       builder: (_) => AlertDialog(
-        title: Text(tr('fp_aboutTitle')),
+        title: Text(tr('fp_aboutTitle', [applicationName])),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -829,7 +829,7 @@ class PCGenFrameState extends State<PCGenFrame> {
               children: [
                 Image.asset('assets/images/pcgen_logo.png', height: 64, width: 64),
                 const SizedBox(width: 12),
-                Text(tr('fp_aboutHeading'),
+                Text(tr('fp_aboutHeading', [applicationName]),
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
               ],
             ),
@@ -920,9 +920,7 @@ class PCGenFrameState extends State<PCGenFrame> {
                 children: [
                   Image.asset('assets/images/pcgen_logo.png', height: 28, width: 28),
                   const SizedBox(width: 8),
-                  Text(_title ?? tr('fp_frameTitle')),
-                  const SizedBox(width: 8),
-                  Text(kVersionBadge, style: const TextStyle(fontSize: 10, color: Colors.white54)),
+                  Text(_title ?? appTitle), // FP-207 R1: name and version
                 ],
               ),
               actions: [

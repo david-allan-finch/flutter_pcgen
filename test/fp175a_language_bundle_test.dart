@@ -6,6 +6,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter_pcgen/src/app_identity.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_pcgen/src/cdom/content/tab_info.dart';
@@ -229,7 +230,7 @@ void main() {
     ));
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    expect(find.text('PCGen Preferences'), findsOneWidget);
+    expect(find.text('$appDisplayName Preferences'), findsOneWidget);
     expect(find.text('House Rules'), findsOneWidget);
     await tester.scrollUntilVisible(find.byKey(const ValueKey('prefs_in_Prefs_language')), 60,
         scrollable: find.byType(Scrollable).first);

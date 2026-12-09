@@ -356,7 +356,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
                               yes = await showDialog<bool>(
                                     context: context,
                                     builder: (d) => AlertDialog(
-                                      title: Text(tr('fp_sum_pcgen')),
+                                      title: const Text(applicationName), // FP-207: the app's name, no text key
                                       content: Text(tr('fp_sum_exClassWarning', [ex.join(', ')])),
                                       actions: [
                                         TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tr('in_no'))),
