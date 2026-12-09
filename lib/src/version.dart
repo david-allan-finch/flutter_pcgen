@@ -1,5 +1,5 @@
 // Auto-updated on each commit — check this matches the running app.
-const int kBuildNumber = 165;
+const int kBuildNumber = 166;
 
 // FP-207: version 0.1 (David, 2026-12-09: "Can we start at 0.1"). pubspec.yaml
 // `version:` agrees: <major>.<minor>.<build>-<qualifier>+<build>; bump both
