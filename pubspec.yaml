@@ -53,9 +53,9 @@ flutter_launcher_icons:
     theme_color: "#4CAF50"
 
 flutter:
-  # FP-192f: every build is the "standard" flavor unless --flavor says else
-  # (Android has the flavors standard and bundled).
-  default-flavor: standard
+  # FP-192f: no default-flavor: it would move every desktop build's output
+  # (build/windows/x64/<flavor>/runner/...). Android names its flavor:
+  # --flavor standard (no data) or --flavor bundled (docs/bundled-android.md).
   uses-material-design: true
   assets:
     - assets/images/

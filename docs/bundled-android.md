@@ -5,8 +5,13 @@ the data packs inside the APK. This is **off by default**.
 
 | Flavor | How to build | Data |
 |---|---|---|
-| standard (default) | `flutter build apk` | none: the app asks for data on first start |
+| standard | `flutter build apk --flavor standard` | none: the app asks for data on first start |
 | bundled | fill `assets/bundled_packs/` (below), then `flutter build apk --flavor bundled` | the five sets, system, port additions |
+
+Android builds must name a flavor (`--flavor standard` or `--flavor bundled`):
+the pubspec has no `default-flavor`, because one would move every desktop
+build's output folder (`build/windows/x64/<flavor>/runner/...`). Desktop and
+iOS builds have no flavors and never carry the packs folder.
 
 Building or shipping a bundled APK is a **release** and needs David's word.
 

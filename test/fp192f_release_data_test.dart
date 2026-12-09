@@ -111,7 +111,8 @@ void main() {
       }
       expect(text, contains('    - path: assets/bundled_packs/\n      flavors:\n        - bundled'));
       expect(RegExp(r'^\s*- assets/bundled_packs', multiLine: true).hasMatch(text), isFalse, reason: 'never unflavored');
-      expect(lines, contains('  default-flavor: standard'));
+      expect(lines.where((l) => l.trimLeft().startsWith('default-flavor')), isEmpty,
+          reason: 'a default flavor moves the desktop build folders');
       final gradle = File('android/app/build.gradle.kts').readAsStringSync();
       expect(gradle, contains('create("standard")'));
       expect(gradle, contains('create("bundled")'));

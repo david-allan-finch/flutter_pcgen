@@ -31,8 +31,8 @@ android {
     }
 
     // FP-192f (D8 interim): "bundled" carries the data packs inside the APK
-    // (assets/bundled_packs, docs/bundled-android.md); "standard" is the
-    // default (pubspec default-flavor) and carries no data.
+    // (assets/bundled_packs, docs/bundled-android.md); "standard" carries no
+    // data. Android builds name one: --flavor standard or --flavor bundled.
     flavorDimensions += "data"
     productFlavors {
         create("standard") {
