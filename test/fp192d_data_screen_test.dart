@@ -58,7 +58,7 @@ final v1 = tested('1' * 40, {
   's.zip': {'data/gm/s/s.pcc': 'CAMPAIGN:S\n', 'data/gm/s/a.lst': 'a1\n', 'data/gm/s/old.lst': 'dropped in v2\n'},
   't.zip': {'data/gm/t/t.pcc': 'CAMPAIGN:T\n'},
   'system.zip': {'system/gameModes/gm/miscinfo.lst': 'GM 1\n'},
-  'port-additions.zip': {'data/gm/s/a.lst': 'a1 (port)\n'},
+  'port-additions.zip': {'data/gm/s/a.lst': 'a1 (port)\n', 'data/gm/t/fix.lst': 't fix\n', 'preview/gm.html.ftl': 'preview\n'},
 });
 final v2 = tested('2' * 40, {
   's.zip': {'data/gm/s/s.pcc': 'CAMPAIGN:S\n', 'data/gm/s/a.lst': 'a2\n', 'data/gm/s/new.lst': 'new in v2\n'},
@@ -249,11 +249,22 @@ void main() {
     });
   });
 
+  test("found in the app run: installing a set does not bring in another set's data from the shared additions", () async {
+    await install(v1, 's');
+    expect(has('data/gm/s/a.lst'), isTrue);
+    expect(has('data/gm/t/fix.lst'), isFalse, reason: 'no t files without t');
+    expect(has('preview/gm.html.ftl'), isTrue, reason: 'outside data/: every set takes it');
+  });
+
   group('criterion 1: removing a set', () {
     test('only its own listed files go; shared files stay until the last set; user files stay', () async {
       await install(v1, 's');
       await install(v1, 't');
       File(p.join(base.path, 'data/gm/s/mine.lst')).writeAsStringSync('my own\n');
+      expect(has('data/gm/t/fix.lst'), isTrue, reason: "t's fix, from the shared additions");
+      expect(jsonDecode(File(p.join(base.path, 'installed_files', 's.json')).readAsStringSync()), isNot(contains('data/gm/t/fix.lst')),
+          reason: "s does not take t's data files from the shared additions");
+      expect(jsonDecode(File(p.join(base.path, 'installed_files', 's.json')).readAsStringSync()), contains('preview/gm.html.ftl'));
       await DataDownloads.removeSet(DataManager(), 's', list: v1.list);
       expect(has('data/gm/s/s.pcc'), isFalse);
       expect(has('data/gm/s/a.lst'), isFalse);
@@ -386,6 +397,17 @@ void main() {
       expect(File(p.join(base.path, 'latest', 'data/gm/other/races.lst')).existsSync(), isTrue);
       expect(src.apiCalls, lessThan(60));
       expect(src.apiCalls, greaterThan(3));
+    });
+
+    test('a walk that would use up the hourly limit stops with a clear message', () async {
+      gh.truncate = true;
+      GitHubSource.maxApiCalls = 4;
+      addTearDown(() => GitHubSource.maxApiCalls = 40);
+      final src = gh.source();
+      await expectLater(LatestData.install(src, await src.resolve(), [specS]),
+          throwsA(isA<PackDownloadException>().having((e) => '$e', 'message', contains('too large to read'))));
+      expect(src.apiCalls, 4);
+      expect(Directory(p.join(base.path, 'latest', 'data')).existsSync(), isFalse);
     });
 
     test('the hourly limit: a clear message, nothing written', () async {

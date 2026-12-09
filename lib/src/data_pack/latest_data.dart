@@ -75,7 +75,17 @@ class GitHubSource {
   /// API calls made by this source (tests count them against GitHub's limit).
   int apiCalls = 0;
 
+  /// The most API calls one run may make: GitHub allows 60 an hour without a
+  /// login, and a few must be left for the next try (found in the app run: a
+  /// tree truncated at every level takes hundreds of calls to walk).
+  @visibleForTesting
+  static int maxApiCalls = 40;
+
   Future<Map<String, Object?>> _api(String path) async {
+    if (apiCalls >= maxApiCalls) {
+      throw PackDownloadException("PCGen's file list is too large to read within GitHub's limit of 60 requests an hour "
+          'without a login ($apiCalls requests used); nothing was installed');
+    }
     apiCalls++;
     final url = api.resolve(path);
     final http.Response r;

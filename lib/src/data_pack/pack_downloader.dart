@@ -387,21 +387,11 @@ class PackInstaller {
   /// Removes set [setId]: the files it lists that no other installed set
   /// lists, and its list; then [record] (dropping its record). All or
   /// nothing, as [install].
-  /// [ownFolders]: files under these folders go even when another set lists
-  /// them (a set installs the shared port additions, which carry fixes for
-  /// other sets' folders); [keepFolders] (other sets' folders inside them)
-  /// are kept.
-  Future<void> remove(String setId, Future<void> Function() record,
-      {Iterable<String> ownFolders = const [], Iterable<String> keepFolders = const []}) async {
+  Future<void> remove(String setId, Future<void> Function() record) async {
     await recover();
     final stageDir = p.join(stagingRoot, setId);
     final claimed = claimedExcept(setId);
-    bool under(String f, Iterable<String> dirs) => dirs.any((d) => f.startsWith('$d/'));
-    final own = [
-      for (final f in claimed)
-        if (under(f, ownFolders) && !under(f, keepFolders) && File(_target(f)).existsSync()) f
-    ];
-    final gone = {for (final f in filesOf(setId)) if (!claimed.contains(f)) f, ...own, _listPath(setId)};
+    final gone = {for (final f in filesOf(setId)) if (!claimed.contains(f)) f, _listPath(setId)};
     await _commit(stageDir, setId, null, gone, record);
     _pruneEmpty(gone);
   }
@@ -545,6 +535,18 @@ class DataDownloads {
     ];
   }
 
+  /// FP-192d (found in the app run): whether zip entry [name] is installed
+  /// with [set]. The port additions zip is shared by every set and carries
+  /// fixes for all of them; a set takes only the data files under its own
+  /// folders (its root and the folders its .pcc files include), so installing
+  /// 3.5e does not bring in a 5e campaign. Files outside data/ (system,
+  /// output sheets, preview) are taken by every set.
+  static bool belongsTo(PackSet set, String name) {
+    final n = name.replaceAll(r'\', '/');
+    if (!n.startsWith('data/')) return true;
+    return [set.source, ...set.folders].any((f) => n.startsWith('$f/'));
+  }
+
   /// FP-192d: whether the app's list offers set [record]'s set at another
   /// tested pin, or with other zips (the port additions can change while
   /// the pin stays). Null when the list does not offer the set, or the
@@ -610,7 +612,7 @@ class DataDownloads {
     onProgress?.call(0.9, set.name);
     await PackInstaller(base).install(setId, (newDir) async {
       for (final z in files) {
-        await DataManager.extractPack(z, newDir);
+        await DataManager.extractPack(z, newDir, only: (name) => belongsTo(set, name));
       }
     }, list.removes, () => dm.recordInstalled(
           PackMetadata(
@@ -638,11 +640,7 @@ class DataDownloads {
   static Future<void> removeSet(DataManager dm, String setId, {PackList? list}) => exclusive(() async {
         final base = (await DataManager.baseDir).path;
         final set = list?.sets.where((s) => s.id == setId).firstOrNull;
-        // The set's own root (PackSet.source); another set's root inside it is kept.
-        final others = [for (final s in list?.sets ?? const <PackSet>[]) if (s.id != setId) s.source];
-        await PackInstaller(base).remove(setId, () => dm.removePack(setId),
-            ownFolders: [?set?.source],
-            keepFolders: [for (final o in others) if (set != null && o.startsWith('${set.source}/')) o]);
+        await PackInstaller(base).remove(setId, () => dm.removePack(setId));
         final own = set?.needs.first;
         final z = own == null ? null : list!.zip(own);
         if (z != null) {
