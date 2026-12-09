@@ -48,6 +48,7 @@ import 'dart:io';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/globals.dart';
 import 'package:flutter_pcgen/src/core/system_collections.dart';
+import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/io/character_file_io.dart';
 import 'package:flutter_pcgen/src/io/freemarker/character_export_action.dart';
@@ -239,7 +240,17 @@ void main() {
     final tmp = Directory.systemTemp.createTempSync('fp6_pcg_${pid}_');
     expect(isForbiddenPath(tmp.path), isFalse);
 
+    final dataRoot = roundTripDataRoot();
+    if (dataRoot != null) {
+      expect(Directory('$dataRoot/system/gameModes').existsSync(), isTrue, reason: 'FP_RT_ROOT $dataRoot has no system/gameModes');
+    }
+
     await guardedZone(() async {
+      if (dataRoot != null) {
+        ConfigurationSettings.getInstance()
+          ..setProperty(ConfigurationSettings.systemsDir, '$dataRoot${Platform.pathSeparator}system')
+          ..setProperty(ConfigurationSettings.pccFilesDir, '$dataRoot${Platform.pathSeparator}data');
+      }
       await GameModeFileLoader().run();
       await CampaignFileLoader().run();
 
@@ -288,7 +299,12 @@ void main() {
           } else {
             loadedDataSet.value = null;
           }
-          final character = PCGCharacterIO.read(content, dataset: loadedDataSet.value);
+          // The other sets: with the file's own path and folder, as the app
+          // opens a file, so a FOLLOWER's file beside it is found (FP-63).
+          // Upstream's files as before FP-201.
+          final character = set == 'pcgfiles'
+              ? PCGCharacterIO.read(content, dataset: loadedDataSet.value)
+              : PCGCharacterIO.read(content, dataset: loadedDataSet.value, path: f.path, pcgDir: f.parent.path);
           row.loaded = true;
           final written = CharacterFileIO.saveText(character);
           (set == 'pcgfiles'
@@ -447,7 +463,9 @@ void main() {
         ..writeln("Each written file against Java 798's own re-save of the same original "
             '(`${javaResaveDir().replaceAll('\\', '/')}/<set>/<path>`), normalised as above: the lines of Java\'s '
             "re-save that the port's has, in order, of all Java's lines. A file with no re-save yet is "
-            '"no Java re-save", not a failure. Dragon\'s Delve files are numbered, not named.')
+            '"no Java re-save", not a failure; a file the port could not load counts 0 equal. '
+            "Dragon's Delve files are numbered, not named. "
+            '${dataRoot == null ? "Game modes and sources: the worktree's only (no FP_RT_ROOT): the sets other than pcgfiles miss David's extra sources." : "Game modes and sources: FP_RT_ROOT `${dataRoot.replaceAll('\\', '/')}`."}')
         ..writeln()
         ..writeln('| Set | Files | With a Java re-save | Loaded (of those) | Lines equal / Java lines | Against the original: equal / lines |')
         ..writeln('|---|---|---|---|---|---|');
@@ -579,6 +597,7 @@ void main() {
       // FP-201: per set, against Java 798's re-save; and the files of the
       // sets other than upstream's.
       'javaResaveDir': javaResaveDir().replaceAll('\\', '/'),
+      'dataRoot': dataRoot?.replaceAll('\\', '/'),
       'javaResave': resave,
       'otherSets': [for (final r in allRows.where((r) => r.set != 'pcgfiles')) r.toJson()],
     }));

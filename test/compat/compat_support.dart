@@ -319,6 +319,17 @@ List<String> pcgFilesIn(String setDir) {
   return out;
 }
 
+/// FP-201: a folder holding `system/` and `data/` to load the game modes
+/// and sources from instead of the worktree's (FP_RT_ROOT), or null. The
+/// sample sets other than upstream's need David's extra sources
+/// (testdata/extra-sources: Bahamut35e, the Dragon's Delve and WotC books);
+/// the dd tool's merged root (`tools/dd-compare/work/<name>/root`, the
+/// worktree's data and system with the extra sources copied in) is one.
+String? roundTripDataRoot() {
+  final env = Platform.environment['FP_RT_ROOT'];
+  return env == null || env.isEmpty ? null : env;
+}
+
 /// Java's re-save of [rel] in [set], or null when there is none yet.
 File? javaResaveFor(String set, String rel, [String? dir]) {
   final f = File('${dir ?? javaResaveDir()}/$set/$rel');
