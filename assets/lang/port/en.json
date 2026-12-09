@@ -34,7 +34,6 @@
   "fp_notPortedDocs": "Documentation: not ported yet.",
   "fp_noCharacterOpen": "No character open.",
   "fp_savedJsonTo": "Saved JSON to {0}",
-  "fp_oglText": "This application is built using content released under the Open Game License v1.0a (OGL). The PCGen data files contain SECTION 15 copyright notices in each .pcc file. \n\nPCGen and its contributors are not affiliated with Wizards of the Coast or Paizo Publishing.",
   "fp_tip1": "Use the Point Buy tab to set ability scores using the standard 28-point system.",
   "fp_tip2": "Save your character with Ctrl+S. Files are stored in Documents/PCGen/characters/",
   "fp_tip3": "The Race tab shows Size, Speed, and CR for each race.",
