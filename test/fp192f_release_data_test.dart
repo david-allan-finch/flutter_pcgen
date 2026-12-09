@@ -64,6 +64,8 @@ void main() {
 
     test("Flutter's own files pass on every platform", () {
       expect(pcgenDataIn(windows), isEmpty);
+      // Not PCGen folders: deeper than an asset root, or a file named so.
+      expect(pcgenDataIn(['data/flutter_assets/assets/images/system/icon.png', 'data/flutter_assets/system', 'lib/system.so']), isEmpty);
       expect(pcgenDataIn(apk), isEmpty);
       expect(pcgenDataIn(mac), isEmpty);
     });
@@ -76,6 +78,14 @@ void main() {
         'assets/flutter_assets/data/x.pcc',
         'Contents/Resources/outputsheets/d20/base.xml', // output sheets
         'preview/35e_info.html.ftl',
+        // FP-192f review F1: PCGen folders, whatever the file type
+        'assets/flutter_assets/preview/d20/fantasy/preview.htm',
+        'data/flutter_assets/system/opengaminglicense.10a.txt',
+        'data/flutter_assets/outputsheets/d20/fantasy/htmlxml/csheet.css',
+        'assets/flutter_assets/data/35e/logo.png',
+        'system/bio/names/human.nam', // desktop top
+        'Contents/Resources/preview/style.css', // macOS app resources
+        'Contents/Frameworks/App.framework/Resources/flutter_assets/system/x.properties',
         'data/flutter_assets/assets/bundled_packs/packs.json', // the bundled flavor's folder
         'assets/flutter_assets/assets/bundled_packs/35e_rsrd.zip',
       ];
@@ -201,6 +211,14 @@ void main() {
       expect(n, greaterThan(0));
       expect(await BundledPacks.installIfNeeded(DataManager(), bundle), isTrue);
       expect(bundle.loaded.length, n, reason: 'data ready: nothing installed again');
+    });
+
+    test('review N1: a bad bundled zip at start-up gives the download screen, not a hang', () async {
+      BundledPacks.enabledForTest = true;
+      files['${BundledPacks.folder}/system.zip'] = zipOf({'system/gameModes/gm/miscinfo.lst': 'TAMPERED'});
+      expect(await BundledPacks.installIfNeeded(DataManager(), _Bundle(files)), isFalse);
+      expect(BundledPacks.lastError, contains('system.zip'));
+      expect(await DataManager().isDataReady(), isFalse);
     });
 
     test('a build without the folder has no bundled list', () async {

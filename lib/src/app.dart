@@ -91,6 +91,10 @@ class _PCGenRootState extends State<_PCGenRoot> {
       // FP-192f (D8 interim): the "bundled" flavor installs the packs it
       // carries instead of asking for a download.
       final ready = await BundledPacks.installIfNeeded(_dataMgr, rootBundle);
+      if (BundledPacks.lastError != null) {
+        // ignore: avoid_print
+        print('PCGen: the bundled data did not install (${BundledPacks.lastError})');
+      }
       if (!ready) {
         if (mounted) setState(() => _needsDownload = true);
         return;
