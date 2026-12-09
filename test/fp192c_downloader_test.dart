@@ -58,7 +58,7 @@ PackList fixtureList() => PackList(
 class TestServer {
   late HttpServer server;
   int? cutAfter;
-  bool ignoreRange = false, tamper = false, stall = false;
+  bool ignoreRange = false, tamper = false, stall = false, wrongRange = false;
   int extra = 0;
   final List<String?> ranges = [];
   final List<String> asked = [];
@@ -85,6 +85,7 @@ class TestServer {
       if (m != null && !ignoreRange) {
         from = int.parse(m.group(1)!);
         req.response.statusCode = 206;
+        if (wrongRange) from = 0; // says 206, but from byte 0
         req.response.headers.set('content-range', 'bytes $from-${bytes.length - 1}/${bytes.length}');
       }
       final body = bytes.sublist(from);
@@ -93,7 +94,7 @@ class TestServer {
         stall = false;
         req.response.add(body.sublist(0, 50));
         await req.response.flush();
-        await Future<void>.delayed(const Duration(seconds: 3)); // then the client has gone
+        await Future<void>.delayed(const Duration(seconds: 20)); // longer than the test waits
         try {
           await req.response.close();
         } catch (_) {}
@@ -252,11 +253,37 @@ void main() {
       final s = list.zip('s.zip')!;
       srv.stall = true;
       final d = PackDownloader(PackSource.parse(srv.base), p.join(base.path, 'downloads'), idle: const Duration(milliseconds: 500));
-      await expectLater(d.fetch(s), throwsA(isA<PackDownloadException>().having((e) => e.resumable, 'resumable', isTrue)));
+      // The server holds on for 20 s: only the idle time stops the download.
+      await expectLater(d.fetch(s).timeout(const Duration(seconds: 8)),
+          throwsA(isA<PackDownloadException>().having((e) => e.resumable, 'resumable', isTrue)));
       final kept = d.partial(s).lengthSync(); // what arrived before the stall (buffering decides)
       expect(kept, lessThanOrEqualTo(50));
       expect(await PackDownloader.matches(await d.fetch(s), s), isTrue);
       expect(srv.ranges.last, kept > 0 ? 'bytes=$kept-' : null);
+    });
+
+    test('a source that ends early: kept, not rejected, and resumed', () async {
+      final s = list.zip('s.zip')!;
+      final folder = Directory(p.join(tmp.path, 'short'))..createSync();
+      final f = File(p.join(folder.path, 's.zip'))..writeAsBytesSync(served['s.zip']!.sublist(0, 100));
+      final d = PackDownloader(PackSource.parse(folder.path), p.join(base.path, 'downloads'));
+      await expectLater(d.fetch(s), throwsA(isA<PackDownloadException>().having((e) => e.resumable, 'resumable', isTrue)));
+      expect(d.partial(s).lengthSync(), 100);
+      expect(d.rejected(s).existsSync(), isFalse);
+      f.writeAsBytesSync(served['s.zip']!);
+      expect(await PackDownloader.matches(await d.fetch(s), s), isTrue);
+    });
+
+    test('a 206 for another range than asked: refused, the partial file kept', () async {
+      final s = list.zip('s.zip')!;
+      srv.cutAfter = 100;
+      final d = PackDownloader(PackSource.parse(srv.base), p.join(base.path, 'downloads'));
+      await expectLater(d.fetch(s), throwsA(isA<PackDownloadException>()));
+      srv.wrongRange = true;
+      await expectLater(d.fetch(s), throwsA(isA<PackDownloadException>().having((e) => '$e', 'message', contains('another range'))));
+      expect(d.partial(s).lengthSync(), 100);
+      srv.wrongRange = false;
+      expect(await PackDownloader.matches(await d.fetch(s), s), isTrue);
     });
 
     test('a server that ignores Range: the download starts again', () async {
