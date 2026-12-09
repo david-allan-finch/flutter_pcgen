@@ -604,6 +604,7 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
       _ => 'user',
     };
     final action = c.statGenerationAction();
+    final range = c.statRange(); // FP-202 review N2: once
     return Wrap(
       spacing: 8,
       runSpacing: 4,
@@ -633,9 +634,10 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
         ),
         if (c.statMethod() == GameMode.statMethodAllTheSame)
           DropdownButton<int>(
-            value: c.allStatsValue().clamp(c.statRange().min, c.statRange().max),
+            // Java clamps the value into the range (CharacterStatsController 242-245).
+            value: c.allStatsValue().clamp(range.min, range.max),
             isDense: true,
-            items: [for (var v = c.statRange().min; v <= c.statRange().max; v++) DropdownMenuItem(value: v, child: Text('$v', style: const TextStyle(fontSize: 12)))],
+            items: [for (var v = range.min; v <= range.max; v++) DropdownMenuItem(value: v, child: Text('$v', style: const TextStyle(fontSize: 12)))],
             onChanged: (v) {
               if (v == null) return;
               c.chooseStatMethod(GameMode.statMethodAllTheSame, value: v);

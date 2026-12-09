@@ -3734,10 +3734,13 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   /// FP-202: the scores "all the same" may take, the game mode's STATMIN to
   /// STATMAX (statsandchecks.lst), as Java's Preferences > Character > Stats
-  /// (CharacterStatsController 798: 119); 3 to 18 with no mode.
+  /// (CharacterStatsController 798: 119). The mode is Java's there too:
+  /// SettingsHandler's (105), the loaded sources' mode, never null (before
+  /// any load its "default" mode, 3 to 18). FP-202 check backlog: before,
+  /// the character's own mode, or 3 to 18 with none.
   ({int min, int max}) statRange() {
-    final gm = _statGameMode();
-    return gm == null ? (min: 3, max: 18) : (min: gm.getStatMin(), max: gm.getStatMax());
+    final gm = SettingsHandler.getGameAsProperty();
+    return (min: gm.getStatMin(), max: gm.getStatMax());
   }
 
   /// Choose how the scores are made (Java's Preferences > Character > Stats,

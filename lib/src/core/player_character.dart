@@ -852,10 +852,14 @@ class PlayerCharacter {
   // Bonuses
   // ---------------------------------------------------------------------------
 
-  /// Returns the total bonus to [bonusType].[bonusName]: always 0 here.
-  /// FP-199: the cache it read was never filled (nothing called its setter),
-  /// so the cache and setBonusCache were removed; the value is unchanged.
-  double getTotalBonusTo(String bonusType, String bonusName) => 0.0;
+  /// Java's total bonus to [bonusType].[bonusName]: not made in the port.
+  /// FP-199: the cache it read was never filled, so it gave 0 for every
+  /// bonus. Nothing makes a PlayerCharacter (the live character is
+  /// CharacterFacadeImpl, whose bonuses are real), so nothing reaches it;
+  /// it throws so that wiring in this cluster (attack_info, skill_modifier,
+  /// the saves, BAB, SR here...) fails loudly instead of giving no bonus.
+  double getTotalBonusTo(String bonusType, String bonusName) =>
+      throw UnimplementedError('PlayerCharacter.getTotalBonusTo($bonusType, $bonusName): use CharacterFacadeImpl');
 
   /// Returns bonus from a specific bonus type breakdown.
   double getBonus(String bonusType, String bonusName) =>
