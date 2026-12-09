@@ -19,6 +19,8 @@ import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/pc_class.dart';
 import 'package:flutter_pcgen/src/core/settings_handler.dart';
+import 'package:flutter_pcgen/src/core/game_mode.dart';
+import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
@@ -113,7 +115,12 @@ void main() {
   setUpAll(() async {
     // FP-105: armour slows movement only with the "Apply Load Penalty to AC
     // and Skills" rule (Java movementOfType); every game mode's rules.lst
-    // turns it on (DEFAULT:Yes). This test registers no game mode.
+    // turns it on (DEFAULT:Yes). FP-200: so the test's mode is registered
+    // with it (Java's checkRule is false for a rule the mode lacks).
+    // Its Imperial unit set as the d20 miscinfo.lst files define it (ft.).
+    SystemCollections.addToGameModeList(GameMode(_mode)
+      ..ruleDefaults['SYS_LDPACSK'] = true
+      ..addUnitSet(const UnitSet(name: 'Imperial')));
     SettingsHandler.setRuleCheck('SYS_LDPACSK', true);
     tmp = Directory.systemTemp.createTempSync('fp64_unit_');
     final c = Campaign()

@@ -50,6 +50,14 @@ class CampaignSourceQualifier {
       case 'PRECAMPAIGN':
         result = _preCampaign(value, chosen, cse);
       case 'PRERULE':
+        // FP-200 (FP-183 N1): Java's parse (AbstractPrerequisiteListParser
+        // 798: 150-163) throws on a count that is no integer, or a count
+        // alone, and CampaignSourceEntry (215-229) then drops the whole
+        // line: no file, inverted or not.
+        if (!_preRuleParses(value)) {
+          PCGenLogging.lstError("Found invalid prerequisite in Campaign Source: '$pre' in ${cse?.getURI()}");
+          return false;
+        }
         result = _preRule(value, mode);
       default:
         PCGenLogging.lstError("Prereq '${kind.substring(3)}' is not supported in PCC files. "
@@ -133,17 +141,23 @@ class CampaignSourceQualifier {
     return out;
   }
 
-  /// `PRERULE:[n,]rule[,rule...]`: the rules [Globals.checkRule] passes,
-  /// at least n (1 when the first part is no number; several rules are
-  /// Java's PREMULT of one PRERULE each).
+  /// `PRERULE:n,rule[,rule...]`: the rules [Globals.checkRule] passes, at
+  /// least n (several rules are Java's PREMULT of one PRERULE each). Call
+  /// [_preRuleParses] first.
   static bool _preRule(String value, GameMode? mode) {
     final parts = value.split(',');
-    final n = int.tryParse(parts.first.trim());
-    final rules = n == null ? parts : parts.skip(1).toList();
+    final n = int.parse(parts.first);
     var passing = 0;
-    for (final r in rules) {
-      if (Globals.checkRule(r.trim(), mode)) passing++;
+    for (final r in parts.skip(1)) {
+      if (Globals.checkRule(r, mode)) passing++;
     }
-    return passing >= (n ?? 1);
+    return passing >= n;
+  }
+
+  /// FP-200: Java Integer.parseInt of the first part (no spaces), and more
+  /// than the count.
+  static bool _preRuleParses(String value) {
+    final parts = value.split(',');
+    return parts.length > 1 && RegExp(r'^[+-]?[0-9]+$').hasMatch(parts.first);
   }
 }

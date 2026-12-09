@@ -126,6 +126,21 @@ void main() {
     expect(pass('PRERULE:1,FP183NO,FP183YES'), isTrue);
   });
 
+  // FP-200 (FP-183 review N1, N2): Java's parse throws on a count that is
+  // no integer or a count alone, and CampaignSourceEntry drops the line,
+  // inverted or not; the rule is found ignoring case.
+  test('PRERULE: a bad count drops the line; the rule in any case', () {
+    final mode = GameMode('Fp200Mode')..ruleDefaults['FP200YES'] = true;
+    bool pass(String pre) => CampaignSourceQualifier.passes(line(core, 'x.lst|$pre'), [core], mode);
+    expect(pass('PRERULE:1,FP200YES'), isTrue);
+    expect(pass('PRERULE:FP200YES'), isFalse, reason: 'no count');
+    expect(pass('!PRERULE:FP200YES'), isFalse, reason: 'a parse error, not a test: the line goes');
+    expect(pass('PRERULE:1'), isFalse, reason: 'a count alone');
+    expect(pass('!PRERULE:1'), isFalse);
+    expect(pass('PRERULE:x,FP200YES'), isFalse);
+    expect(pass('PRERULE:1,fp200yes'), isTrue, reason: 'the rule found ignoring case');
+  });
+
   test('a PRExxx that needs a character passes (Java: ignored with an LST error)', () {
     expect(CampaignSourceQualifier.passes(line(core, 'x.lst|PRESTAT:1,STR=10'), [core]), isTrue);
   });
