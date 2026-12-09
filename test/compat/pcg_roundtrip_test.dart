@@ -26,6 +26,17 @@
 // only a different number written in the same format; DESC: any text).
 // Unverified until Java re-saves the fixtures (golden files).
 //
+// FP-201 (David Q31 A): the round-trip baseline is the written file against
+// Java 798's own re-save of the original (testdata/java-resave/<set>/<path>,
+// FP_JAVA_RESAVE): Java's lines the port's has, in order, of Java's lines,
+// per file and per set ("javaResave" in the JSON). A file with no re-save is
+// "no Java re-save", not a failure. The measure against the original, above,
+// stays for information. FP_RT_SETS picks the sets: pcgfiles (default),
+// examples, companions, dragons-delve (FP_TESTDATA), or all. Every figure
+// before FP-201 (the tables, "files" in the JSON) stays of pcgfiles; the
+// other sets' rows are "otherSets", with no lines, and Dragon's Delve files
+// (its set, companions/dd) numbered, never named.
+//
 // Run:  flutter test --tags compat test/compat/pcg_roundtrip_test.dart
 
 @Tags(['compat'])
