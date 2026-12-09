@@ -11,6 +11,7 @@ library;
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_pcgen/src/rules/formula_evaluator.dart';
 import 'package:flutter_pcgen/src/core/globals.dart';
+import 'package:flutter_pcgen/src/rules/parsed_choose.dart' show ChooseType;
 
 // ---------------------------------------------------------------------------
 // ParsedPrereq
@@ -402,89 +403,184 @@ class ParsedPrereq {
   }
 
   bool _evalAbility(PrereqContext ctx) {
-    // raw: 'N,CATEGORY=cat,AbilityName1,...'  or  'N,AbilityName'
+    // FP-184: PREABILITY / PREFEAT as Java 798dca368e.
+    //
+    // Parse (AbstractPrerequisiteListParser 150-280, PreAbilityParser):
+    // raw is `N,entry,entry...`. CHECKMULT anywhere sets countMultiples and
+    // is not an entry (170-174). More than one entry is a group (a PREMULT,
+    // 180): each entry is a child with operand 1 and countMultiples true
+    // (197), and the children's counts are added up (PreMultTester). One
+    // entry is the test itself, its count compared with N, countMultiples
+    // only with CHECKMULT. CATEGORY=x is an entry too, so
+    // `PREABILITY:1,CATEGORY=FEAT,Name` is a group whose one child counts
+    // multiples; extractCategory then takes the CATEGORY entry out, and a
+    // lone CATEGORY= becomes the key ANY (131). PREFEAT is category FEAT
+    // (setCategory). No CATEGORY, or CATEGORY=ANY, leaves the category ""
+    // (invalid: buildAbilityList 438-442 finds nothing, so nothing counts).
     final parts = raw.split(',');
     if (parts.isEmpty) return false;
     final needed = int.tryParse(parts[0].trim()) ?? 1;
-    String? category;
-    final names = <String>[];
-    final types = <List<String>>[];
-    // FP-112: "Name (choice)" is the key Name with the choice as its subkey
-    // (Java AbstractPrerequisiteListParser.convertKeysToSubKeys: from the
-    // first '(' to a ')' that ends it).
-    final withChoice = <(String, String)>[];
-    for (int i = 1; i < parts.length; i++) {
-      final p = parts[i].trim();
-      final open = p.indexOf('(');
-      if (p.toUpperCase().startsWith('CATEGORY=')) {
-        category = p.substring(9);
-      } else if (open > 0 && p.endsWith(')') && !p.toUpperCase().startsWith('TYPE')) {
-        withChoice.add((p.substring(0, open).trim().toLowerCase(), p.substring(open + 1, p.length - 1).trim().toLowerCase()));
-      } else if (p.toUpperCase().startsWith('TYPE.') || p.toUpperCase().startsWith('TYPE=')) {
-        // FP-21: an ability of this TYPE counts (Java's PREABILITY TYPE.x);
-        // TYPE.a.b needs all of the types (review N1).
-        types.add(p.substring(5).toLowerCase().split('.').where((t) => t.isNotEmpty).toList());
-      } else {
-        names.add(p.toLowerCase());
-      }
-    }
-    // FP-182: Java PreAbilityParser.extractCategory (798: 131) makes a lone
-    // CATEGORY= entry the key ANY; ANY itself is that key too.
-    final keyIsAny = names.remove('any') ||
-        (names.isEmpty && types.isEmpty && withChoice.isEmpty && category != null);
-    int matched = 0;
-    for (final storedKey in ctx.selectedAbilityKeys(category)) {
-      // storedKey may be "AbilityName|Choice" — compare using base key only
-      final baseKey = storedKey.contains('|')
-          ? storedKey.substring(0, storedKey.indexOf('|')).toLowerCase()
-          : storedKey.toLowerCase();
-      // FP-112: with a choice, as Java PrerequisiteUtilities.passesAbilityTest
-      // and dealWithSubKey: the key itself, and the choice one of the
-      // ability's choices ('%' a wildcard), or an ability keyed
-      // "Name (choice)". Before, "Skill Focus (Perception)" took the prefix
-      // rule below and passed for any Skill Focus: every Pathfinder skill
-      // with a rank had its Skill Focus +3. Only where the port knows the
-      // choices (the abilities chosen).
-      final sep = storedKey.indexOf('|');
-      final choices = sep < 0
-          ? const <String>[]
-          : [for (final c in storedKey.substring(sep + 1).split(',')) c.trim().toLowerCase()];
-      if (withChoice.any((kc) {
-        final (key, choice) = kc;
-        if (baseKey == '$key ($choice)' || baseKey == '$key($choice)') return true;
-        if (baseKey != key) return false;
-        // The port keeps no choice for an ability granted (its key alone
-        // here), and does not judge a TYPE= subkey (Java countSubKeyType,
-        // the types of the chosen objects): the key alone counts, as before.
-        if (sep < 0 || choice.startsWith('type')) return true;
-        final wild = choice.indexOf('%');
-        if (wild >= 0) {
-          final pre = choice.substring(0, wild);
-          return choices.any((c) => c.startsWith(pre));
+    final checkMult = parts.skip(1).any((p) => p.trim().toUpperCase() == 'CHECKMULT');
+    var entries = [for (final p in parts.skip(1)) if (p.trim().toUpperCase() != 'CHECKMULT') p.trim()];
+    final group = entries.length > 1;
+    String category;
+    if (type == 'PREFEAT') {
+      category = 'FEAT';
+    } else {
+      category = '';
+      final keep = <String>[];
+      for (final e in entries) {
+        final up = e.toUpperCase();
+        if (up.startsWith('CATEGORY=') || up.startsWith('CATEGORY.')) {
+          final c = e.substring(9);
+          category = c.trim().toUpperCase() == 'ANY' ? '' : c;
+        } else {
+          keep.add(e);
         }
-        return choices.any((c) => c == choice || c.endsWith('|$choice'));
-      })) {
-        matched++;
-      } else if (keyIsAny || names.contains(baseKey)) {
-        // FP-182: the key exactly, case ignored, as Java
-        // PrerequisiteUtilities.passesAbilityTest (798: 195,
-        // abilityKey.equalsIgnoreCase(strippedKey)); ANY counts every
-        // ability of the category (179). Before, a prefix either way also
-        // counted: the Special Ability "Cleric" passed
-        // PREABILITY:1,CATEGORY=Special Ability,Cleric ~ Channel Negative
-        // Energy (pf_Cleric's Spontaneous Casting showed both texts).
-        matched++;
-      } else if (types.isNotEmpty) {
-        final base = storedKey.contains('|')
-            ? storedKey.substring(0, storedKey.indexOf('|'))
-            : storedKey;
-        final have = ctx.abilityTypes(base, category).map((t) => t.toLowerCase());
-        final haveSet = have.toSet();
-        if (types.any((all) => all.isNotEmpty && all.every(haveSet.contains))) matched++;
+      }
+      if (keep.isEmpty && !group && entries.isNotEmpty) keep.add('ANY');
+      entries = keep;
+    }
+    if (category.isEmpty) return 0 >= needed;
+    final held = _heldAbilities(ctx, category);
+    if (!group) {
+      return _abilityCount(ctx, entries.isEmpty ? '' : entries.single, held, category, checkMult) >= needed;
+    }
+    var total = 0;
+    for (final e in entries) {
+      final c = _abilityCount(ctx, e, held, category, true);
+      if (c >= 1) total += c;
+    }
+    return total >= needed;
+  }
+
+  /// FP-184: Java buildAbilityList (798: 430-460): the character's
+  /// abilities of [category], each once (an identity set; the port holds
+  /// one entry per key and choice, so the entries of one key are one
+  /// ability, with all their choices), then every ability a held ability
+  /// SERVESAS, whatever the category asked (450-457).
+  List<_HeldAbility> _heldAbilities(PrereqContext ctx, String category) {
+    final byKey = <String, _HeldAbility>{};
+    for (final stored in ctx.selectedAbilityKeys(category)) {
+      final sep = stored.indexOf('|');
+      final key = sep < 0 ? stored : stored.substring(0, sep);
+      final h = byKey.putIfAbsent(key.toLowerCase(), () => _HeldAbility(key, category));
+      h.entries++;
+      if (sep >= 0) {
+        for (final c in stored.substring(sep + 1).split(',')) {
+          if (c.trim().isNotEmpty) h.choices.add(c.trim());
+        }
       }
     }
-    return matched >= needed;
+    for (final k in ctx.servesAsAbilityKeys()) {
+      byKey.putIfAbsent(k.toLowerCase(), () => _HeldAbility(k, null)..servesAsOnly = true);
+    }
+    return byKey.values.toList();
   }
+
+  /// FP-184: Java PrerequisiteUtilities.passesAbilityTest (798: 173-258)
+  /// for one key: how many of [held] match [entry].
+  int _abilityCount(PrereqContext ctx, String entry, List<_HeldAbility> held, String category, bool countMults) {
+    // AbstractPrerequisiteListParser.convertKeysToSubKeys: "Name (choice)"
+    // is the key Name with the choice as its subkey.
+    var key = entry;
+    String? subKey;
+    final open = entry.indexOf('(');
+    if (open > 0 && entry.endsWith(')') && !entry.toUpperCase().startsWith('TYPE')) {
+      key = entry.substring(0, open).trim();
+      subKey = entry.substring(open + 1, entry.length - 1).trim();
+    }
+    final keyIsAny = key.toUpperCase() == 'ANY';
+    final keyIsType = _isTypeTest(key);
+    final stripped = keyIsType ? key.substring(5) : key;
+    final wantTypes = keyIsType ? [for (final t in stripped.toLowerCase().split('.')) if (t.isNotEmpty) t] : const <String>[];
+    var total = 0;
+    for (final a in held) {
+      final matches = keyIsAny ||
+          (!keyIsType && a.key.toLowerCase() == stripped.toLowerCase()) ||
+          (keyIsType && wantTypes.isNotEmpty && () {
+            final have = ctx.abilityTypes(a.key, a.category).map((t) => t.toLowerCase()).toSet();
+            return wantTypes.every(have.contains);
+          }());
+      if (matches) {
+        if (subKey != null) {
+          total += _dealWithSubKey(ctx, a, stripped, subKey, countMults);
+        } else {
+          total++;
+          final info = ctx.abilityChoiceInfo(a.key, a.category);
+          if (countMults && info != null && info.mult && !a.servesAsOnly) {
+            // (assocs / SELECT) - 1 more, never less (213-221). The port
+            // keeps a MULT ability with no choice as one entry per time.
+            final assocs = a.choices.isNotEmpty ? a.choices.length : a.entries;
+            final more = assocs ~/ (info.select < 1 ? 1 : info.select) - 1;
+            if (more > 0) total += more;
+          }
+        }
+      } else if (subKey != null) {
+        // 226-246: an ability keyed "Name (choice)" or "Name(choice)".
+        final sub = _isTypeTest(subKey) ? subKey.substring(5) : subKey;
+        final lk = a.key.toLowerCase();
+        if (lk == '${stripped.toLowerCase()} (${sub.toLowerCase()})' || lk == '${stripped.toLowerCase()}(${sub.toLowerCase()})') {
+          total++;
+          if (!countMults) break;
+        }
+      }
+    }
+    return total;
+  }
+
+  /// FP-184: Java dealWithSubKey (798: 282-322) for ability [a], matched
+  /// on [key] already.
+  int _dealWithSubKey(PrereqContext ctx, _HeldAbility a, String key, String subKey, bool countMults) {
+    // The port keeps no choices for an ability granted (only its key): it
+    // counts once, as before FP-184, where Java would read its choices.
+    if (a.choices.isEmpty && !a.servesAsOnly) return 1;
+    final info = ctx.abilityChoiceInfo(a.key, a.category);
+    if (_isTypeTest(subKey)) {
+      // countSubKeyType (396-420): the choices of a CHOOSE:SKILL or
+      // WEAPONPROFICIENCY (or DOMAIN, SPELL) ability that are of the type.
+      final type = subKey.substring(5);
+      var n = 0;
+      for (final c in a.choices) {
+        final isType = info == null ? null : ctx.choiceIsType(info.choose, c, type);
+        if (isType == null) return 1; // not known here: once, as before
+        if (isType) {
+          n++;
+          if (!countMults) break;
+        }
+      }
+      return n;
+    }
+    final wild = subKey.indexOf('%');
+    if (a.key.toLowerCase() == key.toLowerCase() && a.choices.any((c) => _assocIs(c, subKey))) {
+      if (countMults && info != null && info.mult) {
+        final m = a.choices.where((c) => _assocIs(c, subKey)).length;
+        return m ~/ (info.select < 1 ? 1 : info.select);
+      }
+      return 1;
+    }
+    if (wild > -1) {
+      // countSubKeyWildcardMatch (374-394): choices starting with the text
+      // before '%'.
+      final pre = subKey.substring(0, wild).toUpperCase();
+      var n = 0;
+      for (final c in a.choices) {
+        if (pre.isEmpty || c.toUpperCase().startsWith(pre)) {
+          n++;
+          if (!countMults) break;
+        }
+      }
+      return n;
+    }
+    return 0;
+  }
+
+  /// Java countSubkeyMatches / hasAssoc (324-352).
+  static bool _assocIs(String assoc, String subKey) =>
+      assoc.toLowerCase() == subKey.toLowerCase() || assoc.toLowerCase().endsWith('|${subKey.toLowerCase()}');
+
+  /// Java isTypeTest (354-357): TYPE= or TYPE. (case as written).
+  static bool _isTypeTest(String key) => key.startsWith('TYPE=') || key.startsWith('TYPE.');
 
   bool _evalCSkill(PrereqContext ctx) {
     // PRECSKILL:1,SkillName — skill must be a class skill
@@ -1201,6 +1297,21 @@ abstract class PrereqContext {
   /// (case ignored), for PREFACT:N,ABILITIES,... (FP-21). 0 when unknown.
   int countAbilitiesWithFact(String field, String value) => 0;
 
+  /// FP-184: for PREABILITY's counting (Java passesAbilityTest): whether
+  /// ability [key] (in [category], else any) is MULT:YES, its SELECT and
+  /// its CHOOSE kind; null when not known here.
+  ({bool mult, int select, ChooseType? choose})? abilityChoiceInfo(String key, [String? category]) => null;
+
+  /// FP-184: the keys of the abilities the character's abilities serve as
+  /// (SERVESAS:ABILITY=cat|key..., Java buildAbilityList 450-457); empty
+  /// when not known here.
+  List<String> servesAsAbilityKeys() => const [];
+
+  /// FP-184: whether [choice], chosen for a CHOOSE of [kind], is of [type]
+  /// (Java subKeySkill, subKeyWeaponProf); false for another kind (Java
+  /// countSubKeyType gives 0), null when not known here.
+  bool? choiceIsType(ChooseType? kind, String choice, String type) => null;
+
   /// The character's speed of movement [kind] (Walk, Swim, ...; 0 when it
   /// has none), for PREMOVE (FP-84); null when this context does not know
   /// the speeds, and PREMOVE passes as before.
@@ -1434,4 +1545,15 @@ List<String> saveKeysOf(String targets) {
     if (key.isNotEmpty && !out.contains(key)) out.add(key);
   }
   return out;
+}
+/// FP-184: one ability of the character for PREABILITY (Java's identity
+/// set entry), with the choices of all its port entries.
+class _HeldAbility {
+  _HeldAbility(this.key, this.category);
+  final String key;
+  /// The category it was found in; null for a SERVESAS target.
+  final String? category;
+  final List<String> choices = [];
+  int entries = 0;
+  bool servesAsOnly = false;
 }

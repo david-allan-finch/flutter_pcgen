@@ -18,6 +18,8 @@
 //
 // Translation of pcgen.gui2.dialog.PreferencesDialog
 
+import 'package:flutter_pcgen/src/system/p_c_gen_settings.dart';
+import 'package:flutter_pcgen/src/gui2/prefs/location_panel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/gui2/prefs/language_panel.dart';
 import 'package:flutter_pcgen/src/gui2/ui_text.dart';
@@ -30,11 +32,14 @@ import 'package:flutter_pcgen/src/system/legacy_settings.dart';
 /// One node of the preferences tree (Java PCGenPreferencesModel.buildRoot):
 /// a group with its leaves, or a leaf panel.
 class PrefsNode {
-  const PrefsNode(this.titleKey, {this.children = const [], this.isLanguage = false, this.literalTitle});
+  const PrefsNode(this.titleKey, {this.children = const [], this.isLanguage = false, this.isLocation = false, this.literalTitle});
 
   final String titleKey;
   final List<PrefsNode> children;
   final bool isLanguage;
+
+  /// FP-192a: the Location panel.
+  final bool isLocation;
   final String? literalTitle;
 
   String get title => literalTitle ?? LanguageBundle.getString(titleKey);
@@ -58,7 +63,7 @@ const List<PrefsNode> preferencesTree = [
   PrefsNode('', literalTitle: applicationName, children: [
     PrefsNode('in_Prefs_equipment'),
     PrefsNode('in_Prefs_language', isLanguage: true),
-    PrefsNode('in_Prefs_location'),
+    PrefsNode('in_Prefs_location', isLocation: true),
     PrefsNode('in_Prefs_input'),
     PrefsNode('in_Prefs_output'),
     PrefsNode('in_Prefs_sources'),
@@ -86,13 +91,27 @@ class PreferencesDialog extends StatefulWidget {
 
 class _PreferencesDialogState extends State<PreferencesDialog> {
   final _languagePrefs = LanguagePrefs();
+  final _locationPrefs = LocationPrefs(); // FP-192a
+
+  @override
+  void dispose() {
+    _locationPrefs.dispose();
+    super.dispose();
+  }
   late PrefsNode _selected = preferencesTree.first.children.first;
 
   /// Stores the choices and saves the settings. If the file cannot be
   /// written the user is told so (not only the console), and the restart
   /// message is not shown, since the change will not survive a restart.
-  Future<void> _apply() async {
-    final restart = _languagePrefs.apply();
+  /// Returns false when nothing was stored (a folder the app writes was put
+  /// in a Java install's read-only folder; FP-192a).
+  Future<bool> _apply() async {
+    final refused = _locationPrefs.refusedFields();
+    if (refused.isNotEmpty) {
+      await _tell(tr('fp_locationRefused', [refused.join(', ')]));
+      return false;
+    }
+    final restart = _languagePrefs.apply() | _locationPrefs.apply();
     String? failed;
     try {
       await ConfigurationSettings.save();
@@ -108,12 +127,24 @@ class _PreferencesDialogState extends State<PreferencesDialog> {
       print('PCGen: the settings could not be saved ($e)');
       failed ??= (await LegacySettings.file()).path;
     }
+    try {
+      await PCGenSettings.save(); // FP-192a: Java's pcgen.files.* folders
+    } catch (e) {
+      // ignore: avoid_print
+      print('PCGen: the settings could not be saved ($e)');
+      failed ??= (await PCGenSettings.file()).path;
+    }
     final message = failed != null
         ? LanguageBundle.getFormattedString('in_saveFailMsg', [failed])
         : restart
             ? LanguageBundle.getString('in_Prefs_restartRequired')
             : null;
-    if (message != null && mounted) {
+    if (message != null) await _tell(message);
+    return true;
+  }
+
+  Future<void> _tell(String message) async {
+    if (mounted) {
       await showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -129,6 +160,7 @@ class _PreferencesDialogState extends State<PreferencesDialog> {
 
   Widget _panel() {
     if (_selected.isLanguage) return LanguagePanel(_languagePrefs);
+    if (_selected.isLocation) return LocationPanel(_locationPrefs);
     return Center(child: Text(_selected.title));
   }
 
@@ -170,13 +202,12 @@ class _PreferencesDialogState extends State<PreferencesDialog> {
       actions: [
         ElevatedButton(
           onPressed: () async {
-            await _apply();
-            if (context.mounted) Navigator.pop(context);
+            if (await _apply() && context.mounted) Navigator.pop(context);
           },
           child: Text(buttonText('in_ok')),
         ),
         TextButton(onPressed: () => Navigator.pop(context), child: Text(buttonText('in_cancel'))),
-        TextButton(onPressed: _apply, child: Text(buttonText('in_apply'))),
+        TextButton(onPressed: () => _apply(), child: Text(buttonText('in_apply'))),
       ],
     );
   }

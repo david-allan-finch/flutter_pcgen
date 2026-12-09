@@ -3,11 +3,11 @@
 // Writes in PCGen PCG v2 format (compatible with the Java PCGen application).
 // Reads both PCG v2 and our older JSON format for backwards compatibility.
 
-import 'package:flutter_pcgen/src/system/user_folders.dart';
+import 'package:flutter_pcgen/src/system/configuration_settings.dart';
+import 'package:flutter_pcgen/src/system/p_c_gen_settings.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart' show visibleForTesting;
-import 'package:path/path.dart' as p;
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
@@ -28,9 +28,14 @@ class CharacterFileIO {
 
   static Future<Directory> _getCharDir() async {
     if (charDirForTest != null) return Directory(charDirForTest!);
-    final docs = await UserFolders.documents();
-    final dir = Directory(p.join(docs.path, 'PCGen', 'characters'));
-    if (!dir.existsSync()) dir.createSync(recursive: true);
+    // FP-192a: Java's setting pcgen.files.characters (PCGenSettings
+    // .getPcgDir), default <Documents>/PCGen/characters as Java. Never a Java
+    // install's data folder unless the user chose it.
+    final dir = Directory(await PCGenSettings.getPcgDir());
+    if (!dir.existsSync()) {
+      ConfigurationSettings.checkWritable(dir.path);
+      dir.createSync(recursive: true);
+    }
     return dir;
   }
 
@@ -259,6 +264,7 @@ class CharacterFileIO {
         // FP-30: the result goes to <name>.pcgft beside the file; a Java
         // .pcg is never written or backed up over.
         final target = File(CharacterSaver.savePathFor(file.path));
+        ConfigurationSettings.checkWritable(target.path); // FP-192a
         CharacterSaver.backupFor(target);
         await target.writeAsString(saveText(character), flush: true);
         migrated++;
