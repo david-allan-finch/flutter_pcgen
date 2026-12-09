@@ -115,6 +115,7 @@ void main() {
     'fp_firstRunFolderDetail': "PCGen's system and data folders (the data format)",
     'fp_firstRunNotInstall': "PCGen's system/gameModes and data folders",
     'fp_locationRefused': 'the Java PCGen install',
+    'fp_tip2': "Java PCGen's characters folder, Documents/PCGen/characters",
   };
   const appKeys = [
     'fp_aboutTitle', 'fp_aboutHeading', 'fp_welcome',
@@ -125,7 +126,6 @@ void main() {
     final texts = (jsonDecode(read('assets/lang/port/en.json')) as Map).cast<String, String>();
     final saying = {for (final e in texts.entries) if (RegExp(r'\bPCGen\b').hasMatch(e.value)) e.key};
     expect(saying, javaPcgen.keys.toSet(), reason: 'a new one needs a reason here, or {n} from applicationName');
-    expect(texts.containsKey('fp_tip2'), isFalse, reason: 'unused (review N1)');
   });
 
   test('R1: the texts that mean this app are filled from applicationName at every call', () {
@@ -160,6 +160,36 @@ void main() {
     expect(first(r'^version: (\S+)', 'pubspec.yaml'), '$kVersionMajor.$kVersionMinor.$kBuildNumber$q+$kBuildNumber',
         reason: 'bump both; the +build is the Windows file version build and the Android versionCode');
     expect(appTitle, '$appDisplayName v$kVersionMajor.$kVersionMinor.$kBuildNumber$q');
+  });
+
+  test('R2: every tip of the day the frame asks for exists (fp_tip1..6)', () {
+    final texts = (jsonDecode(read('assets/lang/port/en.json')) as Map).cast<String, String>();
+    final frame = read('lib/src/gui2/pc_gen_frame.dart');
+    final n = int.parse(RegExp(r"for \(var i = 1; i <= (\d+); i\+\+\) tr\('fp_tip\$i'\)").firstMatch(frame)!.group(1)!);
+    expect(n, 6);
+    for (var i = 1; i <= n; i++) {
+      expect(texts['fp_tip$i'], isNotNull, reason: 'fp_tip$i');
+    }
+  });
+
+  // R2 (ac-check B11, B13): a 'PCGen' string literal in lib only where it
+  // means Java PCGen or is an internal name; this app is appDisplayName.
+  const pcgenLiterals = {
+    'lib/src/base/logging/pcgen_logging.dart': (1, 'the logger name (internal, never shown)'),
+    'lib/src/persistence/source_file_loader.dart': (1, 'the same logger name, to filter its records'),
+    'lib/src/cdom/base/constants.dart': (1, "Java's Constants.APPLICATION_NAME (kept as Java has it; unused)"),
+    'lib/src/gui2/character_file_groups.dart': (1, '.pcg files are Java PCGen files'),
+    'lib/src/gui2/startup/character_archive_manager.dart': (1, "Java PCGen's Documents/PCGen folder"),
+    'lib/src/system/p_c_gen_settings.dart': (1, "Java PCGen's Documents/PCGen/characters folder"),
+  };
+
+  test("R2: 'PCGen' string literals in lib only on the explained list (dialog titles use the app's name)", () {
+    final found = <String, int>{};
+    for (final f in Directory('lib').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart'))) {
+      final n = RegExp("'PCGen'|\"PCGen\"").allMatches(f.readAsStringSync()).length;
+      if (n > 0) found[f.path.replaceAll(r'\', '/')] = n;
+    }
+    expect(found, {for (final e in pcgenLiterals.entries) e.key: e.value.$1});
   });
 
   test('R1: the README says the app is PCGenApp', () {

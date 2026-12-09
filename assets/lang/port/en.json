@@ -35,6 +35,7 @@
   "fp_noCharacterOpen": "No character open.",
   "fp_savedJsonTo": "Saved JSON to {0}",
   "fp_tip1": "Use the Point Buy tab to set ability scores using the standard 28-point system.",
+  "fp_tip2": "Save your character with Ctrl+S. Files are stored in Documents/PCGen/characters/",
   "fp_tip3": "The Race tab shows Size, Speed, and CR for each race.",
   "fp_tip4": "Class skills are highlighted with ★ in the Skills tab.",
   "fp_tip5": "Use File > Export to copy a formatted character sheet to the clipboard.",
