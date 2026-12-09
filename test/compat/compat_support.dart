@@ -262,3 +262,93 @@ LineDiff diffLines(List<String> before, List<String> after, {int maxSamples = 12
   }
   return d;
 }
+
+// ---- FP-201: the round trip against Java 798's own re-save -----------------
+
+/// The team's test data (the sample sets and their Java re-saves). Set
+/// FP_TESTDATA to change it; the default is `testdata` two folders above this
+/// worktree (teamPersonal/testdata).
+String teamTestdataDir() {
+  final env = Platform.environment['FP_TESTDATA'];
+  if (env != null && env.isNotEmpty) return env;
+  return '${Directory.current.parent.parent.path}${Platform.pathSeparator}testdata';
+}
+
+/// Where Java 798's re-saves are: `<dir>/<set>/<path>`, the path of the
+/// original in its set. Set FP_JAVA_RESAVE to change it; the default is
+/// [teamTestdataDir]/java-resave.
+String javaResaveDir() {
+  final env = Platform.environment['FP_JAVA_RESAVE'];
+  if (env != null && env.isNotEmpty) return env;
+  return '${teamTestdataDir()}${Platform.pathSeparator}java-resave';
+}
+
+/// The round-trip sets, in order: their name (the java-resave folder) and
+/// where the originals are.
+Map<String, String> roundTripSetDirs() => {
+      'pcgfiles': '${pcgenJavaDir()}/code/testsuite/PCGfiles',
+      'examples': '${teamTestdataDir()}/examples',
+      'companions': '${teamTestdataDir()}/companions',
+      'dragons-delve': '${teamTestdataDir()}/dragons-delve',
+    };
+
+/// The sets this run reads: FP_RT_SETS, a comma list of set names or `all`;
+/// the default is `pcgfiles` only (upstream's test characters, as before).
+List<String> roundTripSets([String? value]) {
+  final v = (value ?? Platform.environment['FP_RT_SETS'] ?? '').trim();
+  final known = roundTripSetDirs().keys.toList();
+  if (v.isEmpty) return ['pcgfiles'];
+  if (v.toLowerCase() == 'all') return known;
+  final want = v.split(',').map((s) => s.trim().toLowerCase()).where((s) => s.isNotEmpty).toSet();
+  final unknown = want.difference(known.toSet());
+  if (unknown.isNotEmpty) throw ArgumentError('FP_RT_SETS: unknown set(s) ${unknown.join(', ')}; known: ${known.join(', ')}, all');
+  return [for (final k in known) if (want.contains(k)) k];
+}
+
+/// The .pcg files of a set folder, as paths relative to it ('/'-separated),
+/// sorted ignoring case.
+List<String> pcgFilesIn(String setDir) {
+  final root = Directory(setDir);
+  if (!root.existsSync()) return const [];
+  final base = root.absolute.path.replaceAll('\\', '/');
+  final out = <String>[
+    for (final f in root.listSync(recursive: true).whereType<File>())
+      if (f.path.toLowerCase().endsWith('.pcg'))
+        f.absolute.path.replaceAll('\\', '/').substring(base.length).replaceFirst(RegExp('^/+'), ''),
+  ]..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+  return out;
+}
+
+/// FP-201: a folder holding `system/` and `data/` to load the game modes
+/// and sources from instead of the worktree's (FP_RT_ROOT), or null. The
+/// sample sets other than upstream's need David's extra sources
+/// (testdata/extra-sources: Bahamut35e, the Dragon's Delve and WotC books);
+/// the dd tool's merged root (`tools/dd-compare/work/<name>/root`, the
+/// worktree's data and system with the extra sources copied in) is one.
+String? roundTripDataRoot() {
+  final env = Platform.environment['FP_RT_ROOT'];
+  return env == null || env.isEmpty ? null : env;
+}
+
+/// Java's re-save of [rel] in [set], or null when there is none yet.
+File? javaResaveFor(String set, String rel, [String? dir]) {
+  final f = File('${dir ?? javaResaveDir()}/$set/$rel');
+  return f.existsSync() ? f : null;
+}
+
+/// Whether a file of [set] is a Dragon's Delve character (the set itself, and
+/// companions/dd): reports give counts only for those, never names or lines.
+bool isPrivateRoundTripFile(String set, String rel) =>
+    set == 'dragons-delve' || (set == 'companions' && rel.toLowerCase().startsWith('dd/'));
+
+/// FP-201: the port's re-save [port] against Java's re-save [java] (both
+/// normalised): the lines of Java's that the port's has (in order, by
+/// longest common subsequence), and Java's line count. FP-201 R1: [port]
+/// null (the port could not load or write the file) is 0 equal of all
+/// Java's lines (review F1); [portOnly] is the port's lines not in Java's
+/// (review N1), which the share does not show.
+({int equal, int total, int portOnly}) againstJavaResave(List<String>? port, List<String> java) {
+  if (port == null) return (equal: 0, total: java.length, portOnly: 0);
+  final equal = diffLines(java, port, maxSamples: 0).equal;
+  return (equal: equal, total: java.length, portOnly: port.length - equal);
+}
