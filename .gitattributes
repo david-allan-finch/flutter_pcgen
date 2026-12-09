@@ -1,0 +1,2 @@
+# FP-192d: the OGL text stays byte-equal to PCGen's blob (no line-ending conversion).
+assets/licences/ogl_1.0a.txt -text
