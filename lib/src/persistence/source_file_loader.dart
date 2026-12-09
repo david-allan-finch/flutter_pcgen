@@ -344,7 +344,7 @@ class SourceFileLoader extends PCGenTask {
         // book chosen) is not loaded (FP-51).
         final entries = <CampaignSourceEntry>[];
         for (final cse in campaign.getSafeListFor<CampaignSourceEntry>(lk)) {
-          if (CampaignSourceQualifier.passes(cse, _selectedCampaigns)) {
+          if (CampaignSourceQualifier.passes(cse, _selectedCampaigns, _selectedGame)) {
             entries.add(cse);
           } else {
             LoadDropReport.made('PCC file line skipped (its PRExxx fail)', cse.getURI().split('/').last);
