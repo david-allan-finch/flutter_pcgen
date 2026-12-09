@@ -19,6 +19,29 @@ import 'package:flutter_pcgen/src/gui2/startup/pack_metadata.dart';
 import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 
 class DataManager {
+  /// FP-192d: [latest] reads and records the "latest (not tested)" copy in
+  /// `<baseDir>/latest`; otherwise the tested data in [baseDir].
+  DataManager({this.latest = false});
+  final bool latest;
+
+  /// FP-192d: the folder of the "latest (not tested)" copy, under [baseDir].
+  static const String latestFolder = 'latest';
+
+  /// This manager's data folder: [baseDir], or its [latestFolder].
+  Future<Directory> get root async =>
+      latest ? Directory(p.join((await baseDir).path, latestFolder)) : await baseDir;
+
+  /// FP-192d: the folder the app reads data from: the latest copy when the
+  /// user chose it (ConfigurationSettings.dataChannel) and it is installed,
+  /// else the tested data.
+  static Future<Directory> get activeDir async {
+    final base = await baseDir;
+    if (ConfigurationSettings.usesLatest()) {
+      final l = Directory(p.join(base.path, latestFolder));
+      if (Directory(p.join(l.path, 'system')).existsSync()) return l;
+    }
+    return base;
+  }
   // ── Paths ─────────────────────────────────────────────────────────────────
 
   /// FP-69: tests set this to a temp folder, so no test installs into, or
@@ -44,8 +67,8 @@ class DataManager {
     return File(p.join(dir.path, 'installed_packs.json')).existsSync() ? dir.path : null;
   }
 
-  static Future<File> get _manifestFile async =>
-      File('${(await baseDir).path}/installed_packs.json');
+  Future<File> get _manifestFile async =>
+      File('${(await root).path}/installed_packs.json');
 
   // ── Installed pack management ─────────────────────────────────────────────
 
@@ -99,14 +122,14 @@ class DataManager {
   Future<bool> isDataReady() async {
     final packs = await getInstalledPacks();
     if (packs.isEmpty) return false;
-    final base = await baseDir;
+    final base = await root;
     return Directory('${base.path}/system').existsSync() ||
            Directory('${base.path}/data').existsSync();
   }
 
   /// Sets ConfigurationSettings data root to our base directory.
   Future<void> configureDataRoot() async {
-    final base = await baseDir;
+    final base = await activeDir; // FP-192d
     ConfigurationSettings.setDataRoot(base.path);
     ConfigurationSettings.setPackRoot(base.path);
   }
@@ -115,7 +138,7 @@ class DataManager {
   /// folder is scanned as well (CampaignFileLoader), as Java scans the
   /// folder its Install Data wrote to.
   Future<void> configurePackRoot() async {
-    ConfigurationSettings.setPackRoot((await baseDir).path);
+    ConfigurationSettings.setPackRoot((await activeDir).path); // FP-192d
   }
 
   // ── Install from a local file ─────────────────────────────────────────────

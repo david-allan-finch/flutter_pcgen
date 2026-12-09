@@ -453,7 +453,7 @@ void main() {
           expect(snapshot(base), before, reason: 'failure after $k steps');
         }
       }
-      expect(k, 9, reason: '5 files moved in, 2 of them replacing older ones (a move each to backup), 1 remove, the record');
+      expect(k, 10, reason: '5 files and (FP-192d) the set file list moved in, 2 replacing older ones (a move each to backup), 1 remove, the record');
       expect(read('data/gm/set/races.lst'), 'Human (port)\n');
       expect(read('data/other/mine.lst'), 'not in any set\n');
       expect(has('data/gm/set/gone.lst'), isFalse);

@@ -58,6 +58,25 @@ class ConfigurationSettings extends PropertyContext {
 
   static void setDataBaseUrl(String url) => getInstance().setProperty(dataBaseUrl, url.trim());
 
+  /// FP-192d (D1b): which data the app reads: `tested` (the data this app
+  /// version was tested with) or `latest` (PCGen's newest, not tested). The
+  /// port's own key.
+  static const String dataChannel = 'fpDataChannel';
+
+  static bool usesLatest() => getInstance().getProperty(dataChannel) == 'latest';
+
+  static void setUseLatest(bool latest) => getInstance().setProperty(dataChannel, latest ? 'latest' : 'tested');
+
+  /// FP-192d: the data sets whose licence the user accepted before their
+  /// first download (set ids, comma separated). The port's own key.
+  static const String licenceAccepted = 'fpLicenceAccepted';
+
+  static Set<String> licencesAccepted() =>
+      {for (final s in (getInstance().getProperty(licenceAccepted) ?? '').split(',')) if (s.trim().isNotEmpty) s.trim()};
+
+  static void acceptLicence(String setId) =>
+      getInstance().setProperty(licenceAccepted, ({...licencesAccepted(), setId}.toList()..sort()).join(','));
+
   /// FP-192a: the folders of an install the app reads, under Java's names
   /// (the `@` tokens of ConfigurationSettings and PCGenSettings).
   static const List<String> installFolders = [
