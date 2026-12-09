@@ -17,10 +17,10 @@
 //
 // Translation of pcgen.gui2.PCGenFrame
 
-import 'dart:convert' show JsonEncoder;
 import 'dart:io';
 import 'package:file_selector/file_selector.dart' as fs;
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/dialog/export_dialog.dart';
 import 'package:flutter_pcgen/src/gui2/dialog/license_dialog.dart';
 import 'package:flutter_pcgen/src/system/p_c_gen_settings.dart';
 import 'package:flutter_pcgen/src/gui2/dialog/preferences_dialog.dart';
@@ -52,7 +52,6 @@ import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/persistence/lst/generic_loader.dart';
 import 'package:flutter_pcgen/src/io/character_file_io.dart';
 import 'package:flutter_pcgen/src/io/character_saver.dart';
-import 'package:flutter_pcgen/src/io/character_text_export.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
@@ -617,17 +616,17 @@ class PCGenFrameState extends State<PCGenFrame> {
     _showInfo(tr('fp_notPortedSaveParty'));
   }
 
-  void showPrintPreviewDialog() {
-    _showInfo(tr('fp_notPortedPrintPreview'));
-  }
-
+  /// FP-210: File > Export, Java's export dialog (gui3 ExportDialogController):
+  /// the open characters, a sheet, where to write it. Java's Print Preview
+  /// (FOP, PDF) is not ported and not in the menu; the exported sheet opens
+  /// in the browser, which prints it.
   void showExportDialog() {
     final character = currentCharacter.value;
     if (character == null) { _showInfo(tr('fp_noCharacterOpen')); return; }
     if (!mounted) return;
     showDialog(
       context: context,
-      builder: (_) => _ExportDialog(character: character, frame: this),
+      builder: (_) => ExportDialog(characters: CharacterManager.getCharacters().getContents(), selected: character),
     );
   }
 
@@ -1107,154 +1106,6 @@ class _DeferredUIDelegate extends _FrameUIDelegate {
     for (final show in shown) {
       show();
     }
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Export dialog — shows plaintext character sheet, copy to clipboard
-// ---------------------------------------------------------------------------
-
-class _ExportDialog extends StatefulWidget {
-  final dynamic character;
-  final dynamic frame; // PCGenFrameState
-  const _ExportDialog({required this.character, required this.frame});
-
-  @override
-  State<_ExportDialog> createState() => _ExportDialogState();
-}
-
-class _ExportDialogState extends State<_ExportDialog> {
-  // 0 = plain text, 1 = PCG, 2 = JSON
-  int _tab = 0;
-
-  String get _textContent => widget.character is CharacterFacadeImpl
-      ? CharacterTextExport.export(widget.character as CharacterFacadeImpl)
-      : tr('fp_exportUnsupported');
-
-  String get _pcgContent => widget.character is CharacterFacadeImpl
-      ? PCGCharacterIO.write(widget.character as CharacterFacadeImpl)
-      : '';
-
-  String get _jsonContent {
-    if (widget.character is! CharacterFacadeImpl) return '';
-    try {
-      return const JsonEncoder.withIndent('  ').convert(
-          CharacterFileIO.sanitiseForJson(
-              (widget.character as CharacterFacadeImpl).toJson()));
-    } catch (e) {
-      return 'JSON error: $e';
-    }
-  }
-
-  String get _currentContent =>
-      _tab == 0 ? _textContent : _tab == 1 ? _pcgContent : _jsonContent;
-
-  String get _currentLabel =>
-      _tab == 0 ? tr('fp_exportText') : _tab == 1 ? 'PCG' : 'JSON';
-
-  @override
-  Widget build(BuildContext context) {
-    return Dialog(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 700, maxHeight: 640),
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(tr('fp_exportTitle'),
-                  style: Theme.of(context).textTheme.titleLarge),
-              const SizedBox(height: 12),
-              // Format tabs
-              Row(
-                children: [
-                  _fmtBtn(tr('fp_exportPlainText'), 0),
-                  const SizedBox(width: 8),
-                  _fmtBtn(tr('fp_exportPcg'), 1),
-                  const SizedBox(width: 8),
-                  _fmtBtn('JSON', 2),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Expanded(
-                child: Container(
-                  decoration: BoxDecoration(
-                    border: Border.all(color: Colors.grey.shade300),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(8),
-                    child: SelectableText(
-                      _currentContent,
-                      style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  // Save to file
-                  if (widget.character is CharacterFacadeImpl) ...[
-                    OutlinedButton.icon(
-                      icon: const Icon(Icons.save, size: 16),
-                      label: Text(tr('fp_exportSaveAs', [_currentLabel])),
-                      onPressed: () {
-                        Navigator.pop(context);
-                        if (_tab == 1) {
-                          widget.frame.saveCharacter(widget.character);
-                        } else if (_tab == 2) {
-                          widget.frame.saveCharacterAsJson(widget.character);
-                        } else {
-                          // Plain text — just copy
-                          Clipboard.setData(ClipboardData(text: _currentContent));
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(tr('fp_exportCopied'))),
-                          );
-                        }
-                      },
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                  OutlinedButton.icon(
-                    icon: const Icon(Icons.copy, size: 16),
-                    label: Text(tr('fp_exportCopy')),
-                    onPressed: () {
-                      Clipboard.setData(ClipboardData(text: _currentContent));
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(tr('fp_exportCopied')),
-                          duration: const Duration(seconds: 2),
-                        ),
-                      );
-                    },
-                  ),
-                  const Spacer(),
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: Text(buttonText('in_close')),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _fmtBtn(String label, int idx) {
-    final selected = _tab == idx;
-    return OutlinedButton(
-      style: OutlinedButton.styleFrom(
-        backgroundColor: selected ? Theme.of(context).colorScheme.primaryContainer : null,
-        side: selected
-            ? BorderSide(color: Theme.of(context).colorScheme.primary, width: 2)
-            : null,
-      ),
-      onPressed: () => setState(() => _tab = idx),
-      child: Text(label, style: const TextStyle(fontSize: 12)),
-    );
   }
 }
 

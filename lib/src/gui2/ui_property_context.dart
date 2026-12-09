@@ -47,9 +47,10 @@ class UIPropertyContext with ChangeNotifier {
   static UIPropertyContext? _instance;
   final Map<String, String> _properties = {};
   final UIPropertyContext? _parent;
+  final String _name;
 
-  UIPropertyContext._({UIPropertyContext? parent}) : _parent = parent {
-    if (parent == null) {
+  UIPropertyContext._([this._parent, this._name = '']) {
+    if (_parent == null) {
       _setColor(customItemColor, const Color(0xFF0000FF)); // Blue
       _setColor(notQualifiedColor, const Color(0xFFFF0000)); // Red
       _setColor(automaticColor, const Color(0xFFB2B200));
@@ -69,20 +70,28 @@ class UIPropertyContext with ChangeNotifier {
     return getInstance()._createChildContext(name);
   }
 
+  /// FP-210: as Java's PropertyContext child: its properties are the
+  /// parent's `<name>.<key>` (before, a new empty context each time, so
+  /// nothing set through it was kept).
   UIPropertyContext _createChildContext(String childName) {
-    return UIPropertyContext._(parent: this);
+    return UIPropertyContext._(this, childName);
   }
 
   String? getProperty(String key) {
-    if (_properties.containsKey(key)) return _properties[key];
-    return _parent?.getProperty(key);
+    if (_parent != null) return _parent.getProperty('$_name.$key');
+    return _properties[key];
   }
 
   void setProperty(String key, String value) {
-    _properties[key] = value;
+    if (_parent != null) {
+      _parent.setProperty('$_name.$key', value);
+    } else {
+      _properties[key] = value;
+    }
   }
 
   String initProperty(String key, String defaultValue) {
+    if (_parent != null) return _parent.initProperty('$_name.$key', defaultValue);
     if (!_properties.containsKey(key)) _properties[key] = defaultValue;
     return _properties[key]!;
   }
