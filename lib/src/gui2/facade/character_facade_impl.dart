@@ -7217,6 +7217,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// (totalInt plus totalIntWithAll, which already holds it): a Wizard 2 had
   /// CL 4. A prestige class's `CASTERLEVEL:<class>` token adds its levels as
   /// before. A name that is no class taken gets its CASTERLEVEL bonuses only.
+  /// FP-197f: at least 1, as Java.
   int getCasterLevel(String classOrSchool) {
     final counts = <String, int>{};
     for (final l in (_data['classLevels'] as List? ?? const [])) {
@@ -7237,8 +7238,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
     }
     int bonus(String cat, String target) => _bonusAcc.totalInt(cat, target);
+    // FP-197f: as Java's tallyCasterlevelBonuses (PlayerCharacter
+    // 4067-4070), which every class caster level ends in (also with no
+    // spell, getTotalCasterLevelWithSpellBonus 3773-3776): at least 1.
+    int floor1(int cl) => cl <= 0 ? 1 : cl;
     if (spClass == null) {
-      return bonus('CASTERLEVEL', want) + bonus('PCLEVEL', want);
+      return floor1(bonus('CASTERLEVEL', want) + bonus('PCLEVEL', want));
     }
     final key = (spClass as dynamic).getKeyName() as String? ?? classOrSchool;
     final ownLevel = counts[key] ?? 0;
@@ -7263,7 +7268,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         }
       } catch (_) {}
     }
-    return iClass + pcBonus + spellBonus + granted;
+    return floor1(iClass + pcBonus + spellBonus + granted);
   }
 
   /// Bonus ranks to a specific skill from BONUS:SKILLRANK.
@@ -7377,14 +7382,34 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         }
       }
     } catch (_) {}
+    // Java's sort is stable: equal entries keep the order found.
+    final found = Map<InnateSpell, int>.identity();
+    for (var i = 0; i < out.length; i++) {
+      found[out[i]] = i;
+    }
     out.sort((a, b) {
-      var c = a.spell.getKeyName().compareTo(b.spell.getKeyName());
-      if (c != 0) return c;
-      if (a.casterLevelFormula == null) return b.casterLevelFormula == null ? 0 : -1;
-      if (b.casterLevelFormula == null) return 1;
-      return a.casterLevelFormula!.compareTo(b.casterLevelFormula!);
+      final c = _compareInnate(a, b);
+      return c != 0 ? c : found[a]!.compareTo(found[b]!);
     });
     return _innateCache = out;
+  }
+
+  /// FP-197g: Java's CharacterSpell.compareTo (798) for two race-owned
+  /// innate spells: the spell, the fixed caster level (none first); the
+  /// owner is the race for both; then their one SpellInfo's compareTo: the
+  /// book, the level (0 for both), the times, the time unit, the fixed DC
+  /// (none first). Before, it stopped at the caster level, so two entries
+  /// of a spell at the same level kept the order they were found in.
+  static int _compareInnate(InnateSpell a, InnateSpell b) {
+    int nullsFirst(String? x, String? y) =>
+        x == null ? (y == null ? 0 : -1) : (y == null ? 1 : x.compareTo(y));
+    var c = a.spell.getKeyName().compareTo(b.spell.getKeyName());
+    if (c == 0) c = nullsFirst(a.casterLevelFormula, b.casterLevelFormula);
+    if (c == 0) c = a.book.compareTo(b.book);
+    if (c == 0) c = a.times.compareTo(b.times);
+    if (c == 0) c = a.timeUnit.compareTo(b.timeUnit);
+    if (c == 0) c = nullsFirst(a.dcFormula, b.dcFormula);
+    return c;
   }
 
   /// The spell keyed (or named) [name], case ignored.

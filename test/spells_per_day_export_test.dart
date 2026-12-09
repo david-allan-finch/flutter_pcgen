@@ -211,7 +211,8 @@ void main() {
     final api = PcgenTokenContext(c, ds);
     expect(api.pcstring('SPELLLISTCLASS.0'), 'Paladin', reason: 'caster level 0, but Java counts it');
     expect(api.pcstring('SPELLLISTCLASS.1'), 'Wizard');
-    expect(c.getCasterLevel('Paladin'), lessThan(1), reason: 'CL-3: the case the old caster-level test left out');
+    expect(c.getCasterLevel('Paladin'), 1,
+        reason: 'CL-3 is below 1; FP-197f: at least 1, as Java tallyCasterlevelBonuses (before: -1)');
     final alone = PcgenTokenContext(make({'Paladin': 2}), ds);
     expect(alone.pcstring('SPELLLISTCLASS.0'), 'Paladin', reason: 'Java has a block with 0 slots');
     expect(alone.pcstring('SPELLLISTCAST.0.1'), '0');
