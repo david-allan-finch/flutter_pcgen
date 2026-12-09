@@ -88,13 +88,9 @@ class _PCGenRootState extends State<_PCGenRoot> {
     if (!mounted) return;
     // Only mobile platforms need the download gate.
     if (Platform.isAndroid || Platform.isIOS) {
-      var ready = await _dataMgr.isDataReady();
       // FP-192f (D8 interim): the "bundled" flavor installs the packs it
       // carries instead of asking for a download.
-      if (!ready && BundledPacks.enabled) {
-        await BundledPacks.install(_dataMgr, rootBundle);
-        ready = await _dataMgr.isDataReady();
-      }
+      final ready = await BundledPacks.installIfNeeded(_dataMgr, rootBundle);
       if (!ready) {
         if (mounted) setState(() => _needsDownload = true);
         return;

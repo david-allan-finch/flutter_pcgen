@@ -191,6 +191,18 @@ void main() {
       expect(await DataManager().isPackInstalled('s'), isFalse);
     });
 
+    test('the start-up step installs only in the bundled flavor, and only with no data', () async {
+      final bundle = _Bundle(files);
+      expect(await BundledPacks.installIfNeeded(DataManager(), bundle), isFalse, reason: 'standard flavor: the download screen');
+      expect(bundle.loaded, isEmpty);
+      BundledPacks.enabledForTest = true;
+      expect(await BundledPacks.installIfNeeded(DataManager(), bundle), isTrue);
+      final n = bundle.loaded.length;
+      expect(n, greaterThan(0));
+      expect(await BundledPacks.installIfNeeded(DataManager(), bundle), isTrue);
+      expect(bundle.loaded.length, n, reason: 'data ready: nothing installed again');
+    });
+
     test('a build without the folder has no bundled list', () async {
       expect(await BundledPacks.list(_Bundle({})), isNull);
       await expectLater(BundledPacks.install(DataManager(), _Bundle({})), throwsStateError);

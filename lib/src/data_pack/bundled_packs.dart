@@ -33,6 +33,16 @@ class BundledPacks {
 
   static bool get enabled => enabledForTest ?? appFlavor == flavor;
 
+  /// The start-up step (app.dart, mobile): in the bundled flavor, with no
+  /// data installed yet, installs the bundled packs. Returns whether data is
+  /// ready afterwards.
+  static Future<bool> installIfNeeded(DataManager dm, AssetBundle bundle) async {
+    if (await dm.isDataReady()) return true;
+    if (!enabled) return false;
+    await install(dm, bundle);
+    return dm.isDataReady();
+  }
+
   /// The packs' file list in [bundle], or null when there is none.
   static Future<PackList?> list(AssetBundle bundle) async {
     try {

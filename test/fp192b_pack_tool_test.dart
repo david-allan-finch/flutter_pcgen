@@ -49,6 +49,7 @@ Map<String, String> pinFiles() => {
         r'SPELL:@\gm\pub\spells\spells.lst', // backslashes
         'DEITY:&/vendor_only.lst', // & = vendordata
         'LOGO:@/logos/pub.png',
+        'FEAT:@/gm/feats/feats.lst', // Java's deprecated CampaignFeatToken
         'COVER:http://example.invalid/cover.png', // a URL: not a file
         'EQUIPMENT:@/gm/pub/missing.lst', // not at the pin: reported
         'LSTEXCLUDE:@/gm/excl/a.lst|@/gm/excl/b.lst',
@@ -75,6 +76,8 @@ Map<String, String> pinFiles() => {
       'data/gm/unrelated/u.lst': 'never\n',
       'data/_universal/abilities.lst': 'A\n',
       'data/logos/pub.png': 'PNG',
+      'data/logos/other_publisher.png': 'not named', // LOGO takes the file only
+      'data/gm/feats/feats.lst': 'Feat\n',
       'vendordata/vend.lst': 'vendor copy\n',
       'data/vend.lst': 'data copy\n',
       'vendordata/vendor_only.lst': 'V\n',
@@ -132,7 +135,9 @@ void main() {
       ..remove('data/gm/excl/b.lst') // a shipped file the port removed
       ..['$set1/races.lst'] = 'Elf\nPort elf fix\n' // changed, shipped
       ..['$set1/backgrounds.lst'] = 'Sage\n' // added
-      ..['data/gm/unrelated/u.lst'] = 'port change, not shipped\n'; // changed, in no zip
+      ..['data/gm/unrelated/u.lst'] = 'port change, not shipped\n' // changed, in no zip
+      ..['data/gm/unrelated/new.lst'] = 'port file, not shipped\n' // new, in no shipped folder
+      ..['data/gm/other/port_new.lst'] = 'new in an included folder\n'; // new, in a shipped folder
     write(port, portFiles);
     git(port, ['add', '-A']);
     git(port, ['commit', '-q', '-m', 'port']);
@@ -159,6 +164,7 @@ void main() {
         'vendordata/vend.lst', // */ finds vendordata first
         'vendordata/vendor_only.lst', // &/
         'data/logos/pub.png', // LOGO
+        'data/gm/feats/feats.lst', // FEAT
         'data/gm/excl/a.lst', 'data/gm/excl/b.lst', // LSTEXCLUDE, two paths
         '$set1/licence.html', // LICENSE:FILE=
         'system/opengaminglicense.10a.txt',
@@ -166,11 +172,11 @@ void main() {
       ]) {
         expect(c.files, contains(f), reason: f);
       }
-      for (final f in ['data/vend.lst', 'data/gm/commented/x.lst', 'data/gm/unrelated/u.lst', 'data/gm/other/deeper/not_named.lst', 'code/Main.java']) {
+      for (final f in ['data/logos/other_publisher.png', 'data/vend.lst', 'data/gm/commented/x.lst', 'data/gm/unrelated/u.lst', 'data/gm/other/deeper/not_named.lst', 'code/Main.java']) {
         expect(c.files, isNot(contains(f)), reason: f);
       }
       expect(c.extraFolders, {
-        'data/gm/other', 'data/gm/shared', 'data/gm/pub/spells', 'data/_universal', 'vendordata', 'data/logos', 'data/gm/excl',
+        'data/gm/other', 'data/gm/shared', 'data/gm/pub/spells', 'data/_universal', 'vendordata', 'data/gm/excl', 'data/gm/feats',
       });
     });
 
@@ -249,9 +255,9 @@ void main() {
 
     test('port additions: only what the port adds or changes in a shipped zip; removals listed', () {
       final z = unzip(p.join(out, 'port-additions.zip'));
-      expect(z.keys.toSet(), {'$set1/races.lst', '$set1/backgrounds.lst'});
+      expect(z.keys.toSet(), {'$set1/races.lst', '$set1/backgrounds.lst', 'data/gm/other/port_new.lst'});
       expect(utf8.decode(z['$set1/races.lst']!), 'Elf\nPort elf fix\n');
-      expect(r.additionsSkipped, ['data/gm/unrelated/u.lst']);
+      expect(r.additionsSkipped, ['data/gm/unrelated/new.lst', 'data/gm/unrelated/u.lst']);
       expect(r.list.removes, ['data/gm/excl/b.lst'], reason: 'outputsheets the port does not carry are not removals');
     });
 

@@ -173,7 +173,7 @@ class PackBuilder {
             continue;
           }
           c.files.add(f);
-          if (!_under(f, spec.root)) c.extraFolders.add(p.posix.dirname(f));
+          if (!_under(f, spec.root) && !info.single.contains(f)) c.extraFolders.add(p.posix.dirname(f));
         }
         for (final inc in info.includes) {
           if (tree.blobs.containsKey(inc) && !c.pccs.contains(inc)) queue.add(inc);
@@ -251,16 +251,24 @@ class PackBuilder {
     // are new at the pin or differ from it (git blob hashes: the content
     // after git's line-ending normalisation).
     final compared = [dataDir, ...systemFolders];
+    // The folders the shipped zips cover: set roots and system folders whole,
+    // and each set's extra folders at their own level.
+    final wholeFolders = [for (final s in sets) s.root, ...systemFolders];
+    final levelFolders = {for (final c in reached) ...c.extraFolders};
+    bool inShippedFolder(String f) =>
+        wholeFolders.any((w) => _under(f, w)) || levelFolders.contains(p.posix.dirname(f));
     final added = <String>[];
     final skipped = <String>[];
     for (final e in portTree.blobs.entries) {
       if (!compared.any((s) => _under(e.key, s))) continue;
       final pinHash = pinTree.blobs[e.key];
       if (pinHash == e.value) continue;
-      if (pinHash == null || shipped.contains(e.key)) {
+      // A changed file a shipped zip holds, or a new file in a shipped
+      // folder; any other change is left out and listed (FP-192b blind check).
+      if (pinHash == null ? inShippedFolder(e.key) : shipped.contains(e.key)) {
         added.add(e.key);
       } else {
-        skipped.add(e.key); // changes a file no shipped zip holds
+        skipped.add(e.key);
       }
     }
     final add = await _zip(portTree, additionsZip, added, time);
