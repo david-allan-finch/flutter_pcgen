@@ -18,6 +18,7 @@ import 'package:flutter_pcgen/src/gui2/startup/first_run_screen.dart';
 import 'package:flutter_pcgen/src/gui2/startup/pack_metadata.dart';
 import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import '../tool/pack_data.dart' as pack_tool;
@@ -59,6 +60,8 @@ class TestServer {
   late HttpServer server;
   int? cutAfter;
   bool ignoreRange = false, tamper = false, stall = false, wrongRange = false;
+  int? truncate; // serve only this many bytes of each file
+  String? redirectTo; // answer 302 to here
   int extra = 0;
   final List<String?> ranges = [];
   final List<String> asked = [];
@@ -76,7 +79,16 @@ class TestServer {
         await req.response.close();
         return;
       }
+      final to = redirectTo;
+      if (to != null) {
+        req.response.statusCode = 302;
+        req.response.headers.set('location', to);
+        await req.response.close();
+        return;
+      }
       if (tamper) bytes = Uint8List.fromList(bytes.map((b) => b ^ 1).toList());
+      final t = truncate;
+      if (t != null) bytes = bytes.sublist(0, t);
       if (extra > 0) bytes = Uint8List.fromList([...bytes, ...List.filled(extra, 7)]);
       final range = req.headers.value('range');
       ranges.add(range);
@@ -84,6 +96,11 @@ class TestServer {
       final m = RegExp(r'^bytes=(\d+)-$').firstMatch(range ?? '');
       if (m != null && !ignoreRange) {
         from = int.parse(m.group(1)!);
+        if (from >= bytes.length) {
+          req.response.statusCode = 416;
+          await req.response.close();
+          return;
+        }
         req.response.statusCode = 206;
         if (wrongRange) from = 0; // says 206, but from byte 0
         req.response.headers.set('content-range', 'bytes $from-${bytes.length - 1}/${bytes.length}');
@@ -161,7 +178,8 @@ void main() {
       expect(PackSource.parse(Uri.directory(tmp.path).toString()), isA<FolderPackSource>());
       expect(PackSource.parse(tmp.path), isA<FolderPackSource>());
       expect(PackSource.parse(r'C:\packs'), isA<FolderPackSource>(), reason: 'a drive letter is not a scheme');
-      for (final bad in ['http://example.org/packs/', 'http://192.168.1.2/p', 'ftp://example.org/p', '', '  ']) {
+      for (final bad in ['http://example.org/packs/', 'http://192.168.1.2/p', 'ftp://example.org/p', '', '  ',
+        'packs.example.com/pcgen', 'packs', r'.\packs']) { // review N4: no relative folder
         expect(() => PackSource.parse(bad), throwsA(isA<PackDownloadException>()), reason: bad);
       }
     });
@@ -176,6 +194,38 @@ void main() {
   });
 
   group('download and install', () {
+    test('review F1: two installs at once run one after the other; both sets installed', () async {
+      final tBytes = zipOf({'data/gm/t/t.pcc': 'CAMPAIGN:T\n'});
+      served['t.zip'] = tBytes;
+      addTearDown(() => served.remove('t.zip'));
+      final two = PackList(
+        pin: list.pin,
+        portCommit: list.portCommit,
+        zips: [...list.zips, zipEntry('t.zip', tBytes)],
+        sets: [
+          ...list.sets,
+          const PackSet(id: 't', name: 'Set T', gameMode: 'gm', source: 'data/gm/t', licence: 'OGL 1.0a', size: 0,
+              needs: ['t.zip', 'system.zip', 'port-additions.zip'], folders: ['data/gm/t']),
+        ],
+        removes: list.removes,
+      );
+      final source = PackSource.parse(srv.base);
+      final status = <String>[];
+      expect(DataDownloads.busy, isFalse);
+      await Future.wait([
+        DataDownloads.installSet(DataManager(), two, 'nope', source).then<void>((_) => fail('no such set'), onError: (Object _) {}),
+        DataDownloads.installSet(DataManager(), two, 's', source),
+        DataDownloads.installSet(DataManager(), two, 't', source, onProgress: (_, s) => status.add(s)),
+      ]);
+      expect(status.first, DataDownloads.queuedStatus, reason: 'the screen shows it queued');
+      expect(read('data/gm/set/races.lst'), 'Human (port)\n');
+      expect(read('data/gm/t/t.pcc'), 'CAMPAIGN:T\n');
+      expect((await DataManager().getInstalledPacks()).map((x) => x.metadata.id).toSet(), {'s', 't'});
+      expect(Directory(p.join(base.path, 'staging')).existsSync(), isFalse);
+      expect(Directory(p.join(base.path, 'downloads', 'rejected')).existsSync(), isFalse, reason: 'no download spoilt another');
+      expect(DataDownloads.busy, isFalse);
+    });
+
     test('good: the set, system and the port additions over them; the pin recorded', () async {
       File(p.join(base.path, 'data/gm/set/gone.lst'))
         ..createSync(recursive: true)
@@ -229,10 +279,11 @@ void main() {
       expect(read('data/gm/set/races.lst'), 'Human (port)\n');
     });
 
-    test('more bytes than listed: refused and kept apart', () async {
+    test('more bytes than listed: refused (the server says its size), not resumable', () async {
       srv.extra = 10;
-      await expectLater(install(), throwsA(isA<PackDownloadException>()));
-      expect(File(p.join(base.path, 'downloads', 'rejected', 's.zip')).existsSync(), isTrue);
+      await expectLater(install(), throwsA(isA<PackDownloadException>()
+          .having((e) => e.resumable, 'resumable', isFalse)
+          .having((e) => '$e', 'message', contains("the app's data list says"))));
       expect(Directory(p.join(base.path, 'data')).existsSync(), isFalse);
     });
 
@@ -284,6 +335,52 @@ void main() {
       expect(d.partial(s).lengthSync(), 100);
       srv.wrongRange = false;
       expect(await PackDownloader.matches(await d.fetch(s), s), isTrue);
+    });
+
+    test('review N2: a server file shorter than the partial one (416) is refused, not looped', () async {
+      final s = list.zip('s.zip')!;
+      final d = PackDownloader(PackSource.parse(srv.base), p.join(base.path, 'downloads'));
+      srv.cutAfter = 100;
+      await expectLater(d.fetch(s), throwsA(isA<PackDownloadException>()));
+      srv.truncate = 80;
+      await expectLater(d.fetch(s), throwsA(isA<PackDownloadException>()
+          .having((e) => e.resumable, 'resumable', isFalse)
+          .having((e) => '$e', 'message', contains('shorter'))));
+      expect(d.partial(s).existsSync(), isFalse, reason: 'kept apart, so the next try does not ask for byte 100 again');
+      expect(d.rejected(s).lengthSync(), 100);
+      await expectLater(d.fetch(s), throwsA(isA<PackDownloadException>().having((e) => e.resumable, 'resumable', isFalse)),
+          reason: 'from 0, the size the server gives is refused at once');
+      srv.truncate = null;
+      expect(await PackDownloader.matches(await d.fetch(s), s), isTrue);
+    });
+
+    test('review F2: a server that never sends headers stops after the idle time', () async {
+      final silent = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final held = <Socket>[];
+      silent.listen(held.add); // accepts, never answers
+      addTearDown(() async {
+        for (final s in held) {
+          s.destroy();
+        }
+        await silent.close();
+      });
+      final source = HttpPackSource(Uri.parse('http://127.0.0.1:${silent.port}/'), http.Client(), idle: const Duration(milliseconds: 500));
+      final d = PackDownloader(source, p.join(base.path, 'downloads'));
+      await expectLater(d.fetch(list.zip('s.zip')!).timeout(const Duration(seconds: 8)),
+          throwsA(isA<PackDownloadException>().having((e) => e.resumable, 'resumable', isTrue).having((e) => '$e', 'message', contains('did not answer'))));
+    });
+
+    test('review N3: a redirect must keep to the address rule', () async {
+      expect(HttpPackSource.redirectAllowed(Uri.parse('https://a.org/p/x'), Uri.parse('https://b.org/x')), isTrue);
+      expect(HttpPackSource.redirectAllowed(Uri.parse('https://a.org/p/x'), Uri.parse('http://b.org/x')), isFalse);
+      expect(HttpPackSource.redirectAllowed(Uri.parse('https://a.org/p/x'), Uri.parse('http://127.0.0.1/x')), isFalse,
+          reason: 'never from https down to http');
+      expect(HttpPackSource.redirectAllowed(Uri.parse('http://127.0.0.1/p'), Uri.parse('http://localhost/x')), isTrue);
+      expect(HttpPackSource.redirectAllowed(Uri.parse('http://127.0.0.1/p'), Uri.parse('file:///c/x')), isFalse);
+      srv.redirectTo = 'http://example.org/s.zip';
+      await expectLater(install(), throwsA(isA<PackDownloadException>().having((e) => '$e', 'message', contains('not https'))));
+      srv.redirectTo = null;
+      await install();
     });
 
     test('a server that ignores Range: the download starts again', () async {
@@ -363,6 +460,19 @@ void main() {
       expect((await DataManager().getInstalledPacks()).map((x) => x.metadata.id), ['older', 's']);
     });
 
+    test('review N1: a crash after the record keeps the files and the record', () async {
+      await fillCache();
+      reset();
+      PackInstaller.rollbackForTest = false;
+      await expectLater(DataDownloads.installSet(_CrashAfterRecord(), list, 's', PackSource.parse(srv.base)), throwsStateError);
+      PackInstaller.rollbackForTest = true;
+      expect(File(p.join(base.path, 'staging', 's', 'journal.json')).existsSync(), isTrue, reason: 'left as by a crash');
+      await DataDownloads.recoverAtStart();
+      expect(read('data/gm/set/races.lst'), 'Human (port)\n', reason: 'committed: not rolled back');
+      expect((await DataManager().getInstalledPacks()).map((x) => x.metadata.id), ['s']);
+      expect(Directory(p.join(base.path, 'staging')).existsSync(), isFalse);
+    });
+
     test('a crash at every step is rolled back at the next start', () async {
       await fillCache();
       for (var k = 0;; k++) {
@@ -395,6 +505,14 @@ void main() {
       for (final s in l.sets) {
         expect(DataDownloads.zipsFor(l, s.id).map((z) => z.name), s.needs);
       }
+    });
+
+    test('review N5: the carried list matches the port data at HEAD', () {
+      final l = PackList.decode(File(DataDownloads.listAsset).readAsStringSync());
+      final r = Process.runSync('git', ['diff', '--quiet', l.portCommit, 'HEAD', '--', 'data', 'system', 'outputsheets', 'preview']);
+      expect(r.exitCode, 0,
+          reason: 'The port data changed since ${l.portCommit}: rerun tool/pack_data.dart and copy its packs.json to '
+              '${DataDownloads.listAsset} (docs/data-downloads.md)');
     });
 
     test('downloads are checked against it, not against a list from the server', () async {
@@ -500,6 +618,15 @@ void main() {
       expect(find.byType(DataPacksScreen), findsOneWidget);
     });
   });
+}
+
+/// Writes the record, then fails as a crash would.
+class _CrashAfterRecord extends DataManager {
+  @override
+  Future<void> recordInstalled(PackMetadata meta, {String? pin, String? portCommit, Map<String, String>? zips}) async {
+    await super.recordInstalled(meta, pin: pin, portCommit: portCommit, zips: zips);
+    throw StateError('crash after the record');
+  }
 }
 
 class _Bundle extends CachingAssetBundle {

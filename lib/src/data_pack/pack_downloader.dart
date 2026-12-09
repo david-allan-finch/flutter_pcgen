@@ -41,12 +41,21 @@ class PackDownloadException implements Exception {
   String toString() => message;
 }
 
+/// HTTP 416: the server's file is not longer than the partial one.
+class RangeRefused extends PackDownloadException {
+  RangeRefused(super.message);
+}
+
 /// What a source serves for one request: the bytes from [start] on (0 when
 /// a server ignored the range asked for).
 class PackStream {
-  PackStream(this.bytes, this.start);
+  PackStream(this.bytes, this.start, [this.total]);
   final Stream<List<int>> bytes;
   final int start;
+
+  /// The whole file's size, when the source says (HTTP Content-Length or
+  /// Content-Range), else null.
+  final int? total;
 }
 
 /// Where the zips come from: the one base address (a setting).
@@ -69,7 +78,13 @@ abstract class PackSource {
     }
     if (scheme == 'file') return FolderPackSource(uri!.toFilePath());
     if (scheme.length > 1) throw PackDownloadException('Not a data download address: $b');
-    return FolderPackSource(b); // a path (a Windows drive letter parses as a 1-letter scheme)
+    // A folder must be a full path (a Windows drive letter parses as a
+    // 1-letter scheme): `packs.example.com/pcgen` is not taken as a folder
+    // under the working folder (FP-192c review N4).
+    if (!p.isAbsolute(b)) {
+      throw PackDownloadException('Not a data download address: $b. Give https://…, file://…, or a full folder path');
+    }
+    return FolderPackSource(b);
   }
 
   /// [name]'s bytes from byte [from] on.
@@ -77,19 +92,43 @@ abstract class PackSource {
 }
 
 class HttpPackSource extends PackSource {
-  HttpPackSource(Uri base, this.client) : base = base.path.endsWith('/') ? base : base.replace(path: '${base.path}/');
+  HttpPackSource(Uri base, this.client, {this.idle = PackDownloader.defaultIdle})
+      : base = base.path.endsWith('/') ? base : base.replace(path: '${base.path}/');
   final Uri base;
   final http.Client client;
 
+  /// How long to wait for the response headers (FP-192c review F2: a server
+  /// that accepts the connection and never answers does not hang the app).
+  final Duration idle;
+
+  /// Whether a redirect from [from] to [to] may be followed (review N3): the
+  /// address rule holds for every hop (https, or http on this computer).
+  static bool redirectAllowed(Uri from, Uri to) {
+    final s = to.scheme.toLowerCase();
+    if (s == 'https') return true;
+    return s == 'http' && from.scheme.toLowerCase() == 'http' && PackSource.localHosts.contains(to.host);
+  }
+
   @override
   Future<PackStream> open(String name, int from) async {
-    final req = http.Request('GET', base.resolve(Uri.encodeComponent(name)));
-    if (from > 0) req.headers['Range'] = 'bytes=$from-';
-    final http.StreamedResponse r;
-    try {
-      r = await client.send(req);
-    } catch (e) {
-      throw PackDownloadException('Cannot reach $base ($e)', resumable: true);
+    var url = base.resolve(Uri.encodeComponent(name));
+    http.StreamedResponse r;
+    for (var hops = 0;; hops++) {
+      final req = http.Request('GET', url)..followRedirects = false;
+      if (from > 0) req.headers['Range'] = 'bytes=$from-';
+      try {
+        r = await client.send(req).timeout(idle);
+      } on TimeoutException {
+        throw PackDownloadException('$base did not answer within ${idle.inSeconds} s', resumable: true);
+      } catch (e) {
+        throw PackDownloadException('Cannot reach $base ($e)', resumable: true);
+      }
+      if (!r.isRedirect && !(r.statusCode >= 301 && r.statusCode <= 308 && r.headers['location'] != null)) break;
+      unawaited(r.stream.drain<void>().catchError((_) {}));
+      final next = url.resolve(r.headers['location']!);
+      if (hops >= 5) throw PackDownloadException('$name: too many redirects from $base');
+      if (!redirectAllowed(url, next)) throw PackDownloadException('$name: $base redirects to $next, which is not https');
+      url = next;
     }
     if (r.statusCode == 206) {
       final m = RegExp(r'^bytes (\d+)-').firstMatch(r.headers['content-range'] ?? '');
@@ -97,12 +136,14 @@ class HttpPackSource extends PackSource {
         unawaited(r.stream.drain<void>().catchError((_) {}));
         throw PackDownloadException('$name: the server sent another range than asked for');
       }
-      return PackStream(r.stream, from);
+      final total = RegExp(r'/(\d+)$').firstMatch(r.headers['content-range'] ?? '');
+      return PackStream(r.stream, from, total == null ? null : int.parse(total.group(1)!));
     }
-    if (r.statusCode == 200) return PackStream(r.stream, 0); // no ranges: start again
+    if (r.statusCode == 200) return PackStream(r.stream, 0, r.contentLength); // no ranges: start again
     if (r.statusCode == 416 && from > 0) {
+      // The server's file ends at or before `from` (review N2).
       unawaited(r.stream.drain<void>().catchError((_) {}));
-      return PackStream(const Stream.empty(), from); // nothing past `from`: the check decides
+      throw RangeRefused('$name: the server has no bytes past $from');
     }
     unawaited(r.stream.drain<void>().catchError((_) {}));
     throw PackDownloadException('$name: HTTP ${r.statusCode} from $base');
@@ -171,7 +212,22 @@ class PackDownloader {
       have = 0;
     }
     if (have < z.size) {
-      final s = await source.open(z.name, have);
+      final PackStream s;
+      try {
+        s = await source.open(z.name, have);
+      } on RangeRefused {
+        // The server's file ends before the listed size: no retry can finish
+        // it (review N2).
+        _reject(part, z);
+        throw PackDownloadException("${z.name} on the server is shorter than the app's data list says. "
+            'It was not installed; it is kept apart in ${rejected(z).path}');
+      }
+      final total = s.total;
+      if (total != null && total != z.size) {
+        unawaited(s.bytes.drain<void>().catchError((_) {}));
+        if (part.existsSync()) _reject(part, z);
+        throw PackDownloadException("${z.name} on the server is $total bytes; the app's data list says ${z.size}. It was not installed");
+      }
       final sink = part.openWrite(mode: s.start == 0 ? FileMode.writeOnly : FileMode.writeOnlyAppend);
       var got = s.start;
       Object? cut;
@@ -245,7 +301,12 @@ class PackInstaller {
     if (!root.existsSync()) return;
     for (final d in root.listSync().whereType<Directory>()) {
       final journal = File(p.join(d.path, 'journal.json'));
-      if (journal.existsSync()) _rollback(d.path, jsonDecode(journal.readAsStringSync()) as Map<String, Object?>);
+      if (journal.existsSync()) {
+        final plan = jsonDecode(journal.readAsStringSync()) as Map<String, Object?>;
+        // A committed journal: every file is in place; only the record may be
+        // missing (the next install of the set writes it).
+        if (plan['committed'] != true) _rollback(d.path, plan);
+      }
       d.deleteSync(recursive: true);
     }
     if (root.listSync().isEmpty) root.deleteSync();
@@ -299,6 +360,11 @@ class PackInstaller {
         _step();
       }
       _step();
+      // Committed: from here a crash keeps the files (review N1).
+      plan['committed'] = true;
+      File('${journal.path}.tmp')
+        ..writeAsStringSync(jsonEncode(plan), flush: true)
+        ..renameSync(journal.path);
       await record(); // last: a set is recorded only once it is all in place
     } catch (_) {
       if (rollbackForTest) {
@@ -387,6 +453,37 @@ class DataDownloads {
   /// [keepCache] false deletes the verified zips after the install (the
   /// bundled flavor: they are in the app already).
   static Future<void> installSet(DataManager dm, PackList list, String setId, PackSource source,
+      {void Function(double? progress, String status)? onProgress, bool keepCache = true}) =>
+      exclusive(() => _installSet(dm, list, setId, source, onProgress: onProgress, keepCache: keepCache),
+          onQueued: () => onProgress?.call(null, queuedStatus));
+
+  /// The status shown while an install waits for another to finish.
+  static const String queuedStatus = 'Queued';
+
+  static Future<void> _tail = Future.value();
+  static int _waiting = 0;
+
+  /// Whether an install is running or waiting.
+  static bool get busy => _waiting > 0;
+
+  /// Runs [job] when every earlier one has finished: one install at a time
+  /// (FP-192c review F1: sets share the system and additions downloads, and
+  /// an install's recovery must not touch another's staging folder).
+  static Future<T> exclusive<T>(Future<T> Function() job, {void Function()? onQueued}) async {
+    final before = _tail;
+    final done = Completer<void>();
+    _tail = done.future;
+    if (_waiting++ > 0) onQueued?.call();
+    try {
+      await before;
+      return await job();
+    } finally {
+      _waiting--;
+      done.complete();
+    }
+  }
+
+  static Future<void> _installSet(DataManager dm, PackList list, String setId, PackSource source,
       {void Function(double? progress, String status)? onProgress, bool keepCache = true}) async {
     final base = (await DataManager.baseDir).path;
     final set = list.sets.firstWhere((s) => s.id == setId);
