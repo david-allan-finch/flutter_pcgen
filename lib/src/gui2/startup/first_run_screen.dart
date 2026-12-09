@@ -38,7 +38,7 @@ class DataFolderErrorScreen extends StatelessWidget {
             constraints: const BoxConstraints(maxWidth: 640),
             child: Padding(
               padding: const EdgeInsets.all(24),
-              child: Text(tr('fp_dataFolderError', [message]), key: const ValueKey('dataFolderError'),
+              child: Text(tr('fp_dataFolderError', [message, applicationName]), key: const ValueKey('dataFolderError'),
                   style: TextStyle(color: Theme.of(context).colorScheme.error)),
             ),
           ),
@@ -208,9 +208,9 @@ class _FirstRunScreenState extends State<FirstRunScreen> {
             shrinkWrap: true,
             padding: const EdgeInsets.all(24),
             children: [
-              Text(tr('fp_welcome'), style: Theme.of(context).textTheme.headlineSmall),
+              Text(tr('fp_welcome', [applicationName]), style: Theme.of(context).textTheme.headlineSmall),
               const SizedBox(height: 12),
-              Text(tr('fp_firstRunIntro')),
+              Text(tr('fp_firstRunIntro', [applicationName])),
               const SizedBox(height: 16),
               _choice('firstRunDownload', Icons.download_outlined, tr('fp_firstRunDownload'), tr('fp_firstRunDownloadDetail'), _download),
               _choice('firstRunFile', Icons.archive_outlined, tr('fp_firstRunFile'), tr('fp_firstRunFileDetail'), _installFile),

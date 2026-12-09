@@ -94,7 +94,7 @@ class _InfoGuidePaneState extends State<InfoGuidePane> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              tr('fp_welcome'),
+              tr('fp_welcome', [applicationName]),
               style: Theme.of(context).textTheme.titleLarge,
             ),
             const SizedBox(height: 16),

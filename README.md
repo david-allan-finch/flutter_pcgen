@@ -1,5 +1,8 @@
 # flutter_pcgen
 
+The app is called **PCGenApp** (its window, binary and folders); `flutter_pcgen` is the
+name of this repository and its Dart package.
+
 A Dart/Flutter port of [PCGen](https://github.com/PCGen/pcgen) 6.09, the open-source
 character generator for tabletop role-playing games (D&D 3.0/3.5/5e, Pathfinder,
 Modern, Deadlands and more).

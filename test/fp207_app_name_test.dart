@@ -2,6 +2,7 @@
 // Every build file carries the constants of lib/src/app_identity.dart; no
 // file the user sees still says flutter_pcgen or com.example; the Dart
 // package name stays.
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_pcgen/src/app_identity.dart';
@@ -90,6 +91,62 @@ void main() {
       }
     }
     expect(hits, isEmpty);
+  });
+
+  // R1 (review F1): the port's own texts. "PCGen" stays only where it means
+  // Java PCGen, its files, folders, data or GitHub; this app is {n} from
+  // applicationName.
+  const javaPcgen = {
+    'fp_aboutPort': 'the Java PCGen application this is a port of',
+    'fp_aboutOriginal': "the original PCGen's web site",
+    'fp_exportPcg': "Java PCGen's .pcg file format",
+    'fp_readOnlyInstall': 'the Java PCGen install (the app is {3})',
+    'fp_packsInstallFileInfo': 'a Java PCGen data set file',
+    'fp_ghTooLarge': "PCGen's file list on PCGen's GitHub",
+    'fp_latestDescription': "PCGen's data at a commit",
+    'fp_latestDownload': "PCGen's latest data",
+    'fp_latestDownloadDetail': "PCGen's own GitHub",
+    'fp_latestWarning': "PCGen's newest data and GitHub",
+    'fp_dataInUseLatest': "PCGen's latest data",
+    'fp_firstRunFileDetail': 'a Java PCGen .zip or .pcz',
+    'fp_firstRunJava': 'an existing Java PCGen install',
+    'fp_firstRunJavaDetail': 'the folder Java PCGen is installed in',
+    'fp_firstRunFolderDetail': "PCGen's system and data folders (the data format)",
+    'fp_firstRunNotInstall': "PCGen's system/gameModes and data folders",
+    'fp_locationRefused': 'the Java PCGen install',
+  };
+  const appKeys = [
+    'fp_aboutTitle', 'fp_aboutHeading', 'fp_frameTitle', 'fp_welcome', 'fp_sum_pcgen',
+    'fp_firstRunIntro', 'fp_dataFolderError', 'fp_readOnlyInstall',
+  ];
+
+  test('R1: an fp_ text says "PCGen" only where it means Java PCGen (the list above)', () {
+    final texts = (jsonDecode(read('assets/lang/port/en.json')) as Map).cast<String, String>();
+    final saying = {for (final e in texts.entries) if (RegExp(r'\bPCGen\b').hasMatch(e.value)) e.key};
+    expect(saying, javaPcgen.keys.toSet(), reason: 'a new one needs a reason here, or {n} from applicationName');
+    expect(texts.containsKey('fp_tip2'), isFalse, reason: 'unused (review N1)');
+  });
+
+  test('R1: the texts that mean this app are filled from applicationName at every call', () {
+    final texts = (jsonDecode(read('assets/lang/port/en.json')) as Map).cast<String, String>();
+    final calls = <String, int>{};
+    for (final f in Directory('lib').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart'))) {
+      final src = f.readAsStringSync();
+      for (final k in appKeys) {
+        for (final m in RegExp("'$k'[^)]*\\)").allMatches(src)) {
+          calls.update(k, (n) => n + 1, ifAbsent: () => 1);
+          expect(m.group(0), anyOf(contains('applicationName'), contains('appDisplayName')), reason: '${f.path}: ${m.group(0)}');
+        }
+      }
+    }
+    for (final k in appKeys) {
+      expect(calls[k], isNotNull, reason: '$k is used');
+      expect(texts[k], contains('{'), reason: '$k has a place for the name');
+    }
+  });
+
+  test('R1: the README says the app is PCGenApp', () {
+    expect(read('README.md'), contains('The app is called **$appDisplayName**'));
   });
 
   test('the Dart package name stays flutter_pcgen (not shown to the user)', () {
