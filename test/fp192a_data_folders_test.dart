@@ -18,6 +18,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/app_identity.dart';
 import 'package:flutter_pcgen/src/gui2/dialog/preferences_dialog.dart';
 import 'package:flutter_pcgen/src/gui2/prefs/location_panel.dart';
+import 'package:flutter_pcgen/src/gui2/startup/character_archive_manager.dart';
 import 'package:flutter_pcgen/src/gui2/startup/data_manager.dart';
 import 'package:flutter_pcgen/src/gui2/startup/first_run_screen.dart';
 import 'package:flutter_pcgen/src/io/character_saver.dart';
@@ -136,6 +137,9 @@ void main() {
       expect(gradle, contains('namespace = "$appId"'));
       expect(gradle, contains('applicationId = "$appId"'));
       expect(read('windows/runner/Runner.rc'), contains('VALUE "ProductName", "$appFolderName"'));
+      expect(read('windows/runner/Runner.rc'), contains('VALUE "CompanyName", "$appCompany"'), reason: 'the settings folder name');
+      expect(RegExp(r'^PRODUCT_BUNDLE_IDENTIFIER = (\S+)', multiLine: true).firstMatch(read('macos/Runner/Configs/AppInfo.xcconfig'))!.group(1),
+          macBundleId);
     });
 
     test('packs go to the app data folder, not <documents>/pcgen; an older pcgen folder is only noted', () async {
@@ -328,6 +332,52 @@ void main() {
       expect(PCGenSettings.getCustomDir(), p.join(UserFolders.appDataForTest!, 'customsources'),
           reason: 'a custom folder set inside the install is replaced by the app folder');
       expect(snapshot(install), before);
+    });
+  });
+
+  group('R1', () {
+    test('N3: a character archive is never imported into a Java install', () async {
+      final install = scratchInstall('java_archive');
+      await FirstRunScreen.useJavaInstall(install);
+      final zip = File(p.join(tmp.path, 'chars.zip'));
+      final a = Archive()..addFile(ArchiveFile('Probe.pcgft', 3, utf8.encode('PCG')));
+      zip.writeAsBytesSync(ZipEncoder().encode(a));
+      final before = snapshot(install);
+      await expectLater(CharacterArchiveManager().import(zip.path, destination: p.join(install, 'data')),
+          throwsA(isA<FileSystemException>()));
+      expect(snapshot(install), before);
+      final ok = Directory(p.join(tmp.path, 'imported'))..createSync();
+      expect(await CharacterArchiveManager().import(zip.path, destination: ok.path), ['Probe']);
+    });
+
+    testWidgets('N4: without the app data folder a release build stops and says so; development goes on', (tester) async {
+      ConfigurationSettings.devLookup = false;
+      ConfigurationSettings.exeDirForTest = (Directory(p.join(tmp.path, 'exe_n4'))..createSync()).path;
+      expect(() => ConfigurationSettings.getPccFilesDir(), throwsStateError, reason: 'never the working (exe) folder');
+      expect(DataFolderErrorScreen.blocks(Exception('x')), isTrue);
+      await tester.pumpWidget(const MaterialApp(home: DataFolderErrorScreen(message: 'LOCALAPPDATA missing')));
+      expect(find.byKey(const ValueKey('dataFolderError')), findsOneWidget);
+      expect(find.textContaining('LOCALAPPDATA missing'), findsOneWidget);
+      ConfigurationSettings.devLookup = true;
+      expect(DataFolderErrorScreen.blocks(Exception('x')), isFalse);
+      ConfigurationSettings.cwdForTest = p.join(tmp.path, 'cwd_n4');
+      expect(ConfigurationSettings.getPccFilesDir(), p.join(tmp.path, 'cwd_n4', 'data'));
+    });
+
+    test('N5: Defaults forgets the stored Java install on apply', () async {
+      final install = scratchInstall('java_n5');
+      final prefs = LocationPrefs();
+      addTearDown(prefs.dispose);
+      await prefs.reset();
+      expect(prefs.useJavaInstall(install), isTrue);
+      prefs.apply();
+      expect(ConfigurationSettings.getJavaInstall(), install);
+      expect(ConfigurationSettings.isReadOnlyPath(p.join(install, 'data', 'x')), isTrue);
+      await prefs.defaults();
+      expect(prefs.refusedFields(), isEmpty);
+      prefs.apply();
+      expect(ConfigurationSettings.getJavaInstall(), isNull);
+      expect(ConfigurationSettings.isReadOnlyPath(p.join(install, 'data', 'x')), isFalse);
     });
   });
 

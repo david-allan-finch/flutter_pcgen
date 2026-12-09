@@ -218,7 +218,12 @@ class LocationPrefs {
       controllers[f.id]!.text = f.javaDefault.isEmpty ? chars : f.javaDefault;
     }
     javaInstall = null;
+    _clearInstall = true;
   }
+
+  /// "Defaults" was pressed: apply also forgets the stored Java install
+  /// (FP-192a R1 N5), so its folders are no longer read only.
+  bool _clearInstall = false;
 
   /// Fills the read folders from the Java install [dir] (FP-192 D7). False
   /// when [dir] is not one.
@@ -228,6 +233,7 @@ class LocationPrefs {
       if (f.installFolder != null) controllers[f.id]!.text = p.join(dir, f.installFolder!);
     }
     javaInstall = dir;
+    _clearInstall = false;
     return true;
   }
 
@@ -262,7 +268,10 @@ class LocationPrefs {
     var dataChanged = false;
     if (javaInstall != null) {
       ConfigurationSettings.getInstance().setProperty(ConfigurationSettings.javaInstallPath, javaInstall!);
+    } else if (_clearInstall) {
+      ConfigurationSettings.getInstance().setProperty(ConfigurationSettings.javaInstallPath, '');
     }
+    _clearInstall = false;
     for (final f in locationFields) {
       final v = controllers[f.id]!.text.trim();
       if (v == _shown[f.id]) continue;

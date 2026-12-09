@@ -65,6 +65,7 @@ class _PCGenRootState extends State<_PCGenRoot> {
   bool _ready = false;
   bool _needsDownload = false;
   bool _needsFirstRun = false; // FP-192a
+  String? _dataFolderError; // FP-192a R1 N4
 
   final _dataMgr = DataManager();
 
@@ -102,6 +103,12 @@ class _PCGenRootState extends State<_PCGenRoot> {
       } catch (e) {
         // ignore: avoid_print
         print('PCGen: no data packs folder ($e); installed packs are not scanned');
+        // FP-192a R1 N4: a release build has no other safe folder (its
+        // working folder may be the exe folder): say so and stop.
+        if (DataFolderErrorScreen.blocks(e)) {
+          if (mounted) setState(() => _dataFolderError = '$e');
+          return;
+        }
       }
       // FP-192a (FP-192 criterion 6): no game data: the first-run screen,
       // not an empty app.
@@ -138,6 +145,8 @@ class _PCGenRootState extends State<_PCGenRoot> {
         },
       );
     }
+
+    if (_dataFolderError != null) return DataFolderErrorScreen(message: _dataFolderError!);
 
     if (_needsFirstRun) {
       return FirstRunScreen(

@@ -125,6 +125,8 @@ class CharacterArchiveManager {
         .where((f) => f.isFile && CharacterSaver.isCharacterFile(f.name))
         .toList();
     checkArchiveEntries(destination, pcgFiles.map((f) => f.name));
+    // FP-192a R1 N3: never into a Java install's folders, like every writer.
+    ConfigurationSettings.checkWritable(destination);
 
     for (var i = 0; i < pcgFiles.length; i++) {
       final entry = pcgFiles[i];

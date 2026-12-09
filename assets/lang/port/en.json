@@ -531,6 +531,7 @@
   "fp_firstRunChoose": "Choose",
   "fp_firstRunNotInstall": "{0} does not hold PCGen''s system/gameModes and data folders.",
   "fp_firstRunNoGameModes": "The data is installed, but there are still no game modes (system/gameModes). A Java .zip or .pcz holds data sets only: also use a Java install or a folder with the system folder.",
+  "fp_dataFolderError": "PCGen cannot set up its data folder ({0}). Nothing was loaded and nothing was written. Check that your user application data folder exists and can be written, then start PCGen again.",
   "fp_firstRunOlderPacks": "An older version of this app kept data packs in {0}. That folder is no longer used and has not been changed; you may remove it yourself if you wish.",
   "fp_locationDefaults": "Defaults",
   "fp_locationRefused": "Not stored: {0} would be in the Java PCGen install, which this app only reads. Choose another folder."

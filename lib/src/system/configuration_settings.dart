@@ -272,10 +272,17 @@ class ConfigurationSettings extends PropertyContext {
       // ignore: avoid_print
       print('PCGen: "$relative" not found in ${roots.map((r) => r.$1).join(', ')}');
     }
-    // Not found: a path under the app's own data folder (once set at start),
-    // else the working folder as before; never the executable's folder,
-    // which holds Flutter's own data folder.
-    return p.join(_packRoot ?? _cwd, relative);
+    // Not found: a path under the app's own data folder (once set at start);
+    // never the executable's folder, which holds Flutter's own data folder.
+    // Without the app folder a development build uses the working folder as
+    // before; a release build stops instead (FP-192a R1 N4): started from
+    // Explorer its working folder is the exe folder, and a custom data path
+    // there would write into the app bundle. The app shows the failure
+    // (DataFolderErrorScreen) before anything is resolved.
+    final root = _packRoot;
+    if (root != null) return p.join(root, relative);
+    if (devLookup) return p.join(_cwd, relative);
+    throw StateError('PCGen has no data folder: "$relative" was not found and the app data folder is not set');
   }
 
   /// FP-192a: true when the app has data to load: the game modes folder

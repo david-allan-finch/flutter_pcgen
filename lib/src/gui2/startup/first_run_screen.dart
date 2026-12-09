@@ -18,6 +18,33 @@ import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 import 'package:flutter_pcgen/src/system/p_c_gen_settings.dart';
 
+/// FP-192a R1 N4: the app data folder could not be set up. A release build
+/// stops here: it has no other folder that is safe to use (started from
+/// Explorer, the working folder is the exe folder, which holds Flutter's
+/// own data folder). A development build goes on with the working folder.
+class DataFolderErrorScreen extends StatelessWidget {
+  const DataFolderErrorScreen({super.key, required this.message});
+
+  final String message;
+
+  /// Whether a failure to set up the app data folder stops the start.
+  static bool blocks(Object error) => !ConfigurationSettings.devLookup;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(tr('fp_dataFolderError', [message]), key: const ValueKey('dataFolderError'),
+                  style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            ),
+          ),
+        ),
+      );
+}
+
 class FirstRunScreen extends StatefulWidget {
   /// Called once data is in place; the app then loads it.
   final VoidCallback onComplete;
