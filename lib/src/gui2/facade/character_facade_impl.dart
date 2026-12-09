@@ -61,6 +61,7 @@ import 'package:flutter_pcgen/src/core/spell/spell.dart';
 import 'package:flutter_pcgen/src/core/spell/spell_lists.dart';
 import 'package:flutter_pcgen/src/rules/parsed_bonus.dart';
 import 'package:flutter_pcgen/src/rules/parsed_choose.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/formula_key.dart';
 import 'package:flutter_pcgen/src/rules/bonus_accumulator.dart';
 import 'package:flutter_pcgen/src/core/equipment.dart';
 import 'package:flutter_pcgen/src/rules/formula_evaluator.dart';
@@ -11965,6 +11966,64 @@ class _SimplePrereqCtxFacade implements PrereqContext, ProfGrantsContext {
   @override
   List<String> abilityTypes(String key, [String? category]) =>
       dataset?.abilityTypes(key, category) ?? const [];
+
+  Ability? _abilityFor(String key, String? category) {
+    final ds = dataset;
+    if (ds == null) return null;
+    if (category != null) return ds.findAbility(category, key);
+    final lower = key.toLowerCase();
+    return ds.getAllAbilities().where((x) => x.getKeyName().toLowerCase() == lower).firstOrNull;
+  }
+
+  /// FP-184: MULT, SELECT and the CHOOSE kind from the data set.
+  @override
+  ({bool mult, int select, ChooseType? choose})? abilityChoiceInfo(String key, [String? category]) {
+    final a = _abilityFor(key, category);
+    if (a == null) return null;
+    final mult = a.getSafeObject(CDOMObjectKey.getConstant<bool>('MULT_OK')) ?? false;
+    final sel = a.getFormula(FormulaKey.select)?.toString().trim();
+    final choose = a.getSafeObject(CDOMObjectKey.getConstant<ParsedChoose>('PARSED_CHOOSE'));
+    return (mult: mult, select: int.tryParse(sel ?? '') ?? 1, choose: choose?.type);
+  }
+
+  /// FP-184: SERVESAS:ABILITY=cat|key|... of every ability held, any
+  /// category (Java buildAbilityList 450-457).
+  @override
+  List<String> servesAsAbilityKeys() {
+    final out = <String>[];
+    for (final e in _selectedAbilities.entries) {
+      for (final stored in e.value) {
+        final key = stored.contains('|') ? stored.substring(0, stored.indexOf('|')) : stored;
+        final a = _abilityFor(key, e.key);
+        if (a == null) continue;
+        for (final v in a.getSafeListFor<String>(ListKey.getConstant<String>('SERVES_AS'))) {
+          final parts = v.split('|');
+          if (parts.isEmpty || !parts.first.toUpperCase().startsWith('ABILITY=')) continue;
+          for (final k in parts.skip(1)) {
+            if (k.isNotEmpty && !k.toUpperCase().startsWith('TYPE')) out.add(k);
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  /// FP-184: Java subKeySkill (a skill's TYPE) and subKeyWeaponProf (the
+  /// proficiency's TYPE, else the item of that key); other kinds 0.
+  @override
+  bool? choiceIsType(ChooseType? kind, String choice, String type) {
+    final ds = dataset;
+    if (ds == null) return null;
+    switch (kind) {
+      case ChooseType.skill:
+        final sk = ds.findSkill(choice);
+        return sk != null && sk.isType(type);
+      case ChooseType.weaponProficiency:
+        return weaponProfIsType(choice, type);
+      default:
+        return false;
+    }
+  }
 
   @override
   int countAbilitiesWithFact(String field, String value) {
