@@ -10,6 +10,12 @@
 /// The kinds of PCGen file a release must not carry.
 const Set<String> pcgenExtensions = {'.pcc', '.lst', '.ftl', '.pcg', '.pcgft', '.pcglst'};
 
+/// PCGen's own top folders. A build carries none of them, whatever the files
+/// in them are (FP-192f review F1: preview/ and system/ hold .htm, .css,
+/// .png, .txt and more): not directly under `flutter_assets/`, not at the top
+/// of a desktop bundle, and not in a macOS app's `Contents/Resources/`.
+const Set<String> pcgenFolders = {'data', 'system', 'preview', 'outputsheets'};
+
 /// What Flutter itself puts under a desktop bundle's top `data/` folder.
 const Set<String> flutterDataEntries = {'flutter_assets', 'icudtl.dat', 'app.so'};
 
@@ -31,10 +37,19 @@ List<String> pcgenDataIn(Iterable<String> paths, {bool bundled = false}) {
       return false;
     }
 
+    // A PCGen folder where an asset or bundle root starts.
+    bool pcgenFolderAt(int i) => i < segs.length - 1 && pcgenFolders.contains(segs[i]);
+    var inFolder = segs.first != 'data' && pcgenFolderAt(0); // desktop top (data/ below)
+    for (var i = 0; i + 1 < segs.length && !inFolder; i++) {
+      if (segs[i] == 'flutter_assets') inFolder = pcgenFolderAt(i + 1);
+      if (segs[i] == 'contents' && segs[i + 1] == 'resources') inFolder = pcgenFolderAt(i + 2);
+    }
+
     final packs = segs.contains('bundled_packs');
     if (packs && bundled) continue;
     if (packs ||
-        pcgenExtensions.contains(ext) ||
+        inFolder ||
+        pcgenExtensions.contains(ext) || // a second net
         seq('system', 'gamemodes') ||
         segs.contains('outputsheets') ||
         (segs.first == 'data' && (segs.length < 2 || !flutterDataEntries.contains(segs[1])))) {

@@ -56,9 +56,9 @@ const String listFile = 'packs.json';
 const String packToolVersion = '1';
 
 /// The archive package version this tool runs with (its Deflate makes the
-/// zips' bytes): from the package config of the package it runs in (the
-/// port repository; `dart run tool/pack_data.dart` and the tests both run
-/// from its root), whose `archive` entry is the resolved `archive-<version>`.
+/// zips' bytes): from the package config of the port repository (`--port`,
+/// FP-192f review N3; the tool runs from it), whose `archive` entry is the
+/// resolved `archive-<version>`.
 Future<String> archiveVersion([String root = '.']) async {
   final config = File(p.join(root, '.dart_tool', 'package_config.json'));
   final j = jsonDecode(await config.readAsString()) as Map<String, Object?>;
@@ -133,14 +133,30 @@ class PackBuilder {
 
   /// Refuses an output folder inside (or equal to) either repository, except
   /// the port's [bundledFolder] when git confirms its contents are ignored.
-  void checkOut() {
+  /// Returns whether [out] is that bundled folder.
+  bool checkOut() {
     final o = _canon(out);
+    var bundled = false;
     for (final repo in [pcgen, port]) {
       final r = _canon(repo);
       if (p.equals(o, r) || p.isWithin(r, o)) {
-        if (repo == port && p.equals(o, p.join(r, bundledFolder)) && _ignored(r, '$bundledFolder/$listFile')) continue;
+        if (repo == port && p.equals(o, p.join(r, bundledFolder)) && _ignored(r, '$bundledFolder/$listFile')) {
+          bundled = true;
+          continue;
+        }
         throw ArgumentError('The output folder $out is inside the repository $repo: the tool never writes there');
       }
+    }
+    return bundled;
+  }
+
+  /// Empties the bundled folder apart from its committed README, so no zip
+  /// from an older run is bundled (FP-192f review N2). It holds only this
+  /// tool's gitignored output.
+  void _clearBundled() {
+    for (final e in Directory(out).listSync()) {
+      if (p.basename(e.path) == 'README.md') continue;
+      e.deleteSync(recursive: true);
     }
   }
 
@@ -212,11 +228,12 @@ class PackBuilder {
   }
 
   Future<BuildResult> build() async {
-    checkOut();
+    final bundled = checkOut();
     final pinTree = await GitTree.open(pcgen, pin);
     final portTree = await GitTree.open(port, portRef);
     final time = DateTime.fromMillisecondsSinceEpoch(pinTree.commitTime * 1000, isUtc: true);
     Directory(out).createSync(recursive: true);
+    if (bundled) _clearBundled();
     final zips = <PackZip>[];
     final packSets = <PackSet>[];
     final reached = <SetContents>[];
@@ -287,7 +304,7 @@ class PackBuilder {
       zips: zips,
       sets: packSets,
       removes: removes,
-      builtWith: {'archive': await archiveVersion(), 'packTool': packToolVersion},
+      builtWith: {'archive': await archiveVersion(port), 'packTool': packToolVersion},
     );
     File(p.join(out, listFile)).writeAsStringSync(list.encode());
     skipped.sort();

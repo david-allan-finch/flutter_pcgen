@@ -129,6 +129,12 @@ void main() {
     port = p.join(tmp.path, 'port');
     Directory(port).createSync();
     git(port, ['init', '-q']);
+    // The archive version is read from the port's package config (review N3).
+    File(p.join(port, '.dart_tool', 'package_config.json'))
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync(File('.dart_tool/package_config.json')
+          .readAsStringSync()
+          .replaceAll(RegExp(r'archive-[0-9][^/"]*'), 'archive-0.0.0-fixture'));
     final portFiles = Map.of(pinFiles())
       ..remove('code/Main.java')
       ..remove('outputsheets/base.ftl') // a folder the port does not carry: not a removal
@@ -312,8 +318,17 @@ void main() {
       await expectLater(builder(bundled).build(), throwsArgumentError, reason: 'not ignored yet');
       final ignore = File(p.join(port, '.gitignore'))..writeAsStringSync('assets/bundled_packs/*\n!assets/bundled_packs/README.md\n');
       addTearDown(ignore.deleteSync);
+      // Review N2: an older run's zip is cleared; the README stays.
+      File(p.join(bundled, 'README.md'))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync('readme');
+      File(p.join(bundled, 'old_name.zip')).writeAsStringSync('stale');
       final r = await builder(bundled).build();
       expect(File(p.join(bundled, 'packs.json')).existsSync(), isTrue);
+      expect(File(p.join(bundled, 'old_name.zip')).existsSync(), isFalse);
+      expect(File(p.join(bundled, 'README.md')).readAsStringSync(), 'readme');
+      expect(Directory(bundled).listSync().map((e) => p.basename(e.path)).toSet(),
+          {'README.md', 'packs.json', ...r.list.zips.map((z) => z.name)});
       expect(r.list.zips, hasLength(3));
       await expectLater(builder(p.join(port, 'assets', 'other')).build(), throwsArgumentError);
       await expectLater(builder(p.join(bundled, 'sub')).build(), throwsArgumentError);
@@ -323,8 +338,12 @@ void main() {
       final l = PackList.decode(File(p.join(outDir('a'), 'packs.json')).readAsStringSync());
       final lock = File('pubspec.lock').readAsStringSync().replaceAll('\r\n', '\n');
       final v = RegExp(r'\n  archive:\n(?:    .*\n)*?    version: "([^"]+)"').firstMatch(lock)!.group(1);
-      expect(l.builtWith, {'archive': v, 'packTool': packToolVersion});
+      expect(l.builtWith, {'archive': '0.0.0-fixture', 'packTool': packToolVersion}, reason: "--port's package config (review N3)");
       expect(File('pubspec.yaml').readAsStringSync(), contains('  archive: $v'), reason: 'pinned exactly');
+      // Review N3: from --port's package config, not the working folder's.
+      expect(await archiveVersion(), v, reason: 'this checkout runs the archive the lock names');
+      final noConfig = Directory(p.join(tmp.path, 'no_config'))..createSync();
+      await expectLater(archiveVersion(noConfig.path), throwsA(isA<FileSystemException>()));
     });
 
     test('StableZip refuses paths that could leave the install folder', () {

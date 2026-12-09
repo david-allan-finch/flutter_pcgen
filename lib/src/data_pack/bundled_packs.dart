@@ -36,12 +36,25 @@ class BundledPacks {
   /// The start-up step (app.dart, mobile): in the bundled flavor, with no
   /// data installed yet, installs the bundled packs. Returns whether data is
   /// ready afterwards.
+  ///
+  /// A bundled zip that fails its check (or any install error) does not stop
+  /// the app (FP-192f review N1): the error is kept in [lastError] and the
+  /// result is false, so the app shows its download screen instead.
   static Future<bool> installIfNeeded(DataManager dm, AssetBundle bundle) async {
+    lastError = null;
     if (await dm.isDataReady()) return true;
     if (!enabled) return false;
-    await install(dm, bundle);
+    try {
+      await install(dm, bundle);
+    } catch (e) {
+      lastError = '$e';
+      return false;
+    }
     return dm.isDataReady();
   }
+
+  /// Why the last [installIfNeeded] did not install, or null.
+  static String? lastError;
 
   /// The packs' file list in [bundle], or null when there is none.
   static Future<PackList?> list(AssetBundle bundle) async {
