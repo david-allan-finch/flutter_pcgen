@@ -23,6 +23,8 @@
 // always live in its own folder (FP-175a), never Java's or the documents.
 // Added for FP-192 D7: "Use an existing Java PCGen install".
 
+import 'dart:io';
+
 import 'package:file_selector/file_selector.dart' as fs;
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
@@ -242,12 +244,18 @@ class LocationPrefs {
   /// `<install>/data` of a Java install (its program is there, or it is a
   /// jpackage image's app folder) marks that install read only, as choosing
   /// it does (FirstRunScreen.useDataFolder).
+  @visibleForTesting
+  static bool caseFreeNames = Platform.isWindows || Platform.isMacOS;
+
   void detectTypedInstall() {
     if (javaInstall != null) return;
     for (final f in locationFields) {
       if (f.installFolder != 'data') continue;
       final v = controllers[f.id]!.text.trim();
-      if (v.isEmpty || v == _shown[f.id] || p.basename(p.normalize(v)) != 'data') continue;
+      // FP-204 R1 (review N4): Windows and macOS names ignore case.
+      var name = p.basename(p.normalize(v));
+      if (caseFreeNames) name = name.toLowerCase();
+      if (v.isEmpty || v == _shown[f.id] || name != 'data') continue;
       final root = p.dirname(p.normalize(v));
       if (ConfigurationSettings.isJavaInstall(root) && ConfigurationSettings.isJavaProgramFolder(root)) {
         javaInstall = root;

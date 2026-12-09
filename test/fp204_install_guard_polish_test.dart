@@ -140,6 +140,48 @@ void main() {
       expect(File(mine).readAsStringSync(), 'PCG text');
     });
 
+    test('R1 N1/N2: Save As into the install says why, asks again away from it; then saves', () async {
+      final dir = install(p.join(tmp.path, 'r1_saveas'));
+      ConfigurationSettings.useJavaInstall(dir);
+      final ui = _Ui();
+      final mine = p.join(tmp.path, 'r1_mine', 'Hero.pcgft');
+      final def = p.join(tmp.path, 'r1_default');
+      ui.choices.addAll([p.join(dir, 'characters', 'Hero.pcgft'), mine]);
+      final c = _Char(p.join(dir, 'characters', 'Old.pcgft'));
+      final saved = await CharacterSaver(ui: ui, defaultDirectory: () async => def).saveAs(c);
+      expect(saved, mine);
+      expect(ui.errors.single, contains('Tools > Preferences > Location'));
+      expect(ui.chooserDirs, [def, def], reason: 'never the install folder');
+      expect(File(p.join(dir, 'characters', 'Hero.pcgft')).existsSync(), isFalse);
+    });
+
+    test('R1 N1: after a refusal the chooser opens on the last folder saved to', () async {
+      final dir = install(p.join(tmp.path, 'r1_last'));
+      final mineDir = p.join(tmp.path, 'r1_last_mine');
+      final ui = _Ui();
+      final saver = CharacterSaver(ui: ui, defaultDirectory: () async => tmp.path);
+      ui.choices.add(p.join(mineDir, 'First.pcgft'));
+      expect(await saver.saveAs(_Char(null)), isNotNull);
+      ConfigurationSettings.useJavaInstall(dir);
+      final own = p.join(tmp.path, 'r1_last_own', 'Own.pcgft');
+      ui.chooserDirs.clear();
+      ui.choices.addAll([p.join(dir, 'characters', 'x.pcgft'), null]);
+      expect(await saver.saveAs(_Char(own)), isNull);
+      expect(ui.chooserDirs, [p.dirname(own), mineDir], reason: 'own folder first, then the last one, not the install');
+    });
+
+    test('R1 N2: Save New Version in the install says why and stops', () async {
+      final dir = install(p.join(tmp.path, 'r1_version'));
+      ConfigurationSettings.useJavaInstall(dir);
+      final ui = _Ui();
+      final c = _Char(p.join(dir, 'characters', 'Hero.pcgft'));
+      expect(await CharacterSaver(ui: ui, defaultDirectory: () async => tmp.path).saveNewVersion(c, 'Hero v2'), isNull);
+      expect(ui.errors.single, allOf(contains(dir), contains('Tools > Preferences > Location')));
+      expect(ui.chooserDirs, isEmpty, reason: 'it stops');
+      expect(c.filePath, p.join(dir, 'characters', 'Hero.pcgft'));
+      expect(Directory(p.join(dir, 'characters')).listSync(), isEmpty);
+    });
+
     test('install from a file into the install: the same clear text', () async {
       final dir = install(p.join(tmp.path, 'm1_pack'));
       ConfigurationSettings.useJavaInstall(dir);
@@ -243,6 +285,21 @@ void main() {
       prefs2.controllers['data']!.text = p.join(plain, 'data');
       prefs2.apply();
       expect(ConfigurationSettings.getJavaInstall(), isNull);
+    });
+
+    test('R1 N4: <install>/Data counts where names ignore case; not where they do not', () async {
+      final dir = install(p.join(tmp.path, 'l2_case'));
+      addTearDown(() => LocationPrefs.caseFreeNames = Platform.isWindows || Platform.isMacOS);
+      for (final free in [true, false]) {
+        ConfigurationSettings.reset();
+        LocationPrefs.caseFreeNames = free;
+        final prefs = LocationPrefs();
+        addTearDown(prefs.dispose);
+        await prefs.reset();
+        prefs.controllers['data']!.text = p.join(dir, 'DATA');
+        prefs.apply();
+        expect(ConfigurationSettings.getJavaInstall(), free ? dir : isNull, reason: 'case free: $free');
+      }
     });
   });
 

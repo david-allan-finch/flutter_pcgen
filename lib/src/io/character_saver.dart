@@ -146,12 +146,16 @@ class CharacterSaver {
   /// Save As: always through the chooser.
   Future<String?> saveAs(SaveTarget c, {String extension = saveExtension}) async {
     final own = c.filePath;
+    // FP-204 R1 (review N1): after a refusal, and for a file in a Java
+    // install, the chooser opens on the last or default folder instead.
+    var refused = false;
     while (true) {
       final hasOwn = own != null && p.basename(own).isNotEmpty;
+      final ownDir = hasOwn && !refused && !ConfigurationSettings.isReadOnlyPath(p.dirname(own))
+          ? p.dirname(own)
+          : null;
       final chosen = await ui.chooseSaveFile(
-        initialDirectory: hasOwn
-            ? p.dirname(own)
-            : (lastDirectory ?? await defaultDirectory()),
+        initialDirectory: ownDir ?? (lastDirectory ?? await defaultDirectory()),
         suggestedName: hasOwn
             ? '${p.basenameWithoutExtension(own)}.$extension'
             : '${safeFileName(c.name)}.$extension',
@@ -186,7 +190,10 @@ class CharacterSaver {
       }
       // The text could not be built (already reported): asking for another
       // file would fail the same way.
-      if (r == _WriteResult.readOnly) continue; // said why; choose again
+      if (r == _WriteResult.readOnly) {
+        refused = true;
+        continue; // said why; choose again
+      }
       if (r != _WriteResult.writeFailed) return null;
       ui.showError('Could not save to $path.');
     }
