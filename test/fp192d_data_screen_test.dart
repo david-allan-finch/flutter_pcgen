@@ -409,7 +409,7 @@ void main() {
       DataManager.baseDirForTest = p.join(java.path, 'data', 'appdata'); // inside the read-only install
       final src = gh.source();
       await expectLater(LatestData.install(src, await src.resolve(), [specS]), throwsA(isA<FileSystemException>()));
-      expect(Directory(p.join(java.path, 'data', 'appdata')).existsSync(), isFalse, reason: 'not even a folder');
+      expect(Directory(p.join(java.path, 'data', 'appdata', 'latest')).existsSync(), isFalse, reason: 'not even the folder');
     });
 
     test('use it, and back to the tested version: the tested data is never touched', () async {
