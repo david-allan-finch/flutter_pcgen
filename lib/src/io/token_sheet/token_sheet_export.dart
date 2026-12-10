@@ -37,6 +37,7 @@
 
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_pcgen/src/base/logging/pcgen_logging.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/filters/export_pattern_filter.dart';
@@ -114,6 +115,7 @@ class TokenSheetExport {
   /// For the measure only: the Java bugs (JB-n, pcgen-bugs.md) to copy, so
   /// that the lines each one changes can be counted as deliberate
   /// differences. Empty (the port's correct reading) everywhere else.
+  @visibleForTesting
   static Set<String> javaBugs = {};
 
   /// Java Constants.LINE_SEPARATOR (System.lineSeparator), which splits the
@@ -124,8 +126,8 @@ class TokenSheetExport {
   String character(CharacterFacadeImpl pc, {dynamic dataset}) {
     final ctx = PcgenTokenContext(pc, dataset)
       ..outputFilter = ExportPatternFilter.forTemplate(p.basename(templatePath), ConfigurationSettings.getSystemsDir());
-    final run = _Run(ctx);
-    ctx.loop = run.state;
+    final run = _Run(ctx, templatePath);
+    ctx.loop = run.state..javaBugs = javaBugs;
     final root = parse(File(templatePath).readAsStringSync(), source: templatePath);
     // PCGenExportHandler.java:60-72.
     run.loopVariables[null] = '0';
@@ -261,8 +263,11 @@ class TokenSheetExport {
 
 /// One export's state (the fields of Java's ExportHandler).
 class _Run {
-  _Run(this.ctx);
+  _Run(this.ctx, this.source);
   final PcgenTokenContext ctx;
+
+  /// The template, for the warnings.
+  final String source;
   StringBuffer out = StringBuffer();
 
   /// The loop passes one export may make, all loops together (review N1:
@@ -270,8 +275,16 @@ class _Run {
   /// (Java would run on; a bound gone wrong would hang the export).
   int passes = 0;
 
-  /// Counts one loop pass; false when the export's budget is spent.
-  bool _pass() => ++passes <= TokenSheetExport.maxLoopPasses;
+  /// Counts one loop pass; false when the export's budget is spent, which
+  /// is said once (review N3).
+  bool _pass() {
+    if (++passes <= TokenSheetExport.maxLoopPasses) return true;
+    if (passes == TokenSheetExport.maxLoopPasses + 1) {
+      PCGenLogging.warningPrint('$source: the export\'s ${TokenSheetExport.maxLoopPasses} loop passes are spent; '
+          'the loops left are cut short (a bound gone wrong?)');
+    }
+    return false;
+  }
 
   final Map<Object?, Object> loopVariables = {};
   final Map<Object?, Object> loopParameters = {};

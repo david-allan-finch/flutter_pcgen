@@ -98,6 +98,10 @@ class TokenLoopState {
 
   /// Set by a token to stop the writing (WeaponToken with checkBefore).
   bool stopWriting = false;
+
+  /// The Java bugs the measure asks the tokens to copy (the engine's
+  /// TokenSheetExport.javaBugs; FP-212).
+  Set<String> javaBugs = const {};
 }
 
 class PcgenTokenContext extends FtlContext {
@@ -2173,9 +2177,12 @@ class PcgenTokenContext extends FtlContext {
     final idx = int.tryParse(parts[1]);
     if (idx == null) return '';
     final entries = _skillSitEntries();
-    // SkillSitToken.java:111: the last of the skills, not of the skills and
-    // their situations (FP-212 blind check F2).
-    _lastOrPast(idx, _allSkills().length);
+    // The last of the entries (skills and their situations). Java
+    // (SkillSitToken.java:111) compares the index, which walks the entries,
+    // with the number of skills, so a loop that stops at the last item drops
+    // the trailing entries (JB-34; copied only for the measure's count).
+    final jb34 = loop?.javaBugs.contains('JB-34') ?? false;
+    _lastOrPast(idx, jb34 ? _allSkills().length : entries.length);
     if (idx < 0 || idx >= entries.length) return '';
     final e = entries[idx];
     final sk = e.sk;

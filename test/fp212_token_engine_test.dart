@@ -173,13 +173,20 @@ void main() {
       expect(export('|FOR,%i,0,0,1,0|\n|FOR,%j,0,4,2,0|\n%j:%j!STEP\n|ENDFOR|\n|ENDFOR|\n'), '0:4${nl}2:4${nl}4:4$nl');
     });
 
-    test('one loop-pass budget per export: nested loops cannot multiply past it (review N1)', () {
+    test('one loop-pass budget per export: nested loops cannot multiply past it (review N1); said once (N3)', () async {
       final saved = TokenSheetExport.maxLoopPasses;
       TokenSheetExport.maxLoopPasses = 50;
       addTearDown(() => TokenSheetExport.maxLoopPasses = saved);
+      final records = <LogRecord>[];
+      final sub = Logger.root.onRecord.listen(records.add);
+      addTearDown(sub.cancel);
       final out = export('|FOR,%i,0,99,1,0|\n|FOR,%j,0,99,1,0|\nx\n|ENDFOR|\n|ENDFOR|\n|FOR.0,99,1,\\%0\\,NONE,NONE,0|\n');
       expect(out.split(nl).where((l) => l == 'x').length, lessThan(50), reason: 'the outer and inner passes share 50');
       expect(out, endsWith(nl), reason: 'the export goes on to its end, the loops cut short');
+      await Future<void>.delayed(Duration.zero);
+      final spent = records.where((r) => r.message.contains('loop passes are spent')).toList();
+      expect(spent, hasLength(1), reason: 'one warning, though many loops are cut');
+      expect(spent.single.message, contains('csheet_t.txt'));
     });
 
     test('a bound past int32 is held at 2147483647, as Java\'s intValue (review N4b)', () {

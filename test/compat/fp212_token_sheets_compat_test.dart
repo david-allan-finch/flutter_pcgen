@@ -88,7 +88,7 @@ void main() {
     // (<report>/port-sheets/<group>/<stem>/<type>/<sheet>), to diff by hand.
     final only = Platform.environment['FP_TOKEN_ONLY'];
     final dump = Platform.environment['FP_TOKEN_PORT_DUMP'] == '1';
-    // FP_TOKEN_JAVA_BUGS=JB-31,JB-33: the port copies those Java bugs, so a
+    // FP_TOKEN_JAVA_BUGS=JB-31,JB-33,JB-34: the port copies those Java bugs, so a
     // second run counts the lines they change (deliberate differences).
     final javaBugs = {
       for (final b in (Platform.environment['FP_TOKEN_JAVA_BUGS'] ?? '').split(','))
