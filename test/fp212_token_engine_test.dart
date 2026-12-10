@@ -243,6 +243,13 @@ void main() {
       expect(export('|FOR.1,((18-STRLEN[NAME])).INTVAL,18, ,NONE,NONE,1|x\n'), 'x$nl', reason: 'the padding loop writes nothing');
     });
 
+    test('after an inner FOR, the outer FOR\'s exists is back (processLoop 871: existsOnly = node.exists)', () {
+      // The inner FOR has exists 0; the outer one's 1 must hold again for
+      // its SKILL line, so it stops at the last skill, not at 10.
+      expect(exportSkilled('|FOR,%s,0,10,1,1|\n|FOR,%j,0,0,1,0|\nx\n|ENDFOR|\n[|SKILL.%s|]\n|ENDFOR|\nend\n'),
+          'x$nl[Tumble]${nl}x$nl[Climb]${nl}x$nl[Swim]${nl}end$nl');
+    });
+
     test('a character with skills: SKILL and SKILLSIT stop AT the last item (SkillToken 138, SkillSitToken 111)', () {
       final out = exportSkilled('|FOR,%s,0,10,1,1|\n[|SKILL.%s|]\n|ENDFOR|\nend\n');
       expect(out, '[Tumble]$nl[Climb]$nl[Swim]${nl}end$nl', reason: 'no empty pass after Swim');
