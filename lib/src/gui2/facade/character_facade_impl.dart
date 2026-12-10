@@ -7228,6 +7228,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// (totalInt plus totalIntWithAll, which already holds it): a Wizard 2 had
   /// CL 4. A prestige class's `CASTERLEVEL:<class>` token adds its levels as
   /// before. A name that is no class taken gets its CASTERLEVEL bonuses only.
+  /// FP-197f: at least 1, as Java.
   int getCasterLevel(String classOrSchool) {
     final counts = <String, int>{};
     for (final l in (_data['classLevels'] as List? ?? const [])) {
@@ -7248,8 +7249,12 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
       }
     }
     int bonus(String cat, String target) => _bonusAcc.totalInt(cat, target);
+    // FP-197f: as Java's tallyCasterlevelBonuses (PlayerCharacter
+    // 4067-4070), which every class caster level ends in (also with no
+    // spell, getTotalCasterLevelWithSpellBonus 3773-3776): at least 1.
+    int floor1(int cl) => cl <= 0 ? 1 : cl;
     if (spClass == null) {
-      return bonus('CASTERLEVEL', want) + bonus('PCLEVEL', want);
+      return floor1(bonus('CASTERLEVEL', want) + bonus('PCLEVEL', want));
     }
     final key = (spClass as dynamic).getKeyName() as String? ?? classOrSchool;
     final ownLevel = counts[key] ?? 0;
@@ -7274,7 +7279,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         }
       } catch (_) {}
     }
-    return iClass + pcBonus + spellBonus + granted;
+    return floor1(iClass + pcBonus + spellBonus + granted);
   }
 
   /// Bonus ranks to a specific skill from BONUS:SKILLRANK.
@@ -7331,6 +7336,11 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
 
   List<InnateSpell>? _innateCache;
 
+  /// FP-197a: the equipped items and their EQMODs, as the bonus pass found
+  /// them (Java's ActiveEquipmentFacet and ActiveEqModFacet, which feed
+  /// EquipmentConsolidationFacet, so CDOMObjectFacet and SpellsFacet).
+  List<Object> _activeEquipObjects = const [];
+
   /// The character's innate spells as Java's ActiveSpellsFacet.process
   /// (112-133): every SPELLS token of every object it has (Java
   /// SpellsFacet over CDOMObjectSourceFacet; here [_saSources] and its
@@ -7339,7 +7349,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// token's book. TIMES is worked out now (ATWILL is -1, At Will);
   /// TIMEUNIT defaults to "Day" (SpellsFacet 75-79). Sorted as Java's
   /// CharacterSpell.compareTo: by spell, then fixed caster level (none
-  /// first). Equipped items' SPELLS are not read yet.
+  /// first). FP-197a: and the equipped items' and their EQMODs' SPELLS
+  /// (Java FacetInitialization 173-177).
   List<InnateSpell> innateSpells() {
     final cached = _innateCache;
     if (cached != null) return cached;
@@ -7349,7 +7360,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     try {
       final ctx = _grantPrereqCtx(ds);
       final levels = _saClassLevels(ds);
-      final sources = <Object>[..._saSources(ds)];
+      final sources = <Object>[..._saSources(ds), ..._activeEquipObjects];
       for (final e in levels.entries) {
         for (var l = 1; l <= e.value; l++) {
           try {
@@ -7382,14 +7393,35 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         }
       }
     } catch (_) {}
+    // Java's sort is stable: equal entries keep the order found.
+    final found = Map<InnateSpell, int>.identity();
+    for (var i = 0; i < out.length; i++) {
+      found[out[i]] = i;
+    }
     out.sort((a, b) {
-      var c = a.spell.getKeyName().compareTo(b.spell.getKeyName());
-      if (c != 0) return c;
-      if (a.casterLevelFormula == null) return b.casterLevelFormula == null ? 0 : -1;
-      if (b.casterLevelFormula == null) return 1;
-      return a.casterLevelFormula!.compareTo(b.casterLevelFormula!);
+      final c = _compareInnate(a, b);
+      return c != 0 ? c : found[a]!.compareTo(found[b]!);
     });
     return _innateCache = out;
+  }
+
+  /// FP-197g: Java's CharacterSpell.compareTo (798) for two race-owned
+  /// innate spells: the spell, the fixed caster level (none first); the
+  /// owner is the race for both; then their one SpellInfo's compareTo: the
+  /// book, the level (0 for both), the times, the time unit, the fixed DC
+  /// (none first). Before, it stopped at the caster level, so two entries
+  /// of a spell at the same level kept the order they were found in.
+  static int _compareInnate(InnateSpell a, InnateSpell b) {
+    int nullsFirst(String? x, String? y) =>
+        x == null ? (y == null ? 0 : -1) : (y == null ? 1 : x.compareTo(y));
+    // R1 N2: Java's PObject.compareTo is compareToIgnoreCase on the key.
+    var c = a.spell.getKeyName().toLowerCase().compareTo(b.spell.getKeyName().toLowerCase());
+    if (c == 0) c = nullsFirst(a.casterLevelFormula, b.casterLevelFormula);
+    if (c == 0) c = a.book.compareTo(b.book);
+    if (c == 0) c = a.times.compareTo(b.times);
+    if (c == 0) c = a.timeUnit.compareTo(b.timeUnit);
+    if (c == 0) c = nullsFirst(a.dcFormula, b.dcFormula);
+    return c;
   }
 
   /// The spell keyed (or named) [name], case ignored.
@@ -7896,14 +7928,24 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     final ds = _dataset;
     final gm = SystemCollections.getGameModeNamed(getGameMode());
     if (gm != null && gm.hasCodeControl('FACE')) return _controlledFace(gm.getFaceLabel(), ds);
-    var face = read(_raceRef.get()) ?? (0.0, 0.0);
+    // FP-198a: Java's race and template FACE token is `MODIFY:Face|SET|x,y`
+    // at PRIORITY 10 (plugin/lsttokens/race/FaceToken 52, 98) on the Face
+    // variable, which the default global modifiers set to 5,0 at PRIORITY 5
+    // (compatibilityGlobalModifier.lst); so a race with no FACE is 5 ft.
+    // Before, (0, 0) when the race and templates had none.
+    final extra = <String>[];
+    void face(Object? o) {
+      final f = read(o);
+      if (f != null) extra.add('Face|SET|${f.$1},${f.$2}|PRIORITY=10');
+    }
+    face(_raceRef.get());
     if (ds is DataSet) {
       final byKey = {for (final t in ds.templates) t.getKeyName(): t};
       for (final k in getAppliedTemplateKeys()) {
-        face = read(byKey[k]) ?? face;
+        face(byKey[k]);
       }
     }
-    return face;
+    return _controlledFace('Face', ds, extra: extra); // CControl.FACE's default
   }
 
   /// FP-186 R1 F1: with the FACE code control (Pathfinder, Starfinder:
@@ -7915,7 +7957,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// Java applies modifiers by priority, lowest first (PRIORITY=n, 0 when
   /// unset: SetModifierFactory 173), so the highest SET wins; at equal
   /// priority the later one here.
-  (double, double) _controlledFace(String varName, Object? ds) {
+  (double, double) _controlledFace(String varName, Object? ds, {List<String> extra = const []}) {
     final sets = <String>[];
     void from(Object? o) {
       try {
@@ -7938,6 +7980,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         from(byKey[k]);
       }
     }
+    sets.addAll(extra); // FP-198a: the FACE tokens, after the MODIFYs
     (double, double) face = (0.0, 0.0);
     var best = -1 << 31;
     for (final m in sets) {
@@ -9168,6 +9211,8 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
     // ActiveEqModFacet: their DEFINEs count (Fantasy Craft's DP modifier
     // DEFINEs ArmorDPValue, which its BONUS:VAR|ArmorDPValue|%CHOICE sets).
     final activeEqMods = <Object>[];
+    final activeItems = <Object>[]; // FP-197a
+    _activeEquipObjects = const []; // FP-197 R1 N3: none from a pass that threw
     final equipStart = allBonuses.length;
     final itemAcChecks = <({dynamic item, int acCheck, List<ParsedBonus> bonuses, List<String> types, int? maxDex, List<ParsedBonus> maxDexBonuses})>[];
     try {
@@ -9253,6 +9298,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         final item = itemByKey[(g?['dsKey'] as String?) ?? v];
         if (item == null) continue;
         final itemStart = allBonuses.length; // FP-75 rework
+        activeItems.add(item as Object);
         usedMods.clear();
         collect(item);
         collectItemMods(g, item);
@@ -9528,6 +9574,7 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
         if (equippedKeys.contains(e.getKeyName())) addDefined(e);
       }
       activeEqMods.forEach(addDefined); // FP-151 G2
+      _activeEquipObjects = [...activeItems, ...activeEqMods]; // FP-197a
       // Review D1: the skills Java's SkillFacet holds, e.g. Pathfinder's
       // Swim, which DEFINEs RacialBonus_Swim. FP-84: with the skills usable
       // untrained too (UsableSkillsFacet), as the bonuses above.

@@ -106,6 +106,10 @@ class GenericLoader<T extends CDOMObject> extends LstObjectFileLoader<T> {
     if (fields.isEmpty) return null;
 
     po.setName(fields[0]);
+    // Java GenericLoader.parseLine (78-89): the campaign on every line, a
+    // .MOD's and a .COPY's too. FP-197 R1: the source text stays the
+    // object's own (its file's SOURCE header, addStatefulInformation);
+    // performMod moves it only for a SOURCEPAGE line.
     po.putObject(CDOMObjectKey.sourceCampaign, source.getCampaign());
     po.setSourceURI(source.getURI());
 

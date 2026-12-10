@@ -80,7 +80,6 @@ class PCGenActionMap {
   static const String closePartyCommand = 'file.party.close';
   static const String savePartyCommand = 'file.party.save';
   static const String saveAsPartyCommand = 'file.party.saveas';
-  static const String printCommand = 'file.print';
   static const String exportCommand = 'file.export';
   static const String exitCommand = 'file.exit';
   // Edit menu commands
@@ -160,8 +159,7 @@ class PCGenActionMap {
         });
     _put(saveAsPartyCommand, 'mnuFilePartySaveAs', iconKey: 'SaveAs16',
         handler: () => frame.showSavePartyChooser());
-    _put(printCommand, 'mnuFilePrint', accelerator: 'Ctrl+P', iconKey: 'Print16',
-        handler: () => frame.showPrintPreviewDialog());
+    // FP-210: Print Preview (Java: FOP and PDF) is not ported; not offered.
     _put(exportCommand, 'mnuFileExport', accelerator: 'Shift+Ctrl+P', iconKey: 'Export16',
         handler: () => frame.showExportDialog());
     _put(exitCommand, 'mnuFileExit', accelerator: 'Ctrl+Q',

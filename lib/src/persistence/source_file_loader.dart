@@ -17,8 +17,11 @@
 //
 // Translation of pcgen.persistence.SourceFileLoader
 
+import 'dart:io' show File, Platform;
+
 import 'package:logging/logging.dart';
 import 'package:flutter_pcgen/src/app_identity.dart';
+import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 import 'package:flutter_pcgen/src/core/settings_handler.dart';
 import 'package:flutter_pcgen/src/core/size_adjustment.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
@@ -217,6 +220,18 @@ class SourceFileLoader extends PCGenTask {
     await _loadFileType('FILE_DATACTRL', context);
     await _loadFileType('FILE_VARIABLE', context);
     await _loadFileType('FILE_DYNAMIC', context);
+    // FP-198a: as Java (SourceFileLoader 798: 536-545), with no GLOBALMODIFIER
+    // file in the sources, the default game mode's
+    // compatibilityGlobalModifier.lst (`MODIFY:Face|SET|5,0|PRIORITY=5`, the
+    // face before a race's FACE). Before, none: a race with no FACE had 0 ft.
+    if ((_fileLists['FILE_GLOBALMOD'] ?? const []).isEmpty) {
+      final sep = Platform.pathSeparator;
+      final df = File('${ConfigurationSettings.getSystemsDir()}${sep}gameModes${sep}default${sep}compatibilityGlobalModifier.lst');
+      if (df.existsSync()) {
+        final c = Campaign()..setName('Default Global Modifier File');
+        _fileLists['FILE_GLOBALMOD'] = [CampaignSourceEntry(c, df.uri.toString())];
+      }
+    }
     await _loadFileType('FILE_GLOBALMOD', context);
     await _loadFileType('FILE_TABLE', context);
 

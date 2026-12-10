@@ -20,6 +20,7 @@ import 'package:flutter_pcgen/src/base/logging/pcgen_logging.dart';
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
 import 'package:flutter_pcgen/src/cdom/base/loadable.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/string_key.dart';
 import 'package:flutter_pcgen/src/rules/context/load_context.dart' hide Campaign, CampaignSourceEntry;
 import 'package:flutter_pcgen/src/persistence/persistence_layer_exception.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
@@ -59,15 +60,23 @@ abstract class LstObjectFileLoader<T extends CDOMObject> {
   /// token support is a stub, so the loader keeps the date itself.
   DateTime? _statefulSourceDate;
 
+  /// FP-197 R1 (review F1): and its SOURCELONG, SOURCESHORT and SOURCEWEB,
+  /// which Java's SourceFormat shows before the campaign's (172-230).
+  final Map<StringKey, String> _statefulSource = {};
+
   /// Java context.addStatefulInformation: a new object takes the file's
-  /// SOURCE information (here its SOURCEDATE).
+  /// SOURCE information (SOURCEDATE, SOURCELONG, SOURCESHORT, SOURCEWEB).
   void addStatefulInformation(CDOMObject obj) {
     final d = _statefulSourceDate;
     if (d != null) obj.putObject(CDOMObjectKey.sourceDate, d);
+    _statefulSource.forEach(obj.putString);
   }
 
   /// Java context.clearStatefulInformation (a new file; a kit REGION line).
-  void clearStatefulInformation() => _statefulSourceDate = null;
+  void clearStatefulInformation() {
+    _statefulSourceDate = null;
+    _statefulSource.clear();
+  }
 
   /// Java SourcedateLst.getDate: the first format, `yyyy-MM`, parsed
   /// leniently as SimpleDateFormat does (`2005-3` is March 2005, `05-2009`
@@ -80,10 +89,17 @@ abstract class LstObjectFileLoader<T extends CDOMObject> {
     return DateTime(int.parse(m.group(1)!), int.parse(m.group(2)!));
   }
 
-  /// Java SourceLoader.parseLine for the tokens the port keeps: SOURCEDATE.
+  /// Java SourceLoader.parseLine for the tokens the port keeps: SOURCEDATE,
+  /// and (FP-197 R1) SOURCELONG, SOURCESHORT and SOURCEWEB.
   void _parseSourceLine(String line, String uri) {
+    const texts = {'SOURCELONG:': StringKey.sourceLong, 'SOURCESHORT:': StringKey.sourceShort, 'SOURCEWEB:': StringKey.sourceWeb};
     for (final col in line.split(fieldSeparator)) {
       final t = col.trim();
+      final text = texts.entries.where((e) => t.startsWith(e.key)).firstOrNull;
+      if (text != null) {
+        _statefulSource[text.value] = t.substring(text.key.length);
+        continue;
+      }
       if (!t.startsWith('SOURCEDATE:')) continue;
       final d = parseSourceDate(t.substring(11));
       if (d == null) {
@@ -326,7 +342,24 @@ abstract class LstObjectFileLoader<T extends CDOMObject> {
       context.setSourceURI(modEntry.source.getURI());
       _applyingMod = true;
       try {
+        final o = object;
+        final origPage = o.getString(StringKey.sourcePage);
         parseLine(context, object, modEntry.lstLine, modEntry.source);
+        // FP-197 R1 (review F1): as Java's performMod (798: 563-575), when
+        // the line set SOURCEPAGE the object takes the MOD's campaign's
+        // SOURCE_SHORT, SOURCE_LONG, SOURCE_DATE and SOURCE_WEB too.
+        final setsPage = modEntry.lstLine.split(fieldSeparator).skip(1).any((f) => f.trim().startsWith('SOURCEPAGE:'));
+        if (setsPage || origPage != o.getString(StringKey.sourcePage)) {
+          final c = modEntry.source.getCampaign();
+          o.putObject(CDOMObjectKey.sourceCampaign, c);
+          for (final k in const [StringKey.sourceShort, StringKey.sourceLong, StringKey.sourceWeb]) {
+            final v = c.getString(k);
+            v == null ? o.removeString(k) : o.putString(k, v);
+          }
+          final date = c.getObject(CDOMObjectKey.sourceDate);
+          date == null ? o.removeObject(CDOMObjectKey.sourceDate) : o.putObject(CDOMObjectKey.sourceDate, date);
+          o.setSourceURI(modEntry.source.getURI());
+        }
       } catch (e) {
         stderr.writeln('ERROR in .MOD of $key: $e');
       } finally {
