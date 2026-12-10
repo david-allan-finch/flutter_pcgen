@@ -4,6 +4,7 @@
 // "Sorcerer.pcgft" collided and one of them vanished from the list.
 import 'dart:io';
 
+import 'package:flutter_pcgen/src/app_identity.dart';
 import 'package:path/path.dart' as p;
 
 /// The label suffix for each kind of character file.
@@ -12,7 +13,8 @@ String characterFileKind(String path) {
     case '.pcg':
       return 'PCGen';
     case '.pcgft':
-      return 'port';
+      // FP-211g: the app's name, not "port" (a user never sees that word).
+      return appDisplayName;
     case '.json':
       return 'JSON';
     default:
@@ -27,7 +29,7 @@ String characterFileKind(String path) {
 ///   FLUTTERPCG_UUID when the header has one, else by name, race and first
 ///   class, else by name. A Java .pcg and a port .pcgft are never in one group.
 /// - The label is the character's name from the newest file and the kind:
-///   "Sorcerer (PCGen)", "Sorcerer (port)". Labels are unique: a second group
+///   "Sorcerer (PCGen)", "Sorcerer (PCGenApp)". Labels are unique: a second group
 ///   with the same label gets " 2", " 3", ... so no group is ever dropped.
 /// - [headers] holds PCGCharacterIO.peekHeader results by path; [query]
 ///   filters on the name.

@@ -20,7 +20,10 @@
 import 'package:flutter_pcgen/src/facade/core/game_mode_display_facade.dart';
 import 'package:flutter_pcgen/src/facade/core/source_selection_facade.dart';
 import 'package:flutter_pcgen/src/facade/util/default_list_facade.dart';
+import 'package:flutter_pcgen/src/facade/core/loadable_facade.dart';
 import 'package:flutter_pcgen/src/facade/util/default_reference_facade.dart';
+import 'package:flutter_pcgen/src/facade/util/reference_facade.dart';
+import 'package:flutter_pcgen/src/system/language_bundle.dart';
 
 /// Factory providing access to game-mode and source-selection facades.
 final class FacadeFactory {
@@ -43,9 +46,50 @@ final class FacadeFactory {
   static void setCurrentSourceSelection(SourceSelectionFacade? selection) =>
       _currentSourceSelection.set(selection);
 
+  /// Java FacadeFactory.createSourceSelection (244-250): a selection of
+  /// [campaigns] for [gameMode], with no name.
+  static SourceSelectionFacade createSourceSelection(dynamic gameMode, List<dynamic> campaigns) =>
+      _SourceSelection(gameMode, campaigns);
+
   static void reset() {
     _gameModes.clearContents();
     _sources.clearContents();
     _currentSourceSelection.set(null);
+  }
+}
+
+/// Java FacadeFactory.SourceSelection (370-470), unnamed: it shows as
+/// "35e Mode" (toString 404-415, in_source_gamemode). Java's named ones
+/// come from the basic sources tab, which the port has not got yet.
+class _SourceSelection implements SourceSelectionFacade {
+  final DefaultReferenceFacade<dynamic> _gameMode;
+  List<dynamic> _campaigns;
+
+  _SourceSelection(dynamic gameMode, List<dynamic> campaigns)
+      : _gameMode = DefaultReferenceFacade<dynamic>(gameMode),
+        _campaigns = List.unmodifiable(campaigns);
+
+  @override
+  List<dynamic> getCampaigns() => _campaigns;
+  @override
+  void setCampaigns(List<dynamic> campaigns) => _campaigns = List.unmodifiable(campaigns);
+  @override
+  void setGameMode(dynamic gameMode) => _gameMode.set(gameMode);
+  @override
+  ReferenceFacade<dynamic> getGameMode() => _gameMode;
+  @override
+  ReferenceFacade<dynamic> getGameModeRef() => _gameMode;
+  @override
+  bool isModifiable() => true;
+  @override
+  LoadingState getLoadingState() => LoadingState.loaded;
+  @override
+  String getLoadingErrorMessage() => '';
+
+  @override
+  String toString() {
+    final gm = _gameMode.get();
+    if (gm != null) return LanguageBundle.getFormattedString('in_source_gamemode', [gm.getDisplayName()]);
+    return '';
   }
 }
