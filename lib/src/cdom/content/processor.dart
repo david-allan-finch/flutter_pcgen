@@ -1,5 +1,5 @@
-//
 // Copyright 2007 (C) Tom Parker <thpr@users.sourceforge.net>
+// Copyright 2026 (C) William de'Lara
 //
 // This library is free software; you can redistribute it and/or modify it under
 // the terms of the GNU Lesser General Public License as published by the Free
@@ -16,6 +16,7 @@
 // 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 //
 // Translation of pcgen.cdom.content.Processor
+
 // A Processor takes an object of type T and returns a (possibly modified) T.
 abstract interface class Processor<T> {
   // Applies this processor to the given input in the given context.

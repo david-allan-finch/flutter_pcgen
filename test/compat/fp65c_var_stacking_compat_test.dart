@@ -1,3 +1,19 @@
+// Copyright 2026 (C) William de'Lara
+//
+// This library is free software; you can redistribute it and/or modify it under
+// the terms of the GNU Lesser General Public License as published by the Free
+// Software Foundation; either version 2.1 of the License, or (at your option)
+// any later version.
+//
+// This library is distributed in the hope that it will be useful, but WITHOUT
+// ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+// FOR A PARTICULAR PURPOSE. See the GNU Lesser General Public License for more
+// details.
+//
+// You should have received a copy of the GNU Lesser General Public License
+// along with this library; if not, write to the Free Software Foundation, Inc.,
+// 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
+
 // FP-65 C with real data: pcgen-java's pf_goldielocks (a Gold Dragon) has
 // Darkvision 120 ft. in Java's sheet (testsuite/csheets/pf_goldielocks.xml).
 // Her racial ability gives `BONUS:VAR|DarkvisionRange|120|TYPE=Base` and the
