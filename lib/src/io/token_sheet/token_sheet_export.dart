@@ -98,6 +98,15 @@ class TokenSheetExport {
   /// differences. Empty (the port's correct reading) everywhere else.
   static Set<String> javaBugs = {};
 
+  /// The skill index of an `...UNTRAINED` expression: `SKILL<n>.` or
+  /// `SKILL.<n>.`; with [javaBug] only the first, as Java (JB-32).
+  static int? untrainedIndex(String e, {bool javaBug = false}) {
+    final parts = e.split('.');
+    final index = parts.first.length > 5 ? parts.first.substring(5) : (parts.length > 2 && !javaBug ? parts[1] : '');
+    final n = _Run._javaParseInt(index);
+    return n == null || n < 0 ? null : n;
+  }
+
   /// Java Constants.LINE_SEPARATOR (System.lineSeparator), which splits the
   /// template and ends each written line (BufferedWriter.newLine).
   static String get lineSeparator => Platform.isWindows ? '\r\n' : '\n';
@@ -420,14 +429,11 @@ class _Run {
   /// The skill's UNTRAINED (Java: the skill's USE_UNTRAINED). Java reads the
   /// index only from `SKILL<n>` (the part before the first '.' cut after 5
   /// characters), so the sheets' `SKILL.%skill.UNTRAINED` is false there for
-  /// every skill; the port reads `SKILL.<n>` too (a Java bug, not copied).
+  /// every skill; the port reads `SKILL.<n>` too (JB-32, not copied).
   bool _untrained(String e) {
-    final parts = e.split('.');
-    final javaOnly = TokenSheetExport.javaBugs.contains('JB-32');
-    var index = parts.first.length > 5 ? parts.first.substring(5) : (parts.length > 2 && !javaOnly ? parts[1] : '');
-    final n = _javaParseInt(index);
-    if (n == null || n < 0) return false;
-    return ctx.pcstring('SKILL.$n.UNTRAINED') == 'Y';
+    final n = TokenSheetExport.untrainedIndex(e, javaBug: TokenSheetExport.javaBugs.contains('JB-32'));
+    if (n == null) return false;
+    return ctx.pcstring('SKILL.$n.UNTRAINED') == '1'; // the port's SkillToken UNTRAINED: 1 or 0
   }
 
   /// Java Integer.parseInt, or null where it throws.

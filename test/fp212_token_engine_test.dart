@@ -269,6 +269,16 @@ void main() {
       expect(export('|IIF(HASEQUIP:No Such Item)|\nyes\n|ELSE|\nno\n|ENDIF|\n'), 'no$nl');
     });
 
+    test('UNTRAINED: the skill index from SKILL.<n> as well as SKILL<n>; Java reads only SKILL<n> (JB-32)', () {
+      expect(TokenSheetExport.untrainedIndex('SKILL.3.UNTRAINED'), 3);
+      expect(TokenSheetExport.untrainedIndex('SKILL12.UNTRAINED'), 12);
+      expect(TokenSheetExport.untrainedIndex('SKILL.3.UNTRAINED', javaBug: true), isNull);
+      expect(TokenSheetExport.untrainedIndex('SKILL12.UNTRAINED', javaBug: true), 12);
+      expect(TokenSheetExport.untrainedIndex('SKILL.x.UNTRAINED'), isNull);
+      // Jo has no skills: past the end is false.
+      expect(export('<|OIF(SKILL.0.UNTRAINED,y,n)|>\n'), '<n>$nl');
+    });
+
     test('inside an IIF, a FOR\'s !STEP is the step (Java 772) and a line does not stop on "no more items"', () {
       expect(export('|IIF(EVEN:0)|\n|FOR,%j,0,4,2,0|\n%j:%j!STEP\n|ENDFOR|\n|ENDIF|\n'), '0:2${nl}2:2${nl}4:2$nl');
       // In a FOR with exists 1, Jo's SKILL.0 is past the end: the FOR's own
