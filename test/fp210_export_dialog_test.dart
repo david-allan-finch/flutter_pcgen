@@ -11,6 +11,7 @@ import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/dialog/export_dialog.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/gui2/startup/data_manager.dart';
 import 'package:flutter_pcgen/src/gui2/ui_property_context.dart';
 import 'package:flutter_pcgen/src/io/freemarker/character_export_action.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
@@ -52,8 +53,12 @@ void main() {
   setUpAll(() {
     tmp = Directory.systemTemp.createTempSync('fp210_');
     LanguageBundle.setBundles(const {}, {...bundle('assets/lang/en.json'), ...bundle('assets/lang/port/en.json')});
+    DataManager.baseDirForTest = p.join(tmp.path, 'appdata');
   });
-  tearDownAll(() => tmp.deleteSync(recursive: true));
+  tearDownAll(() {
+    DataManager.baseDirForTest = null;
+    tmp.deleteSync(recursive: true);
+  });
   tearDown(ConfigurationSettings.reset);
 
   group('the sheet lists (Java ExportUtilities)', () {
@@ -73,6 +78,28 @@ void main() {
       expect(SheetFilter.values.map((f) => f.path), ['htmlxml', 'text'], reason: 'no PDF: FOP is not ported');
     });
 
+    test('sorted as Java sorts files: ignoring case on Windows (R1 N3)', () {
+      final base = sheets('sort', {
+        'htmlxml/csheet_b.htm.ftl': 'b',
+        'htmlxml/csheet_A.htm.ftl': 'A',
+        'htmlxml/csheet_C.htm.ftl': 'C',
+      });
+      expect(ExportSheets.templates(base, SheetFilter.htmlxml, ignoreCase: true),
+          ['csheet_A.htm.ftl', 'csheet_b.htm.ftl', 'csheet_C.htm.ftl']);
+      expect(ExportSheets.templates(base, SheetFilter.htmlxml, ignoreCase: false),
+          ['csheet_A.htm.ftl', 'csheet_C.htm.ftl', 'csheet_b.htm.ftl']);
+      expect(ExportSheets.templates(base, SheetFilter.htmlxml), ExportSheets.templates(base, SheetFilter.htmlxml, ignoreCase: Platform.isWindows));
+    });
+
+    test('a written file is opened only when its name ends in the sheet\'s type (R1 N2)', () {
+      for (final (file, ext) in [('Jo.htm', 'htm'), ('Jo.HTML', 'htm'), ('Jo.html', 'html'), ('Jo.htm', 'html'), ('Jo.xml', 'xml'), ('Jo.txt', 'txt')]) {
+        expect(ExportSheets.openable(file, ext), isTrue, reason: '$file $ext');
+      }
+      for (final (file, ext) in [('Jo.bat', 'htm'), ('Jo.cmd', 'htm'), ('Jo.exe', 'xml'), ('Jo', 'htm'), ('Jo.htm.js', 'htm'), ('Jo.xml', 'htm'), ('Jo.txt', 'xml'), ('Jo.bat', 'bat'), ('Jo.ps1', '')]) {
+        expect(ExportSheets.openable(file, ext), isFalse, reason: '$file $ext');
+      }
+    });
+
     test('the output extension, as Java getOutputExtension', () {
       expect(ExportSheets.outputExtension('csheet_fantasy_std.htm.ftl'), 'htm');
       expect(ExportSheets.outputExtension('base-xml.ftl'), 'xml');
@@ -83,12 +110,13 @@ void main() {
     test("Java's own sheets: d20/fantasy lists its 6 .ftl sheets; Text and d20/modern have none", () {
       final os = javaOutputSheets();
       if (!Directory(os).existsSync()) return markTestSkipped('no Java PCGen checkout at $os');
-      expect(ExportSheets.templates(p.join(os, 'd20', 'fantasy'), SheetFilter.htmlxml), [
-        'csheet_FantasyGrounds2_pc_PFv3.xml.ftl',
+      // As Java lists them on Windows (java.io.File ignores case there).
+      expect(ExportSheets.templates(p.join(os, 'd20', 'fantasy'), SheetFilter.htmlxml, ignoreCase: true), [
         'csheet_fantasy_generic_export.xml.ftl',
         'csheet_fantasy_statblock_pathfinder.htm.ftl',
         'csheet_fantasy_std.htm.ftl',
         'csheet_fantasy_troubleshooting.htm.ftl',
+        'csheet_FantasyGrounds2_pc_PFv3.xml.ftl',
         'csheet_test-html.ftl',
       ]);
       expect(ExportSheets.templates(p.join(os, 'd20', 'fantasy'), SheetFilter.text), isEmpty);
@@ -122,7 +150,7 @@ void main() {
 
     Future<void> exportsLikeCompat(WidgetTester tester, String base, String sheet, String name) async {
       final c = character(name, file: p.join(tmp.path, 'chars', '$name.pcg'));
-      final out = p.join(tmp.path, 'out', '$name-${p.basename(sheet)}.out');
+      final out = p.join(tmp.path, 'out', '$name-${p.basename(sheet)}.${ExportSheets.outputExtension(sheet)}');
       Directory(p.dirname(out)).createSync(recursive: true);
       final asked = <String, String>{};
       String? opened;
@@ -168,7 +196,7 @@ void main() {
         'htmlxml/csheet_token.htm': 'not listed',
       });
       await exportsLikeCompat(tester, base, 'csheet_one.htm.ftl', 'Jo');
-      expect(File(p.join(tmp.path, 'out', 'Jo-csheet_one.htm.ftl.out')).readAsStringSync(), '<html><body>Jo</body></html>');
+      expect(File(p.join(tmp.path, 'out', 'Jo-csheet_one.htm.ftl.htm')).readAsStringSync(), '<html><body>Jo</body></html>');
     });
 
     testWidgets("Java's standard sheet (csheet_fantasy_std.htm.ftl) exports as compat does", (tester) async {
@@ -207,11 +235,53 @@ void main() {
       expect(File(out).existsSync(), isFalse);
       expect(find.byKey(const ValueKey('exportOpenAsk')), findsNothing);
     });
+
+    Future<String?> exportTo(WidgetTester tester, String out, String who) async {
+      final base = sheets('r1-$who', {'htmlxml/csheet_g.htm.ftl': '<@pcstring tag="NAME"/>'});
+      String? opened;
+      await pumpDialog(
+          tester,
+          ExportDialog(
+            characters: [character(who, file: p.join(tmp.path, '$who.pcg'))],
+            baseDir: base,
+            chooseFile: ({required title, required initialDirectory, required suggestedName, required extension}) async => out,
+            openFile: (path) async {
+              opened = path;
+              return true;
+            },
+          ));
+      await tester.tap(find.byKey(const ValueKey('exportSheet:csheet_g.htm.ftl')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('exportDo')));
+      return opened;
+    }
+
+    testWidgets('a name typed with another type (Jo.bat) is written but never opened (R1 N2)', (tester) async {
+      final out = p.join(tmp.path, 'out', 'Jo.bat');
+      Directory(p.dirname(out)).createSync(recursive: true);
+      final opened = await exportTo(tester, out, 'Jo');
+      await until(tester, () => find.textContaining('Jo.bat was written').evaluate().isNotEmpty);
+      expect(File(out).readAsStringSync(), 'Jo');
+      expect(find.byKey(const ValueKey('exportOpenAsk')), findsNothing);
+      expect(opened, isNull);
+    });
+
+    testWidgets('a file in the app\'s own data folder is refused and not written (R1 N5)', (tester) async {
+      final appData = (await tester.runAsync(() => DataManager.baseDir))!.path;
+      final out = p.join(appData, 'latest', 'outputsheets', 'Cy.htm');
+      await exportTo(tester, out, 'Cy');
+      await until(tester, () => find.textContaining("this app's data folder").evaluate().isNotEmpty);
+      expect(find.textContaining(appData), findsOneWidget);
+      expect(File(out).existsSync(), isFalse);
+      expect(find.byKey(const ValueKey('exportOpenAsk')), findsNothing);
+    });
   });
 
   test('Print Preview is not offered (Java: FOP/PDF, not ported); no "not ported" text left', () {
     expect(File('lib/src/gui2/pc_gen_menu_bar.dart').readAsStringSync(), isNot(contains('printCommand')));
     expect(File('lib/src/gui2/pc_gen_action_map.dart').readAsStringSync(), isNot(contains('showPrintPreviewDialog')));
+    expect(File('lib/src/gui2/pc_gen_action_map.dart').readAsStringSync(), isNot(contains('printCommand')), reason: 'R1 N1');
+    expect(File('lib/src/gui2/pc_gen_frame.dart').readAsStringSync(), isNot(contains('saveCharacterAsJson')), reason: 'R1 N1');
     expect(bundle('assets/lang/port/en.json').keys, isNot(contains('fp_notPortedPrintPreview')));
   });
 }

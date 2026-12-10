@@ -80,7 +80,6 @@ class PCGenActionMap {
   static const String closePartyCommand = 'file.party.close';
   static const String savePartyCommand = 'file.party.save';
   static const String saveAsPartyCommand = 'file.party.saveas';
-  static const String printCommand = 'file.print';
   static const String exportCommand = 'file.export';
   static const String exitCommand = 'file.exit';
   // Edit menu commands

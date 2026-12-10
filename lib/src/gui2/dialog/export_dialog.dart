@@ -21,6 +21,7 @@ import 'package:flutter_pcgen/src/core/settings_handler.dart';
 import 'package:flutter_pcgen/src/facade/core/character_facade.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/gui2/startup/data_manager.dart';
 import 'package:flutter_pcgen/src/gui2/ui_property_context.dart';
 import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/io/freemarker/character_export_action.dart';
@@ -75,16 +76,37 @@ class ExportSheets {
   /// sheets need the token engine, not ported (FP-210).
   static bool exports(String file) => file.toLowerCase().endsWith('.ftl');
 
+  /// FP-210 R1 (N2): true when [file], written from a sheet whose output
+  /// extension is [ext], may be opened with the system's program: its own
+  /// extension is the sheet's output type (htm/html, xml or txt). A name the
+  /// user typed otherwise (`Jo.bat`) is written but never opened (run).
+  static bool openable(String file, String ext) {
+    final own = p.extension(file).toLowerCase().replaceFirst('.', '');
+    const html = {'htm', 'html'};
+    final allowed = html.contains(ext.toLowerCase()) ? html : {ext.toLowerCase()};
+    return const {'htm', 'html', 'xml', 'txt'}.contains(own) && allowed.contains(own);
+  }
+
+  /// FP-210 R1 (N5): the app's own data folder ([DataManager.baseDir]: the
+  /// tested data, the latest copy, downloads, custom sources) holding [file],
+  /// else null. Only the app's data downloads write there.
+  static Future<String?> appDataFolderFor(String file) async {
+    final base = (await DataManager.baseDir).path;
+    final a = p.normalize(p.absolute(file)), b = p.normalize(p.absolute(base));
+    return p.equals(a, b) || p.isWithin(b, a) ? base : null;
+  }
+
   /// The character sheets of [filter] under [base] that this app can write,
   /// as paths relative to `<base>/<filter.path>`, sorted as Java sorts the
-  /// files.
-  static List<String> templates(String base, SheetFilter filter) {
+  /// files (java.io.File: ignoring case on Windows, [ignoreCase]).
+  static List<String> templates(String base, SheetFilter filter, {bool? ignoreCase}) {
+    final fold = ignoreCase ?? Platform.isWindows;
     final dir = Directory(base);
     if (!dir.existsSync()) return const [];
     final files = [
       for (final f in dir.listSync(recursive: true).whereType<File>())
         if (p.basename(f.path).startsWith(characterPrefix) && filter.accepts(f.path) && exports(f.path)) f.path,
-    ]..sort();
+    ]..sort(fold ? (a, b) => a.toLowerCase().compareTo(b.toLowerCase()) : null);
     final top = p.join(base, filter.path);
     return [for (final f in files) p.relative(f, from: top).replaceAll(r'\', '/')];
   }
@@ -214,11 +236,16 @@ class _ExportDialogState extends State<ExportDialog> {
     try {
       // FP-203: never into a Java install or a PCGen checkout.
       ConfigurationSettings.checkWritable(out);
+      // FP-210 R1 (N5): nor into the app's own data folder.
+      final own = await ExportSheets.appDataFolderFor(out);
+      if (own != null) throw _InAppData(tr('fp_exportInAppData', [p.basename(out), own]));
       final text = CharacterExportAction(c as CharacterFacadeImpl, dataset: dataSetFor(c)).executeFromTemplate(sheet);
       await File(out).writeAsString(text);
       // Java CharacterFacadeImpl.setDefaultOutputSheet(false, sheet).
       UIPropertyContext.getInstance().setProperty(UIPropertyContext.defaultHtmlOutputSheet, sheet);
     } on ReadOnlyInstallException catch (e) {
+      error = e.message;
+    } on _InAppData catch (e) {
       error = e.message;
     } catch (e) {
       // ignore: avoid_print
@@ -236,6 +263,10 @@ class _ExportDialogState extends State<ExportDialog> {
           actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: Text(buttonText('in_ok')))],
         ),
       );
+      return;
+    }
+    if (!ExportSheets.openable(out, ext)) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(tr('fp_exportNotOpened', [p.basename(out)]))));
       return;
     }
     if (await _askOpen(out) && mounted) {
@@ -339,4 +370,10 @@ class _ExportDialogState extends State<ExportDialog> {
       ],
     );
   }
+}
+
+/// FP-210 R1 (N5): the chosen file is in the app's own data folder.
+class _InAppData implements Exception {
+  _InAppData(this.message);
+  final String message;
 }

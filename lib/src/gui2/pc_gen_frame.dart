@@ -630,21 +630,6 @@ class PCGenFrameState extends State<PCGenFrame> {
     );
   }
 
-  void saveCharacterAsJson(CharacterFacade character) {
-    if (character is CharacterFacadeImpl) {
-      CharacterFileIO.saveJson(_saver, character).then((path) {
-        if (path != null && mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(tr('fp_savedJsonTo', [path])),
-              duration: const Duration(seconds: 3),
-            ),
-          );
-        }
-      });
-    }
-  }
-
   void closePCGen() {
     if (closeAllCharacters()) {
       dispose();
