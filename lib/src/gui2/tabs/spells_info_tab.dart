@@ -816,7 +816,7 @@ class SpellsInfoTabState extends State<SpellsInfoTab>
 
       final spellStat = cls.getSpellStat();
       // FP-86 review N1/N2: the caster level and the DC are the facade's
-      // alone. A caster level of 0 (a Paladin 1-3) shows 0, as Java; the
+      // alone (FP-197f: at least 1, as Java's tallyCasterlevelBonuses); the
       // tab showed the class level. No stat rule of the tab's own.
       final cl = (character as dynamic).getCasterLevel(cls.getKeyName()) as int;
 
