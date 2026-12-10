@@ -29,6 +29,7 @@ import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
 import 'package:flutter_pcgen/src/io/migration/migration_utils.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
+import 'package:flutter_pcgen/src/io/token_sheet/token_sheet_export.dart';
 import 'package:flutter_pcgen/src/persistence/campaign_file_loader.dart';
 import 'package:flutter_pcgen/src/persistence/game_mode_file_loader.dart';
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
@@ -39,10 +40,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'compat_support.dart';
 import 'token_sheet_measure.dart';
 
-/// The port's output of token sheet [template] for [c]; null when it cannot
-/// export it. Part 0: the port has no token engine (PCGenExportHandler
-/// throws "not yet implemented"); part 1 routes this to it.
-String? portCharacterSheet(CharacterFacadeImpl c, String template) => null;
+/// The port's output of token sheet [template] for [c] (the token-sheet
+/// engine, FP-212 part 1 on); null when it cannot export it.
+String? portCharacterSheet(CharacterFacadeImpl c, String template) =>
+    TokenSheetExport(template).character(c, dataset: loadedDataSet.value);
 
 /// The port's output of party sheet [template] for the open [party]; null
 /// when it cannot. Part 6 routes this to the engine.
