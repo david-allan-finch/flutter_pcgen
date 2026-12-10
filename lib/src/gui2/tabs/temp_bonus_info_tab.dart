@@ -239,7 +239,7 @@ class TempBonusInfoTabState extends State<TempBonusInfoTab> {
                     Expanded(
                       child: DropdownButtonFormField<String>(
                         value: targets.contains(target) ? target : targets.first,
-                        decoration: InputDecoration(labelText: tr('fp_temp_target'), border: const OutlineInputBorder(), isDense: true),
+                        decoration: InputDecoration(labelText: tr('in_itmTarget'), border: const OutlineInputBorder(), isDense: true),
                         items: targets.map((t) =>
                             DropdownMenuItem(value: t, child: Text(t))).toList(),
                         onChanged: (v) => setS(() => target = v!),

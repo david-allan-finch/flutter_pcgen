@@ -156,6 +156,12 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pump();
       expect(c.getHeight(), 71, reason: '180 cm / 2.54 = 70.9 in');
+      // FP-198 check F1: a weight entry is kept in lbs. (Java setWeight 1806-1811).
+      final wrow = find.ancestor(of: find.text('Weight (kg):'), matching: find.byType(Row)).first;
+      await tester.enterText(find.descendant(of: wrow, matching: find.byType(TextField)).first, '80');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(c.getWeight(), 160, reason: '80 kg / 0.5 = 160 lbs.');
     });
 
     testWidgets('Imperial: inches and lbs., as Java', (tester) async {
@@ -181,8 +187,14 @@ void main() {
     EqModEquipment mod(String key) => ds.equipment.whereType<EqModEquipment>().firstWhere((m) => m.getKeyName() == key);
     for (final (key, first, last, count) in [('SPELLFOCUS', '0', '+10000', 10001), ('MAGIC_COST', '+1', '+1000000', 1000000)]) {
       expect(CharacterFacadeImpl.isStrengthRatingMod(mod(key)), isFalse, reason: key);
+      // FP-198 check F2: the build is timed, so a slow (quadratic) one
+      // fails here instead of hanging; the set-based build takes well
+      // under a second for a million.
+      final sw = Stopwatch()..start();
       final o = c.customChoiceFor(mod(key))!.options;
+      sw.stop();
       expect([o.first, o.last, o.length], [first, last, count], reason: '$key: no Q28 cap');
+      expect(sw.elapsed, lessThan(const Duration(seconds: 10)), reason: '$key: the list build took ${sw.elapsed}');
     }
-  });
+  }, timeout: const Timeout(Duration(minutes: 2)));
 }

@@ -237,7 +237,7 @@ class CompanionInfoTabState extends State<CompanionInfoTab> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(tr('in_companionConfirmRemoval')),
-        content: Text(tr('fp_comp_areYouSureYouWant', [name])),
+        content: Text(tr('in_companionConfirmRemovalMsg', [name])),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('in_yes'))),
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('in_no'))),

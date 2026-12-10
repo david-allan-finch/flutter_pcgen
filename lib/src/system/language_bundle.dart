@@ -55,6 +55,31 @@ final class LanguageBundle {
     _code = code;
   }
 
+  /// FP-194 (JB-29): corrections to Java's own translated texts, by
+  /// language; they replace the text of Java's file. Java's Summary shows
+  /// `in_sumStatTotalLabel` + `in_sumStatTotal` formatted with the total
+  /// (CharacterFacadeImpl.java 2737-2738); English has "Ability Points
+  /// Used: " and "{0}". German translated `in_sumStatTotal` as a label,
+  /// "Attribute Gesamt:", with no {0} and no label of its own, so Java's
+  /// German Summary reads "Ability Points Used: Attribute Gesamt:" with no
+  /// number; Portuguese has the English "Stat Total:" there, the same bug.
+  /// The port puts the German words in the label and the number in the
+  /// value.
+  static const Map<String, Map<String, String>> javaTextFixes = {
+    'de': {'in_sumStatTotalLabel': 'Attribute Gesamt: ', 'in_sumStatTotal': '{0}'},
+    'pt': {'in_sumStatTotal': '{0}'},
+  };
+
+  /// [javaTexts] (Java's file for [code]) with [javaTextFixes] applied, but
+  /// only while Java's file still has the bug: its `in_sumStatTotal` has no
+  /// {0}. A corrected Java file is then used as it is, its label included
+  /// (FP-194 review N3).
+  static Map<String, String> withJavaTextFixes(String code, Map<String, String> javaTexts) {
+    final fix = javaTextFixes[code];
+    if (fix == null || (javaTexts['in_sumStatTotal'] ?? '{0}').contains('{0}')) return javaTexts;
+    return {...javaTexts, ...fix};
+  }
+
   /// The old single-map form: [bundle] as the base, no chosen language.
   static void setBundle(Map<String, String> bundle) => setBundles(const {}, bundle);
 
@@ -126,7 +151,7 @@ final class LanguageBundle {
     }
 
     final base = {...await load('en'), ...await load('port/en')};
-    final chosen = code == 'en' ? const <String, String>{} : {...await load(code), ...await load('port/$code')};
+    final chosen = code == 'en' ? const <String, String>{} : {...withJavaTextFixes(code, await load(code)), ...await load('port/$code')};
     setBundles(chosen, base, code: code);
   }
 

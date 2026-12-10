@@ -8,14 +8,21 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:flutter_pcgen/src/data_pack/set_closure.dart';
 
-class GitTree {
+class GitTree implements SourceTree {
+  @override
+  Iterable<String> get paths => blobs.keys;
+  @override
+  bool has(String path) => blobs.containsKey(path);
+
   GitTree._(this.repo, this.commit, this.commitTime, this.blobs);
 
   /// The repository folder.
   final String repo;
 
   /// The full commit hash.
+  @override
   final String commit;
 
   /// The commit time (seconds since the epoch, UTC).
@@ -48,6 +55,7 @@ class GitTree {
   }
 
   /// The bytes of each path in [paths], read in one `git cat-file --batch`.
+  @override
   Future<Map<String, Uint8List>> read(Iterable<String> paths) async {
     final list = paths.toList();
     final result = <String, Uint8List>{};

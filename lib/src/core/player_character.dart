@@ -194,8 +194,7 @@ class PlayerCharacter {
   bool _useHigherKnownSlots = true;
   bool _useHigherPreppedSlots = true;
 
-  // Bonuses (cached)
-  final Map<String, double> _bonusCache = {};
+  // Bonuses
   final Map<String, double> _tempBonusFilters = {};
   bool _useTempMods = true;
 
@@ -853,16 +852,14 @@ class PlayerCharacter {
   // Bonuses
   // ---------------------------------------------------------------------------
 
-  /// Returns the total bonus to [bonusType].[bonusName].
-  double getTotalBonusTo(String bonusType, String bonusName) {
-    // FP-126: case-free, as the accumulator (targets keep their written case).
-    return _bonusCache['$bonusType.$bonusName'.toUpperCase()] ?? 0.0;
-  }
-
-  /// Sets a cached bonus value (used during bonus recalculation).
-  void setBonusCache(String bonusType, String bonusName, double value) {
-    _bonusCache['$bonusType.$bonusName'.toUpperCase()] = value;
-  }
+  /// Java's total bonus to [bonusType].[bonusName]: not made in the port.
+  /// FP-199: the cache it read was never filled, so it gave 0 for every
+  /// bonus. Nothing makes a PlayerCharacter (the live character is
+  /// CharacterFacadeImpl, whose bonuses are real), so nothing reaches it;
+  /// it throws so that wiring in this cluster (attack_info, skill_modifier,
+  /// the saves, BAB, SR here...) fails loudly instead of giving no bonus.
+  double getTotalBonusTo(String bonusType, String bonusName) =>
+      throw UnimplementedError('PlayerCharacter.getTotalBonusTo($bonusType, $bonusName): use CharacterFacadeImpl');
 
   /// Returns bonus from a specific bonus type breakdown.
   double getBonus(String bonusType, String bonusName) =>

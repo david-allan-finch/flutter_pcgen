@@ -460,7 +460,7 @@ class AbilitiesInfoTabState extends State<AbilitiesInfoTab> {
           ],
           if (desc != null && desc.isNotEmpty) ...[
             const SizedBox(height: 10),
-            Text(tr('fp_abil_description'),
+            Text(tr('in_descrip'),
                 style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey.shade700)),
             const SizedBox(height: 3),
             Text(desc, style: const TextStyle(fontSize: 12)),

@@ -3,11 +3,16 @@
 // app carries, from the one download address), and installing a data set
 // from a file (.pcglst, or Java's .zip/.pcz).
 
+import 'dart:convert';
 import 'dart:io';
 import 'package:file_selector/file_selector.dart' as fs;
 import 'package:flutter/material.dart';
 
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter_pcgen/src/data_pack/latest_data.dart';
 import 'package:flutter_pcgen/src/data_pack/pack_downloader.dart';
+import 'package:flutter_pcgen/src/data_pack/set_closure.dart';
+import 'package:flutter_pcgen/src/gui2/dialog/license_dialog.dart';
 import 'package:flutter_pcgen/src/data_pack/pack_list.dart';
 import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
@@ -28,6 +33,10 @@ class DataPacksScreen extends StatefulWidget {
   @visibleForTesting
   static AssetBundle? bundleForTest;
 
+  /// The app's copy of the OGL 1.0a (PCGen's system/opengaminglicense.10a.txt
+  /// at the pin): shown before the data is downloaded.
+  static const String oglAsset = 'assets/licences/ogl_1.0a.txt';
+
   @override
   State<DataPacksScreen> createState() => _DataPacksScreenState();
 }
@@ -38,6 +47,8 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
   bool _loading = true;
   String? _installDir; // FP-69: where packs are written
   PackList? _list; // FP-192c: the data sets the app offers
+  final Set<String> _chosen = {}; // FP-192d: sets ticked for download
+  String? _latestCommit; // FP-192d: the latest copy's commit, if any
   String? _listError;
 
   // Per-entry download state: packId → progress (null=indeterminate, 1.0=done)
@@ -52,6 +63,11 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
   Future<void> _reload() async {
     setState(() => _loading = true);
     _installed = await _mgr.getInstalledPacks();
+    try {
+      _latestCommit = await LatestData.installedCommit();
+    } catch (_) {
+      _latestCommit = null;
+    }
     if (_list == null) {
       try {
         _list = await DataDownloads.appList(DataPacksScreen.bundleForTest);
@@ -67,7 +83,6 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
     if (mounted) setState(() => _loading = false);
   }
 
-  bool _isInstalled(String id) => _installed.any((p) => p.metadata.id == id);
 
   /// FP-69 (auditor, point 6): a data set's game mode already has data
   /// here (the app's own data, or a pack installed before).
@@ -77,6 +92,132 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
     return Globals.getCampaignList().any((c) =>
         (c.getListFor(gm)?.cast<String>() ?? const <String>[])
             .any((m) => m.toLowerCase() == mode.toLowerCase()));
+  }
+
+  /// FP-192d (criterion 4): the licence before a set's first download (192e's
+  /// dialog, accept mode). True when the user accepts (remembered per set).
+  Future<bool> _licence(PackSet set) async {
+    if (ConfigurationSettings.licencesAccepted().contains(set.id)) return true;
+    final text = await (DataPacksScreen.bundleForTest ?? rootBundle).loadString(DataPacksScreen.oglAsset);
+    if (!mounted) return false;
+    final html = const HtmlEscape().convert(text).replaceAll('\n', '<br>');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => LicenseDialog(
+        notice: LicenseNotice(tr('fp_licenceTitle', [set.name]), tr('fp_licenceHeader', [set.name, set.licence]), html, '', ''),
+        accept: true,
+      ),
+    );
+    if (ok != true) return false;
+    ConfigurationSettings.acceptLicence(set.id);
+    await ConfigurationSettings.save();
+    return true;
+  }
+
+  /// FP-192d: the ticked sets, one after the other (each after its licence).
+  Future<void> _downloadChosen() async {
+    final sets = [for (final s in _list!.sets) if (_chosen.contains(s.id)) s];
+    setState(_chosen.clear);
+    for (final s in sets) {
+      if (!await _licence(s)) continue;
+      await _download(s);
+    }
+  }
+
+  /// FP-192d: removes an installed data set.
+  Future<void> _removeSet(PackSet set) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text(tr('fp_packsRemoveSetTitle', [set.name])),
+        content: Text(tr('fp_packsRemoveSetMessage', [set.name])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(buttonText('in_cancel'))),
+          TextButton(key: const Key('remove_confirm'), onPressed: () => Navigator.pop(context, true),
+              child: Text(tr('in_remove'), style: const TextStyle(color: Colors.red))),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    try {
+      await DataDownloads.removeSet(_mgr, set.id, list: _list);
+      await _configureRoot();
+    } catch (e) {
+      _showError(tr('fp_downloadFailed', [e]));
+    }
+    await _reload();
+  }
+
+  Future<void> _configureRoot() async {
+    if (Platform.isAndroid || Platform.isIOS) {
+      await _mgr.configureDataRoot();
+    } else {
+      await _mgr.configurePackRoot();
+    }
+  }
+
+  /// FP-192d (criterion 3): PCGen's latest data, after the warning.
+  Future<void> _downloadLatest() async {
+    // The sets installed from the tested data, by the same rules (root = source).
+    final tested = [
+      for (final s in _list?.sets ?? const <PackSet>[])
+        if (_installed.any((r) => r.metadata.id == s.id && r.pin != null)) SetSpec(s.id, s.name, s.gameMode, s.source)
+    ];
+    if (tested.isEmpty) {
+      _showError(tr('fp_latestNoSets'));
+      return;
+    }
+    setState(() => _downloadStates['_latest'] = _DownloadState(null, tr('fp_latestAsking')));
+    final gh = GitHubSource.create();
+    try {
+      final commit = await gh.resolve();
+      if (!mounted) return;
+      setState(() => _downloadStates.remove('_latest'));
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (_) => AlertDialog(
+          key: const Key('latest_warning'),
+          title: Text(tr('fp_latestWarningTitle')),
+          content: Text(tr('fp_latestWarning', [commit.branch, commit.short, commit.day, _list?.pin.substring(0, 10) ?? '?'])),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: Text(buttonText('in_cancel'))),
+            TextButton(key: const Key('latest_confirm'), onPressed: () => Navigator.pop(context, true),
+                child: Text(tr('fp_latestConfirm'))),
+          ],
+        ),
+      );
+      if (ok != true) return;
+      setState(() => _downloadStates['_latest'] = _DownloadState(null, commit.short));
+      await LatestData.install(gh, commit, tested, onProgress: (p, s) {
+        if (mounted) setState(() => _downloadStates['_latest'] = _DownloadState(p, s));
+      });
+    } catch (e) {
+      _showError(tr('fp_downloadFailed', [e]));
+    } finally {
+      gh.close();
+    }
+    _downloadStates.remove('_latest');
+    await _reload();
+  }
+
+  /// FP-192d: reads the latest copy ([latest]) or the tested data.
+  Future<void> _useLatest(bool latest) async {
+    ConfigurationSettings.setUseLatest(latest);
+    await ConfigurationSettings.save();
+    await _configureRoot();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('fp_latestSwitched'))));
+      setState(() {});
+    }
+  }
+
+  Future<void> _removeLatest() async {
+    try {
+      await LatestData.remove();
+    } catch (e) {
+      _showError(tr('fp_downloadFailed', [e]));
+    }
+    await _reload();
   }
 
   /// FP-192c: downloads and installs data set [set] from the address.
@@ -152,7 +293,7 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
     final f = File(path);
     if (!f.existsSync()) { _showError(tr('fp_fileNotFoundPath', [path])); return; }
 
-    setState(() => _downloadStates['_import'] = _DownloadState(null, 'Reading…'));
+    setState(() => _downloadStates['_import'] = _DownloadState(null, tr('fp_packReading')));
     try {
       final meta = await _mgr.installFromFile(path, onProgress: (p, s) {
         if (mounted) setState(() => _downloadStates['_import'] = _DownloadState(p, s));
@@ -222,11 +363,15 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
                   leading: const Icon(Icons.folder_open),
                   title: Text(tr('fp_packsInstallFile')),
                   subtitle: Text(tr('fp_packsInstallFileInfo')),
+                  // FP-192c ac-check finding 1: not while an install runs (the
+                  // file install also waits in the one queue).
+                  enabled: _downloadStates.isEmpty && !DataDownloads.busy,
                   onTap: _importFile,
                 ),
-                if (_installed.isNotEmpty) ...[
+                // Packs installed from a file (the data sets have their own rows).
+                if (_installed.any((r) => !_isSet(r.metadata.id))) ...[
                   _sectionHeader(tr('fp_packsInstalled')),
-                  ..._installed.map(_buildInstalledTile),
+                  ..._installed.where((r) => !_isSet(r.metadata.id)).map(_buildInstalledTile),
                 ],
                 _sectionHeader(tr('fp_packsDownloadSets')),
                 ListTile(
@@ -241,8 +386,21 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
                 if (_listError != null)
                   ListTile(key: const Key('packs_list_error'), title: Text(tr('fp_packsListError', [_listError]))),
                 ...?_list?.sets.map(_buildSetTile),
+                if (_list != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: FilledButton(
+                        key: const Key('download_selected'),
+                        onPressed: _chosen.isEmpty ? null : _downloadChosen,
+                        child: Text(tr('fp_packsDownloadSelected', [_chosen.length])),
+                      ),
+                    ),
+                  ),
+                if (_list != null) _buildAdvanced(),
                 if (_downloadStates.containsKey('_import'))
-                  _buildProgressTile('Importing…', _downloadStates['_import']!),
+                  _buildProgressTile(tr('fp_packImporting'), _downloadStates['_import']!),
                 const SizedBox(height: 24),
               ],
             ),
@@ -270,31 +428,111 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
     );
   }
 
-  /// FP-192c: one data set of the app's list. Its size counts every zip it
-  /// installs (its own, system, the port additions).
+  bool _isSet(String id) => _list?.sets.any((s) => s.id == id) ?? false;
+
+  /// FP-192c/FP-192d: one data set of the app's list: size (every zip it
+  /// installs: its own, system, the port additions), source and licence; a
+  /// box to choose it; Update and Remove once installed.
   Widget _buildSetTile(PackSet set) {
     final ds = _downloadStates[set.id];
-    final installed = _isInstalled(set.id);
+    final record = _installed.where((r) => r.metadata.id == set.id).firstOrNull;
+    final installed = record != null;
     // FP-69: data for its game mode is here already, not from this set.
     final present = !installed && _gameModeHasData(set.gameMode);
 
     if (ds != null) return _buildProgressTile(set.name, ds);
     final size = (DataDownloads.zipsFor(_list!, set.id).fold<int>(0, (n, z) => n + z.size) / 1048576).toStringAsFixed(1);
-    final canDownload = ConfigurationSettings.getDataBaseUrl().isNotEmpty && !installed;
+    final canChoose = ConfigurationSettings.getDataBaseUrl().isNotEmpty && !installed && !present;
+    final update = installed && DataDownloads.updateAvailable(_list!, record) == true;
+    final detail = tr('fp_packsSetSource', [size, set.source, set.licence]);
     return ListTile(
       key: Key('pack_set_${set.id}'),
-      leading: Icon(installed || present ? Icons.check_circle : Icons.download_outlined,
-          color: installed || present ? Colors.green : Colors.blue),
-      title: Text(set.name),
-      subtitle: Text(present ? tr('fp_packsPresent', [set.gameMode]) : tr('fp_packsSetDetail', [size, set.licence]),
-          maxLines: 2),
-      trailing: installed || present
-          ? Text(tr('fp_packsInstalledShort'))
-          : TextButton(
-              key: Key('download_${set.id}'),
-              onPressed: canDownload ? () => _download(set) : null,
-              child: Text(tr('fp_packsDownload')),
+      leading: installed || present
+          ? const Icon(Icons.check_circle, color: Colors.green)
+          : Checkbox(
+              key: Key('choose_${set.id}'),
+              value: _chosen.contains(set.id),
+              onChanged: canChoose ? (v) => setState(() => v == true ? _chosen.add(set.id) : _chosen.remove(set.id)) : null,
             ),
+      title: Text(set.name),
+      subtitle: Text(
+          present
+              ? tr('fp_packsPresent', [set.gameMode])
+              : update
+                  ? '$detail\n${tr('fp_packsUpdateDetail', [_list!.pin.substring(0, 10), record.metadata.version])}'
+                  : detail,
+          maxLines: 3),
+      isThreeLine: update,
+      trailing: !installed
+          ? (present ? Text(tr('fp_packsInstalledShort')) : null)
+          : Row(mainAxisSize: MainAxisSize.min, children: [
+              if (update)
+                TextButton(
+                  key: Key('update_${set.id}'),
+                  onPressed: ConfigurationSettings.getDataBaseUrl().isEmpty ? null : () => _download(set),
+                  child: Text(tr('fp_packsUpdate')),
+                )
+              else
+                Text(tr('fp_packsInstalledShort')),
+              IconButton(
+                key: Key('remove_${set.id}'),
+                icon: const Icon(Icons.delete_outline, color: Colors.red),
+                tooltip: tr('in_remove'),
+                onPressed: () => _removeSet(set),
+              ),
+            ]),
+    );
+  }
+
+  /// FP-192d (criterion 3): PCGen's latest data, kept apart from the tested
+  /// data, and the way back.
+  Widget _buildAdvanced() {
+    final latest = ConfigurationSettings.usesLatest() && _latestCommit != null;
+    final ds = _downloadStates['_latest'];
+    return ExpansionTile(
+      key: const Key('advanced'),
+      title: Text(tr('fp_advanced')),
+      initiallyExpanded: _latestCommit != null,
+      children: [
+        ListTile(
+          key: const Key('data_in_use'),
+          leading: Icon(latest ? Icons.warning_amber : Icons.verified_outlined, color: latest ? Colors.orange : Colors.green),
+          title: Text(latest
+              ? tr('fp_dataInUseLatest', [_latestCommit!.substring(0, 10)])
+              : tr('fp_dataInUseTested', [_list!.pin.substring(0, 10)])),
+        ),
+        if (ds != null)
+          _buildProgressTile(tr('fp_latestDownload'), ds)
+        else
+          ListTile(
+            key: const Key('latest_download'),
+            leading: const Icon(Icons.cloud_download_outlined),
+            title: Text(tr('fp_latestDownload')),
+            subtitle: Text(tr('fp_latestDownloadDetail')),
+            onTap: _downloadLatest,
+          ),
+        if (_latestCommit != null && !latest)
+          ListTile(
+            key: const Key('latest_use'),
+            leading: const Icon(Icons.science_outlined),
+            title: Text(tr('fp_latestUse', [_latestCommit!.substring(0, 10)])),
+            onTap: () => _useLatest(true),
+          ),
+        if (latest)
+          ListTile(
+            key: const Key('latest_back'),
+            leading: const Icon(Icons.undo),
+            title: Text(tr('fp_latestBack')),
+            onTap: () => _useLatest(false),
+          ),
+        if (_latestCommit != null && !latest)
+          ListTile(
+            key: const Key('latest_remove'),
+            leading: const Icon(Icons.delete_outline),
+            title: Text(tr('fp_latestRemove')),
+            onTap: _removeLatest,
+          ),
+      ],
     );
   }
 

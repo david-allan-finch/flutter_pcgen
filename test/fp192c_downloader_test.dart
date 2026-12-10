@@ -453,7 +453,7 @@ void main() {
           expect(snapshot(base), before, reason: 'failure after $k steps');
         }
       }
-      expect(k, 9, reason: '5 files moved in, 2 of them replacing older ones (a move each to backup), 1 remove, the record');
+      expect(k, 10, reason: '5 files and (FP-192d) the set file list moved in, 2 replacing older ones (a move each to backup), 1 remove, the record');
       expect(read('data/gm/set/races.lst'), 'Human (port)\n');
       expect(read('data/other/mine.lst'), 'not in any set\n');
       expect(has('data/gm/set/gone.lst'), isFalse);
@@ -555,19 +555,24 @@ void main() {
     late _Bundle bundle;
     late Directory folder;
     final before = ConfigurationSettings.getDataBaseUrl();
+    final accepted = ConfigurationSettings.getInstance().getProperty(ConfigurationSettings.licenceAccepted);
 
     setUp(() {
       folder = Directory(p.join(tmp.path, 'served'))..createSync();
       for (final e in served.entries) {
         File(p.join(folder.path, e.key)).writeAsBytesSync(e.value);
       }
-      bundle = _Bundle({DataDownloads.listAsset: utf8.encode(list.encode())});
+      bundle = _Bundle({
+        DataDownloads.listAsset: utf8.encode(list.encode()),
+        DataPacksScreen.oglAsset: File(DataPacksScreen.oglAsset).readAsBytesSync(), // FP-192d
+      });
       DataPacksScreen.bundleForTest = bundle;
     });
     tearDown(() {
       DataPacksScreen.bundleForTest = null;
       FirstRunScreen.mobileForTest = null;
       ConfigurationSettings.setDataBaseUrl(before);
+      ConfigurationSettings.getInstance().setProperty(ConfigurationSettings.licenceAccepted, accepted ?? '');
     });
 
     Future<void> pump(WidgetTester tester, Widget w) async {
@@ -582,8 +587,9 @@ void main() {
       ConfigurationSettings.setDataBaseUrl('');
       await pump(tester, const DataPacksScreen());
       expect(find.textContaining('Not set'), findsOneWidget);
-      final b = tester.widget<TextButton>(find.byKey(const Key('download_s')));
-      expect(b.onPressed, isNull);
+      // FP-192d: a set is chosen with its box, then "Download selected".
+      expect(tester.widget<Checkbox>(find.byKey(const Key('choose_s'))).onChanged, isNull);
+      expect(tester.widget<FilledButton>(find.byKey(const Key('download_selected'))).onPressed, isNull);
       expect(find.byKey(const Key('install_from_file')), findsOneWidget);
     });
 
@@ -591,7 +597,10 @@ void main() {
       ConfigurationSettings.setDataBaseUrl(folder.path);
       await pump(tester, const DataPacksScreen());
       expect(find.textContaining('OGL 1.0a'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('download_s')));
+      ConfigurationSettings.getInstance().setProperty(ConfigurationSettings.licenceAccepted, 's'); // FP-192d tests the licence
+      await tester.tap(find.byKey(const Key('choose_s')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('download_selected')));
       final installed = find.descendant(of: find.byKey(const Key('pack_set_s')), matching: find.text('Installed'));
       for (var i = 0; i < 200 && installed.evaluate().isEmpty; i++) {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));

@@ -3732,6 +3732,17 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   String currentPurchaseMethodName() => _statGameMode()?.getPurchaseModeMethodName() ?? '';
   int allStatsValue() => _statGameMode()?.getAllStatsValue() ?? 10;
 
+  /// FP-202: the scores "all the same" may take, the game mode's STATMIN to
+  /// STATMAX (statsandchecks.lst), as Java's Preferences > Character > Stats
+  /// (CharacterStatsController 798: 119). The mode is Java's there too:
+  /// SettingsHandler's (105), the loaded sources' mode, never null (before
+  /// any load its "default" mode, 3 to 18). FP-202 check backlog: before,
+  /// the character's own mode, or 3 to 18 with none.
+  ({int min, int max}) statRange() {
+    final gm = SettingsHandler.getGameAsProperty();
+    return (min: gm.getStatMin(), max: gm.getStatMax());
+  }
+
   /// Choose how the scores are made (Java's Preferences > Character > Stats,
   /// which sets the game mode): user-entered, all the same [value], rolled
   /// with the roll method [name], or the purchase method [name].
