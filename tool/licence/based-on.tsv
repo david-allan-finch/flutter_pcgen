@@ -1,0 +1,78 @@
+# FP-173, David's Q26 (2026-12-08): an own file (no single Java original)
+# based on PCGen's design gets "Based on PCGen (pcgen.org)"; one entirely
+# ours does not. "based": it carries PCGen behaviour, its data model, the
+# LST/PCG/export formats or a Java screen layout. "ours": Flutter
+# scaffolding, test and compat harness, tooling, our own utilities.
+# Every own file in lib/ is listed; an own test not listed is "ours".
+# <dart file>	<based | ours>	<reason>	[Java classes it follows, whose copyright notices it carries (FP-173 R4)]
+lib/main.dart	ours	the Flutter app entry point
+lib/src/app.dart	ours	the Flutter app shell and routes
+lib/src/app_identity.dart	ours	the app's own name and ids (FP-207)
+lib/src/version.dart	ours	the app's own version
+lib/src/base/formula/number_formula.dart	based	PCGen's formula model (pcgen.base.formula)
+lib/src/base/formula/string_formula.dart	based	PCGen's formula model (pcgen.base.formula)
+lib/src/base/logging/pcgen_logging.dart	based	PCGen's Logging levels and calls
+lib/src/base/logging/severity.dart	based	PCGen's logging severities
+lib/src/core/analysis/eq_mod_choice.dart	based	the equipment modifier CHOOSE rules (EqModAttachment)
+lib/src/core/analysis/eq_mod_spell_choice.dart	based	the equipment modifier spell choice rules
+lib/src/core/analysis/item_cost.dart	based	the item price rules after Equipment.getCost
+lib/src/core/analysis/spell_level_entry.dart	based	PCGen's spell level data
+lib/src/core/analysis/spell_like_ability.dart	based	PCGen's spell-like ability data (SPELLS token)
+lib/src/core/eq_mod_equipment.dart	based	the equipment modifier rules
+lib/src/core/hit_die_lock.dart	based	the HITDIE token's rules (after HitDieLock)
+lib/src/core/kitdata/kit_task_data.dart	based	PCGen's kit data model
+lib/src/core/qualified_domain.dart	based	PCGen's domain with its prerequisites (QualifiedObject)
+lib/src/core/spell/prepared_spells.dart	based	PCGen's prepared spell lists
+lib/src/core/spell/spell_lists.dart	based	PCGen's class spell lists
+lib/src/data_pack/bundled_packs.dart	ours	the port's own data packs in the app bundle
+lib/src/data_pack/latest_data.dart	ours	the port's own download of PCGen's latest data (FP-192d)
+lib/src/data_pack/pack_downloader.dart	ours	the port's own pack download
+lib/src/data_pack/pack_list.dart	ours	the port's own pack list format
+lib/src/data_pack/pcc_files.dart	based	which files a .pcc names, resolved as Java's campaign loading
+lib/src/data_pack/set_closure.dart	based	the .pcc rules of which files a data set uses
+lib/src/formula/parse/node.dart	based	PCGen's formula parse tree
+lib/src/gui2/app_state.dart	ours	the Flutter app state
+lib/src/gui2/character_file_groups.dart	ours	groups the port's own character backups for the open dialog
+lib/src/gui2/csheet/character_sheet_widget.dart	based	shows PCGen's character sheets (the output sheets)
+lib/src/gui2/csheet/ftl_widget_renderer.dart	based	renders PCGen's FreeMarker output sheets
+lib/src/gui2/csheet/html_sheet_panel.dart	based	PCGen's character sheet panel (CharacterSheetPanel)
+lib/src/gui2/dialog/license_dialog.dart	based	Java's licence and maturity dialogs (PCGenFrame.showLicenses)
+lib/src/gui2/prefs/location_panel.dart	based	Java's Preferences > Locations panel	pcgen.gui3.preferences.LocationPreferencesPanelController
+lib/src/gui2/startup/archive_paths.dart	ours	the port's own character archive
+lib/src/gui2/startup/character_archive_manager.dart	ours	the port's own character archive
+lib/src/gui2/startup/character_archive_screen.dart	ours	the port's own character archive screen
+lib/src/gui2/startup/data_manager.dart	ours	the port's own data folder handling
+lib/src/gui2/startup/data_packs_screen.dart	ours	the port's own data sets screen
+lib/src/gui2/startup/first_run_screen.dart	ours	the port's own first run screen
+lib/src/gui2/startup/pack_metadata.dart	ours	the port's own pack metadata
+lib/src/gui2/tabs/build_history_tab.dart	based	reads the PCG format's level history
+lib/src/gui2/ui_text.dart	based	the screens' text from PCGen's LanguageBundle, as Java's getString
+lib/src/gui2/util/j_tree_table.dart	ours	FP-190 (Q25 C): written new, no Sun or PCGen text
+lib/src/gui2/util/table/integer_editor.dart	ours	FP-190 (Q25 C): written new, no Oracle or PCGen text
+lib/src/gui2/util/treetable/abstract_tree_table_model.dart	ours	FP-190 (Q25 C): written new, no Sun or PCGen text
+lib/src/gui2/util/treetable/tree_table_model.dart	ours	FP-190 (Q25 C): written new, no Sun or PCGen text
+lib/src/io/character_file_io.dart	based	reads and writes PCG files
+lib/src/io/character_saver.dart	based	writes PCG files
+lib/src/io/character_text_export.dart	based	PCGen's export of a character through its output sheets
+lib/src/io/equip_sets.dart	based	PCGen's equipment sets (EquipSet)
+lib/src/io/filters/pattern_filter.dart	ours	a regex filter on the character name, the port's own
+lib/src/io/freemarker/ftl_context.dart	based	the data model PCGen's FreeMarker output sheets read
+lib/src/io/freemarker/ftl_engine.dart	based	runs PCGen's FreeMarker output sheets
+lib/src/io/freemarker/ftl_whitespace.dart	based	FreeMarker whitespace as PCGen's output sheets need it
+lib/src/io/freemarker/pcgen_token_api.dart	based	PCGen's export tokens
+lib/src/io/html/builtin_sheet_generator.dart	based	a character sheet in PCGen's output format
+lib/src/io/pcg_character_io.dart	based	the PCG file format
+lib/src/persistence/lst/ability_token.dart	based	the ABILITY token (after AbilityLst)
+lib/src/persistence/lst/campaign_source_qualifier.dart	based	the .pcc source rules (after CampaignSourceEntry)
+lib/src/persistence/lst/load_drop_report.dart	ours	the port's own report of dropped data
+lib/src/persistence/lst/lst_text_decoder.dart	based	the LST file text encoding, as Java reads it
+lib/src/rules/bonus_accumulator.dart	based	PCGen's BONUS stacking rules
+lib/src/rules/formula_evaluator.dart	based	PCGen's formulas (JEP functions, variables)
+lib/src/rules/parsed_bonus.dart	based	the BONUS token
+lib/src/rules/parsed_choose.dart	based	the CHOOSE token
+lib/src/system/campaign_match.dart	based	PCGen's campaign matching on load
+lib/src/system/java_properties.dart	ours	a reader of Java .properties text, a tool for the port's text files
+lib/src/system/user_folders.dart	ours	the port's own user folders
+lib/src/gui2/util/wrap_tab_bar.dart	ours	FP-211: a tab bar whose tabs wrap onto rows, as Swing JTabbedPane WRAP_TAB_LAYOUT (a Swing default, not PCGen code)
+lib/src/gui2/dialog/export_dialog.dart	based	FP-210: Java's export dialog (ExportDialogController, ExportDialog.fxml, ExportUtilities sheet lists)	pcgen.gui3.dialog.ExportDialogController,pcgen.io.ExportUtilities
+lib/src/gui2/csheet/css_table_layout.dart	ours	FP-214: CSS 2.1 automatic table layout for the in-app sheet (a browser's algorithm, not PCGen code)

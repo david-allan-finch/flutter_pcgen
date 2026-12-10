@@ -1,5 +1,5 @@
-//
 // Copyright 2007 (C) Tom Parker <thpr@users.sourceforge.net>
+// Copyright 2026 (C) William de'Lara
 //
 // This library is free software; you can redistribute it and/or modify it under
 // the terms of the GNU Lesser General Public License as published by the Free
@@ -16,6 +16,7 @@
 // 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 //
 // Translation of pcgen.cdom.content.ChallengeRating
+
 // Represents a challenge rating value (e.g., 1/4, 1/2, 1, 2, etc).
 class ChallengeRating {
   final num _rating;

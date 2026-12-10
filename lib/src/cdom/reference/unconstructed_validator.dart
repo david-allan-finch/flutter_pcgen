@@ -1,5 +1,5 @@
-//
 // Copyright 2009 (C) Tom Parker <thpr@users.sourceforge.net>
+// Copyright 2026 (C) William de'Lara
 //
 // This library is free software; you can redistribute it and/or modify it under
 // the terms of the GNU Lesser General Public License as published by the Free
@@ -16,6 +16,7 @@
 // 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 //
 // Translation of pcgen.cdom.reference.UnconstructedValidator
+
 import 'package:flutter_pcgen/src/cdom/base/class_identity.dart';
 
 // Indicates what behaviors are allowed for a given class/ClassIdentity,
