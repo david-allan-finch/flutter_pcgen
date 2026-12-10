@@ -19,9 +19,11 @@ import 'package:flutter_pcgen/src/persistence/lst/ability_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/lst/companion_mod_loader.dart';
 import 'package:flutter_pcgen/src/rules/context/runtime_load_context.dart';
+import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-const uc = 'data/pathfinder/paizo/roleplaying_game/ultimate_combat';
+// FP-195: in the data folder in use (FP_PCGEN_ROOT's, else the port's).
+final uc = '${ConfigurationSettings.getPccFilesDir()}/pathfinder/paizo/roleplaying_game/ultimate_combat';
 
 CampaignSourceEntry entry(String file) =>
     CampaignSourceEntry(Campaign(), Uri.file(File('$uc/$file').absolute.path).toString());

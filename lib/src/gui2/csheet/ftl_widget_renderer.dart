@@ -11,6 +11,7 @@
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_layout_grid/flutter_layout_grid.dart';
+import 'package:flutter_pcgen/src/gui2/csheet/css_table_layout.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/freemarker/ftl_engine.dart';
 
@@ -528,25 +529,26 @@ class FtlWidgetSink extends FtlSink {
       if (w != null) _top.addWidget(w);
     }
     final rootWidget = _root.build();
-    // Enforce a minimum content width so Expanded(flex) rows have enough room.
-    // Row(Expanded) needs a bounded parent width; SizedBox provides that.
-    // If the panel is narrower than minW, wrap in a horizontal scroll.
+    // The page is as wide as the panel, never narrower than minW, and never
+    // narrower than its tables' minimums (FP-214 R1: as a browser, a sheet
+    // that cannot fit widens the page); wider than the panel, it scrolls
+    // sideways.
     return ColoredBox(
       color: Colors.white,
       child: LayoutBuilder(builder: (context, constraints) {
         const minW = 900.0;
         final panelW = constraints.maxWidth.isFinite ? constraints.maxWidth : minW;
-        final contentW = panelW < minW ? minW : panelW;
-        final inner = SizedBox(
-          width: contentW,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(10),
-            child: rootWidget ?? const SizedBox.shrink(),
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: CssPage(
+            key: const Key('sheet_page'),
+            floor: panelW < minW ? minW : panelW,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(10),
+              child: rootWidget ?? const SizedBox.shrink(),
+            ),
           ),
         );
-        return contentW > panelW
-            ? SingleChildScrollView(scrollDirection: Axis.horizontal, child: inner)
-            : inner;
       }),
     );
   }
@@ -1404,13 +1406,10 @@ class _TableB extends _Builder {
     );
   }
 
-  // ── Path 2: Column of Rows with Expanded (colspan or rowspan present) ──
-  // Runs the HTML cell-placement algorithm then builds each visual row as a
-  // Row with Expanded(flex) children. Rowspan cells appear in their starting
-  // row; subsequent rows get transparent placeholders so columns align.
-  //
-  // Uses Expanded (not LayoutBuilder, not SizedBox) so no intrinsic-
-  // dimension calls are made — safe inside any parent widget.
+  // ── Path 2: CSS table (colspan, rowspan or width hints present) ──────────
+  // Runs the HTML cell-placement algorithm, then lays the cells out as a
+  // browser does (FP-214, css_table_layout.dart): no column narrower than
+  // its longest word, so no word is broken across lines.
   Widget _buildFlexRows() {
     // ── HTML cell-placement ────────────────────────────────────────────────
     final placed = <_PlacedCell>[];
@@ -1500,130 +1499,32 @@ class _TableB extends _Builder {
       }
     }
 
-    // ── Special case: only col-0 has rowspan content cells ─────────────────
-    // When a single content cell in col 0 spans multiple rows (e.g. the stats
-    // column alongside HP+AC+initiative, or a weapon name alongside bonus rows)
-    // the sequential Column layout makes everything below the rowspan start
-    // only after the full height of the rowspan cell — wrong placement.
-    //
-    // Instead, render col-0 alongside a Column of the spanned right-side rows
-    // so initiative appears beside the BOTTOM of the stats column, not below.
-    final col0Spanners = placed
-        .where((p) => p.col == 0 && p.cell.colspan == 1 && p.cell.rowspan > 1 && p.cell.hasContent)
-        .toList();
-    final otherRowspanners = placed
-        .where((p) => p.col > 0 && p.cell.rowspan > 1 && p.cell.hasContent);
-    if (col0Spanners.length == 1 && otherRowspanners.isEmpty) {
-      return _buildWithLeftColRowspan(
-          placed, totalCols, totalRows, colFlex, col0Spanners.first, hiddenCols);
-    }
-
-    // ── General: Column of flex rows ──────────────────────────────────────
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: List.generate(totalRows, (ri) =>
-          _buildFlexRow(placed, totalCols, colFlex, ri, hiddenCols: hiddenCols)),
-    );
-  }
-
-  // Builds one horizontal Row for the given row index.
-  // colStart:   first column to include (1 when building right-side-only rows).
-  // hiddenCols: columns that are entirely display:none — omitted from the Row
-  //             so they take no width.
-  Widget _buildFlexRow(List<_PlacedCell> placed, int totalCols,
-      List<int> colFlex, int ri,
-      {int colStart = 0, Set<int> hiddenCols = const {}}) {
+    // ── FP-214: the CSS table layout ───────────────────────────────────────
+    // Each column at least as wide as its widest word (CssTable), then the
+    // width left shared out by colFlex; rowspan and colspan as in a browser.
+    // Columns not occupied by a cell get an empty bordered cell, as before.
     final cellBorder = showBorder
         ? BoxDecoration(border: Border.all(color: _bc, width: 0.5))
         : const BoxDecoration();
-
-    final rowCells = placed
-        .where((p) => p.row == ri && p.col >= colStart)
-        .toList()..sort((a, b) => a.col.compareTo(b.col));
-
-    final widgets = <Widget>[];
-    int col = colStart;
-    // cellspacing gap between cells (each side of each cell gets half the gap)
     final gap = cellSpacing > 0 ? cellSpacing / 2 : 0.0;
-
-    void addCell(Widget w, int flex) {
-      Widget child = w;
-      if (gap > 0) child = Padding(padding: EdgeInsets.all(gap), child: child);
-      widgets.add(Expanded(flex: flex.clamp(1, 100000), child: child));
+    Widget framed(Widget w) {
+      final cell = Container(decoration: cellBorder, child: w);
+      return gap > 0 ? Padding(padding: EdgeInsets.all(gap), child: cell) : cell;
     }
 
-    for (final p in rowCells) {
-      // Gap-fill placeholder columns before this cell
-      while (col < p.col) {
-        if (!hiddenCols.contains(col)) {
-          addCell(Container(decoration: cellBorder), colFlex[col]);
-        }
-        col++;
-      }
-      // Skip cells fully inside hidden columns
-      final allHidden = Iterable.generate(p.cell.colspan)
-          .every((i) => hiddenCols.contains(p.col + i));
-      if (!allHidden) {
-        var cellFlex = 0;
-        for (int c = p.col; c < p.col + p.cell.colspan && c < totalCols; c++) {
-          if (!hiddenCols.contains(c)) cellFlex += colFlex[c];
-        }
-        addCell(Container(decoration: cellBorder, child: p.cell.widget), cellFlex);
-      }
-      col += p.cell.colspan;
-    }
-    // Trailing placeholder columns
-    while (col < totalCols) {
-      if (!hiddenCols.contains(col)) {
-        addCell(Container(decoration: cellBorder), colFlex[col]);
-      }
-      col++;
-    }
-
-    if (widgets.isEmpty) return const SizedBox.shrink();
-    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: widgets);
-  }
-
-  // Renders col-0 rowspan cell alongside a Column of the right-side rows,
-  // then appends any rows that fall after the rowspan as full-width rows.
-  Widget _buildWithLeftColRowspan(List<_PlacedCell> placed, int totalCols,
-      int totalRows, List<int> colFlex, _PlacedCell spanner,
-      Set<int> hiddenCols) {
-    final spanStart = spanner.row;
-    final spanEnd   = spanner.row + spanner.cell.rowspan;
-
-    // Right-side flex — exclude hidden columns from the total
-    var rightFlex = 0;
-    for (int i = 1; i < totalCols; i++) {
-      if (!hiddenCols.contains(i)) rightFlex += colFlex[i];
-    }
-    rightFlex = rightFlex.clamp(1, 100000);
-
-    final rightRows = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: List.generate(spanEnd - spanStart, (i) =>
-          _buildFlexRow(placed, totalCols, colFlex, spanStart + i,
-              colStart: 1, hiddenCols: hiddenCols)),
-    );
-
-    final spanRow = Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(flex: colFlex[0], child: spanner.cell.widget),
-        Expanded(flex: rightFlex, child: rightRows),
-      ],
-    );
-
-    // Rows beyond the rowspan (if any) are full-width
-    if (spanEnd >= totalRows) return spanRow;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        spanRow,
-        ...List.generate(totalRows - spanEnd, (i) =>
-            _buildFlexRow(placed, totalCols, colFlex, spanEnd + i,
-                hiddenCols: hiddenCols)),
-      ],
+    final cells = <CssCell>[
+      for (final p in placed)
+        CssCell(row: p.row, col: p.col, rowspan: p.cell.rowspan, colspan: p.cell.colspan,
+            child: framed(p.cell.widget)),
+      for (int r = 0; r < totalRows; r++)
+        for (int c = 0; c < totalCols; c++)
+          if (!occupied.contains((r, c)) && !hiddenCols.contains(c))
+            CssCell(row: r, col: c, child: framed(const SizedBox.shrink())),
+    ];
+    return CssTable(
+      shares: [for (int c = 0; c < totalCols; c++) hiddenCols.contains(c) ? 0.0 : colFlex[c].toDouble()],
+      rows: totalRows,
+      children: cells,
     );
   }
 }

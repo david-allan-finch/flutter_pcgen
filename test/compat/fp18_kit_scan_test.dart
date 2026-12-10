@@ -13,12 +13,14 @@ import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/lst/kit_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/load_drop_report.dart';
 import 'package:flutter_pcgen/src/rules/context/runtime_load_context.dart';
+import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logging/logging.dart';
 
 void main() {
   test('every kit file in data/ loads with no unhandled kit token or line', () async {
-    final files = Directory('data')
+    // FP-195: the data folder in use (FP_PCGEN_ROOT's, else the port's).
+    final files = Directory(ConfigurationSettings.getPccFilesDir())
         .listSync(recursive: true)
         .whereType<File>()
         .where((f) => f.path.endsWith('.lst') && f.readAsLinesSync().any((l) => l.startsWith('STARTPACK:')))
