@@ -1,5 +1,5 @@
-// *
 // CharacterSheetInfoTab.java Copyright James Dempsey, 2010
+// Copyright 2026 (C) William de'Lara
 //
 // This library is free software; you can redistribute it and/or modify it under
 // the terms of the GNU Lesser General Public License as published by the Free
@@ -16,6 +16,8 @@
 // 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 //
 // Translation of pcgen.gui2.tabs.CharacterSheetInfoTab
+
+// *
 
 import 'package:flutter/material.dart';
 import 'package:flutter_pcgen/src/gui2/csheet/html_sheet_panel.dart';
