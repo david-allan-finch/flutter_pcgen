@@ -3,14 +3,23 @@
 // driver with an EXPORT mode) against the port's output of the same sheet for
 // the same character.
 //
-// The comparison is by lines, as a multiset: both outputs are split into
-// lines, trimmed, empty lines dropped, and the export date and time masked
-// (Java's EXPORT.DATE/EXPORT.TIME read the clock). "equal" is the number of
-// Java lines the port also wrote (each line matched once), "lost" the Java
-// lines it did not write, "added" the port lines Java did not write. A
-// multiset, not a line-by-line diff, because the sheets run to thousands of
-// lines and an LCS of each pair is too slow for hundreds of pairs; the
-// FP-206 check measured the same way.
+// Both outputs are split into lines, trimmed, empty lines dropped, and the
+// clock and the product masked (see [sheetLines]). Then, per pair:
+//
+//   - token lines (the main figure, R1 F1): the Java lines that are not a
+//     line of the template's own fixed text (a template line with no '|').
+//     About 60% of Java's lines are fixed text (over 90% on party sheets),
+//     which an engine that only copied the template would match, so they are
+//     left out of the main figure.
+//       tokenEqual: Java's token lines the port also wrote, each matched once
+//       (a multiset: order not considered);
+//       tokenOrdered: the longest run of them the port wrote in Java's order
+//       (the LCS of Java's token lines and the port's lines that are not
+//       fixed text).
+//   - all lines (secondary): equal (multiset), ordered (LCS), lost, added.
+//
+// The LCS is the bit-parallel one (Allison-Dix / Hyyro): O(n*m/32), so all
+// 1,613 pairs run in seconds whatever the port writes.
 
 import 'dart:io';
 
@@ -52,58 +61,147 @@ class JavaRun {
 
 final _date = RegExp(r'\b\d{4}-\d{2}-\d{2}\b');
 final _time = RegExp(r'\b\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?\b');
+final _product = RegExp(r'\bPCGen(?:App)?\b((?:</a>)?)\s+\d[\w.\-+]*');
 
-/// [text] as the measure compares it: lines trimmed, empty ones dropped,
-/// dates and times masked.
+/// [line] trimmed, with what is masked: the export date and time (Java
+/// reads the clock; this also covers a `$Date$` keyword and the
+/// `LastSaveDate` node, R1 N1), and in a "Created using" footer the product
+/// and its version (R1 N2: the port prints its own name and version, FP-211,
+/// where Java prints PCGen's).
+String maskLine(String line) {
+  var l = line.trim().replaceAll(_date, '<date>').replaceAll(_time, '<time>');
+  if (l.contains('Created using')) l = l.replaceAllMapped(_product, (m) => '<app>${m.group(1)} <version>');
+  return l;
+}
+
+/// [text] as the measure compares it: lines masked ([maskLine]), empty ones
+/// dropped.
 List<String> sheetLines(String text) => [
       for (final l in text.split(RegExp(r'\r\n?|\n')))
-        if (l.trim().isNotEmpty) l.trim().replaceAll(_date, '<date>').replaceAll(_time, '<time>'),
+        if (l.trim().isNotEmpty) maskLine(l),
     ];
+
+/// The template's fixed text: its lines with no '|' (no token, no block),
+/// masked as the outputs are.
+Set<String> templateTextLines(String template) => {
+      for (final l in template.split(RegExp(r'\r\n?|\n')))
+        if (l.trim().isNotEmpty && !l.contains('|')) maskLine(l),
+    };
 
 /// The counts for one sheet, or a sum of them.
 class SheetCount {
-  int javaLines = 0, equal = 0, lost = 0, added = 0, pairs = 0, portFailed = 0;
+  int pairs = 0, portFailed = 0;
+  int javaLines = 0, equal = 0, ordered = 0, lost = 0, added = 0;
+  int tokenLines = 0, tokenEqual = 0, tokenOrdered = 0;
 
   void add(SheetCount o) {
-    javaLines += o.javaLines;
-    equal += o.equal;
-    lost += o.lost;
-    added += o.added;
     pairs += o.pairs;
     portFailed += o.portFailed;
+    javaLines += o.javaLines;
+    equal += o.equal;
+    ordered += o.ordered;
+    lost += o.lost;
+    added += o.added;
+    tokenLines += o.tokenLines;
+    tokenEqual += o.tokenEqual;
+    tokenOrdered += o.tokenOrdered;
   }
 
-  Map<String, int> toJson() =>
-      {'pairs': pairs, 'portFailed': portFailed, 'javaLines': javaLines, 'equal': equal, 'lost': lost, 'added': added};
+  Map<String, int> toJson() => {
+        'pairs': pairs,
+        'portFailed': portFailed,
+        'tokenLines': tokenLines,
+        'tokenEqual': tokenEqual,
+        'tokenOrdered': tokenOrdered,
+        'javaLines': javaLines,
+        'equal': equal,
+        'ordered': ordered,
+        'lost': lost,
+        'added': added,
+      };
+}
+
+/// How many of [want] the lines [have] match, each matched once.
+int _multisetEqual(List<String> want, List<String> have) {
+  final left = <String, int>{};
+  for (final l in want) {
+    left[l] = (left[l] ?? 0) + 1;
+  }
+  var n = 0;
+  for (final l in have) {
+    final k = left[l] ?? 0;
+    if (k > 0) {
+      left[l] = k - 1;
+      n++;
+    }
+  }
+  return n;
+}
+
+/// The length of the longest common subsequence of [a] and [b]
+/// (bit-parallel, Hyyro 2004: V' = (V + (V & M)) | (V & ~M), the zeros of V
+/// after the last line are the LCS), in 32-bit words.
+int lcsLength(List<String> a, List<String> b) {
+  final n = a.length;
+  if (n == 0 || b.isEmpty) return 0;
+  final words = (n + 31) >> 5;
+  const mask32 = 0xFFFFFFFF;
+  final masks = <String, List<int>>{};
+  for (var i = 0; i < n; i++) {
+    (masks[a[i]] ??= List<int>.filled(words, 0))[i >> 5] |= 1 << (i & 31);
+  }
+  final v = List<int>.filled(words, mask32);
+  final lastBits = n & 31;
+  if (lastBits != 0) v[words - 1] = (1 << lastBits) - 1;
+  for (final line in b) {
+    final m = masks[line];
+    if (m == null) continue; // V & M = 0: V unchanged
+    var carry = 0;
+    for (var w = 0; w < words; w++) {
+      final vw = v[w], u = vw & m[w];
+      final sum = vw + u + carry;
+      carry = sum >> 32;
+      v[w] = ((sum & mask32) | (vw & ~m[w] & mask32)) & mask32;
+    }
+    if (lastBits != 0) v[words - 1] &= (1 << lastBits) - 1;
+  }
+  var ones = 0;
+  for (final w in v) {
+    var x = w;
+    while (x != 0) {
+      x &= x - 1;
+      ones++;
+    }
+  }
+  return n - ones;
 }
 
 /// Java's [java] output against the port's [port] (null: the port could not
-/// export it, so every Java line is lost).
-SheetCount compareSheet(String java, String? port) {
+/// export it, so every Java line is lost), with the template's fixed text
+/// [template] ([templateTextLines]).
+SheetCount compareSheet(String java, String? port, Set<String> template) {
   final j = sheetLines(java);
+  final jt = [for (final l in j) if (!template.contains(l)) l];
   final c = SheetCount()
     ..pairs = 1
-    ..javaLines = j.length;
+    ..javaLines = j.length
+    ..tokenLines = jt.length;
   if (port == null) {
     c
       ..portFailed = 1
       ..lost = j.length;
     return c;
   }
-  final left = <String, int>{};
-  for (final l in j) {
-    left[l] = (left[l] ?? 0) + 1;
-  }
-  for (final l in sheetLines(port)) {
-    final n = left[l] ?? 0;
-    if (n > 0) {
-      left[l] = n - 1;
-      c.equal++;
-    } else {
-      c.added++;
-    }
-  }
-  c.lost = j.length - c.equal;
+  final g = sheetLines(port);
+  final gt = [for (final l in g) if (!template.contains(l)) l];
+  c
+    ..equal = _multisetEqual(j, g)
+    ..ordered = lcsLength(j, g)
+    ..tokenEqual = _multisetEqual(jt, gt)
+    ..tokenOrdered = lcsLength(jt, gt);
+  c
+    ..lost = j.length - c.equal
+    ..added = g.length - c.equal;
   return c;
 }
 
