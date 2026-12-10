@@ -1445,6 +1445,7 @@ lib/src/io/p_c_g_ver2_parser.dart	ported	pcgen.io.PCGVer2Parser	translation line
 lib/src/io/p_c_gen_export_handler.dart	ported	pcgen.io.PCGenExportHandler	translation line		no-java-copyright:pcgen.io.PCGenExportHandler	ok
 lib/src/io/pcg_character_io.dart	own		no java original	based		ok
 lib/src/io/token_sheet/java_token_names.dart	own		no java original	based		ok
+lib/src/io/token_sheet/token_jep.dart	own		no java original	based		ok
 lib/src/io/token_sheet/token_sheet_export.dart	own		no java original	based	no-java-copyright:pcgen.io.PCGenExportHandler	ok
 lib/src/output/actor/description_actor.dart	ported	pcgen.output.actor.DescriptionActor	translation line			ok
 lib/src/output/actor/display_name_actor.dart	ported	pcgen.output.actor.DisplayNameActor	translation line			ok

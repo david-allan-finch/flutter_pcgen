@@ -43,6 +43,7 @@ import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/filters/export_pattern_filter.dart';
 import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
 import 'package:flutter_pcgen/src/io/token_sheet/java_token_names.dart';
+import 'package:flutter_pcgen/src/io/token_sheet/token_jep.dart';
 import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 import 'package:path/path.dart' as p;
 
@@ -117,6 +118,15 @@ class TokenSheetExport {
   /// differences. Empty (the port's correct reading) everywhere else.
   @visibleForTesting
   static Set<String> javaBugs = {};
+
+  /// The skill index of an `...UNTRAINED` expression: `SKILL<n>.` or
+  /// `SKILL.<n>.`; with [javaBug] only the first, as Java (JB-32).
+  static int? untrainedIndex(String e, {bool javaBug = false}) {
+    final parts = e.split('.');
+    final index = parts.first.length > 5 ? parts.first.substring(5) : (parts.length > 2 && !javaBug ? parts[1] : '');
+    final n = _Run._javaParseInt(index);
+    return n == null || n < 0 ? null : n;
+  }
 
   /// Java Constants.LINE_SEPARATOR (System.lineSeparator), which splits the
   /// template and ends each written line (BufferedWriter.newLine).
@@ -320,8 +330,7 @@ class _Run {
     }
   }
 
-  /// ExportHandler.processLoop (842). An IIF block is part 3: nothing is
-  /// written for it yet.
+  /// ExportHandler.processLoop (842).
   bool processLoop(TokenForNode node, int index) {
     loopVariables[node.variable] = index;
     for (final child in node.children) {
@@ -345,7 +354,7 @@ class _Run {
         existsOnly = node.exists;
         loopVariables.remove(v);
       } else if (child is TokenIifNode) {
-        continue; // part 3
+        evaluateIif(child);
       } else {
         final line = replaceVariables(replaceVariables(child as String, loopParameters), loopVariables);
         noMoreItems = false;
@@ -355,6 +364,210 @@ class _Run {
       }
     }
     return false;
+  }
+
+  /// ExportHandler.evaluateIIF (720): the expression with ';' made ',' (a
+  /// comma would end the FOR's parameters), then the case's children.
+  void evaluateIif(TokenIifNode node) {
+    final expr = node.expression.replaceAll(';', ',');
+    evaluateIifChildren(evaluateExpression(expr) ? node.trueChildren : node.falseChildren);
+  }
+
+  /// ExportHandler.evaluateIIFChildren (746): as processLoop's children,
+  /// but a line neither clears nor checks "no more items", and after a FOR
+  /// existsOnly is that FOR's own (Java 782).
+  void evaluateIifChildren(List<Object> children) {
+    for (final child in children) {
+      if (child is TokenForNode) {
+        final v = child.variable;
+        loopVariables[v] = 0;
+        existsOnly = child.exists;
+        String bound(String s) => replaceVariables(replaceVariables(s, loopParameters), loopVariables);
+        final varMin = getVarValue(bound(child.min));
+        final varMax = getVarValue(bound(child.max));
+        final varStep = getVarValue(bound(child.step));
+        loopParameters['$v!MIN'] = varMin;
+        loopParameters['$v!MAX'] = varMax;
+        loopParameters['$v!STEP'] = varStep; // Java 772: the step here
+        loopFor(child, varMin, varMax, varStep);
+        loopParameters.remove('$v!MIN');
+        loopParameters.remove('$v!MAX');
+        loopParameters.remove('$v!STEP');
+        existsOnly = child.exists;
+        loopVariables.remove(v);
+      } else if (child is TokenIifNode) {
+        evaluateIif(child);
+      } else {
+        replaceLine(replaceVariables(replaceVariables(child as String, loopParameters), loopVariables));
+        if (canWrite && !manualWhitespace) out.write(TokenSheetExport.lineSeparator);
+      }
+    }
+  }
+
+  /// ExportHandler.evaluateExpression (408).
+  bool evaluateExpression(String expr) {
+    // .AND. before .OR., each only past the first character, as Java.
+    final and = expr.indexOf('.AND.');
+    if (and > 0) {
+      final left = evaluateExpression(expr.substring(0, and));
+      return left && evaluateExpression(expr.substring(and + 5));
+    }
+    final or = expr.indexOf('.OR.');
+    if (or > 0) {
+      final left = evaluateExpression(expr.substring(0, or));
+      return left || evaluateExpression(expr.substring(or + 4));
+    }
+    final e = replaceVariables(replaceVariables(expr, loopParameters), loopVariables);
+    if (e.startsWith('HASVAR:')) return _intValue(variableValue(e.substring(7).trim())) > 0;
+    if (e.startsWith('HASFEAT:')) return ctx.hasFeatKeyed(e.substring(8).trim());
+    if (e.startsWith('HASSA:')) return ctx.hasSpecialAbility(e.substring(6).trim());
+    if (e.startsWith('HASEQUIP:')) return ctx.hasEquipmentNamed(e.substring(9).trim());
+    if (e.startsWith('SPELLCASTER:')) {
+      // No shipped sheet uses it; not ported (Java processSpellcasterExpression).
+      PCGenLogging.warningPrint('IIF: SPELLCASTER: is not ported yet: $e');
+      return false;
+    }
+    if (e.startsWith('EVEN:')) {
+      final i = _javaParseInt(e.substring(5).trim());
+      // Java logs and takes it as true.
+      if (i == null) return true;
+      return i % 2 == 0;
+    }
+    if (e.endsWith('UNTRAINED') && !e.startsWith('SKILLSIT.')) return _untrained(e);
+    final res = jepOnlyValue(e);
+    if (res != null) return toJavaFloat(res) == 1.0; // res.equals(JEP_TRUE)
+    final parts = javaTokenize(e, ':');
+    final String leftToken, rightToken;
+    if (parts.length == 1) {
+      leftToken = e;
+      rightToken = 'TRUE';
+    } else if (parts.length != 2) {
+      PCGenLogging.warningPrint('evaluateExpression: Incorrect syntax (missing parameter): $e');
+      return false;
+    } else {
+      leftToken = parts[0];
+      rightToken = parts[1];
+    }
+    final leftString = leftToken.startsWith('VAR.') ? javaFloatString(toJavaFloat(variableValue(leftToken.substring(4)))) : tokenText(leftToken);
+    final rightString =
+        rightToken.startsWith('VAR.') ? javaFloatString(toJavaFloat(variableValue(rightToken.substring(4)))) : tokenText(rightToken);
+    final left = _javaParseInt(leftString), right = _javaParseInt(rightString);
+    if (left != null && right != null) return left == right;
+    // Strings: "=x" the exact text, else x anywhere in it, case ignored.
+    if (rightString.startsWith('=')) return leftString == rightString.substring(1);
+    return leftString.toUpperCase().contains(rightString.toUpperCase());
+  }
+
+  /// The skill's UNTRAINED (Java: the skill's USE_UNTRAINED). Java reads the
+  /// index only from `SKILL<n>` (the part before the first '.' cut after 5
+  /// characters), so the sheets' `SKILL.%skill.UNTRAINED` is false there for
+  /// every skill; the port reads `SKILL.<n>` too (JB-32, not copied). The
+  /// flag is the skill's own (review R1 F1; before, the SKILL token's text,
+  /// which was "1" for every skill); past the last skill it is false.
+  bool _untrained(String e) {
+    final n = TokenSheetExport.untrainedIndex(e, javaBug: TokenSheetExport.javaBugs.contains('JB-32'));
+    if (n == null) return false;
+    return ctx.skillUseUntrained(n) ?? false;
+  }
+
+  /// Java Integer.parseInt, or null where it throws.
+  static int? _javaParseInt(String s) {
+    if (!RegExp(r'^[+-]?[0-9]+$').hasMatch(s)) return null;
+    final v = int.tryParse(s);
+    if (v == null || v > 2147483647 || v < -2147483648) return null;
+    return v;
+  }
+
+  /// Java Float.intValue.
+  static int _intValue(double d) {
+    if (d.isNaN) return 0;
+    if (d >= 2147483647) return 2147483647;
+    if (d <= -2147483648) return -2147483648;
+    return d.truncate();
+  }
+
+  /// The text [token] writes (Java replaceToken into a StringWriter).
+  String tokenText(String token) {
+    final saved = out;
+    out = StringBuffer();
+    try {
+      replaceToken(token);
+      return out.toString();
+    } finally {
+      out = saved;
+    }
+  }
+
+  /// VariableProcessor.lookupVariable: a defined variable, else the export
+  /// token's value as a number (getExportVariable, convertToFloat); null
+  /// when neither.
+  double? lookupVariable(String name) {
+    if (ctx.hasVariable(name)) return ctx.variable(name);
+    final t = ctx.pcstring(name).trim();
+    if (t.isEmpty || t == name) return null;
+    final d = double.tryParse(t);
+    return d == null || d.isNaN ? null : d; // convertToFloat: NaN is no number (review R1 N2)
+  }
+
+  /// getJepOnlyVariableValue: a number, else the formula as PJEP, or null.
+  double? jepOnlyValue(String formula) {
+    final n = double.tryParse(formula);
+    if (n != null) return n; // Float.valueOf
+    return TokenJep(formula, term: lookupVariable, varValue: variableValue, count: (call) {
+      final v = ctx.pcstring(call).trim();
+      return double.tryParse(v);
+    }).value();
+  }
+
+  /// PlayerCharacter.getVariableValue: the formula as JEP, else the port's
+  /// legacy formula (_Formula) with tokens for terms; 0 when neither.
+  double variableValue(String formula) {
+    final j = jepOnlyValue(formula);
+    if (j != null) return j;
+    final d = _Formula(formula, (t) => lookupVariable(t) ?? 0).value();
+    return d.isNaN ? 0 : d;
+  }
+
+  /// ExportHandler.replaceTokenOIF (2753): OIF(expr,true,false) writes the
+  /// case's text; anything after the closing ')' is written too.
+  void oif(String s) {
+    var paren = 0, count = 0, start = 4;
+    final parts = <String>['', '', ''];
+    for (var i = start; i < s.length && count != 3; i++) {
+      final c = s[i];
+      if (c == '(') {
+        paren++;
+      } else if (c == ')') {
+        paren--;
+        if (paren == -1) {
+          if (count == 2) {
+            parts[count++] = s.substring(start, i).trim();
+            start = i + 1;
+          } else {
+            PCGenLogging.warningPrint('OIF: not enough parameters ($count): $s');
+          }
+        }
+      } else if (c == ',' && paren == 0) {
+        if (count < 2) {
+          parts[count] = s.substring(start, i).trim();
+          start = i + 1;
+        } else {
+          PCGenLogging.warningPrint('OIF: too many parameters: $s');
+        }
+        count++;
+      }
+    }
+    var remainder = '';
+    if (count != 3) {
+      PCGenLogging.warningPrint('OIF: invalid parameter count: $count');
+    } else {
+      remainder = s.substring(start);
+      write(parts[evaluateExpression(parts[0]) ? 1 : 2]);
+    }
+    if (remainder.isNotEmpty) {
+      PCGenLogging.warningPrint('OIF: extra characters on line: $remainder');
+      write(remainder);
+    }
   }
 
   /// ExportHandler.replaceVariables (391): each key's text replaced by its
@@ -591,7 +804,7 @@ class _Run {
         forToken(token);
         return;
       } else if (token.startsWith('OIF(')) {
-        // part 3
+        oif(token);
       } else if (_math(test) && !skipMath) {
         maxLength = -1;
         return; // part 4a

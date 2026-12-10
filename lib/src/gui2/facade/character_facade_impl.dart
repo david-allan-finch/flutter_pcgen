@@ -10771,6 +10771,22 @@ class CharacterFacadeImpl extends ChangeNotifier implements CharacterFacade {
   /// the full list for the first copy, the place in the short list for
   /// the others); kept, so the counts are Java's. Before FP-74 these tokens
   /// listed the "Special Ability" abilities.
+  /// Java PlayerCharacter.hasSpecialAbility (FP-212 part 3): an SA the
+  /// character has (the same SAs as [getSpecialAbilityTimesList]) whose key
+  /// is [key], case ignored.
+  bool hasSpecialAbilityKeyed(String key) {
+    final ds = _dataset;
+    if (ds is! DataSet) return false;
+    final ctx = _grantPrereqCtx(ds);
+    final levels = _saClassLevels(ds);
+    for (final src in _saSources(ds)) {
+      for (final sa in _sabsOf(src, levels[src] ?? 0)) {
+        if (sa.getKeyName().toLowerCase() == key.toLowerCase() && _saQualifies(sa, ctx)) return true;
+      }
+    }
+    return false;
+  }
+
   List<String> getSpecialAbilityTimesList() {
     final ds = _dataset;
     if (ds is! DataSet) return const [];
