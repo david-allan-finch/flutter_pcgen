@@ -1,0 +1,159 @@
+// FP-212 part 0: Java 798's token output sheets (csheet_*/psheet_* that are
+// not FreeMarker) against the port's, for the public java-built characters.
+//
+//   FP_TOKEN_JAVA_OUT  auditor-work/FP-212/out (Java's outputs; logs beside it)
+//   FP_TOKEN_DATA      the data folder Java read (its settings' pccFilesPath)
+//   FP_TESTDATA        the team's testdata (java-built characters), as other sets
+//
+// The report goes to <FP_COMPAT_OUT>/fp212_token_sheets.json: per sheet, per
+// character group, and in total (see token_sheet_measure.dart for the
+// count). Part 0 only measures: the port has no token engine yet
+// (PCGenExportHandler throws), so every pair counts as not exported. Each
+// later part reports the totals before and after.
+@Tags(['compat'])
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_pcgen/src/core/campaign.dart';
+import 'package:flutter_pcgen/src/core/globals.dart';
+import 'package:flutter_pcgen/src/core/system_collections.dart';
+import 'package:flutter_pcgen/src/gui2/app_state.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
+import 'package:flutter_pcgen/src/io/migration/migration_utils.dart';
+import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
+import 'package:flutter_pcgen/src/persistence/campaign_file_loader.dart';
+import 'package:flutter_pcgen/src/persistence/game_mode_file_loader.dart';
+import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
+import 'package:flutter_pcgen/src/system/campaign_match.dart';
+import 'package:flutter_pcgen/src/system/configuration_settings.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'compat_support.dart';
+import 'token_sheet_measure.dart';
+
+/// The port's output of token sheet [template] for [c]; null when it cannot
+/// export it. Part 0: the port has no token engine (PCGenExportHandler
+/// throws "not yet implemented"); part 1 routes this to it.
+String? portCharacterSheet(CharacterFacadeImpl c, String template) => null;
+
+/// The port's output of party sheet [template] for the open [party]; null
+/// when it cannot. Part 6 routes this to the engine.
+String? portPartySheet(List<CharacterFacadeImpl> party, String template) => null;
+
+void main() {
+  test('FP-212 token sheets: the port against Java 798', () async {
+    final out = Platform.environment['FP_TOKEN_JAVA_OUT'] ?? '';
+    final data = Platform.environment['FP_TOKEN_DATA'] ?? '';
+    if (out.isEmpty || !Directory(out).existsSync() || data.isEmpty || !Directory(data).existsSync()) {
+      markTestSkipped('set FP_TOKEN_JAVA_OUT (Java outputs) and FP_TOKEN_DATA (the data Java read)');
+      return;
+    }
+    final corpus = '${teamTestdataDir()}${Platform.pathSeparator}java-built';
+    exportClock = () => DateTime.utc(2000, 1, 1); // masked in the compare as well
+    addTearDown(() => exportClock = DateTime.now);
+
+    final bySheet = <String, SheetCount>{}, byGroup = <String, SheetCount>{};
+    final total = SheetCount();
+    final notOpened = <String>[];
+    var javaFailed = 0;
+    final printed = <String>[], refused = <String>[];
+
+    await guardedZone(() async {
+      ConfigurationSettings.getInstance()
+        ..setProperty(ConfigurationSettings.systemsDir, '${pcgenJavaDir()}${Platform.pathSeparator}system')
+        ..setProperty(ConfigurationSettings.pccFilesDir, data);
+      Globals.emptyLists();
+      await GameModeFileLoader().run();
+      await CampaignFileLoader().run();
+
+      for (final MapEntry(key: group, value: (dir, run)) in javaGroups(out).entries) {
+        final g = byGroup.putIfAbsent(group, SheetCount.new);
+        final base = run.base;
+        if (base == null) continue;
+        // The group's characters, in the driver's order (master first).
+        final stems = <String>{for (final s in run.sheets) if (!s.party) s.stem}.toList();
+        final open = <String, CharacterFacadeImpl>{};
+        for (final stem in stems) {
+          final f = File('$corpus${Platform.pathSeparator}$stem.pcg');
+          if (!f.existsSync()) {
+            notOpened.add(stem);
+            continue;
+          }
+          final content = f.readAsStringSync();
+          String version = '', mode = '';
+          final campaigns = <String>[];
+          for (final l in content.split(RegExp(r'\r\n?|\n'))) {
+            if (l.startsWith('VERSION:')) version = l.substring(8).trim();
+            if (l.startsWith('GAMEMODE:')) mode = l.substring(9).trim();
+            if (l.startsWith('CAMPAIGN:')) campaigns.addAll(l.trim().substring(9).split('|CAMPAIGN:').map((s) => s.trim()));
+          }
+          if (open.isEmpty) {
+            // One source load per group, as the Java run: the first file's.
+            final List<Campaign> camps = matchFileCampaigns(campaigns, mode, Globals.getCampaignList(),
+                    pcgVersion: MigrationUtils.convertVersionToNumber(version))
+                .found;
+            if (SystemCollections.getGameModeNamed(mode) == null || camps.isEmpty) {
+              notOpened.add(stem);
+              continue;
+            }
+            final loader = SourceFileLoader(NullDelegate(), camps, mode);
+            await loader.run();
+            loadedDataSet.value = loader.getDataSetFacade();
+          }
+          try {
+            open[stem] = PCGCharacterIO.read(content, dataset: loadedDataSet.value, path: f.path, pcgDir: f.parent.path);
+          } catch (_) {
+            notOpened.add(stem);
+          }
+        }
+
+        for (final s in run.sheets) {
+          if (!s.ok) {
+            javaFailed++;
+            continue;
+          }
+          final javaFile = File('${dir.path}${Platform.pathSeparator}${s.stem}${Platform.pathSeparator}${s.type}${Platform.pathSeparator}${s.name}');
+          if (!javaFile.existsSync()) continue;
+          final template = '$base${Platform.pathSeparator}${s.rel.replaceAll('/', Platform.pathSeparator)}';
+          String? port;
+          try {
+            if (s.party) {
+              port = portPartySheet(open.values.toList(), template);
+            } else {
+              final c = open[s.stem];
+              port = c == null ? null : portCharacterSheet(c, template);
+            }
+          } catch (_) {
+            port = null;
+          }
+          final count = compareSheet(javaFile.readAsStringSync(), port);
+          bySheet.putIfAbsent(s.rel, SheetCount.new).add(count);
+          g.add(count);
+          total.add(count);
+        }
+      }
+    }, printed: printed, refused: refused);
+    expect(refused, isEmpty, reason: 'the path guard refused a write');
+
+    final report = {
+      'inputs': inputsLine(),
+      'javaOut': out,
+      'data': data,
+      'total': total.toJson(),
+      'javaFailed': javaFailed,
+      'notOpened': notOpened,
+      'bySheet': {for (final e in (bySheet.entries.toList()..sort((a, b) => a.key.compareTo(b.key)))) e.key: e.value.toJson()},
+      'byGroup': {for (final e in byGroup.entries) e.key: e.value.toJson()},
+    };
+    File('${reportDir()}${Platform.pathSeparator}fp212_token_sheets.json')
+        .writeAsStringSync(const JsonEncoder.withIndent('  ').convert(report));
+    // ignore: avoid_print
+    print('FP-212 token sheets: ${bySheet.length} sheets, ${total.pairs} pairs (${total.portFailed} not exported by the port), '
+        'Java lines ${total.javaLines}: equal ${total.equal}, lost ${total.lost}, added ${total.added}; '
+        'Java failed $javaFailed; not opened ${notOpened.length}');
+    expect(total.pairs, greaterThan(0), reason: 'no Java outputs found in $out');
+  }, timeout: const Timeout(Duration(minutes: 60)));
+}
