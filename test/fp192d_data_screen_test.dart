@@ -507,6 +507,10 @@ void main() {
       await tester.tap(find.byKey(const Key('download_selected')));
       await settle(tester, () => find.byKey(const ValueKey('licenseDialog')).evaluate().isNotEmpty);
       expect(find.textContaining('OPEN GAME LICENSE Version 1.0a'), findsOneWidget, reason: "the OGL text, before the download");
+      // FP-209: the carried OGL is HTML-marked; it is rendered, no tag shows.
+      for (final tag in ['<html>', '<br>', '<b>', '</b>']) {
+        expect(find.textContaining(tag), findsNothing, reason: tag);
+      }
       expect(find.textContaining('Set S is published under: OGL 1.0a'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('licenseAccept')));
       await settle(tester, () => find.textContaining('Set T is published').evaluate().isNotEmpty);
