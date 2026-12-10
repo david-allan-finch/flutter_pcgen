@@ -62,6 +62,11 @@ void main() {
     }
     final corpus = '${teamTestdataDir()}${Platform.pathSeparator}java-built';
     final selfCheckMode = Platform.environment['FP_TOKEN_SELFCHECK'];
+    // FP_TOKEN_ONLY: only sheets whose path has this text (a quick look);
+    // FP_TOKEN_PORT_DUMP=1: the port's output written beside the report
+    // (<report>/port-sheets/<group>/<stem>/<type>/<sheet>), to diff by hand.
+    final only = Platform.environment['FP_TOKEN_ONLY'];
+    final dump = Platform.environment['FP_TOKEN_PORT_DUMP'] == '1';
     final selfCheck = selfCheckMode == 'template';
     // The accidental-match floor (review N7): the "port" output is another
     // group's Java output of the same sheet in the same game mode; a pair with
@@ -139,6 +144,7 @@ void main() {
         }
 
         for (final s in run.sheets) {
+          if (only != null && !s.rel.contains(only)) continue;
           if (!s.ok) {
             javaFailed++;
             continue;
@@ -180,6 +186,12 @@ void main() {
               ])
                 if (f.existsSync()) f.readAsStringSync(),
           ];
+          if (dump && port != null) {
+            final sep = Platform.pathSeparator;
+            File('${reportDir()}${sep}port-sheets$sep$group$sep${s.stem}$sep${s.type}$sep${s.name}')
+              ..parent.createSync(recursive: true)
+              ..writeAsStringSync(port);
+          }
           final count = compareSheet(javaText, port, templateTextLines(templateText(template)), otherRuns: others);
           bySheet.putIfAbsent(s.rel, SheetCount.new).add(count);
           g.add(count);
