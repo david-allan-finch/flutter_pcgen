@@ -1,0 +1,25 @@
+# FP-173: files whose Java original the name or comment alone does not settle.
+# <dart file>	<own | java.class.Name[,java.class.Name]>	<one line of reason>
+lib/main.dart	own	the Flutter app entry point, not pcgen.system.Main
+lib/src/core/analysis/item_cost.dart	own	the port's own price calculator (after Equipment.getCost), not plugin.bonustokens.ItemCost
+lib/src/core/hit_die_lock.dart	own	parses and applies the HITDIE token in one function; not a translation of pcgen.cdom.processor.HitDieLock
+lib/src/persistence/lst/ability_token.dart	own	the port's parse of the ABILITY token (after AbilityLst); no single Java class
+lib/src/persistence/recursive_file_finder.dart	pcgen.persistence.RecursiveFileFinder	follows the Java class: findFiles and _findFiles over .pcc files
+test/io/entity_encoder_test.dart	own	the port's own test of EntityEncoder
+test/persistence/ability_token_test.dart	own	the port's own test (FP-50)
+test/persistence/companion_mod_loader_test.dart	own	the port's own test (FP-19)
+test/persistence/kit_loader_test.dart	own	the port's own test (FP-18)
+test/spell_classes_test.dart	own	the port's own test (FP-26)
+test/spells_prepared_tab_test.dart	own	the port's own test (FP-68)
+test/stat_table_model_test.dart	own	the port's own test (FP-92)
+lib/src/cdom/enumeration/object_key.dart	pcgen.cdom.enumeration.ObjectKey	the port's CDOMObjectKey is Java's ObjectKey
+lib/src/core/pcobject.dart	pcgen.core.PObject	the port of Java's PObject (PCObject is only an alias kept for old references)
+lib/src/io/filters/export_pattern_filter.dart	pcgen.io.filters.PatternFilter	follows Java's PatternFilter: the export output filter read from system/outputFilters
+lib/src/io/filters/pattern_filter.dart	own	a regex filter on the character name; it has Java's class name but not its code (Java's PatternFilter is export_pattern_filter.dart)
+lib/src/gui2/util/j_tree_table.dart	own	FP-190 (Q25 C): written new for the port; no Sun JTreeTable text or notice
+lib/src/gui2/util/treetable/abstract_tree_table_model.dart	own	FP-190 (Q25 C): written new for the port; no Sun AbstractTreeTableModel text or notice
+lib/src/gui2/util/treetable/tree_table_model.dart	own	FP-190 (Q25 C): written new for the port; no Sun TreeTableModel text or notice
+lib/src/gui2/util/table/integer_editor.dart	own	FP-190 (Q25 C): written new for the port; no Oracle IntegerEditor text or notice
+test/fp190_tree_table_test.dart	own	the port's own test (FP-190)
+lib/src/persistence/lst/kit_loader.dart	pcgen.persistence.lst.KitLoader,pcgen.rules.persistence.CDOMKitLoader,pcgen.rules.persistence.CDOMSubLineLoader	FP-173 R4 (F3): its own doc says it ports KitLoader with the kit sub-line dispatch of CDOMKitLoader and CDOMSubLineLoader
+lib/src/gui3/panel_from_resource.dart	pcgen.gui3.PanelFromResource,pcgen.gui3.JFXPanelFromResource	FP-173 R4 (F3): its own doc says it ports PanelFromResource and JFXPanelFromResource

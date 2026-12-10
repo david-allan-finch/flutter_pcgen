@@ -61,3 +61,6 @@ system/gameModes/bahamut35e/
 .claude/worktrees/
 /analyze.txt
 *.png
+
+# FP-173: the licence tool's Python cache
+tool/licence/__pycache__/
