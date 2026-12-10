@@ -44,22 +44,35 @@ void main() {
   test('the count: each Java line matched once (equal), in Java\'s order (ordered); the rest lost or added', () {
     final c = compareSheet('a\nb\nb\nc\n', 'b\na\nx\nb\nb\n', const {});
     expect(c.toJson(), {
-      'pairs': 1, 'portFailed': 0, 'tokenLines': 4, 'tokenEqual': 3, 'tokenOrdered': 3, //
+      'pairs': 1, 'portFailed': 0, 'tokenLines': 4, 'tokenEqual': 3, 'tokenOrdered': 3, 'unstable': 0, //
       'javaLines': 4, 'equal': 3, 'ordered': 3, 'lost': 1, 'added': 2,
     });
     final none = compareSheet('a\nb\n', null, const {});
     expect(none.toJson(), {
-      'pairs': 1, 'portFailed': 1, 'tokenLines': 2, 'tokenEqual': 0, 'tokenOrdered': 0, //
+      'pairs': 1, 'portFailed': 1, 'tokenLines': 2, 'tokenEqual': 0, 'tokenOrdered': 0, 'unstable': 0, //
       'javaLines': 2, 'equal': 0, 'ordered': 0, 'lost': 2, 'added': 0,
     });
     final sum = SheetCount()
       ..add(c)
       ..add(none);
     expect(sum.toJson(), {
-      'pairs': 2, 'portFailed': 1, 'tokenLines': 6, 'tokenEqual': 3, 'tokenOrdered': 3, //
+      'pairs': 2, 'portFailed': 1, 'tokenLines': 6, 'tokenEqual': 3, 'tokenOrdered': 3, 'unstable': 0, //
       'javaLines': 6, 'equal': 3, 'ordered': 3, 'lost': 3, 'added': 2,
     });
     expect(compareSheet('Date 2026-12-10', 'Date 2000-01-01', const {}).equal, 1, reason: 'masked on both sides');
+  });
+
+  test('unstable: a Java line not the same in every Java run is left out of the token lines, not masked', () {
+    // Java run to run: bonus parts in another order, a weight summed in
+    // another order (seen at 798 for c09-monk and p3-pfkit).
+    const run1 = 'Name Jo\nJump +8[A] +2[B]\nLoad 14.98 lbs.\nAC 15\nAC 15\n';
+    const run2 = 'Name Jo\nJump +2[B] +8[A]\nLoad 14.97 lbs.\nAC 15\nAC 15\n';
+    expect(stableLines(sheetLines(run1), [sheetLines(run2)]), ['Name Jo', 'AC 15', 'AC 15']);
+    final c = compareSheet(run1, run1, const {}, otherRuns: [run2]);
+    expect([c.javaLines, c.unstable, c.tokenLines, c.tokenEqual, c.equal], [5, 2, 3, 3, 5]);
+    final d = compareSheet(run1, run2, const {}, otherRuns: [run2]);
+    expect(d.tokenEqual, 3, reason: 'the port writing either run\'s variant costs nothing on the main figure');
+    expect(compareSheet(run1, run1, const {}).unstable, 0, reason: 'one run: nothing is unstable');
   });
 
   test('in order: a list in the wrong order or values swapped between rows is not all equal (R1 F1)', () {
