@@ -53,6 +53,7 @@ import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
 import 'package:flutter_pcgen/src/io/migration/migration_utils.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
+import 'package:flutter_pcgen/src/io/token_sheet/token_sheet_export.dart';
 import 'package:flutter_pcgen/src/persistence/campaign_file_loader.dart';
 import 'package:flutter_pcgen/src/persistence/game_mode_file_loader.dart';
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
@@ -63,10 +64,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'compat_support.dart';
 import 'token_sheet_measure.dart';
 
-/// The port's output of token sheet [template] for [c]; null when it cannot
-/// export it. Part 0: the port has no token engine (PCGenExportHandler
-/// throws "not yet implemented"); part 1 routes this to it.
-String? portCharacterSheet(CharacterFacadeImpl c, String template) => null;
+/// The port's output of token sheet [template] for [c] (the token-sheet
+/// engine, FP-212 part 1 on); null when it cannot export it.
+String? portCharacterSheet(CharacterFacadeImpl c, String template) =>
+    TokenSheetExport(template).character(c, dataset: loadedDataSet.value);
 
 /// The port's output of party sheet [template] for the open [party]; null
 /// when it cannot. Part 6 routes this to the engine.
@@ -81,7 +82,26 @@ void main() {
       return;
     }
     final corpus = '${teamTestdataDir()}${Platform.pathSeparator}java-built';
-    final selfCheck = Platform.environment['FP_TOKEN_SELFCHECK'] == 'template';
+    final selfCheckMode = Platform.environment['FP_TOKEN_SELFCHECK'];
+    // FP_TOKEN_ONLY: only sheets whose path has this text (a quick look);
+    // FP_TOKEN_PORT_DUMP=1: the port's output written beside the report
+    // (<report>/port-sheets/<group>/<stem>/<type>/<sheet>), to diff by hand.
+    final only = Platform.environment['FP_TOKEN_ONLY'];
+    final dump = Platform.environment['FP_TOKEN_PORT_DUMP'] == '1';
+    // FP_TOKEN_JAVA_BUGS=JB-31,JB-33,JB-34: the port copies those Java bugs, so a
+    // second run counts the lines they change (deliberate differences).
+    final javaBugs = {
+      for (final b in (Platform.environment['FP_TOKEN_JAVA_BUGS'] ?? '').split(','))
+        if (b.trim().isNotEmpty) b.trim(),
+    };
+    TokenSheetExport.javaBugs = javaBugs;
+    final selfCheck = selfCheckMode == 'template';
+    // The accidental-match floor (review N7): the "port" output is another
+    // group's Java output of the same sheet in the same game mode; a pair with
+    // no such partner yet is skipped.
+    final otherCharacter = selfCheckMode == 'other';
+    final lastByModeSheet = <String, (String, String)>{};
+    final portErrors = <String, int>{};
     final otherRuns = [
       for (final d in (Platform.environment['FP_TOKEN_JAVA_RUNS'] ?? '').split(';'))
         if (d.trim().isNotEmpty) d.trim(),
@@ -145,6 +165,7 @@ void main() {
         // The group's characters, in the driver's order (master first).
         final stems = <String>{for (final s in run.sheets) if (!s.party) s.stem}.toList();
         final open = <String, CharacterFacadeImpl>{};
+        var groupMode = '';
         for (final stem in stems) {
           final f = File('$corpus${Platform.pathSeparator}$stem.pcg');
           if (!f.existsSync()) {
@@ -159,6 +180,7 @@ void main() {
             if (l.startsWith('GAMEMODE:')) mode = l.substring(9).trim();
             if (l.startsWith('CAMPAIGN:')) campaigns.addAll(l.trim().substring(9).split('|CAMPAIGN:').map((s) => s.trim()));
           }
+          if (groupMode.isEmpty) groupMode = mode;
           if (open.isEmpty) {
             // One source load per group, as the Java run: the first file's.
             final List<Campaign> camps = matchFileCampaigns(campaigns, mode, Globals.getCampaignList(),
@@ -181,6 +203,7 @@ void main() {
         }
 
         for (final s in run.sheets) {
+          if (only != null && !s.rel.contains(only)) continue;
           if (!s.ok) {
             javaFailed++;
             continue;
@@ -188,18 +211,31 @@ void main() {
           final javaFile = File('${dir.path}${Platform.pathSeparator}${s.stem}${Platform.pathSeparator}${s.type}${Platform.pathSeparator}${s.name}');
           if (!javaFile.existsSync()) continue;
           final template = '$base${Platform.pathSeparator}${s.rel.replaceAll('/', Platform.pathSeparator)}';
+          final javaText = javaFile.readAsStringSync();
           String? port;
-          try {
-            if (selfCheck) {
-              port = templateTextLines(templateText(template)).join('\n');
-            } else if (s.party) {
-              port = portPartySheet(open.values.toList(), template);
-            } else {
-              final c = open[s.stem];
-              port = c == null ? null : portCharacterSheet(c, template);
+          if (otherCharacter) {
+            final key = '$groupMode|${s.rel}|${s.party}';
+            final partner = lastByModeSheet[key];
+            lastByModeSheet[key] = (group, javaText);
+            if (partner == null || partner.$1 == group) continue;
+            port = partner.$2;
+          }
+          if (!otherCharacter) {
+            try {
+              if (selfCheck) {
+                port = templateTextLines(templateText(template)).join('\n');
+              } else if (s.party) {
+                port = portPartySheet(open.values.toList(), template);
+              } else {
+                final c = open[s.stem];
+                port = c == null ? null : portCharacterSheet(c, template);
+              }
+            } catch (e) {
+              port = null;
+              final k = '$e'.split('\n').first;
+              final reason = k.length > 120 ? k.substring(0, 120) : k;
+              portErrors[reason] = (portErrors[reason] ?? 0) + 1;
             }
-          } catch (_) {
-            port = null;
           }
           final dirName = dir.uri.pathSegments.where((x) => x.isNotEmpty).last;
           final others = [
@@ -209,11 +245,18 @@ void main() {
               ])
                 if (f.existsSync()) f.readAsStringSync(),
           ];
-          final javaText = javaFile.readAsStringSync();
+          if (dump && port != null) {
+            final sep = Platform.pathSeparator;
+            File('${reportDir()}${sep}port-sheets$sep$group$sep${s.stem}$sep${s.type}$sep${s.name}')
+              ..parent.createSync(recursive: true)
+              ..writeAsStringSync(port);
+          }
           addKinds('java', s.rel, versionKinds(javaText, javaVersion));
-          if (port != null && !selfCheck) addKinds('port', s.rel, versionKinds(port, portVersion));
+          // The floor's "port" text is another character's Java output: Java's version.
+          final portSideVersion = selfCheck ? null : (otherCharacter ? javaVersion : portVersion);
+          if (port != null && !selfCheck && !otherCharacter) addKinds('port', s.rel, versionKinds(port, portVersion));
           final count = compareSheet(javaText, port, templateTextLines(templateText(template)),
-              otherRuns: others, javaVersion: javaVersion, portVersion: selfCheck ? null : portVersion);
+              otherRuns: others, javaVersion: javaVersion, portVersion: portSideVersion);
           bySheet.putIfAbsent(s.rel, SheetCount.new).add(count);
           g.add(count);
           total.add(count);
@@ -224,11 +267,13 @@ void main() {
 
     final report = {
       'inputs': inputsLine(),
-      'selfCheck': selfCheck ? 'template' : null,
+      'selfCheck': selfCheckMode,
+      'portErrors': portErrors,
       'otherJavaRuns': otherRuns,
       'javaVersion': javaVersion,
       'portVersion': portVersion,
       'versionMask': versionMaskUse,
+      'javaBugsCopied': javaBugs.toList()..sort(),
       'javaOut': out,
       'data': data,
       'total': total.toJson(),
@@ -240,7 +285,11 @@ void main() {
     File('${reportDir()}${Platform.pathSeparator}fp212_token_sheets.json')
         .writeAsStringSync(const JsonEncoder.withIndent('  ').convert(report));
     // ignore: avoid_print
-    print('FP-212 token sheets${selfCheck ? ' (SELF-CHECK: template text only)' : ''}: ${bySheet.length} sheets, '
+    final topErrors = (portErrors.entries.toList()..sort((a, b) => b.value - a.value)).take(5).map((e) => '${e.value} x ${e.key}');
+    // ignore: avoid_print
+    if (portErrors.isNotEmpty) print('FP-212 port errors: ${topErrors.join('; ')}');
+    // ignore: avoid_print
+    print('FP-212 token sheets${selfCheck ? ' (SELF-CHECK: template text only)' : otherCharacter ? ' (FLOOR: another character\'s Java output)' : ''}: ${bySheet.length} sheets, '
         '${total.pairs} pairs (${total.portFailed} not exported by the port); '
         'token lines ${total.tokenLines}: equal ${total.tokenEqual}, in order ${total.tokenOrdered} '
         '(Java lines unstable across ${otherRuns.length + 1} runs: ${total.unstable}); '
