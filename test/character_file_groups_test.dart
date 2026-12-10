@@ -30,9 +30,9 @@ void main() {
     final files = [pcg, ft];
     final g = groupCharacterFiles(files, headersOf(files));
     final name = c.getName();
-    expect(g.keys, ['$name (PCGen)', '$name (port)']);
+    expect(g.keys, ['$name (PCGen)', '$name (PCGenApp)']);
     expect(g['$name (PCGen)'], [pcg]);
-    expect(g['$name (port)'], [ft]);
+    expect(g['$name (PCGenApp)'], [ft]);
     // Every file is reachable from some row.
     expect(g.values.expand((v) => v).toSet(), files.toSet());
   });
@@ -47,7 +47,7 @@ void main() {
     };
     for (final files in [[pcg, ft], [ft, pcg]]) {
       final g = groupCharacterFiles(files, headers);
-      expect(g.keys, ['Sorcerer (PCGen)', 'Sorcerer (port)']);
+      expect(g.keys, ['Sorcerer (PCGen)', 'Sorcerer (PCGenApp)']);
     }
   });
 
@@ -58,7 +58,7 @@ void main() {
       v1.path: {'name': 'Tordek', 'charUuid': 'u', 'saveVersion': '1'},
       v2.path: {'name': 'Tordek', 'charUuid': 'u', 'saveVersion': '2'},
     };
-    expect(groupCharacterFiles([v1, v2], headers), {'Tordek (port)': [v2, v1]});
+    expect(groupCharacterFiles([v1, v2], headers), {'Tordek (PCGenApp)': [v2, v1]});
   });
 
   test('two different characters with one name get distinct labels', () {
@@ -72,7 +72,7 @@ void main() {
     };
     final g = groupCharacterFiles([a, b, c, d], headers);
     expect(g, hasLength(4));
-    expect(g.keys.toSet(), {'Bob (port)', 'Bob (port) 2', 'Bob (PCGen)', 'Bob (PCGen) 2'});
+    expect(g.keys.toSet(), {'Bob (PCGenApp)', 'Bob (PCGenApp) 2', 'Bob (PCGen)', 'Bob (PCGen) 2'});
   });
 
   test('the search filters on the name', () {

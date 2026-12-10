@@ -11,6 +11,8 @@
 //   ABILITY.FEAT.0.NAME → first feat name
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter_pcgen/src/app_identity.dart';
+import 'package:flutter_pcgen/src/version.dart';
 import 'package:flutter_pcgen/src/core/game_mode.dart';
 import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/cdom/base/cdom_object.dart';
@@ -4116,7 +4118,11 @@ class PcgenTokenContext extends FtlContext {
     switch (parts[1]) {
       case 'DATE':    return javaLocalDateText(now);
       case 'TIME':    return javaLocalTimeText(now);
-      case 'VERSION': return '7.0.0-alpha';
+      // FP-211a: Java's PCGenPropBundle.getVersionNumber() (ExportToken 62-64),
+      // here the app's name and version from their one source (app_identity,
+      // version.dart), e.g. "PCGenApp 0.1.168-alpha". Before, a fixed
+      // "7.0.0-alpha", so every sheet claimed a PCGen release.
+      case 'VERSION': return exportVersion();
     }
     return '';
   }
@@ -4440,3 +4446,7 @@ class _AbRow {
           if (s.contains('|')) ...s.substring(s.indexOf('|') + 1).split(','),
       ];
 }
+
+/// FP-211a: EXPORT.VERSION, the app's name and version (e.g. "PCGenApp
+/// 0.1.168-alpha"), from app_identity and version.dart.
+String exportVersion() => '$appDisplayName $kVersionString';

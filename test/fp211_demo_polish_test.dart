@@ -1,0 +1,111 @@
+// FP-211: demo polish 2, from the alpha rehearsal (FP-193a issues 4-9).
+// a. EXPORT.VERSION is the app's name and version; d. the data sets screen
+// in plain words; e. every tab in view at Java's default 1060x725 frame;
+// f. no "(Unknown)" sources group; g. the text slips. (b and c: see the
+// report; the Data Packs button of e is in data_packs_screen_test.)
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/app_identity.dart';
+import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
+import 'package:flutter_pcgen/src/core/campaign.dart';
+import 'package:flutter_pcgen/src/core/globals.dart';
+import 'package:flutter_pcgen/src/gui2/character_file_groups.dart';
+import 'package:flutter_pcgen/src/gui2/pc_gen_frame.dart';
+import 'package:flutter_pcgen/src/gui2/sources/advanced_source_selection_panel.dart';
+import 'package:flutter_pcgen/src/gui2/startup/data_packs_screen.dart';
+import 'package:flutter_pcgen/src/gui2/tabs/info_tabbed_pane.dart';
+import 'package:flutter_pcgen/src/gui2/ui_text.dart';
+import 'package:flutter_pcgen/src/gui2/util/wrap_tab_bar.dart';
+import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
+import 'package:flutter_pcgen/src/version.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  test('a: EXPORT.VERSION is the app name and version, from their one source', () {
+    expect(exportVersion(), '$appDisplayName $kVersionString');
+    final lib = [
+      for (final f in Directory('lib').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart')))
+        f.readAsStringSync(),
+    ].join('\n');
+    expect(lib.contains("'7.0.0-alpha'"), isFalse, reason: 'no fixed PCGen release in the code');
+  });
+
+  group('d: the data sets screen in plain words', () {
+    test("each listed set's licence is its name, not the pack tool's record", () {
+      final list = jsonDecode(File('assets/data_packs/packs.json').readAsStringSync()) as Map;
+      final shown = {for (final s in list['sets'] as List) (s as Map)['id']: plainLicence(s['licence'] as String)};
+      expect(shown.values.toSet(), {'OGL 1.0a'}, reason: '$shown');
+      expect(plainLicence('not declared in its .pcc files'), 'licence not stated');
+      expect(plainLicence('LICENSE text in .pcc'), 'LICENSE text in .pcc');
+    });
+
+    test('the install folder is not named twice', () {
+      expect(sameFolder(r'C:\Users\x\AppData\Local\PCGenApp\data', 'c:/users/x/appdata/local/pcgenapp/data/'), isTrue);
+      expect(sameFolder(r'C:\a\data', r'C:\b\data'), isFalse);
+      expect(sameFolder(null, 'x'), isFalse);
+    });
+  });
+
+  testWidgets("e: at Java's default 1060x725 frame every tab of the pane is in view", (tester) async {
+    tester.view.physicalSize = const Size(1060, 725);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: InfoTabbedPane())));
+    final bar = tester.widget<WrapTabBar>(find.byType(WrapTabBar));
+    expect(bar.tabs, hasLength(15));
+    for (var i = 0; i < bar.tabs.length; i++) {
+      final r = tester.getRect(find.byKey(ValueKey('wrap_tab_$i')));
+      expect(r.right <= 1060 && r.bottom <= 725, isTrue, reason: '${bar.tabs[i].text}: $r');
+    }
+    await tester.tap(find.text(bar.tabs.last.text!));
+    await tester.pumpAndSettle();
+    expect(bar.controller.index, 14, reason: 'the last tab is reached with one click');
+  });
+
+  testWidgets('f: a campaign that names no game mode is in no group, as Java', (tester) async {
+    final keep = Globals.getCampaignList().toList();
+    addTearDown(() {
+      Globals.emptyLists();
+      keep.forEach(Globals.addCampaign);
+    });
+    Globals.emptyLists();
+    Campaign camp(String name, List<String> modes) {
+      final c = Campaign()
+        ..setName(name)
+        ..setKeyName(name);
+      for (final m in modes) {
+        c.addToListFor(ListKey.getConstant<String>('GAMEMODES'), m);
+      }
+      return c;
+    }
+
+    Globals.addCampaign(camp('FP211 With Mode', ['35e']));
+    Globals.addCampaign(camp('FP211 Two Modes', ['35e', 'Pathfinder']));
+    Globals.addCampaign(camp('FP211 No Mode', [])); // its GAMEMODE commented out
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: AdvancedSourceSelectionPanel(onSelectionChanged: (_, _) {}))));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Unknown'), findsNothing);
+    expect(find.text('FP211 No Mode'), findsNothing);
+    expect(find.text('FP211 Two Modes'), findsNWidgets(2), reason: 'under each mode it names (FacadeFactory 91-112)');
+  });
+
+  group('g: text slips', () {
+    test("the Open list names the app's own files by the app's name", () {
+      expect(characterFileKind('a/Aldric.pcgft'), appDisplayName);
+      expect(characterFileKind('a/Aldric.pcg'), 'PCGen');
+    });
+
+    test('the class count reads right for one', () {
+      expect(tr('fp_class_0ClassesIn1Types', [1, 1]), 'Classes: 1  \u2022  Types: 1');
+    });
+
+    test("the window title is Java's: file or Unsaved Character, sources, app and version", () {
+      expect(frameTitle(hasCharacter: false), appTitle);
+      expect(frameTitle(hasCharacter: true, sourceName: '3.5 RSRD'), 'Unsaved Character - 3.5 RSRD - $appTitle');
+      expect(frameTitle(hasCharacter: true, characterFile: r'C:\chars\Aldric.pcgft', sourceName: '3.5 RSRD'),
+          'Aldric.pcgft - 3.5 RSRD - $appTitle');
+    });
+  });
+}

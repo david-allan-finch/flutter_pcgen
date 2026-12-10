@@ -213,8 +213,10 @@ class RaceInfoTabState extends State<RaceInfoTab> {
       // Languages
       final langs = (obj as dynamic).getSafeListFor(ListKey.getConstant<String>('AUTO_LANG')) as List;
       for (final l in langs) { if (l is String && l.isNotEmpty) info.autoLang.add(l); }
-      final bonus = (obj as dynamic).getSafeListFor(ListKey.getConstant<String>('LANG_BONUS')) as List;
-      for (final l in bonus) { if (l is String && l.isNotEmpty) info.bonusLang.add(l); }
+      // FP-211c: no LANGBONUS line. Java's race info (Gui2InfoFactory
+      // 166-260) shows no languages; the port's line printed the raw LST
+      // reference ("Bonus: TYPE=Spoken"). The bonus languages are chosen on
+      // the Summary tab, as in Java.
       // Natural attacks
       final nat = (obj as dynamic).getSafeListFor(ListKey.getConstant<String>('NATURAL_ATTACKS')) as List;
       for (final a in nat) { if (a is String && a.isNotEmpty) info.naturalAttacks.add(a); }
@@ -398,13 +400,10 @@ class RaceInfoTabState extends State<RaceInfoTab> {
           ],
 
           // Languages
-          if (info.autoLang.isNotEmpty || info.bonusLang.isNotEmpty) ...[
+          if (info.autoLang.isNotEmpty) ...[
             const SizedBox(height: 6),
             _sectionLabel(context, tr('in_sumLanguages')),
-            if (info.autoLang.isNotEmpty)
-              _bullet(tr('fp_race_automaticLangs', [info.autoLang.toSet().join(', ')])),
-            if (info.bonusLang.isNotEmpty)
-              _bullet(tr('fp_race_bonusLangs', [info.bonusLang.toSet().join(', ')])),
+            _bullet(tr('fp_race_automaticLangs', [info.autoLang.toSet().join(', ')])),
           ],
 
           // Weapon proficiencies
@@ -492,7 +491,6 @@ class _RaceInfo {
   final statMods      = <String, int>{};
   final vision        = <String>[];
   final autoLang      = <String>[];
-  final bonusLang     = <String>[];
   final naturalAttacks = <String>[];
   final weaponProfs   = <String>[];
   final skillBonuses  = <String>[];

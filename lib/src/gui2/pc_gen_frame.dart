@@ -46,6 +46,7 @@ import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/facade/core/data_set_facade.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
 import 'package:flutter_pcgen/src/facade/util/default_reference_facade.dart';
+import 'package:flutter_pcgen/src/facade/util/reference_facade.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/sources/source_selection_dialog.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
@@ -104,14 +105,19 @@ class PCGenFrameState extends State<PCGenFrame> {
     _characterTabsKey = GlobalKey();
     actionMap = PCGenActionMap(this, widget.uiContext);
     _updateTitle();
-    // Reactively update the window title whenever the current character's name changes.
-    currentCharacter.addListener(_updateTitle);
+    // FP-211g: as Java's updateTitle callers (PCGenFrame 227, 458-464, 509):
+    // a change of character, of its file, or of the loaded sources.
+    currentCharacter.addListener(_watchCharacterFile);
+    widget.uiContext.getCurrentSourceSelectionRef().addListener(_updateTitle);
+    _watchCharacterFile();
     WidgetsBinding.instance.addPostFrameCallback((_) => startPCGenFrame());
   }
 
   @override
   void dispose() {
-    currentCharacter.removeListener(_updateTitle);
+    currentCharacter.removeListener(_watchCharacterFile);
+    widget.uiContext.getCurrentSourceSelectionRef().removeListener(_updateTitle);
+    _titleFileRef?.removeReferenceListener(_fileChanged);
     super.dispose();
   }
 
@@ -422,15 +428,29 @@ class PCGenFrameState extends State<PCGenFrame> {
     _updateTitle();
   }
 
+  ReferenceFacade<String?>? _titleFileRef;
+
+  void _fileChanged(ReferenceChangeEvent<String?> _) => _updateTitle();
+
+  /// FP-211g: the title follows the current character's file (Java's
+  /// FilenameListener, PCGenFrame 458-464, 2005).
+  void _watchCharacterFile() {
+    _titleFileRef?.removeReferenceListener(_fileChanged);
+    _titleFileRef = currentCharacter.value?.getFileRef();
+    _titleFileRef?.addReferenceListener(_fileChanged);
+    _updateTitle();
+  }
+
   void _updateTitle() {
     if (!mounted) return;
     final char = currentCharacter.value;
-    String? name;
-    try { name = (char as dynamic)?.getName() as String?; } catch (_) {}
+    final source = widget.uiContext.getCurrentSourceSelectionRef().get();
     setState(() {
-      _title = (char != null && name != null && name.isNotEmpty)
-          ? '$appTitle — $name'
-          : appTitle;
+      _title = frameTitle(
+        hasCharacter: char != null,
+        characterFile: char?.getFileRef().get(),
+        sourceName: source?.toString(),
+      );
     });
   }
 
@@ -2138,4 +2158,19 @@ String characterClassLine(Map<String, String>? header) {
   final total = header?['totalLevel'] ?? '';
   if (primary.isNotEmpty && total.isNotEmpty) return '$primary $total';
   return primary;
+}
+
+/// FP-211g: the window title as Java's PCGenFrame.updateTitle (1312-1352):
+/// the character's file name, or "Unsaved Character"; then the loaded
+/// sources; then the app's name and version. Java shows no character name,
+/// so a rename leaves the title as it is, as in Java (before, the port showed
+/// the name, and kept "New Character" after a rename until a rebuild).
+String frameTitle({required bool hasCharacter, String? characterFile, String? sourceName}) {
+  final parts = <String>[
+    if (hasCharacter)
+      characterFile == null || p.basename(characterFile).isEmpty ? tr('in_unsaved_char') : p.basename(characterFile),
+    if (sourceName != null && sourceName.isNotEmpty) sourceName,
+    appTitle,
+  ];
+  return parts.join(' - ');
 }
