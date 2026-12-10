@@ -435,6 +435,62 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('FP-211 R2: a tab switch to a character of another game mode shows '
+      "that character's own sources in the title and the guide (review F1)", (tester) async {
+    const modeB = '${_mode}B';
+    SystemCollections.addToGameModeList(GameMode(_mode));
+    SystemCollections.addToGameModeList(GameMode(modeB));
+    addTearDown(SystemCollections.clearGameModeList);
+    final ka = campaign('Key A');
+    final kb = campaign('Key B', modes: [modeB]);
+    Globals.addCampaign(ka);
+    Globals.addCampaign(kb);
+    late File fa, fb;
+    await tester.runAsync(() async {
+      final base = CharacterFileIO.saveText(character(['Key A'], await load([ka])));
+      fa = File(p.join(tmp.path, 'A.pcgft'))..writeAsStringSync(base);
+      final b = base.replaceAll('GAMEMODE:$_mode', 'GAMEMODE:$modeB').replaceAll('CAMPAIGN:Key A', 'CAMPAIGN:Key B');
+      expect(b, contains('GAMEMODE:$modeB'));
+      fb = File(p.join(tmp.path, 'B.pcgft'))..writeAsStringSync(b);
+    });
+    datasetRegistry.clear();
+    datasetRegistryCampaigns.clear();
+    lastLoadedDataSet = null;
+    CharacterManager.getCharacters().clearContents();
+    addTearDown(() => CharacterManager.getCharacters().clearContents());
+    tester.view.physicalSize = const Size(1600, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final key = GlobalKey<PCGenFrameState>();
+    final ui = UIContext();
+    await tester.pumpWidget(MaterialApp(home: PCGenFrame(ui, key: key)));
+    final frame = key.currentState!;
+    await tester.pump(const Duration(milliseconds: 400));
+    tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    List<String> shown() => [
+          ui.getCurrentSourceSelectionRef().get().toString(),
+          ...ui.getCurrentSourceSelectionRef().get()!.getCampaigns().map((c) => c.getKeyName() as String),
+        ];
+    await tester.runAsync(() => frame.openCharacterForTest(fa.path, {'gameMode': _mode, 'campaigns': 'Key A'}));
+    await tester.pump(const Duration(milliseconds: 500));
+    final a = currentCharacter.value!;
+    expect(shown(), ['$_mode Mode', 'Key A']);
+    expect(find.textContaining('A.pcgft - $_mode Mode - '), findsOneWidget);
+
+    await tester.runAsync(() => frame.openCharacterForTest(fb.path, {'gameMode': modeB, 'campaigns': 'Key B'}));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(shown(), ['$modeB Mode', 'Key B']);
+    expect(find.textContaining('B.pcgft - $modeB Mode - '), findsOneWidget);
+
+    frame.setCharacter(a); // A's tab
+    await tester.pump();
+    expect(shown(), ['$_mode Mode', 'Key A'], reason: "A's own sources, not the last load's");
+    expect(find.textContaining('A.pcgft - $_mode Mode - '), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets("the frame matches with the file's own VERSION: an old key is "
       'migrated for a file before MAXVER, and not for one after it (ac-check 3)',
       (tester) async {

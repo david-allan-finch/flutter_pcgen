@@ -439,7 +439,27 @@ class PCGenFrameState extends State<PCGenFrame> {
     _titleFileRef?.removeReferenceListener(_fileChanged);
     _titleFileRef = currentCharacter.value?.getFileRef();
     _titleFileRef?.addReferenceListener(_fileChanged);
+    _syncSourceSelection();
     _updateTitle();
+  }
+
+  DataSet? _selectionDataSet;
+
+  /// FP-211 R1, R2: the current source selection, which the title and the
+  /// guide show, is the shown data set's sources: the selected character's
+  /// own (FP-47: each character keeps its set, so a tab switch can change
+  /// the game mode), or with none selected the sources loaded last. Java
+  /// sets it after each load (PCGenFrame 1865-1888, 1130), where one data
+  /// set is loaded at a time.
+  void _syncSourceSelection() {
+    final char = currentCharacter.value;
+    final ds = char == null ? lastLoadedDataSet : dataSetFor(char);
+    final ref = widget.uiContext.getCurrentSourceSelectionRef();
+    if (identical(ds, _selectionDataSet) && (ref.get() == null) == (ds == null)) return;
+    _selectionDataSet = ds;
+    ref.set(ds == null
+        ? null
+        : FacadeFactory.createSourceSelection(SystemCollections.getGameModeNamed(ds.gameModeStr), ds.campaigns));
   }
 
   void _updateTitle() {
@@ -760,12 +780,7 @@ class PCGenFrameState extends State<PCGenFrame> {
       registerLoadedSources(gameModeName, dataset, campaigns.map((c) => c.getKeyName()));
       GenericLoader.flushUnknownTagReport();
     }
-    // FP-211 R1: the loaded sources are the current selection, so the title
-    // (and the guide) show them; none when nothing loaded (Java PCGenFrame
-    // 1865-1888, and 1130 for a character's sources).
-    widget.uiContext.getCurrentSourceSelectionRef().set(dataset == null
-        ? null
-        : FacadeFactory.createSourceSelection(SystemCollections.getGameModeNamed(gameModeName), campaigns));
+    _syncSourceSelection();
     return dataset;
   }
 
