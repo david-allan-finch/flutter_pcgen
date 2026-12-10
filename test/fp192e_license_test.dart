@@ -22,6 +22,8 @@ import 'package:flutter_pcgen/src/system/language_bundle.dart';
 import 'package:flutter_pcgen/src/system/p_c_gen_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/data_root.dart';
+
 class _QuietDelegate implements UIDelegate {
   @override
   dynamic noSuchMethod(Invocation i) => null;
@@ -57,7 +59,7 @@ void main() {
 
   group('the loader gathers the licence texts (Java readPccFiles)', () {
     test("the 3.5e RSRD's Section 15 lines, under its publisher and source", () async {
-      final l = await collected(['data/35e/wizards_of_the_coast/rsrd/_revised_system_reference_document.pcc']);
+      final l = await collected([testDataPath('data/35e/wizards_of_the_coast/rsrd/_revised_system_reference_document.pcc')]);
       expect(l.hasOGLCampaign(), isTrue, reason: 'ISOGL:YES');
       expect(l.hasMatureCampaign(), isFalse);
       expect(
@@ -72,7 +74,7 @@ void main() {
     });
 
     test("a licensed source's LICENSE line, one line each, not Java's \"[...]\" (JB-27)", () async {
-      final l = await collected(['data/35e/malhavoc_press/complete_book_of_eldritch_might/completeeldritch.pcc']);
+      final l = await collected([testDataPath('data/35e/malhavoc_press/complete_book_of_eldritch_might/completeeldritch.pcc')]);
       expect(l.hasLicensedCampaign(), isTrue, reason: 'ISLICENSED:YES');
       expect(
           l.getLicenses(),
