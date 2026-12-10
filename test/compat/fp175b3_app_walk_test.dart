@@ -17,6 +17,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/util/wrap_tab_bar.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/globals.dart';
@@ -98,16 +99,16 @@ void main() {
       final byScreen = <String, Set<String>>{};
       await tester.pumpWidget(const MaterialApp(home: Scaffold(body: InfoTabbedPane())));
       await tester.pump();
-      final pane = tester.widget<TabBar>(find.byType(TabBar).first);
-      final titles = [for (final t in pane.tabs) (t as Tab).text!];
+      final pane = tester.widget<WrapTabBar>(find.byType(WrapTabBar)); // FP-211e
+      final titles = [for (final t in pane.tabs) t.text!];
       expect(titles, hasLength(15));
       for (var i = 0; i < titles.length; i++) {
-        pane.controller!.animateTo(i);
+        pane.controller.animateTo(i);
         await tester.pump(const Duration(milliseconds: 600));
         await tester.pump(const Duration(milliseconds: 600));
         byScreen[titles[i]] = _shown(tester);
         // The tab's own sub-tabs (Inventory, Spells): every TabBar but the pane's.
-        final inner = tester.widgetList<TabBar>(find.byType(TabBar)).skip(1).toList();
+        final inner = tester.widgetList<TabBar>(find.byType(TabBar)).toList();
         for (final bar in inner) {
           for (var j = 0; j < bar.tabs.length; j++) {
             bar.controller?.animateTo(j);

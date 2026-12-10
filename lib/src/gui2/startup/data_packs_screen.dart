@@ -336,6 +336,24 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      // FP-211e: "Download selected" stays in view below the list, whatever
+      // the window's height (before, it was the list's last row and was cut
+      // off at the default 1060x725 window, Java PCGenFrame 233).
+      bottomNavigationBar: _loading || _list == null
+          ? null
+          : SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                // A Row: an Align here would take the whole height.
+                child: Row(children: [
+                  FilledButton(
+                    key: const Key('download_selected'),
+                    onPressed: _chosen.isEmpty ? null : _downloadChosen,
+                    child: Text(tr('fp_packsDownloadSelected', [_chosen.length])),
+                  ),
+                ]),
+              ),
+            ),
       appBar: AppBar(
         title: Text(tr('fp_packsTitle')),
         actions: [
@@ -352,13 +370,17 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
               children: [
                 // FP-69 (auditor, point 7): where a pack is written, and what
                 // the campaign scan reads.
+                // FP-211d: the folder once; the data folder the app also
+                // reads only when it is another one.
                 ListTile(
                   key: const Key('packs_folder_note'),
                   leading: const Icon(Icons.info_outline),
                   title: Text(_installDir == null
                       ? tr('fp_packsFolderDefault')
                       : tr('fp_packsFolder', [_installDir])),
-                  subtitle: Text(tr('fp_packsReadFrom', [ConfigurationSettings.getPccFilesDir()])),
+                  subtitle: sameFolder(_installDir, ConfigurationSettings.getPccFilesDir())
+                      ? null
+                      : Text(tr('fp_packsReadFrom', [ConfigurationSettings.getPccFilesDir()])),
                 ),
                 ListTile(
                   key: const Key('install_from_file'),
@@ -388,18 +410,6 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
                 if (_listError != null)
                   ListTile(key: const Key('packs_list_error'), title: Text(tr('fp_packsListError', [_listError]))),
                 ...?_list?.sets.map(_buildSetTile),
-                if (_list != null)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: FilledButton(
-                        key: const Key('download_selected'),
-                        onPressed: _chosen.isEmpty ? null : _downloadChosen,
-                        child: Text(tr('fp_packsDownloadSelected', [_chosen.length])),
-                      ),
-                    ),
-                  ),
                 if (_list != null) _buildAdvanced(),
                 if (_downloadStates.containsKey('_import'))
                   _buildProgressTile(tr('fp_packImporting'), _downloadStates['_import']!),
@@ -446,7 +456,7 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
     final size = (DataDownloads.zipsFor(_list!, set.id).fold<int>(0, (n, z) => n + z.size) / 1048576).toStringAsFixed(1);
     final canChoose = ConfigurationSettings.getDataBaseUrl().isNotEmpty && !installed && !present;
     final update = installed && DataDownloads.updateAvailable(_list!, record) == true;
-    final detail = tr('fp_packsSetSource', [size, set.source, set.licence]);
+    final detail = tr('fp_packsSetSource', [size, set.source, plainLicence(set.licence)]);
     return ListTile(
       key: Key('pack_set_${set.id}'),
       leading: installed || present
@@ -594,4 +604,24 @@ class _DownloadState {
   final double? progress;
   final String status;
   const _DownloadState(this.progress, this.status);
+}
+
+/// FP-211d: a data set's licence as a user reads it. The list carries the
+/// pack tool's record of it (what the .pcc files declare, then the OGL.txt
+/// files the set holds, e.g. "OGL 1.0a; text: data/35e/.../OGL.txt", or "not
+/// declared in its .pcc files; text: ..."); the screen shows the licence's
+/// name only. A set with an OGL.txt is under the OGL 1.0a, the text the
+/// licence dialog shows before its download.
+String plainLicence(String recorded) {
+  final declared = recorded.split('; text:').first.trim();
+  if (declared.contains('OGL 1.0a') || recorded.contains('OGL.txt')) return 'OGL 1.0a';
+  if (declared.isEmpty || declared.startsWith('not declared')) return tr('fp_packsLicenceNotStated');
+  return declared;
+}
+
+/// FP-211d: [a] and [b] name the same folder (case and separators aside).
+bool sameFolder(String? a, String b) {
+  if (a == null) return false;
+  String n(String s) => s.replaceAll(r'\', '/').replaceAll(RegExp(r'/+$'), '').toLowerCase();
+  return n(a) == n(b);
 }

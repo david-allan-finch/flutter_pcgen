@@ -8,6 +8,7 @@ import 'dart:io';
 
 import 'package:flutter_pcgen/src/app_identity.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
@@ -393,6 +394,111 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     final b = (currentCharacter.value as CharacterFacadeImpl).dataSet;
     expect(identical(a, b), isTrue, reason: 'the cached set is reused, not loaded again');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('FP-211 R1: after a load the window title names the loaded sources, '
+      'as Java updateTitle (PCGenFrame 1312-1352, 1868)', (tester) async {
+    SystemCollections.addToGameModeList(GameMode(_mode));
+    addTearDown(SystemCollections.clearGameModeList);
+    final k = campaign('Key T', name: 'Display T');
+    Globals.addCampaign(k);
+    late File file;
+    await tester.runAsync(() async {
+      final base = CharacterFileIO.saveText(character(['Key T'], await load([k])));
+      file = File(p.join(tmp.path, 'Titled — a character file with a long name, as users give them, to fill the title bar.pcgft'))..writeAsStringSync(base);
+    });
+    CharacterManager.getCharacters().clearContents();
+    addTearDown(() => CharacterManager.getCharacters().clearContents());
+    // FP-211 R3: Java's default frame; the long title must not overflow.
+    tester.view.physicalSize = const Size(1060, 725);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final key = GlobalKey<PCGenFrameState>();
+    final ui = UIContext();
+    await tester.pumpWidget(MaterialApp(home: PCGenFrame(ui, key: key)));
+    final frame = key.currentState!;
+    await tester.pump(const Duration(milliseconds: 400));
+    tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(ui.getCurrentSourceSelectionRef().get(), isNull);
+
+    await tester.runAsync(() => frame.openCharacterForTest(file.path, {'gameMode': _mode, 'campaigns': 'Key T'}));
+    await tester.pump(const Duration(milliseconds: 500));
+    final sel = ui.getCurrentSourceSelectionRef().get();
+    expect(sel, isNotNull, reason: 'the loaded sources are the current selection');
+    expect(sel!.getCampaigns().map((c) => c.getKeyName()), ['Key T']);
+    expect(sel.toString(), '$_mode Mode', reason: 'in_source_gamemode, as Java FacadeFactory 410-413');
+    expect(find.textContaining('to fill the title bar.pcgft - $_mode Mode - '), findsOneWidget);
+    expect(tester.renderObject<RenderParagraph>(find.byKey(const Key('frame_title'))).didExceedMaxLines, isTrue,
+        reason: 'the long title is cut with an ellipsis');
+
+    frame.unloadSources();
+    await tester.pump();
+    expect(find.textContaining('$_mode Mode'), findsNothing, reason: 'no sources, none in the title');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('FP-211 R2: a tab switch to a character of another game mode shows '
+      "that character's own sources in the title and the guide (review F1)", (tester) async {
+    const modeB = '${_mode}B';
+    SystemCollections.addToGameModeList(GameMode(_mode));
+    SystemCollections.addToGameModeList(GameMode(modeB));
+    addTearDown(SystemCollections.clearGameModeList);
+    final ka = campaign('Key A');
+    final kb = campaign('Key B', modes: [modeB]);
+    Globals.addCampaign(ka);
+    Globals.addCampaign(kb);
+    late File fa, fb;
+    await tester.runAsync(() async {
+      final base = CharacterFileIO.saveText(character(['Key A'], await load([ka])));
+      fa = File(p.join(tmp.path, 'A.pcgft'))..writeAsStringSync(base);
+      final b = base.replaceAll('GAMEMODE:$_mode', 'GAMEMODE:$modeB').replaceAll('CAMPAIGN:Key A', 'CAMPAIGN:Key B');
+      expect(b, contains('GAMEMODE:$modeB'));
+      fb = File(p.join(tmp.path, 'B.pcgft'))..writeAsStringSync(b);
+    });
+    datasetRegistry.clear();
+    datasetRegistryCampaigns.clear();
+    lastLoadedDataSet = null;
+    CharacterManager.getCharacters().clearContents();
+    addTearDown(() => CharacterManager.getCharacters().clearContents());
+    tester.view.physicalSize = const Size(1600, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final key = GlobalKey<PCGenFrameState>();
+    final ui = UIContext();
+    await tester.pumpWidget(MaterialApp(home: PCGenFrame(ui, key: key)));
+    final frame = key.currentState!;
+    await tester.pump(const Duration(milliseconds: 400));
+    tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    List<String> shown() => [
+          ui.getCurrentSourceSelectionRef().get().toString(),
+          ...ui.getCurrentSourceSelectionRef().get()!.getCampaigns().map((c) => c.getKeyName() as String),
+        ];
+    await tester.runAsync(() => frame.openCharacterForTest(fa.path, {'gameMode': _mode, 'campaigns': 'Key A'}));
+    await tester.pump(const Duration(milliseconds: 500));
+    final a = currentCharacter.value!;
+    expect(shown(), ['$_mode Mode', 'Key A']);
+    expect(find.textContaining('A.pcgft - $_mode Mode - '), findsOneWidget);
+
+    await tester.runAsync(() => frame.openCharacterForTest(fb.path, {'gameMode': modeB, 'campaigns': 'Key B'}));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(shown(), ['$modeB Mode', 'Key B']);
+    expect(find.textContaining('B.pcgft - $modeB Mode - '), findsOneWidget);
+
+    // A's tab, tapped (FP-211 R3): the character switches when the tab
+    // animation ends (TabController notifies again, indexIsChanging false).
+    final labels = find.byWidgetPredicate((w) => w.runtimeType.toString() == '_CharacterTabLabel');
+    expect(labels, findsNWidgets(2));
+    await tester.tap(find.descendant(of: labels.first, matching: find.byType(Text)).first);
+    await tester.pump();
+    expect(identical(currentCharacter.value, a), isFalse, reason: 'not yet: the tab is still animating');
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(identical(currentCharacter.value, a), isTrue, reason: "the tap selects A's tab");
+    expect(shown(), ['$_mode Mode', 'Key A'], reason: "A's own sources, not the last load's");
+    expect(find.textContaining('A.pcgft - $_mode Mode - '), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 

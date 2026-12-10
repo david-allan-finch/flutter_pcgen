@@ -77,6 +77,24 @@ void main() {
         findsOneWidget, reason: "and that the app's data folder is read too");
   });
 
+  testWidgets("FP-211e: at Java's default 1060x725 frame, Download selected is in view", (tester) async {
+    tester.view.physicalSize = const Size(1060, 725);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const MaterialApp(home: DataPacksScreen()));
+    await pumpUntil(tester, () => find.byType(CircularProgressIndicator).evaluate().isEmpty);
+    final r = tester.getRect(find.byKey(const Key('download_selected')));
+    expect(r.bottom <= 725 && r.top >= 0, isTrue, reason: '$r');
+  });
+
+  testWidgets('FP-211d: the install folder is named once when the app reads data from it', (tester) async {
+    settings.setProperty(ConfigurationSettings.pccFilesDir, p.join(docs.path, 'data'));
+    await pumpScreen(tester);
+    final note = find.byKey(const Key('packs_folder_note'));
+    expect(find.descendant(of: note, matching: find.textContaining(p.join(docs.path, 'data'))), findsOneWidget);
+    expect(find.descendant(of: note, matching: find.textContaining('read from there')), findsNothing);
+  });
+
   testWidgets("a data set whose game mode's data is here is shown as installed; "
       'one whose is not can be chosen for download (point 6)', (tester) async {
     final c = Campaign()
