@@ -4,7 +4,7 @@
 // the same character.
 //
 // Both outputs are split into lines, trimmed, empty lines dropped, and the
-// clock and the product masked (see [sheetLines]). Then, per pair:
+// clock and the program's version masked (see [sheetLines]). Then, per pair:
 //
 //   - token lines (the main figure, R1 F1): the Java lines that are not a
 //     line of the template's own fixed text (a template line with no '|').
@@ -65,25 +65,62 @@ class JavaRun {
 
 final _date = RegExp(r'\b\d{4}-\d{2}-\d{2}\b');
 final _time = RegExp(r'\b\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?\b');
-final _product = RegExp(r'\bPCGen(?:App)?\b((?:</a>)?)\s+\d[\w.\-+]*');
+/// [line] trimmed, with the export date and time masked (Java reads the
+/// clock; this also covers a `$Date$` keyword and the `LastSaveDate` node,
+/// R1 N1).
+String maskLine(String line) => line.trim().replaceAll(_date, '<date>').replaceAll(_time, '<time>');
 
-/// [line] trimmed, with what is masked: the export date and time (Java
-/// reads the clock; this also covers a `$Date$` keyword and the
-/// `LastSaveDate` node, R1 N1), and in a "Created using" footer the product
-/// and its version (R1 N2: the port prints its own name and version, FP-211,
-/// where Java prints PCGen's).
-String maskLine(String line) {
-  var l = line.trim().replaceAll(_date, '<date>').replaceAll(_time, '<time>');
-  if (l.contains('Created using')) l = l.replaceAllMapped(_product, (m) => '<app>${m.group(1)} <version>');
-  return l;
-}
+/// The placeholder for the program's version (EXPORT.VERSION).
+const versionMask = '<version>';
 
 /// [text] as the measure compares it: lines masked ([maskLine]), empty ones
-/// dropped.
-List<String> sheetLines(String text) => [
+/// dropped, and [version] (that side's exact EXPORT.VERSION value: Java's
+/// from its own output, [versionFromOutput]; the port's from its token)
+/// replaced by [versionMask] wherever it is (R2: by value, not by place; the
+/// report lists where it applied, [versionKinds]).
+List<String> sheetLines(String text, {String? version}) => [
       for (final l in text.split(RegExp(r'\r\n?|\n')))
-        if (l.trim().isNotEmpty) maskLine(l),
+        if (l.trim().isNotEmpty)
+          version == null || version.isEmpty ? maskLine(l) : maskLine(l).replaceAll(version, versionMask),
     ];
+
+/// The EXPORT.VERSION value in Java's output [javaText] of [template]: for a
+/// template line with `|EXPORT.VERSION|` and only fixed text before it, the
+/// Java line that starts with that text gives the value, up to the fixed text
+/// after the token (or the line end). Null when the template has no such line.
+String? versionFromOutput(String template, String javaText) {
+  const tok = '|EXPORT.VERSION|';
+  final lines = [for (final l in javaText.split(RegExp(r'\r\n?|\n'))) l.trim()];
+  for (final t in template.split(RegExp(r'\r\n?|\n'))) {
+    final at = t.indexOf(tok);
+    if (at < 0) continue;
+    final before = t.substring(0, at).trimLeft();
+    if (before.contains('|')) continue;
+    final rest = t.substring(at + tok.length);
+    final bar = rest.indexOf('|');
+    final after = bar < 0 ? rest.trimRight() : rest.substring(0, bar);
+    for (final l in lines) {
+      if (!l.startsWith(before)) continue;
+      final end = after.isEmpty ? l.length : l.indexOf(after, before.length);
+      if (end > before.length) return l.substring(before.length, end);
+    }
+  }
+  return null;
+}
+
+/// Where [version] is in [text]: each line kind (the line with the version
+/// masked, digits as '#', cut to 100) and how many lines of it.
+Map<String, int> versionKinds(String text, String? version) {
+  final out = <String, int>{};
+  if (version == null || version.isEmpty) return out;
+  for (final l in text.split(RegExp(r'\r\n?|\n'))) {
+    if (!l.contains(version)) continue;
+    var k = maskLine(l).replaceAll(version, versionMask).replaceAll(RegExp(r'[0-9]+'), '#');
+    if (k.length > 100) k = k.substring(0, 100);
+    out[k] = (out[k] ?? 0) + 1;
+  }
+  return out;
+}
 
 /// The template's fixed text: its lines with no '|' (no token, no block),
 /// masked as the outputs are.
@@ -213,9 +250,10 @@ List<String> stableLines(List<String> lines, List<List<String>> others) {
 /// [template] ([templateTextLines]). [otherRuns]: the same sheet from other
 /// Java runs; a line not in all of them is unstable ([stableLines]) and is
 /// not a token line.
-SheetCount compareSheet(String java, String? port, Set<String> template, {List<String> otherRuns = const []}) {
-  final j = sheetLines(java);
-  final stable = stableLines(j, [for (final o in otherRuns) sheetLines(o)]);
+SheetCount compareSheet(String java, String? port, Set<String> template,
+    {List<String> otherRuns = const [], String? javaVersion, String? portVersion}) {
+  final j = sheetLines(java, version: javaVersion);
+  final stable = stableLines(j, [for (final o in otherRuns) sheetLines(o, version: javaVersion)]);
   final jt = [for (final l in stable) if (!template.contains(l)) l];
   final c = SheetCount()
     ..pairs = 1
@@ -228,7 +266,7 @@ SheetCount compareSheet(String java, String? port, Set<String> template, {List<S
       ..lost = j.length;
     return c;
   }
-  final g = sheetLines(port);
+  final g = sheetLines(port, version: portVersion);
   final gt = [for (final l in g) if (!template.contains(l)) l];
   c
     ..equal = _multisetEqual(j, g)

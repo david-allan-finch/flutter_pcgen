@@ -8,6 +8,11 @@
 //   FP_TOKEN_JAVA_RUNS other Java runs' out folders, ';'-separated (run2/out,
 //                      ...): a Java line not the same in all is unstable and
 //                      left out of the main figure (Java's own variance)
+// The program's version is masked by value (R2): Java's EXPORT.VERSION as
+// its own output shows it (one value, checked against PCGenProp.properties),
+// the port's from its EXPORT.VERSION token; the report lists every sheet and
+// line kind where it applied (versionMask).
+//
 //   FP_TOKEN_SELFCHECK=template  the measure's own check (R1 F1): the port's
 //                      output is replaced by the template's fixed lines, so
 //                      the main figure (token lines) must stay near 0.
@@ -86,6 +91,36 @@ void main() {
     exportClock = () => DateTime.utc(2000, 1, 1); // masked in the compare as well
     addTearDown(() => exportClock = DateTime.now);
 
+    // Java's EXPORT.VERSION, from its own output (R2).
+    final javaVersions = <String>{};
+    for (final MapEntry(value: (dir, run)) in javaGroups(out).entries) {
+      final base = run.base;
+      if (base == null) continue;
+      for (final s in run.sheets) {
+        final template = '$base${Platform.pathSeparator}${s.rel.replaceAll('/', Platform.pathSeparator)}';
+        final javaFile = File('${dir.path}${Platform.pathSeparator}${s.stem}${Platform.pathSeparator}${s.type}${Platform.pathSeparator}${s.name}');
+        if (!s.ok || !javaFile.existsSync() || !templateText(template).contains('|EXPORT.VERSION|')) continue;
+        final v = versionFromOutput(templateText(template), javaFile.readAsStringSync());
+        if (v != null) javaVersions.add(v);
+      }
+    }
+    expect(javaVersions.length, 1, reason: 'Java EXPORT.VERSION values found: $javaVersions');
+    final javaVersion = javaVersions.single;
+    final props = File([pcgenJavaDir(), 'code', 'src', 'resources', 'pcgen', 'system', 'prop', 'PCGenProp.properties']
+        .join(Platform.pathSeparator));
+    if (props.existsSync()) {
+      final line = props.readAsLinesSync().firstWhere((l) => l.startsWith('VersionNumber='), orElse: () => '');
+      expect(javaVersion, line.isEmpty ? javaVersion : line.substring('VersionNumber='.length).trim(),
+          reason: 'the value in Java output is its PCGenProp VersionNumber');
+    }
+    String? portVersion;
+    final versionMaskUse = <String, Map<String, Map<String, int>>>{'java': {}, 'port': {}};
+    void addKinds(String side, String rel, Map<String, int> kinds) {
+      if (kinds.isEmpty) return;
+      final m = versionMaskUse[side]!.putIfAbsent(rel, () => {});
+      kinds.forEach((k, n) => m[k] = (m[k] ?? 0) + n);
+    }
+
     final bySheet = <String, SheetCount>{}, byGroup = <String, SheetCount>{};
     final total = SheetCount();
     final notOpened = <String>[];
@@ -138,6 +173,7 @@ void main() {
           }
           try {
             open[stem] = PCGCharacterIO.read(content, dataset: loadedDataSet.value, path: f.path, pcgDir: f.parent.path);
+            portVersion ??= PcgenTokenContext(open[stem]!, loadedDataSet.value).pcstring('EXPORT.VERSION');
           } catch (_) {
             notOpened.add(stem);
           }
@@ -192,7 +228,12 @@ void main() {
               ..parent.createSync(recursive: true)
               ..writeAsStringSync(port);
           }
-          final count = compareSheet(javaText, port, templateTextLines(templateText(template)), otherRuns: others);
+          addKinds('java', s.rel, versionKinds(javaText, javaVersion));
+          // The floor's "port" text is another character's Java output: Java's version.
+          final portSideVersion = selfCheck ? null : (otherCharacter ? javaVersion : portVersion);
+          if (port != null && !selfCheck && !otherCharacter) addKinds('port', s.rel, versionKinds(port, portVersion));
+          final count = compareSheet(javaText, port, templateTextLines(templateText(template)),
+              otherRuns: others, javaVersion: javaVersion, portVersion: portSideVersion);
           bySheet.putIfAbsent(s.rel, SheetCount.new).add(count);
           g.add(count);
           total.add(count);
@@ -206,6 +247,9 @@ void main() {
       'selfCheck': selfCheckMode,
       'portErrors': portErrors,
       'otherJavaRuns': otherRuns,
+      'javaVersion': javaVersion,
+      'portVersion': portVersion,
+      'versionMask': versionMaskUse,
       'javaOut': out,
       'data': data,
       'total': total.toJson(),
@@ -226,7 +270,9 @@ void main() {
         'token lines ${total.tokenLines}: equal ${total.tokenEqual}, in order ${total.tokenOrdered} '
         '(Java lines unstable across ${otherRuns.length + 1} runs: ${total.unstable}); '
         'all lines ${total.javaLines}: equal ${total.equal}, in order ${total.ordered}, lost ${total.lost}, added ${total.added}; '
-        'Java failed $javaFailed; not opened ${notOpened.length}');
+        'Java failed $javaFailed; not opened ${notOpened.length}; '
+        'version masked: Java "$javaVersion" in ${versionMaskUse['java']!.length} sheets, '
+        'port "$portVersion" in ${versionMaskUse['port']!.length} sheets');
     expect(total.pairs, greaterThan(0), reason: 'no Java outputs found in $out');
   }, timeout: const Timeout(Duration(minutes: 60)));
 }

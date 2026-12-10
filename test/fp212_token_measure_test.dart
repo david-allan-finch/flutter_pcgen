@@ -33,12 +33,28 @@ void main() {
         ['<td>Jo</td>', 'Exported <date> at <time>', 'at <time>', 'AC <time>']);
   });
 
-  test('the footer\'s product and version are masked, only in a "Created using" line (R1 N2)', () {
-    expect(maskLine('Created using <a href="http://pcgen.org/">PCGen</a> 6.09.08.RC1 on 2026-12-10'),
-        'Created using <a href="http://pcgen.org/">' '<app></a> <version> on <date>');
-    expect(maskLine('[I]Created using PCGen 6.09.08.RC1 on 2026-12-10[/I]'), '[I]Created using <app> <version> on <date>[/I]');
-    expect(maskLine('Created using PCGenApp 0.1.170-alpha on 2000-01-01'), 'Created using <app> <version> on <date>');
-    expect(maskLine('PCGen 6.09.08.RC1 rules'), 'PCGen 6.09.08.RC1 rules', reason: 'not a footer: kept');
+  test('the version is masked by its exact value on each side, wherever it is; nothing else (R2)', () {
+    const java = 'Created using <a href="x">PCGen</a> 6.09.08.RC1 on 2026-12-10\n<root pcgenversion="6.09.08.RC1">\nv 6.09.08';
+    const port = 'Created using <a href="x">PCGen</a> 7.0.0-alpha on 2000-01-01\n<root pcgenversion="7.0.0-alpha">\nv 6.09.08';
+    expect(sheetLines(java, version: '6.09.08.RC1'),
+        ['Created using <a href="x">PCGen</a> <version> on <date>', '<root pcgenversion="<version>">', 'v 6.09.08']);
+    expect(sheetLines(port, version: '7.0.0-alpha'), sheetLines(java, version: '6.09.08.RC1'),
+        reason: 'a near value (6.09.08 without .RC1) is not the version: kept');
+    expect(sheetLines(java), ['Created using <a href="x">PCGen</a> 6.09.08.RC1 on <date>', '<root pcgenversion="6.09.08.RC1">', 'v 6.09.08'],
+        reason: 'no value given: nothing masked');
+    expect(compareSheet(java, port, const {}, javaVersion: '6.09.08.RC1', portVersion: '7.0.0-alpha').equal, 3);
+    expect(versionKinds(java, '6.09.08.RC1'), {
+      'Created using <a href="x">PCGen</a> <version> on <date>': 1,
+      '<root pcgenversion="<version>">': 1,
+    });
+  });
+
+  test('Java\'s version is read from its own output through the template', () {
+    const template = '<p>\n<i>Created using PCGen |EXPORT.VERSION| on |EXPORT.DATE|</i>\n<v>|EXPORT.VERSION|</v>\n';
+    expect(versionFromOutput(template, '<p>\n<i>Created using PCGen 6.09.08.RC1 on 2026-12-10</i>\n'), '6.09.08.RC1');
+    expect(versionFromOutput('<v>|EXPORT.VERSION|</v>', '<v>6.1</v>'), '6.1');
+    expect(versionFromOutput('|NAME| |EXPORT.VERSION|', 'Jo 6.1'), isNull, reason: 'a token before it: not used');
+    expect(versionFromOutput('<p>|NAME|</p>', '<p>Jo</p>'), isNull);
   });
 
   test('the count: each Java line matched once (equal), in Java\'s order (ordered); the rest lost or added', () {
