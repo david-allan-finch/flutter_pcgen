@@ -1,3 +1,19 @@
+// Copyright 2026 (C) William de'Lara
+//
+// This library is free software; you can redistribute it and/or modify it under
+// the terms of the GNU Lesser General Public License as published by the Free
+// Software Foundation; either version 2.1 of the License, or (at your option)
+// any later version.
+//
+// This library is distributed in the hope that it will be useful, but WITHOUT
+// ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+// FOR A PARTICULAR PURPOSE. See the GNU Lesser General Public License for more
+// details.
+//
+// You should have received a copy of the GNU Lesser General Public License
+// along with this library; if not, write to the Free Software Foundation, Inc.,
+// 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
+
 // FP-19 (the FP-8 Paladin case): Ultimate Combat's Empyreal Knight renames
 // the Paladin's Special Mount to "Empyreal Companion". The ability's
 // FOLLOWERS and COMPANIONLIST name that list, and uc_companionmods.lst has
@@ -19,9 +35,11 @@ import 'package:flutter_pcgen/src/persistence/lst/ability_loader.dart';
 import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
 import 'package:flutter_pcgen/src/persistence/lst/companion_mod_loader.dart';
 import 'package:flutter_pcgen/src/rules/context/runtime_load_context.dart';
+import 'package:flutter_pcgen/src/system/configuration_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-const uc = 'data/pathfinder/paizo/roleplaying_game/ultimate_combat';
+// FP-195: in the data folder in use (FP_PCGEN_ROOT's, else the port's).
+final uc = '${ConfigurationSettings.getPccFilesDir()}/pathfinder/paizo/roleplaying_game/ultimate_combat';
 
 CampaignSourceEntry entry(String file) =>
     CampaignSourceEntry(Campaign(), Uri.file(File('$uc/$file').absolute.path).toString());
