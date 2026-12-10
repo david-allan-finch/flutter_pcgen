@@ -2201,7 +2201,9 @@ class PcgenTokenContext extends FtlContext {
     final idx = int.tryParse(parts[1]);
     if (idx == null) return '';
     final entries = _skillSitEntries();
-    _lastOrPast(idx, entries.length); // SkillSitToken.java:111
+    // SkillSitToken.java:111: the last of the skills, not of the skills and
+    // their situations (FP-212 blind check F2).
+    _lastOrPast(idx, _allSkills().length);
     if (idx < 0 || idx >= entries.length) return '';
     final e = entries[idx];
     final sk = e.sk;

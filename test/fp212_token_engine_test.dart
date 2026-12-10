@@ -19,6 +19,7 @@
 import 'dart:io';
 
 import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/core/skill.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_pcgen/src/io/token_sheet/java_token_names.dart';
@@ -40,6 +41,23 @@ CharacterFacadeImpl character(String name) {
 String export(String template, {String name = 'csheet_t.txt'}) {
   final f = File(p.join(tmp.path, name))..writeAsStringSync(template);
   return TokenSheetExport(f.path).character(character('Jo'));
+}
+
+/// [template] exported for a character with three skills (Tumble with ranks
+/// first by OUTPUTORDER, then Climb and Swim, usable untrained).
+String exportSkilled(String template) {
+  Skill skill(String n) => Skill()..setName(n);
+  final ds = DataSet()
+    ..addSkill(skill('Climb'))
+    ..addSkill(skill('Swim'))
+    ..addSkill(skill('Tumble'));
+  final pc = PCGCharacterIO.read(
+      'PCGVERSION:2.0\nCHARACTERNAME:Sk\nCLASS:Fighter|LEVEL:1\n'
+      'SKILL:Tumble|OUTPUTORDER:1|CLASSBOUGHT:[CLASS:Fighter|RANKS:2.0|COST:1|CLASSSKILL:Y]',
+      dataset: ds)
+    ..restoreFromDataset(ds);
+  final f = File(p.join(tmp.path, 'csheet_skills.txt'))..writeAsStringSync(template);
+  return TokenSheetExport(f.path).character(pc, dataset: ds);
 }
 
 void main() {
@@ -147,7 +165,7 @@ void main() {
           reason: '%j!MAX is the bound, %j!STEP the step');
     });
 
-    test('!STEP is the step as written, not Java\'s copy of the max (JB-31, ExportHandler 868)', () {
+    test('DELIBERATE DIFFERENCE JB-31: !STEP is the step as written, not Java\'s copy of the max (ExportHandler 868)', () {
       expect(export('|FOR,%i,0,0,1,0|\n|FOR,%j,0,4,2,0|\n%j:%j!STEP\n|ENDFOR|\n|ENDFOR|\n'), '0:2${nl}2:2${nl}4:2$nl');
       // The measure's switch: JB-31 copied gives Java's max.
       TokenSheetExport.javaBugs = {'JB-31'};
@@ -199,10 +217,36 @@ void main() {
       expect(export('|FOR,%i,0,0,1,0|\n|FOR,%ii,5,5,1,0|\n%ii-%i\n|ENDFOR|\n|ENDFOR|\n'), '5-0$nl');
     });
 
-    test('bounds: formulas with STRLEN[], parentheses, .INTVAL; whole numbers by truncation', () {
-      // Jo: STRLEN[NAME] is 2, so ((7-2)).INTVAL/2 = 2.5 -> 2.
-      expect(export('|FOR,%i,0,((7-STRLEN[NAME])).INTVAL/2,1,0|\n%i\n|ENDFOR|\n'), '0${nl}1${nl}2$nl');
+    test('bounds: formulas with STRLEN[], parentheses; whole numbers by truncation', () {
       expect(export('|FOR,%i,0,2*3-(1+1)*2,1,0|\n%i\n|ENDFOR|\n'), '0${nl}1${nl}2$nl', reason: 'precedence');
+      // Jo: STRLEN[NAME] is 2; (7-2)/2 = 2.5 -> 2.
+      expect(export('|FOR,%i,0,(7-STRLEN[NAME])/2,1,0|\n%i\n|ENDFOR|\n'), '0${nl}1${nl}2$nl');
+    });
+
+    test('DELIBERATE DIFFERENCE JB-33: (...).INTVAL in a bound is the whole number; Java 798 gives 0', () {
+      // Jo: ((7-2)).INTVAL/2 = 5/2 = 2.5 -> 2. Java: the old parser reads
+      // `((7` and `2)).INTVAL` as 0, so its loop runs once (0) and the text
+      // sheets' padding loops write nothing.
+      expect(export('|FOR,%i,0,((7-STRLEN[NAME])).INTVAL/2,1,0|\n%i\n|ENDFOR|\n'), '0${nl}1${nl}2$nl');
+      expect(export('|FOR,%i,0,(7/2).TRUNC,1,0|\n%i\n|ENDFOR|\n'), '0${nl}1${nl}2${nl}3$nl');
+      // The measure's switch: JB-33 copied gives Java's 0.
+      TokenSheetExport.javaBugs = {'JB-33'};
+      addTearDown(() => TokenSheetExport.javaBugs = {});
+      expect(export('|FOR,%i,0,((7-STRLEN[NAME])).INTVAL/2,1,0|\n%i\n|ENDFOR|\n'), '0$nl');
+      expect(export('|FOR.1,((18-STRLEN[NAME])).INTVAL,18, ,NONE,NONE,1|x\n'), 'x$nl', reason: 'the padding loop writes nothing');
+    });
+
+    test('a character with skills: SKILL and SKILLSIT stop AT the last item (SkillToken 138, SkillSitToken 111)', () {
+      final out = exportSkilled('|FOR,%s,0,10,1,1|\n[|SKILL.%s|]\n|ENDFOR|\nend\n');
+      expect(out, '[Tumble]$nl[Climb]$nl[Swim]${nl}end$nl', reason: 'no empty pass after Swim');
+      expect(exportSkilled('|FOR,%s,0,10,1,1|\n[|SKILLSIT.%s.NAME|]\n|ENDFOR|\n'), '[Tumble]$nl[Climb]$nl[Swim]$nl');
+    });
+
+    test('one-line FOR: % before "." or at the end is the index, inside a token and in text; %x is not', () {
+      // The one-line FOR's max is not reached (Java: iStart < cMax).
+      expect(exportSkilled('|FOR.0,3,1,\\SKILL.%.NAME\\;,NONE,NONE,0|\n'), 'Tumble;Climb;Swim;$nl');
+      expect(export('|FOR.0,2,1,a%,NONE,NONE,0|\n'), 'a0a1$nl');
+      expect(export('|FOR.0,2,1,a%x,NONE,NONE,0|\n'), 'a%xa%x$nl');
     });
 
     test('exists: a list token at its last item, or past it, stops the loop (SkillToken)', () {

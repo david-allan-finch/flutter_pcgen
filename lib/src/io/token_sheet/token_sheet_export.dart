@@ -855,10 +855,16 @@ class _Run {
   }
 }
 
-/// A bound's formula as Java's getVariableValue works it out: numbers,
-/// + - * / and parentheses (with a .INTVAL or .TRUNC after one cut to a whole
-/// number), the other terms (COUNT[...], tokens, count(...)) the port's
-/// values through [term].
+/// A bound's formula: numbers, + - * / and parentheses, the other terms
+/// (COUNT[...], tokens, count(...)) the port's values through [term].
+///
+/// A .INTVAL or .TRUNC after a parenthesis cuts it to a whole number. Java
+/// does not: JEP rejects the suffix, and the old parser (processBrokenParser)
+/// splits on + - * / and reads `((18` and `7)).INTVAL` as 0, so Java 798
+/// gives 0 for `((18-STRLEN[HEIGHT])).INTVAL` and the text sheets' padding
+/// loops write nothing. The port keeps the padding the sheet asks for (JB-33,
+/// pcgen-bugs.md); with JB-33 in [TokenSheetExport.javaBugs] (the measure's
+/// count of deliberate differences) such a group is 0, as Java's.
 class _Formula {
   _Formula(this.s, this.term);
   final String s;
@@ -916,7 +922,7 @@ class _Formula {
       for (final suffix in const ['.INTVAL', '.TRUNC']) {
         if (s.startsWith(suffix, i)) {
           i += suffix.length;
-          return v.truncateToDouble();
+          return TokenSheetExport.javaBugs.contains('JB-33') ? 0 : v.truncateToDouble();
         }
       }
       return v;
