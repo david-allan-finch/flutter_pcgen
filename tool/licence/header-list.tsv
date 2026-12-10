@@ -1895,6 +1895,7 @@ test/fp207_app_name_test.dart	own		no java original	ours		ok
 test/fp209_demo_polish_test.dart	own		no java original	ours		ok
 test/fp210_export_dialog_test.dart	own		no java original	ours		ok
 test/fp211_demo_polish_test.dart	own		no java original	ours		ok
+test/fp212_skillsit_situations_test.dart	own		no java original	ours		ok
 test/fp212_token_engine_test.dart	own		no java original	ours		ok
 test/fp212_token_measure_test.dart	own		no java original	ours		ok
 test/fp214_css_table_test.dart	own		no java original	ours		ok
