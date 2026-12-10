@@ -529,25 +529,26 @@ class FtlWidgetSink extends FtlSink {
       if (w != null) _top.addWidget(w);
     }
     final rootWidget = _root.build();
-    // Enforce a minimum content width so Expanded(flex) rows have enough room.
-    // Row(Expanded) needs a bounded parent width; SizedBox provides that.
-    // If the panel is narrower than minW, wrap in a horizontal scroll.
+    // The page is as wide as the panel, never narrower than minW, and never
+    // narrower than its tables' minimums (FP-214 R1: as a browser, a sheet
+    // that cannot fit widens the page); wider than the panel, it scrolls
+    // sideways.
     return ColoredBox(
       color: Colors.white,
       child: LayoutBuilder(builder: (context, constraints) {
         const minW = 900.0;
         final panelW = constraints.maxWidth.isFinite ? constraints.maxWidth : minW;
-        final contentW = panelW < minW ? minW : panelW;
-        final inner = SizedBox(
-          width: contentW,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(10),
-            child: rootWidget ?? const SizedBox.shrink(),
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: CssPage(
+            key: const Key('sheet_page'),
+            floor: panelW < minW ? minW : panelW,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(10),
+              child: rootWidget ?? const SizedBox.shrink(),
+            ),
           ),
         );
-        return contentW > panelW
-            ? SingleChildScrollView(scrollDirection: Axis.horizontal, child: inner)
-            : inner;
       }),
     );
   }

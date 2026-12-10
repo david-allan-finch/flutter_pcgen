@@ -103,8 +103,9 @@ void main() {
   });
 
   for (final file in ['35e_Quasvin.pcg', '35e_Bob.pcg']) {
-    // 1044: the tab's width in Java's default 1060x725 frame.
-    for (final w in [1044.0, 1200.0, 1400.0]) {
+    // 900: the sheet's floor (the renderer never lays it out narrower; R1,
+    // N1). 1044: the tab's width in Java's default 1060x725 frame.
+    for (final w in [900.0, 1044.0, 1200.0, 1400.0]) {
       testWidgets('$file at $w px: no word broken across lines, no table wider than its place', (tester) async {
         final pc = chars[file]!;
         tester.view.physicalSize = Size(w, 900);
@@ -128,6 +129,15 @@ void main() {
             if (t.columnWidths.fold<double>(0, (a, b) => a + b) > t.size.width + 0.5) t.columnWidths
         ];
         expect(over, isEmpty, reason: 'every table fits');
+        // From 1044 the page is the panel's width (no sideways scroll); at
+        // 900 the sheet's tables need more, so the page is wider and scrolls
+        // sideways, as a browser does (R1, N1).
+        final page = tester.getSize(find.byKey(const Key('sheet_page'))).width;
+        if (w >= 1044) {
+          expect(page, w);
+        } else {
+          expect(page, greaterThan(w));
+        }
       }, skip: !haveFonts); // skipped where the Windows fonts are not here
     }
   }

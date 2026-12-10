@@ -277,14 +277,93 @@ class RenderCssTable extends RenderBox
   @visibleForTesting
   List<double> columnWidths = const [];
 
+  /// True when the columns' minimums do not fit: the cells are then clipped
+  /// to the table, not painted over its neighbours (FP-214 R1, N1).
+  bool get overflows => columnWidths.fold<double>(0, (a, b) => a + b) > size.width + 0.5;
+
+  final _clip = LayerHandle<ClipRectLayer>();
+
   @override
   void paint(PaintingContext context, Offset offset) {
-    for (final c in _children) {
-      if (_shown(c) && c.size.width > 0) context.paintChild(c, offset + _pd(c).offset);
+    void cells(PaintingContext context, Offset offset) {
+      for (final c in _children) {
+        if (_shown(c) && c.size.width > 0) context.paintChild(c, offset + _pd(c).offset);
+      }
     }
+
+    if (overflows) {
+      _clip.layer = context.pushClipRect(needsCompositing, offset, Offset.zero & size, cells, oldLayer: _clip.layer);
+    } else {
+      _clip.layer = null;
+      cells(context, offset);
+    }
+  }
+
+  @override
+  void dispose() {
+    _clip.layer = null;
+    super.dispose();
   }
 
   @override
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
       defaultHitTestChildren(result, position: position);
+}
+
+/// The sheet's page: at least [floor] wide, and never narrower than its
+/// content's min-content (its tables' columns at their minimums), so, as in
+/// a browser, a sheet that cannot fit makes the page wider (the caller
+/// scrolls it sideways) and nothing is clipped or broken (FP-214 R1, N1).
+class CssPage extends SingleChildRenderObjectWidget {
+  const CssPage({super.key, required this.floor, required Widget super.child});
+
+  final double floor;
+
+  @override
+  RenderCssPage createRenderObject(BuildContext context) => RenderCssPage(floor);
+
+  @override
+  void updateRenderObject(BuildContext context, RenderCssPage renderObject) => renderObject.floor = floor;
+}
+
+class RenderCssPage extends RenderProxyBox {
+  RenderCssPage(this._floor);
+
+  double _floor;
+  set floor(double v) {
+    if (v == _floor) return;
+    _floor = v;
+    markNeedsLayout();
+  }
+
+  /// The page's width for [constraints].
+  double widthFor(BoxConstraints constraints) {
+    final min = child == null ? 0.0 : child!.getMinIntrinsicWidth(double.infinity);
+    return constraints.constrainWidth(math.max(_floor, min));
+  }
+
+  @override
+  double computeMinIntrinsicWidth(double height) => math.max(_floor, super.computeMinIntrinsicWidth(height));
+
+  @override
+  double computeMaxIntrinsicWidth(double height) => math.max(_floor, super.computeMaxIntrinsicWidth(height));
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) {
+    final w = widthFor(constraints);
+    final c = BoxConstraints(minWidth: w, maxWidth: w, minHeight: constraints.minHeight, maxHeight: constraints.maxHeight);
+    return child == null ? c.constrain(Size.zero) : child!.getDryLayout(c);
+  }
+
+  @override
+  void performLayout() {
+    final w = widthFor(constraints);
+    final c = BoxConstraints(minWidth: w, maxWidth: w, minHeight: constraints.minHeight, maxHeight: constraints.maxHeight);
+    if (child == null) {
+      size = c.constrain(Size.zero);
+      return;
+    }
+    child!.layout(c, parentUsesSize: true);
+    size = child!.size;
+  }
 }
