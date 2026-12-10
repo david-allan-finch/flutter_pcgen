@@ -57,6 +57,8 @@ import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
 import 'package:flutter_pcgen/src/system/character_manager.dart';
+import 'package:flutter_pcgen/src/system/facade_factory.dart';
+import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/core/globals.dart';
 import 'package:flutter_pcgen/src/system/campaign_match.dart';
 import 'package:flutter_pcgen/src/io/migration/migration_utils.dart';
@@ -758,6 +760,12 @@ class PCGenFrameState extends State<PCGenFrame> {
       registerLoadedSources(gameModeName, dataset, campaigns.map((c) => c.getKeyName()));
       GenericLoader.flushUnknownTagReport();
     }
+    // FP-211 R1: the loaded sources are the current selection, so the title
+    // (and the guide) show them; none when nothing loaded (Java PCGenFrame
+    // 1865-1888, and 1130 for a character's sources).
+    widget.uiContext.getCurrentSourceSelectionRef().set(dataset == null
+        ? null
+        : FacadeFactory.createSourceSelection(SystemCollections.getGameModeNamed(gameModeName), campaigns));
     return dataset;
   }
 

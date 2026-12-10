@@ -23,13 +23,18 @@ import 'package:flutter_pcgen/src/version.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('a: EXPORT.VERSION is the app name and version, from their one source', () {
-    expect(exportVersion(), '$appDisplayName $kVersionString');
+  test('a, R1: EXPORT.VERSION is the PCGen release followed, then the app name and version, from their one source', () {
+    expect(exportVersion(), '$pcgenFollowedVersion ($appDisplayName $kVersionString)');
+    expect(pcgenFollowedVersion, '6.09.08');
+    expect(RegExp(r'^6\.09\.08 \(PCGenApp 0\.1\.\d+(-\w+)?\)$').hasMatch(exportVersion()), isTrue,
+        reason: 'the footer reads "Created using PCGen 6.09.08 (PCGenApp 0.1.171-alpha)"');
     final lib = [
       for (final f in Directory('lib').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart')))
         f.readAsStringSync(),
     ].join('\n');
     expect(lib.contains("'7.0.0-alpha'"), isFalse, reason: 'no fixed PCGen release in the code');
+    expect(File('lib/src/io/freemarker/pcgen_token_api.dart').readAsStringSync().contains(RegExp(r'''['"]6\.09\.08''')), isFalse,
+        reason: 'the release followed is the app_identity constant, not a literal in the token code');
   });
 
   group('d: the data sets screen in plain words', () {

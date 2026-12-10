@@ -396,6 +396,45 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('FP-211 R1: after a load the window title names the loaded sources, '
+      'as Java updateTitle (PCGenFrame 1312-1352, 1868)', (tester) async {
+    SystemCollections.addToGameModeList(GameMode(_mode));
+    addTearDown(SystemCollections.clearGameModeList);
+    final k = campaign('Key T', name: 'Display T');
+    Globals.addCampaign(k);
+    late File file;
+    await tester.runAsync(() async {
+      final base = CharacterFileIO.saveText(character(['Key T'], await load([k])));
+      file = File(p.join(tmp.path, 'Titled.pcgft'))..writeAsStringSync(base);
+    });
+    CharacterManager.getCharacters().clearContents();
+    addTearDown(() => CharacterManager.getCharacters().clearContents());
+    tester.view.physicalSize = const Size(1600, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final key = GlobalKey<PCGenFrameState>();
+    final ui = UIContext();
+    await tester.pumpWidget(MaterialApp(home: PCGenFrame(ui, key: key)));
+    final frame = key.currentState!;
+    await tester.pump(const Duration(milliseconds: 400));
+    tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(ui.getCurrentSourceSelectionRef().get(), isNull);
+
+    await tester.runAsync(() => frame.openCharacterForTest(file.path, {'gameMode': _mode, 'campaigns': 'Key T'}));
+    await tester.pump(const Duration(milliseconds: 500));
+    final sel = ui.getCurrentSourceSelectionRef().get();
+    expect(sel, isNotNull, reason: 'the loaded sources are the current selection');
+    expect(sel!.getCampaigns().map((c) => c.getKeyName()), ['Key T']);
+    expect(sel.toString(), '$_mode Mode', reason: 'in_source_gamemode, as Java FacadeFactory 410-413');
+    expect(find.textContaining('Titled.pcgft - $_mode Mode - '), findsOneWidget);
+
+    frame.unloadSources();
+    await tester.pump();
+    expect(find.textContaining('$_mode Mode'), findsNothing, reason: 'no sources, none in the title');
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets("the frame matches with the file's own VERSION: an old key is "
       'migrated for a file before MAXVER, and not for one after it (ac-check 3)',
       (tester) async {

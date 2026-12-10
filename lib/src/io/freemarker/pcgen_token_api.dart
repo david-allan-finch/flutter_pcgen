@@ -4447,6 +4447,8 @@ class _AbRow {
       ];
 }
 
-/// FP-211a: EXPORT.VERSION, the app's name and version (e.g. "PCGenApp
-/// 0.1.168-alpha"), from app_identity and version.dart.
-String exportVersion() => '$appDisplayName $kVersionString';
+/// FP-211a and R1: EXPORT.VERSION, the PCGen release the port follows, then
+/// the app's name and version, for example 6.09.08 (PCGenApp 0.1.171-alpha), so
+/// the sheets' "Created using PCGen |EXPORT.VERSION|" reads right. From
+/// app_identity and version.dart.
+String exportVersion() => '$pcgenFollowedVersion ($appDisplayName $kVersionString)';
