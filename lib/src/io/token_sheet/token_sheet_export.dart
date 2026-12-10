@@ -18,6 +18,7 @@
 
 import 'dart:io';
 
+import 'package:flutter_pcgen/src/base/logging/pcgen_logging.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/filters/export_pattern_filter.dart';
 import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
@@ -61,10 +62,35 @@ List<String> javaTokenize(String text, String delimiters) {
   return out;
 }
 
+/// ExportHandler.processCountEquipmentTokens (255): `COUNT[EQ.` or
+/// `COUNT[EQ<digit>` ... `]` becomes the output of the EQ (or, when it has
+/// EQTYPE, EqType) token inside the brackets; `COUNT[EQTYPE...]` and
+/// `COUNT[EQUIPMENT...]` are left to the formula's COUNT, as Java (the 9th
+/// character is a letter). [token] is the port's token output.
+String countEquipmentTokens(String s, String Function(String) token) {
+  var i = s.indexOf('COUNT[EQ');
+  while (i >= 0) {
+    if (i + 8 < s.length) {
+      final c = s.codeUnitAt(i + 8);
+      if (c == 0x2e || (c >= 0x30 && c <= 0x39)) {
+        final close = s.indexOf(']', i + 8);
+        if (close >= 0) {
+          s = s.substring(0, i) + token(s.substring(i + 6, close)) + s.substring(close + 1);
+        }
+      }
+    }
+    i = i + 1 <= s.length ? s.indexOf('COUNT[EQ', i + 1) : -1; // Java's indexOf past the end: -1
+  }
+  return s;
+}
+
 /// The engine for one template (Java PCGenExportHandler).
 class TokenSheetExport {
   TokenSheetExport(this.templatePath);
   final String templatePath;
+
+  /// The loop passes one export may make, all loops together (see _Run).
+  static int maxLoopPasses = 1000000;
 
   /// Java Constants.LINE_SEPARATOR (System.lineSeparator), which splits the
   /// template and ends each written line (BufferedWriter.newLine).
@@ -76,7 +102,7 @@ class TokenSheetExport {
       ..outputFilter = ExportPatternFilter.forTemplate(p.basename(templatePath), ConfigurationSettings.getSystemsDir());
     final run = _Run(ctx);
     ctx.loop = run.state;
-    final root = parse(File(templatePath).readAsStringSync());
+    final root = parse(File(templatePath).readAsStringSync(), source: templatePath);
     // PCGenExportHandler.java:60-72.
     run.loopVariables[null] = '0';
     run.existsOnly = false;
@@ -89,7 +115,7 @@ class TokenSheetExport {
   /// [template] as Java reads it (PCGenExportHandler prepareTemplate and
   /// parseFORsAndIIFs): `||` made `| |`, split on line ends with the empty
   /// lines dropped, then the FOR and IIF blocks.
-  static TokenForNode parse(String template) {
+  static TokenForNode parse(String template, {String source = 'template'}) {
     // prepareTemplate: each line, `||` -> `| |` (non-overlapping), then the
     // line separator; Java's readLine drops \r\n, \r and \n alike.
     final prepared = template.split(RegExp(r'\r\n|\r|\n')).map((l) => l.replaceAll('||', '| |')).join('\n');
@@ -112,6 +138,11 @@ class TokenSheetExport {
     // ExportHandler.parseFORs (1232).
     parseFor = (forLine) {
       final v = getParameters(forLine);
+      // Java throws here (parseFORs 1235-1256) and the whole export fails; the
+      // port fills the missing parts with '' and says so (review N2).
+      if (v.length < 6) {
+        PCGenLogging.warningPrint('$source: a FOR line with ${v.length} of 6 parts, the rest taken as empty: $forLine');
+      }
       String at(int k) => k < v.length ? v[k] : '';
       final e = at(5);
       final node = TokenForNode(at(1), at(2), at(3), at(4), e.isNotEmpty && (e[0] == '1' || e[0] == '2'));
@@ -210,9 +241,13 @@ class _Run {
   final PcgenTokenContext ctx;
   StringBuffer out = StringBuffer();
 
-  /// A loop longer than this is cut (Java would run on; a bound gone wrong,
-  /// such as a step of 0 or a huge max, would hang the export).
-  static const maxIterations = 100000;
+  /// The loop passes one export may make, all loops together (review N1:
+  /// one budget, so nested loops cannot multiply). Past it every loop stops
+  /// (Java would run on; a bound gone wrong would hang the export).
+  int passes = 0;
+
+  /// Counts one loop pass; false when the export's budget is spent.
+  bool _pass() => ++passes <= TokenSheetExport.maxLoopPasses;
 
   final Map<Object?, Object> loopVariables = {};
   final Map<Object?, Object> loopParameters = {};
@@ -242,10 +277,9 @@ class _Run {
 
   /// ExportHandler.loopFOR (821). A step of 0 runs once (Java would hang).
   void loopFor(TokenForNode node, int start, int end, int step) {
-    var n = 0;
     for (var x = start; step < 0 ? x >= end : x <= end; x += step) {
-      if (processLoop(node, x)) break;
-      if (step == 0 || ++n >= maxIterations) break;
+      if (!_pass() || processLoop(node, x)) break;
+      if (step == 0) break;
     }
   }
 
@@ -264,7 +298,9 @@ class _Run {
         final varStep = getVarValue(bound(child.step));
         loopParameters['$v!MIN'] = varMin;
         loopParameters['$v!MAX'] = varMax;
-        loopParameters['$v!STEP'] = varMax; // sic: ExportHandler.java:868
+        // Java stores the max here (ExportHandler.java:868); the port stores the
+        // step (JB-31, pcgen-bugs.md). No shipped sheet uses !STEP.
+        loopParameters['$v!STEP'] = varStep;
         loopFor(child, varMin, varMax, varStep);
         loopParameters.remove('$v!MIN');
         loopParameters.remove('$v!MAX');
@@ -300,13 +336,17 @@ class _Run {
   /// Java's getVariableValue(...).intValue(). The terms of the formula are
   /// the port's own values (pcvar); COUNT[EQ...] is the resolver's COUNT.
   int getVarValue(String varString) {
-    var v = _stringLengths(varString);
+    var v = countEquipmentTokens(varString, ctx.pcstring);
+    v = _stringLengths(v);
     if (varString.startsWith(r'${') && varString.endsWith('}')) {
       v = varString.substring(2, varString.length - 1).replaceAll(';', ',');
     }
     final d = _Formula(v, ctx.pcvar).value();
+    // Java Float.intValue: NaN 0, otherwise cut to a whole number and held
+    // in int32 (review N4b).
     if (d.isNaN) return 0;
-    if (d.isInfinite) return d > 0 ? 0x7fffffff : -0x80000000;
+    if (d >= 2147483647) return 2147483647;
+    if (d <= -2147483648) return -2147483648;
     return d.truncate();
   }
 
@@ -388,17 +428,15 @@ class _Run {
 
     var iStart = cMin;
     var x = 0;
-    var guard = 0;
     while (iStart < cMax) {
-      if (++guard > maxIterations) return;
+      if (!_pass()) return;
       if (x == 0) write(cStartLineString);
       x++;
       var iNow = iStart;
       if (!isDFor) cStepLineMax = iNow + cStep;
       if (cStepLineMax > cMax && !isDFor) cStepLineMax = cMax;
-      var inner = 0;
       while (iNow < cStepLineMax || (isDFor && iNow < cMax)) {
-        if (++inner > maxIterations) return;
+        if (!_pass()) return;
         var insideToken = cString.startsWith(csheetTag2);
         final parts = javaTokenize(cString, csheetTag2);
         var j = 0;

@@ -8,6 +8,7 @@ import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_pcgen/src/io/token_sheet/java_token_names.dart';
 import 'package:flutter_pcgen/src/io/token_sheet/token_sheet_export.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 
 late Directory tmp;
@@ -126,8 +127,52 @@ void main() {
       expect(export('|FOR,%i,0,2,1,0|\n<%i>\n|ENDFOR|\n'), '<0>$nl<1>$nl<2>$nl');
       expect(export('|FOR,%i,3,1,-1,0|\n%i\n|ENDFOR|\n'), '3${nl}2${nl}1$nl', reason: 'a negative step counts down');
       expect(export('|FOR,%i,1,2,1,0|\n|FOR,%j,0,%i,1,0|\n%j/%j!MAX/%j!STEP\n|ENDFOR|\n|ENDFOR|\n'),
-          ['0/1/1', '1/1/1', '0/2/2', '1/2/2', '2/2/2'].map((l) => '$l$nl').join(),
-          reason: '%j!MAX is the bound; %j!STEP is the max too, as Java (sic, line 868)');
+          ['0/1/1', '1/1/1', '0/2/1', '1/2/1', '2/2/1'].map((l) => '$l$nl').join(),
+          reason: '%j!MAX is the bound, %j!STEP the step');
+    });
+
+    test('!STEP is the step as written, not Java\'s copy of the max (JB-31, ExportHandler 868)', () {
+      expect(export('|FOR,%i,0,0,1,0|\n|FOR,%j,0,4,2,0|\n%j:%j!STEP\n|ENDFOR|\n|ENDFOR|\n'), '0:2${nl}2:2${nl}4:2$nl');
+    });
+
+    test('one loop-pass budget per export: nested loops cannot multiply past it (review N1)', () {
+      final saved = TokenSheetExport.maxLoopPasses;
+      TokenSheetExport.maxLoopPasses = 50;
+      addTearDown(() => TokenSheetExport.maxLoopPasses = saved);
+      final out = export('|FOR,%i,0,99,1,0|\n|FOR,%j,0,99,1,0|\nx\n|ENDFOR|\n|ENDFOR|\n|FOR.0,99,1,\\%0\\,NONE,NONE,0|\n');
+      expect(out.split(nl).where((l) => l == 'x').length, lessThan(50), reason: 'the outer and inner passes share 50');
+      expect(out, endsWith(nl), reason: 'the export goes on to its end, the loops cut short');
+    });
+
+    test('a bound past int32 is held at 2147483647, as Java\'s intValue (review N4b)', () {
+      final saved = TokenSheetExport.maxLoopPasses;
+      TokenSheetExport.maxLoopPasses = 1000;
+      addTearDown(() => TokenSheetExport.maxLoopPasses = saved);
+      expect(export('|FOR,%i,2147483646,99999999999,1,0|\n%i\n|ENDFOR|\n'), '2147483646${nl}2147483647$nl');
+      expect(export('|FOR,%i,-99999999999,-2147483647,1,0|\n%i\n|ENDFOR|\n'), '-2147483648$nl-2147483647$nl');
+    });
+
+    test('a FOR line with fewer than 6 parts: the rest empty, and a warning names the template and line (N2)', () async {
+      final records = <LogRecord>[];
+      final sub = Logger.root.onRecord.listen(records.add);
+      addTearDown(sub.cancel);
+      final f = File(p.join(tmp.path, 'csheet_bad.txt'))..writeAsStringSync('|FOR,%i,0,1|\n%i\n|ENDFOR|\n');
+      TokenSheetExport(f.path).character(character('Jo'));
+      await Future<void>.delayed(Duration.zero);
+      expect(records.map((r) => r.message), contains(allOf(contains('csheet_bad.txt'), contains('|FOR,%i,0,1|'))));
+    });
+
+    test('COUNT[EQ. and COUNT[EQ<digit> become the EQ token\'s output; EQTYPE and EQUIPMENT are left (N5)', () {
+      String token(String t) => '<$t>';
+      expect(countEquipmentTokens('COUNT[EQ.Weapon.NAME]-1', token), '<EQ.Weapon.NAME>-1');
+      expect(countEquipmentTokens('COUNT[EQ0.QTY]+COUNT[EQ.1.QTY]', token), '<EQ0.QTY>+<EQ.1.QTY>');
+      // Every shipped bound is one of these (Java: the 9th character is a letter).
+      expect(countEquipmentTokens('COUNT[EQTYPE.Weapon]-1', token), 'COUNT[EQTYPE.Weapon]-1');
+      expect(countEquipmentTokens('COUNT[EQUIPMENT.Not.Coin.NOT.Gem]', token), 'COUNT[EQUIPMENT.Not.Coin.NOT.Gem]');
+      expect(countEquipmentTokens('COUNT[EQ.open', token), 'COUNT[EQ.open', reason: 'no ]: left');
+      // Through a bound, as Java: Jo has no equipment, so EQ.0.QTY writes
+      // nothing and the formula left is "2": the loop runs 0..2.
+      expect(export('|FOR,%i,0,COUNT[EQ.0.QTY]2,1,0|\n%i\n|ENDFOR|\n'), '0${nl}1${nl}2$nl');
     });
 
     test('the longest variable is replaced first (VariableComparator)', () {
