@@ -46,6 +46,7 @@ import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/facade/core/data_set_facade.dart';
 import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
 import 'package:flutter_pcgen/src/facade/util/default_reference_facade.dart';
+import 'package:flutter_pcgen/src/facade/util/reference_facade.dart';
 import 'package:flutter_pcgen/src/gui2/app_state.dart';
 import 'package:flutter_pcgen/src/gui2/sources/source_selection_dialog.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
@@ -56,6 +57,8 @@ import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 
 import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
 import 'package:flutter_pcgen/src/system/character_manager.dart';
+import 'package:flutter_pcgen/src/system/facade_factory.dart';
+import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_pcgen/src/core/globals.dart';
 import 'package:flutter_pcgen/src/system/campaign_match.dart';
 import 'package:flutter_pcgen/src/io/migration/migration_utils.dart';
@@ -103,14 +106,19 @@ class PCGenFrameState extends State<PCGenFrame> {
     _characterTabsKey = GlobalKey();
     actionMap = PCGenActionMap(this, widget.uiContext);
     _updateTitle();
-    // Reactively update the window title whenever the current character's name changes.
-    currentCharacter.addListener(_updateTitle);
+    // FP-211g: as Java's updateTitle callers (PCGenFrame 227, 458-464, 509):
+    // a change of character, of its file, or of the loaded sources.
+    currentCharacter.addListener(_watchCharacterFile);
+    widget.uiContext.getCurrentSourceSelectionRef().addListener(_updateTitle);
+    _watchCharacterFile();
     WidgetsBinding.instance.addPostFrameCallback((_) => startPCGenFrame());
   }
 
   @override
   void dispose() {
-    currentCharacter.removeListener(_updateTitle);
+    currentCharacter.removeListener(_watchCharacterFile);
+    widget.uiContext.getCurrentSourceSelectionRef().removeListener(_updateTitle);
+    _titleFileRef?.removeReferenceListener(_fileChanged);
     super.dispose();
   }
 
@@ -421,15 +429,49 @@ class PCGenFrameState extends State<PCGenFrame> {
     _updateTitle();
   }
 
+  ReferenceFacade<String?>? _titleFileRef;
+
+  void _fileChanged(ReferenceChangeEvent<String?> _) => _updateTitle();
+
+  /// FP-211g: the title follows the current character's file (Java's
+  /// FilenameListener, PCGenFrame 458-464, 2005).
+  void _watchCharacterFile() {
+    _titleFileRef?.removeReferenceListener(_fileChanged);
+    _titleFileRef = currentCharacter.value?.getFileRef();
+    _titleFileRef?.addReferenceListener(_fileChanged);
+    _syncSourceSelection();
+    _updateTitle();
+  }
+
+  DataSet? _selectionDataSet;
+
+  /// FP-211 R1, R2: the current source selection, which the title and the
+  /// guide show, is the shown data set's sources: the selected character's
+  /// own (FP-47: each character keeps its set, so a tab switch can change
+  /// the game mode), or with none selected the sources loaded last. Java
+  /// sets it after each load (PCGenFrame 1865-1888, 1130), where one data
+  /// set is loaded at a time.
+  void _syncSourceSelection() {
+    final char = currentCharacter.value;
+    final ds = char == null ? lastLoadedDataSet : dataSetFor(char);
+    final ref = widget.uiContext.getCurrentSourceSelectionRef();
+    if (identical(ds, _selectionDataSet) && (ref.get() == null) == (ds == null)) return;
+    _selectionDataSet = ds;
+    ref.set(ds == null
+        ? null
+        : FacadeFactory.createSourceSelection(SystemCollections.getGameModeNamed(ds.gameModeStr), ds.campaigns));
+  }
+
   void _updateTitle() {
     if (!mounted) return;
     final char = currentCharacter.value;
-    String? name;
-    try { name = (char as dynamic)?.getName() as String?; } catch (_) {}
+    final source = widget.uiContext.getCurrentSourceSelectionRef().get();
     setState(() {
-      _title = (char != null && name != null && name.isNotEmpty)
-          ? '$appTitle — $name'
-          : appTitle;
+      _title = frameTitle(
+        hasCharacter: char != null,
+        characterFile: char?.getFileRef().get(),
+        sourceName: source?.toString(),
+      );
     });
   }
 
@@ -738,6 +780,7 @@ class PCGenFrameState extends State<PCGenFrame> {
       registerLoadedSources(gameModeName, dataset, campaigns.map((c) => c.getKeyName()));
       GenericLoader.flushUnknownTagReport();
     }
+    _syncSourceSelection();
     return dataset;
   }
 
@@ -904,7 +947,16 @@ class PCGenFrameState extends State<PCGenFrame> {
                 children: [
                   Image.asset('assets/images/pcgen_logo.png', height: 28, width: 28),
                   const SizedBox(width: 8),
-                  Text(_title ?? appTitle), // FP-207 R1: name and version
+                  // FP-207 R1: name and version. FP-211 R3: Java's longer title
+                  // (file - sources - app) is cut with an ellipsis, never
+                  // overflowing the menu bar.
+                  Flexible(
+                    child: Text(_title ?? appTitle,
+                        key: const Key('frame_title'),
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis),
+                  ),
                 ],
               ),
               actions: [
@@ -1974,4 +2026,19 @@ String characterClassLine(Map<String, String>? header) {
   final total = header?['totalLevel'] ?? '';
   if (primary.isNotEmpty && total.isNotEmpty) return '$primary $total';
   return primary;
+}
+
+/// FP-211g: the window title as Java's PCGenFrame.updateTitle (1312-1352):
+/// the character's file name, or "Unsaved Character"; then the loaded
+/// sources; then the app's name and version. Java shows no character name,
+/// so a rename leaves the title as it is, as in Java (before, the port showed
+/// the name, and kept "New Character" after a rename until a rebuild).
+String frameTitle({required bool hasCharacter, String? characterFile, String? sourceName}) {
+  final parts = <String>[
+    if (hasCharacter)
+      characterFile == null || p.basename(characterFile).isEmpty ? tr('in_unsaved_char') : p.basename(characterFile),
+    if (sourceName != null && sourceName.isNotEmpty) sourceName,
+    appTitle,
+  ];
+  return parts.join(' - ');
 }

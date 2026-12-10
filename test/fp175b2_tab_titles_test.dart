@@ -5,7 +5,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart' hide Tab;
-import 'package:flutter/material.dart' as m show Tab;
+import 'package:flutter_pcgen/src/gui2/util/wrap_tab_bar.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/game_mode.dart';
 import 'package:flutter_pcgen/src/core/system_collections.dart';
@@ -84,7 +84,8 @@ void main() {
     tester.view.physicalSize = const Size(2400, 1000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    List<String> titles() => tester.widgetList<m.Tab>(find.byType(m.Tab)).map((t) => t.text!).toList();
+    // FP-211e: the pane's tabs are a WrapTabBar's.
+    List<String> titles() => tester.widget<WrapTabBar>(find.byType(WrapTabBar)).tabs.map((t) => t.text!).toList();
     const noGameMode = ['Summary', 'Race', 'Templates', 'Classes', 'Skills', 'Feats and Abilities', 'Domains',
       'Spells', 'Inventory', 'Equipment', 'Description', 'Temporary Bonuses', 'Companions', 'Character Sheet',
       'History'];
@@ -107,8 +108,7 @@ void main() {
     addTearDown(tester.view.reset);
     final key = GlobalKey<InfoTabbedPaneState>();
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: InfoTabbedPane(key: key))));
-    TabController controller() => DefaultTabController.maybeOf(tester.element(find.byType(TabBar).first)) ??
-        tester.widget<TabBar>(find.byType(TabBar).first).controller!;
+    TabController controller() => tester.widget<WrapTabBar>(find.byType(WrapTabBar)).controller; // FP-211e
 
     key.currentState!.switchTabsAndAdviseTodo(['TEMPBONUS', 'Bonus']);
     await tester.pump();

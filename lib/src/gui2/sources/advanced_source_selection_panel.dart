@@ -60,10 +60,14 @@ class _AdvancedSourceSelectionPanelState
   void _buildIndex() {
     final gameModeKey = ListKey.getConstant<String>('GAMEMODES');
     _byGameMode = {};
+    // FP-211f: under each game mode it names, as Java's
+    // FacadeFactory.initCampaigns (91-112, getSupportedCampaigns 290-296);
+    // one that names none (its GAMEMODE commented out, as 3.5 RSRD Epic
+    // Psionics) is in no list. Before, an "(Unknown)" group.
     for (final c in Globals.getCampaignList()) {
-      final modes = c.getSafeListFor<String>(gameModeKey);
-      final mode = modes.isNotEmpty ? modes.first : tr('fp_sourcesUnknownMode');
-      _byGameMode.putIfAbsent(mode, () => []).add(c);
+      for (final mode in {...c.getSafeListFor<String>(gameModeKey)}) {
+        _byGameMode.putIfAbsent(mode, () => []).add(c);
+      }
     }
     _sortedGameModes = _byGameMode.keys.toList()..sort();
     // Expand all modes by default if there are few enough.

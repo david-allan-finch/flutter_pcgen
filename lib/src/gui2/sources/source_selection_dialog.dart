@@ -188,10 +188,12 @@ class _BasicPresetsPanelState extends State<_BasicPresetsPanel> {
     // Build presets from the loaded campaign list.
     final gameModeKey = ListKey.getConstant<String>('GAMEMODES');
     final byMode = <String, List<Campaign>>{};
+    // FP-211f: as the Advanced tab, Java's FacadeFactory.initCampaigns
+    // (91-112): under each game mode it names; none, no group.
     for (final c in Globals.getCampaignList()) {
-      final modes = c.getSafeListFor<String>(gameModeKey);
-      final mode = modes.isNotEmpty ? modes.first : tr('fp_sourcesUnknownMode');
-      byMode.putIfAbsent(mode, () => []).add(c);
+      for (final mode in {...c.getSafeListFor<String>(gameModeKey)}) {
+        byMode.putIfAbsent(mode, () => []).add(c);
+      }
     }
 
     // For each game mode, show up to 6 highlighted campaigns as presets.

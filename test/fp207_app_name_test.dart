@@ -175,7 +175,7 @@ void main() {
     expect(appTitle, isNot(contains(' 7 α')));
     final frame = read('lib/src/gui2/pc_gen_frame.dart');
     expect(RegExp("'fp_frameTitle'").hasMatch(frame), isFalse, reason: 'the frame uses appTitle');
-    expect(RegExp(r'\?\? appTitle\)').hasMatch(frame), isTrue);
+    expect(RegExp(r'\?\? appTitle[,)]').hasMatch(frame), isTrue); // FP-211 R3: Text(..., overflow:)
   });
 
   test('part 6: version 0.1, and pubspec.yaml agrees with version.dart (one version)', () {
