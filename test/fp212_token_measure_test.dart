@@ -2,6 +2,7 @@
 // token_sheet_measure.dart): the driver log, the line count, the masks and
 // the group choice.
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -32,16 +33,81 @@ void main() {
         ['<td>Jo</td>', 'Exported <date> at <time>', 'at <time>', 'AC <time>']);
   });
 
-  test('the count is a multiset: each Java line matched once; the rest lost or added', () {
-    final c = compareSheet('a\nb\nb\nc\n', 'b\na\nx\nb\nb\n');
-    expect(c.toJson(), {'pairs': 1, 'portFailed': 0, 'javaLines': 4, 'equal': 3, 'lost': 1, 'added': 2});
-    final none = compareSheet('a\nb\n', null);
-    expect(none.toJson(), {'pairs': 1, 'portFailed': 1, 'javaLines': 2, 'equal': 0, 'lost': 2, 'added': 0});
+  test('the footer\'s product and version are masked, only in a "Created using" line (R1 N2)', () {
+    expect(maskLine('Created using <a href="http://pcgen.org/">PCGen</a> 6.09.08.RC1 on 2026-12-10'),
+        'Created using <a href="http://pcgen.org/">' '<app></a> <version> on <date>');
+    expect(maskLine('[I]Created using PCGen 6.09.08.RC1 on 2026-12-10[/I]'), '[I]Created using <app> <version> on <date>[/I]');
+    expect(maskLine('Created using PCGenApp 0.1.170-alpha on 2000-01-01'), 'Created using <app> <version> on <date>');
+    expect(maskLine('PCGen 6.09.08.RC1 rules'), 'PCGen 6.09.08.RC1 rules', reason: 'not a footer: kept');
+  });
+
+  test('the count: each Java line matched once (equal), in Java\'s order (ordered); the rest lost or added', () {
+    final c = compareSheet('a\nb\nb\nc\n', 'b\na\nx\nb\nb\n', const {});
+    expect(c.toJson(), {
+      'pairs': 1, 'portFailed': 0, 'tokenLines': 4, 'tokenEqual': 3, 'tokenOrdered': 3, //
+      'javaLines': 4, 'equal': 3, 'ordered': 3, 'lost': 1, 'added': 2,
+    });
+    final none = compareSheet('a\nb\n', null, const {});
+    expect(none.toJson(), {
+      'pairs': 1, 'portFailed': 1, 'tokenLines': 2, 'tokenEqual': 0, 'tokenOrdered': 0, //
+      'javaLines': 2, 'equal': 0, 'ordered': 0, 'lost': 2, 'added': 0,
+    });
     final sum = SheetCount()
       ..add(c)
       ..add(none);
-    expect(sum.toJson(), {'pairs': 2, 'portFailed': 1, 'javaLines': 6, 'equal': 3, 'lost': 3, 'added': 2});
-    expect(compareSheet('Date 2026-12-10', 'Date 2000-01-01').equal, 1, reason: 'masked on both sides');
+    expect(sum.toJson(), {
+      'pairs': 2, 'portFailed': 1, 'tokenLines': 6, 'tokenEqual': 3, 'tokenOrdered': 3, //
+      'javaLines': 6, 'equal': 3, 'ordered': 3, 'lost': 3, 'added': 2,
+    });
+    expect(compareSheet('Date 2026-12-10', 'Date 2000-01-01', const {}).equal, 1, reason: 'masked on both sides');
+  });
+
+  test('in order: a list in the wrong order or values swapped between rows is not all equal (R1 F1)', () {
+    final java = ['STR 18', 'DEX 12', 'CON 14', 'Skill A', 'Skill B', 'Skill C'].join('\n');
+    final swapped = ['DEX 12', 'STR 18', 'CON 14', 'Skill C', 'Skill B', 'Skill A'].join('\n');
+    final c = compareSheet(java, swapped, const {});
+    expect(c.equal, 6, reason: 'as a multiset all match');
+    expect(c.ordered, 3, reason: 'in order: STR or DEX, CON, one skill');
+    expect(lcsLength(['a', 'b', 'c', 'b', 'd', 'a', 'b'], ['b', 'd', 'c', 'a', 'b', 'a']), 4);
+    expect(lcsLength([], ['a']), 0);
+    // Past one 32-bit word, and a long equal run.
+    final long = [for (var i = 0; i < 100; i++) 'l${i % 7}'];
+    expect(lcsLength(long, long), 100);
+    expect(lcsLength(long, long.reversed.toList()), lessThan(100));
+    // Against the plain O(n*m) table, on random lines over a small alphabet,
+    // lengths across several 32-bit words (the carry between words counts).
+    int table(List<String> a, List<String> b) {
+      var prev = List<int>.filled(b.length + 1, 0);
+      for (final x in a) {
+        final cur = List<int>.filled(b.length + 1, 0);
+        for (var k = 0; k < b.length; k++) {
+          cur[k + 1] = x == b[k] ? prev[k] + 1 : (prev[k + 1] > cur[k] ? prev[k + 1] : cur[k]);
+        }
+        prev = cur;
+      }
+      return prev[b.length];
+    }
+
+    final rnd = Random(212);
+    for (var t = 0; t < 60; t++) {
+      final a = [for (var i = 0; i < 20 + rnd.nextInt(180); i++) 'x${rnd.nextInt(4)}'];
+      final b = [for (var i = 0; i < 20 + rnd.nextInt(180); i++) 'x${rnd.nextInt(4)}'];
+      expect(lcsLength(a, b), table(a, b), reason: 'trial $t (${a.length} x ${b.length})');
+    }
+  });
+
+  test('token lines: the template\'s fixed text is left out; a port that copies only it scores 0 (R1 F1)', () {
+    const template = '<html>\n<td>|NAME|</td>\n<tr>\n|FOR.0,3,1,<li>\\SKILL.%\\</li>,,1|\n</tr>\n</html>\n';
+    final fixed = templateTextLines(template);
+    expect(fixed, {'<html>', '<tr>', '</tr>', '</html>'});
+    const java = '<html>\n<td>Jo</td>\n<tr>\n<li>Climb</li>\n<li>Jump</li>\n</tr>\n</html>\n';
+    final copy = compareSheet(java, fixed.join('\n'), fixed);
+    expect(copy.tokenLines, 3);
+    expect(copy.tokenEqual, 0, reason: 'the template\'s text alone earns nothing on the main figure');
+    expect(copy.tokenOrdered, 0);
+    expect(copy.equal, 4, reason: 'the all-lines figure counts it');
+    final real = compareSheet(java, java, fixed);
+    expect([real.tokenEqual, real.tokenOrdered], [3, 3]);
   });
 
   test('groups: each output folder with its log; a run without assertions only when it did more', () {

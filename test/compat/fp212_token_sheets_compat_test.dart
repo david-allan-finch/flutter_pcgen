@@ -5,9 +5,14 @@
 //   FP_TOKEN_DATA      the data folder Java read (its settings' pccFilesPath)
 //   FP_TESTDATA        the team's testdata (java-built characters), as other sets
 //
+//   FP_TOKEN_SELFCHECK=template  the measure's own check (R1 F1): the port's
+//                      output is replaced by the template's fixed lines, so
+//                      the main figure (token lines) must stay near 0.
+//
 // The report goes to <FP_COMPAT_OUT>/fp212_token_sheets.json: per sheet, per
 // character group, and in total (see token_sheet_measure.dart for the
-// count). Part 0 only measures: the port has no token engine yet
+// count). The main figure is tokenEqual of tokenLines; tokenOrdered is the
+// same in Java's order; equal/ordered are over all lines. Part 0 only measures: the port has no token engine yet
 // (PCGenExportHandler throws), so every pair counts as not exported. Each
 // later part reports the totals before and after.
 @Tags(['compat'])
@@ -52,6 +57,9 @@ void main() {
       return;
     }
     final corpus = '${teamTestdataDir()}${Platform.pathSeparator}java-built';
+    final selfCheck = Platform.environment['FP_TOKEN_SELFCHECK'] == 'template';
+    final templates = <String, String>{};
+    String templateText(String path) => templates[path] ??= File(path).readAsStringSync();
     exportClock = () => DateTime.utc(2000, 1, 1); // masked in the compare as well
     addTearDown(() => exportClock = DateTime.now);
 
@@ -120,7 +128,9 @@ void main() {
           final template = '$base${Platform.pathSeparator}${s.rel.replaceAll('/', Platform.pathSeparator)}';
           String? port;
           try {
-            if (s.party) {
+            if (selfCheck) {
+              port = templateTextLines(templateText(template)).join('\n');
+            } else if (s.party) {
               port = portPartySheet(open.values.toList(), template);
             } else {
               final c = open[s.stem];
@@ -129,7 +139,7 @@ void main() {
           } catch (_) {
             port = null;
           }
-          final count = compareSheet(javaFile.readAsStringSync(), port);
+          final count = compareSheet(javaFile.readAsStringSync(), port, templateTextLines(templateText(template)));
           bySheet.putIfAbsent(s.rel, SheetCount.new).add(count);
           g.add(count);
           total.add(count);
@@ -140,6 +150,7 @@ void main() {
 
     final report = {
       'inputs': inputsLine(),
+      'selfCheck': selfCheck ? 'template' : null,
       'javaOut': out,
       'data': data,
       'total': total.toJson(),
@@ -151,8 +162,10 @@ void main() {
     File('${reportDir()}${Platform.pathSeparator}fp212_token_sheets.json')
         .writeAsStringSync(const JsonEncoder.withIndent('  ').convert(report));
     // ignore: avoid_print
-    print('FP-212 token sheets: ${bySheet.length} sheets, ${total.pairs} pairs (${total.portFailed} not exported by the port), '
-        'Java lines ${total.javaLines}: equal ${total.equal}, lost ${total.lost}, added ${total.added}; '
+    print('FP-212 token sheets${selfCheck ? ' (SELF-CHECK: template text only)' : ''}: ${bySheet.length} sheets, '
+        '${total.pairs} pairs (${total.portFailed} not exported by the port); '
+        'token lines ${total.tokenLines}: equal ${total.tokenEqual}, in order ${total.tokenOrdered}; '
+        'all lines ${total.javaLines}: equal ${total.equal}, in order ${total.ordered}, lost ${total.lost}, added ${total.added}; '
         'Java failed $javaFailed; not opened ${notOpened.length}');
     expect(total.pairs, greaterThan(0), reason: 'no Java outputs found in $out');
   }, timeout: const Timeout(Duration(minutes: 60)));
