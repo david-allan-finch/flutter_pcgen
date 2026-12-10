@@ -14,6 +14,13 @@
 // along with this library; if not, write to the Free Software Foundation, Inc.,
 // 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 
+// Last changed: 2026-12-10, FP-212 part 3 R1 (this line only). Changes since
+// part 0 R2 (b1f91f97), none of which moves the main figure when its
+// variable is unset: part 1 exports with the token engine and names why a
+// sheet failed (FP_TOKEN_SELFCHECK=other); part 2 adds FP_TOKEN_ONLY and
+// FP_TOKEN_PORT_DUMP; parts 2-3 add FP_TOKEN_JAVA_BUGS (JB-31..34 copied,
+// for the count of deliberate differences; the report's javaBugsCopied).
+//
 // FP-212 part 0: Java 798's token output sheets (csheet_*/psheet_* that are
 // not FreeMarker) against the port's, for the public java-built characters.
 //
