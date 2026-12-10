@@ -93,6 +93,11 @@ class TokenSheetExport {
   /// The loop passes one export may make, all loops together (see _Run).
   static int maxLoopPasses = 1000000;
 
+  /// For the measure only: the Java bugs (JB-n, pcgen-bugs.md) to copy, so
+  /// that the lines each one changes can be counted as deliberate
+  /// differences. Empty (the port's correct reading) everywhere else.
+  static Set<String> javaBugs = {};
+
   /// Java Constants.LINE_SEPARATOR (System.lineSeparator), which splits the
   /// template and ends each written line (BufferedWriter.newLine).
   static String get lineSeparator => Platform.isWindows ? '\r\n' : '\n';
@@ -300,7 +305,7 @@ class _Run {
         loopParameters['$v!MAX'] = varMax;
         // Java stores the max here (ExportHandler.java:868); the port stores the
         // step (JB-31, pcgen-bugs.md). No shipped sheet uses !STEP.
-        loopParameters['$v!STEP'] = varStep;
+        loopParameters['$v!STEP'] = TokenSheetExport.javaBugs.contains('JB-31') ? varMax : varStep;
         loopFor(child, varMin, varMax, varStep);
         loopParameters.remove('$v!MIN');
         loopParameters.remove('$v!MAX');
@@ -418,7 +423,8 @@ class _Run {
   /// every skill; the port reads `SKILL.<n>` too (a Java bug, not copied).
   bool _untrained(String e) {
     final parts = e.split('.');
-    var index = parts.first.length > 5 ? parts.first.substring(5) : (parts.length > 2 ? parts[1] : '');
+    final javaOnly = TokenSheetExport.javaBugs.contains('JB-32');
+    var index = parts.first.length > 5 ? parts.first.substring(5) : (parts.length > 2 && !javaOnly ? parts[1] : '');
     final n = _javaParseInt(index);
     if (n == null || n < 0) return false;
     return ctx.pcstring('SKILL.$n.UNTRAINED') == 'Y';

@@ -133,6 +133,10 @@ void main() {
 
     test('!STEP is the step as written, not Java\'s copy of the max (JB-31, ExportHandler 868)', () {
       expect(export('|FOR,%i,0,0,1,0|\n|FOR,%j,0,4,2,0|\n%j:%j!STEP\n|ENDFOR|\n|ENDFOR|\n'), '0:2${nl}2:2${nl}4:2$nl');
+      // The measure's switch: JB-31 copied gives Java's max.
+      TokenSheetExport.javaBugs = {'JB-31'};
+      addTearDown(() => TokenSheetExport.javaBugs = {});
+      expect(export('|FOR,%i,0,0,1,0|\n|FOR,%j,0,4,2,0|\n%j:%j!STEP\n|ENDFOR|\n|ENDFOR|\n'), '0:4${nl}2:4${nl}4:4$nl');
     });
 
     test('one loop-pass budget per export: nested loops cannot multiply past it (review N1)', () {

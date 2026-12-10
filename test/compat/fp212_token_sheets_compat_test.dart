@@ -72,6 +72,13 @@ void main() {
     // (<report>/port-sheets/<group>/<stem>/<type>/<sheet>), to diff by hand.
     final only = Platform.environment['FP_TOKEN_ONLY'];
     final dump = Platform.environment['FP_TOKEN_PORT_DUMP'] == '1';
+    // FP_TOKEN_JAVA_BUGS=JB-31,JB-32: the port copies those Java bugs, so a
+    // second run counts the lines they change (deliberate differences).
+    final javaBugs = {
+      for (final b in (Platform.environment['FP_TOKEN_JAVA_BUGS'] ?? '').split(','))
+        if (b.trim().isNotEmpty) b.trim(),
+    };
+    TokenSheetExport.javaBugs = javaBugs;
     final selfCheck = selfCheckMode == 'template';
     // The accidental-match floor (review N7): the "port" output is another
     // group's Java output of the same sheet in the same game mode; a pair with
@@ -250,6 +257,7 @@ void main() {
       'javaVersion': javaVersion,
       'portVersion': portVersion,
       'versionMask': versionMaskUse,
+      'javaBugsCopied': javaBugs.toList()..sort(),
       'javaOut': out,
       'data': data,
       'total': total.toJson(),
