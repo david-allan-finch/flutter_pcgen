@@ -32,7 +32,6 @@ import 'support/ui_literal_scanner.dart';
 /// LanguageBundle (FP-175b3: the pending list of b1/b2 is gone, every file is
 /// converted).
 const exceptions = <String, String>{
-  'lib/src/gui2/pc_gen_frame.dart|JSON': "a file format's name, the same in every language",
 };
 
 /// Keys the code names that no bundle file has, with the reason.
@@ -326,9 +325,10 @@ void b() {
       await tester.tap(find.byKey(const Key('menu_mnuFile')));
       await tester.pumpAndSettle();
       for (final t in ['New', 'Open...', 'Close', 'Close All', 'Save', 'Save As...', 'Save New Version…', 'Save All',
-          'Revert to Saved', 'Print...', 'Export', 'Exit']) {
+          'Revert to Saved', 'Export', 'Exit']) {
         expect(find.text(t), findsOneWidget, reason: t);
       }
+      expect(find.text('Print...'), findsNothing, reason: 'FP-210: Print Preview (FOP/PDF) is not ported, not offered');
       final tip = tester.widget<Tooltip>(find.ancestor(of: find.text('New'), matching: find.byType(Tooltip)));
       expect(tip.message, 'Create a new character');
       await tester.tapAt(const Offset(5, 500));

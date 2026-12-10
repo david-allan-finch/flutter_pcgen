@@ -1,6 +1,6 @@
 name: flutter_pcgen
 description: PCGen - Character creation and management for tabletop RPGs (Flutter/Dart port)
-version: 0.1.169-alpha+169
+version: 0.1.170-alpha+170
 publish_to: none
 
 environment:

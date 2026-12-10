@@ -86,7 +86,6 @@ class _PCGenMenuBarState extends State<PCGenMenuBar> {
         _item(PCGenActionMap.saveAllCommand),
         _item(PCGenActionMap.revertCommand),
         const PopupMenuDivider(),
-        _item(PCGenActionMap.printCommand),
         _item(PCGenActionMap.exportCommand),
         const PopupMenuDivider(),
         _item(PCGenActionMap.exitCommand),
