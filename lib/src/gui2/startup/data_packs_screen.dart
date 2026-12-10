@@ -3,7 +3,6 @@
 // app carries, from the one download address), and installing a data set
 // from a file (.pcglst, or Java's .zip/.pcz).
 
-import 'dart:convert';
 import 'dart:io';
 import 'package:file_selector/file_selector.dart' as fs;
 import 'package:flutter/material.dart';
@@ -100,7 +99,10 @@ class _DataPacksScreenState extends State<DataPacksScreen> {
     if (ConfigurationSettings.licencesAccepted().contains(set.id)) return true;
     final text = await (DataPacksScreen.bundleForTest ?? rootBundle).loadString(DataPacksScreen.oglAsset);
     if (!mounted) return false;
-    final html = const HtmlEscape().convert(text).replaceAll('\n', '<br>');
+    // FP-209: the file is HTML-marked (<html>, <br>, <b>), as Java's
+    // system/opengaminglicense.10a.txt; it goes to the dialog's HTML view as
+    // it is, as Java's section15 does (PCGenFrame 1852-1855), so no tag shows.
+    final html = text;
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => LicenseDialog(
