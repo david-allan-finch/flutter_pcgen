@@ -33,8 +33,14 @@ import 'dart:typed_data';
 /// - Names: letters, digits, `_` and `.` (`EQ.IS.CONSUMABLE.0.QTY`), through
 ///   [term].
 /// - Functions: var/VAR (Java GetVarCommand, through [varValue]),
-///   count/COUNT (through [count], the call's text), if/IF, floor/FLOOR,
-///   ceil/CEIL, min/MIN, max/MAX, and JEP's abs and round.
+///   count/COUNT and countdistinct/COUNTDISTINCT (through [count], the
+///   call's text with the name in lower case, as the resolver reads it),
+///   if/IF, floor/FLOOR, ceil/CEIL, min/MIN, max/MAX, and JEP's abs and
+///   round.
+/// - Known gaps (no shipped token sheet's IIF uses them; review R1 N3): JEP's
+///   other standard functions (sqrt, mod, str, ...; addStandardFunctions);
+///   PJEP's cl, charbonusto, mastervar, roll, skillinfo and or; the TRUE and
+///   FALSE constants (PJEP 104-105); `^` with a power that is not whole.
 class TokenJep {
   TokenJep(this.s, {required this.term, required this.varValue, required this.count});
 
@@ -210,13 +216,14 @@ class TokenJep {
     final lower = name.toLowerCase();
     if (name != lower && name != name.toUpperCase()) throw const _NotJep();
     i++; // (
-    if (lower == 'var' || lower == 'count') {
+    if (lower == 'var' || lower == 'count' || lower == 'countdistinct') {
       final args = _stringArgs();
       if (lower == 'var') {
         if (args.length != 1) throw const _NotJep();
         return varValue(args.first);
       }
-      final v = count(s.substring(start, i));
+      // COUNT(...) as count(...): the resolver knows the lower-case name only.
+      final v = count('$lower${s.substring(start + name.length, i)}');
       if (v == null) throw const _NotJep();
       return v;
     }

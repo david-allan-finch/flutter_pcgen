@@ -461,11 +461,13 @@ class _Run {
   /// The skill's UNTRAINED (Java: the skill's USE_UNTRAINED). Java reads the
   /// index only from `SKILL<n>` (the part before the first '.' cut after 5
   /// characters), so the sheets' `SKILL.%skill.UNTRAINED` is false there for
-  /// every skill; the port reads `SKILL.<n>` too (JB-32, not copied).
+  /// every skill; the port reads `SKILL.<n>` too (JB-32, not copied). The
+  /// flag is the skill's own (review R1 F1; before, the SKILL token's text,
+  /// which was "1" for every skill); past the last skill it is false.
   bool _untrained(String e) {
     final n = TokenSheetExport.untrainedIndex(e, javaBug: TokenSheetExport.javaBugs.contains('JB-32'));
     if (n == null) return false;
-    return ctx.pcstring('SKILL.$n.UNTRAINED') == '1'; // the port's SkillToken UNTRAINED: 1 or 0
+    return ctx.skillUseUntrained(n) ?? false;
   }
 
   /// Java Integer.parseInt, or null where it throws.
@@ -503,7 +505,8 @@ class _Run {
     if (ctx.hasVariable(name)) return ctx.variable(name);
     final t = ctx.pcstring(name).trim();
     if (t.isEmpty || t == name) return null;
-    return double.tryParse(t);
+    final d = double.tryParse(t);
+    return d == null || d.isNaN ? null : d; // convertToFloat: NaN is no number (review R1 N2)
   }
 
   /// getJepOnlyVariableValue: a number, else the formula as PJEP, or null.

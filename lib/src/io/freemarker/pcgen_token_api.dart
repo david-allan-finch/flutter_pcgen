@@ -236,6 +236,20 @@ class PcgenTokenContext extends FtlContext {
   /// key is [key], case ignored.
   bool hasSpecialAbility(String key) => _pc.hasSpecialAbilityKeyed(key);
 
+  /// The USE_UNTRAINED flag of the skill SKILL.[n] names, or null past the
+  /// last skill (ExportHandler.evaluateExpression 496-521). Java takes the
+  /// skill from SkillDisplay.getSkillListInOutputOrder, with no export
+  /// filter; the port takes it from the list the row's other SKILL.%skill
+  /// tokens read (the token's filtered list), so the flag is the row's own
+  /// skill's. Unlike the SKILL token, it leaves the loop's "no more items"
+  /// alone, as Java's evaluateExpression does.
+  bool? skillUseUntrained(int n) {
+    final skills = _allSkills();
+    if (n < 0 || n >= skills.length) return null;
+    final s = skills[n]['skill'];
+    return s is Skill ? s.isUntrained() : true; // ObjectKey.USE_UNTRAINED: true by default
+  }
+
   /// Java getEquipmentNamed(name) != null: an item of that name, case ignored.
   bool hasEquipmentNamed(String name) {
     final n = name.toLowerCase();
@@ -1016,7 +1030,11 @@ class PcgenTokenContext extends FtlContext {
       case 'MOD':        return _skillModifier(sk, skName, skKey).toString();
       case 'MISC':       return (_skillModifier(sk, skName, skKey) -
                              _pc.getStatModByAbb(_skillAbility(sk))).toString();
-      case 'UNTRAINED':  return '1';
+      // SkillToken 393: the skill's USE_UNTRAINED as "Y" or "NO" (FP-212
+      // part 3 R1 F2; before, "1" for every skill).
+      case 'UNTRAINED':
+        final s = sk['skill'];
+        return s is Skill && !s.isUntrained() ? 'NO' : 'Y';
       case 'EXCLUSIVE':  return '0'; // exclusive skills not tracked
       case 'CLASSSK':    return _pc.isClassSkill(skName) ? '1' : '0';
       case 'ABILITY':    return _skillAbility(sk);
@@ -2240,8 +2258,8 @@ class PcgenTokenContext extends FtlContext {
       case 'MOD':       return mod.toInt().toString();
       case 'MISC':      return (mod - statMod).toInt().toString();
       case 'ABILITY':   return _skillAbility(sk);
-      case 'UNTRAINED':
-        return (skill != null && !skill.isUntrained()) ? '0' : '1';
+      case 'UNTRAINED': // SkillSitToken 301: "Y" or "NO" (part 3 R1 F2; before, 1/0)
+        return (skill != null && !skill.isUntrained()) ? 'NO' : 'Y';
       case 'EXCLUSIVE': return '0'; // intentional: exclusive skills not tracked
       case 'CLASSSK':   return _pc.isClassSkill(sk['key'] as String? ?? skName) ? '1' : '0';
       case 'ACPv':

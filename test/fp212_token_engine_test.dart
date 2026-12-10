@@ -18,6 +18,7 @@
 // as Java's PCGenExportHandler and ExportHandler at 798dca368e.
 import 'dart:io';
 
+import 'package:flutter_pcgen/src/cdom/enumeration/object_key.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/skill.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
@@ -44,9 +45,14 @@ String export(String template, {String name = 'csheet_t.txt'}) {
 }
 
 /// [template] exported for a character with three skills (Tumble with ranks
-/// first by OUTPUTORDER, then Climb and Swim, usable untrained).
-String exportSkilled(String template) {
-  Skill skill(String n) => Skill()..setName(n);
+/// first by OUTPUTORDER, then Climb and Swim, usable untrained, apart from
+/// those in [trainedOnly], which have USEUNTRAINED:NO).
+String exportSkilled(String template, {Set<String> trainedOnly = const {}}) {
+  Skill skill(String n) {
+    final s = Skill()..setName(n);
+    if (trainedOnly.contains(n)) s.putObject(CDOMObjectKey.getConstant<bool>('USE_UNTRAINED', defaultValue: true), false);
+    return s;
+  }
   final ds = DataSet()
     ..addSkill(skill('Climb'))
     ..addSkill(skill('Swim'))
@@ -353,6 +359,24 @@ void main() {
       expect(export('<|OIF(SKILL.0.UNTRAINED,y,n)|>\n'), '<n>$nl');
     });
 
+    test('UNTRAINED is the skill\'s own USEUNTRAINED (Java 519), not the SKILL token\'s text (review R1 F1)', () {
+      // Tumble (SKILL.0) is trained only; Climb and Swim are usable untrained.
+      expect(exportSkilled('|FOR,%s,0,10,1,1|\n[|SKILL.%s|:|OIF(SKILL.%s.UNTRAINED,u,t)|]\n|ENDFOR|\n', trainedOnly: {'Tumble'}),
+          '[Tumble:t]$nl[Climb:u]$nl[Swim:u]$nl');
+      expect(exportSkilled('|IIF(SKILL.0.UNTRAINED)|\nyes\n|ELSE|\nno\n|ENDIF|\n|IIF(SKILL.1.UNTRAINED)|\nyes\n|ELSE|\nno\n|ENDIF|\n',
+          trainedOnly: {'Tumble'}), 'no${nl}yes$nl');
+      // Past the last skill: false.
+      expect(exportSkilled('|IIF(SKILL.3.UNTRAINED)|\nyes\n|ELSE|\nno\n|ENDIF|\n'), 'no$nl');
+    });
+
+    test('SKILL and SKILLSIT .UNTRAINED write Y or NO, as SkillToken 393 and SkillSitToken 301 (review R1 F2)', () {
+      expect(exportSkilled('|SKILL.0.UNTRAINED| |SKILL.1.UNTRAINED| |SKILLSIT.0.UNTRAINED| |SKILLSIT.1.UNTRAINED|\n', trainedOnly: {'Tumble'}),
+          'NO Y NO Y$nl');
+      // The sheets' untrained mark (4e, modern, spycraft and others).
+      expect(exportSkilled('|FOR,%s,0,10,1,1|\n[|SKILLSIT.%s.NAME|:|OIF(SKILLSIT.%s.UNTRAINED:Y,*,)|]\n|ENDFOR|\n', trainedOnly: {'Tumble'}),
+          '[Tumble:]$nl[Climb:*]$nl[Swim:*]$nl');
+    });
+
     test('inside an IIF, a FOR\'s !STEP is the step (Java 772) and a line does not stop on "no more items"', () {
       expect(export('|IIF(EVEN:0)|\n|FOR,%j,0,4,2,0|\n%j:%j!STEP\n|ENDFOR|\n|ENDIF|\n'), '0:2${nl}2:2${nl}4:2$nl');
       // In a FOR with exists 1, Jo's SKILL.0 is past the end: the FOR's own
@@ -373,6 +397,22 @@ void main() {
   });
 
   group('JEP-only formulas (PJEP through getJepOnlyVariableValue; part 3)', () {
+    test('countdistinct and COUNT reach the resolver\'s count, with the name in lower case (review R1 F3)', () {
+      final calls = <String>[];
+      final v = TokenJep('COUNT("A","B")+countdistinct("C")+COUNTDISTINCT("D")',
+          term: (_) => null, varValue: (_) => 0, count: (c) {
+        calls.add(c);
+        return 2;
+      }).value();
+      expect(v, 6);
+      expect(calls, ['count("A","B")', 'countdistinct("C")', 'countdistinct("D")']);
+      // Mixed case is not a PJEP function.
+      expect(TokenJep('Countdistinct("C")', term: (_) => null, varValue: (_) => 0, count: (_) => 2).value(), isNull);
+      // In a sheet (base.xml, csheet_PaizoForumBBcode): Jo has no feats.
+      expect(export('|IIF(countdistinct("ABILITIES";"CATEGORY=FEAT")==0)|\nnone\n|ELSE|\nsome\n|ENDIF|\n'), 'none$nl');
+      expect(export('|IIF(COUNT("ABILITIES";"CATEGORY=FEAT")==0)|\nnone\n|ELSE|\nsome\n|ENDIF|\n'), 'none$nl');
+    });
+
     double? jep(String f, {Map<String, double> terms = const {}}) =>
         TokenJep(f, term: (n) => terms[n], varValue: (v) => terms[v] ?? 0, count: (c) => c.startsWith('count("A"') ? 3 : null).value();
 
