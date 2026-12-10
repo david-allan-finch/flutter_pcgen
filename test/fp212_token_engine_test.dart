@@ -6,6 +6,7 @@ import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_pcgen/src/io/token_sheet/java_token_names.dart';
+import 'package:flutter_pcgen/src/io/token_sheet/token_jep.dart';
 import 'package:flutter_pcgen/src/io/token_sheet/token_sheet_export.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logging/logging.dart';
@@ -112,8 +113,7 @@ void main() {
       expect(TokenSheetExport(f.path).character(character('A&B')), '<b>A&amp;B</b>$nl');
     });
 
-    test('not yet (later parts) writes nothing: an IIF block, math, a %filter', () {
-      expect(export('a\n|IIF(1)|\ny\n|ENDIF|\nb\n'), 'a${nl}b$nl');
+    test('not yet (later parts) writes nothing: math, a %filter', () {
       expect(export('[|NAME+1|][|%SPELLLISTBOOK0|]\n'), '[][]$nl');
     });
 
@@ -215,6 +215,123 @@ void main() {
     test('DFOR: columns down, rows across, as Java', () {
       // min 0, max 4, step 2, line max 4, line step 2: rows 0 and 2.
       expect(export('|DFOR.0,4,2,4,2,\\%0\\,(,),0|\n'), '(02)(2)$nl');
+    });
+  });
+
+  group('IIF blocks and OIF (evaluateIIF, evaluateExpression, replaceTokenOIF; part 3)', () {
+    test('a block IIF writes its true or its ELSE lines; nested, and inside a FOR with the loop variable', () {
+      expect(export('|IIF(EVEN:2)|\nyes\n|ELSE|\nno\n|ENDIF|\nafter\n'), 'yes${nl}after$nl');
+      expect(export('|IIF(EVEN:3)|\nyes\n|ELSE|\nno\n|ENDIF|\n'), 'no$nl');
+      expect(export('|FOR,%i,0,3,1,0|\n|IIF(EVEN:%i)|\ne%i\n|ELSE|\no%i\n|ENDIF|\n|ENDFOR|\n'), 'e0${nl}o1${nl}e2${nl}o3$nl');
+      expect(export('|IIF(EVEN:0)|\n|IIF(EVEN:1)|\na\n|ELSE|\nb\n|ENDIF|\n|ENDIF|\n'), 'b$nl');
+    });
+
+    test('EVEN: that is no number is true, as Java (it logs and returns true)', () {
+      expect(export('|IIF(EVEN:x)|\nyes\n|ENDIF|\n'), 'yes$nl');
+    });
+
+    test('.AND. is split before .OR., as Java: a.OR.b.AND.c is (a or b) and c', () {
+      expect(export('|IIF(EVEN:2.OR.EVEN:1.AND.EVEN:3)|\nyes\n|ELSE|\nno\n|ENDIF|\n'), 'no$nl');
+      expect(export('|IIF(EVEN:1.OR.EVEN:2.AND.EVEN:4)|\nyes\n|ELSE|\nno\n|ENDIF|\n'), 'yes$nl');
+    });
+
+    test('a JEP formula: true when it is 1; ";" in an IIF is ","', () {
+      expect(export('|IIF(2>1)|\nyes\n|ELSE|\nno\n|ENDIF|\n'), 'yes$nl');
+      expect(export('|IIF(1+1==3)|\nyes\n|ELSE|\nno\n|ENDIF|\n'), 'no$nl');
+      expect(export('|IIF(IF(2>1;1;0)==1)|\nyes\n|ELSE|\nno\n|ENDIF|\n'), 'yes$nl');
+      expect(export('|IIF(2)|\nyes\n|ELSE|\nno\n|ENDIF|\n'), 'no$nl', reason: 'a number other than 1 is false');
+    });
+
+    test('token:value: the token\'s text holds the value (case ignored), "=" for the exact text, numbers by value', () {
+      expect(export('|IIF(NAME:jO)|\nyes\n|ELSE|\nno\n|ENDIF|\n'), 'yes$nl');
+      expect(export('|IIF(NAME:=J)|\nyes\n|ELSE|\nno\n|ENDIF|\n'), 'no$nl');
+      expect(export('|IIF(NAME:=Jo)|\nyes\n|ELSE|\nno\n|ENDIF|\n'), 'yes$nl');
+      expect(export('|IIF(NAME:x:y)|\nyes\n|ELSE|\nno\n|ENDIF|\n'), 'no$nl', reason: 'three parts: false');
+    });
+
+    test('VAR. sides are the formula as Java\'s Float text ("1.0"), so ":1" is a text match', () {
+      expect(export('|IIF(VAR.IF(1>0;1;0):1)|\nyes\n|ELSE|\nno\n|ENDIF|\n'), 'yes$nl');
+      expect(export('|IIF(VAR.IF(1>2;1;0):1)|\nyes\n|ELSE|\nno\n|ENDIF|\n'), 'no$nl');
+      expect(export('|IIF(VAR.IF(1>2;1;0):0)|\nyes\n|ELSE|\nno\n|ENDIF|\n'), 'yes$nl', reason: '"0.0" holds "0"');
+      expect(export('|IIF(VAR.IF(1>0;1;0):=1.0)|\nyes\n|ELSE|\nno\n|ENDIF|\n'), 'yes$nl', reason: 'the text is exactly "1.0"');
+    });
+
+    test('a name neither a variable nor a number token is no JEP: the text is matched against TRUE', () {
+      expect(export('|IIF(NOSUCHTOKEN>0)|\nyes\n|ELSE|\nno\n|ENDIF|\n'), 'no$nl');
+      expect(export('|IIF(NOSUCHTOKEN==0)|\nyes\n|ELSE|\nno\n|ENDIF|\n'), 'no$nl', reason: 'not 0: no JEP at all');
+      expect(export('|IIF(HASVAR:NoSuchVariable)|\nyes\n|ELSE|\nno\n|ENDIF|\n'), 'no$nl');
+      expect(export('|IIF(HASFEAT:No Such Feat)|\nyes\n|ELSE|\nno\n|ENDIF|\n'), 'no$nl');
+      expect(export('|IIF(HASSA:No Such SA)|\nyes\n|ELSE|\nno\n|ENDIF|\n'), 'no$nl');
+      expect(export('|IIF(HASEQUIP:No Such Item)|\nyes\n|ELSE|\nno\n|ENDIF|\n'), 'no$nl');
+    });
+
+    test('inside an IIF, a FOR\'s !STEP is the step (Java 772) and a line does not stop on "no more items"', () {
+      expect(export('|IIF(EVEN:0)|\n|FOR,%j,0,4,2,0|\n%j:%j!STEP\n|ENDFOR|\n|ENDIF|\n'), '0:2${nl}2:2${nl}4:2$nl');
+      // In a FOR with exists 1, Jo's SKILL.0 is past the end: the FOR's own
+      // line stops it, a line inside an IIF does not (Java 791-805).
+      expect(export('|FOR,%s,0,2,1,1|\n|IIF(EVEN:0)|\n[|SKILL.%s|]\ny\n|ENDIF|\n|ENDFOR|\n'), '[]${nl}y$nl' * 3);
+    });
+
+    test('OIF(expr,true,false) writes one case; parentheses keep their commas; text after the ")" is written', () {
+      expect(export('<|OIF(EVEN:2,a,b)|>\n'), '<a>$nl');
+      expect(export('<|OIF(EVEN:1,a,b)|>\n'), '<b>$nl');
+      expect(export('<|OIF(2>1,(y,z),n)|>\n'), '<(y,z)>$nl');
+      // Only a block IIF makes ';' a ',' (evaluateIIF); in an OIF it stays.
+      expect(export('<|OIF(IF(2>1;1;0)==1,y,n)|>\n'), '<n>$nl');
+      expect(export('<|OIF(EVEN:2,a,b)x|>\n'), '<ax>$nl');
+      expect(export('<|OIF(EVEN:2,a)|>\n'), '<>$nl', reason: 'too few parameters: nothing');
+      expect(export('|FOR,%i,0,1,1,0|\n<|OIF(EVEN:%i,e,o)|>\n|ENDFOR|\n'), '<e>$nl<o>$nl');
+    });
+  });
+
+  group('JEP-only formulas (PJEP through getJepOnlyVariableValue; part 3)', () {
+    double? jep(String f, {Map<String, double> terms = const {}}) =>
+        TokenJep(f, term: (n) => terms[n], varValue: (v) => terms[v] ?? 0, count: (c) => c.startsWith('count("A"') ? 3 : null).value();
+
+    test('operators by JEP\'s precedence; true is 1', () {
+      expect(jep('1+2*3'), 7);
+      expect(jep('(1+2)*3'), 9);
+      expect(jep('7%4'), 3);
+      expect(jep('2^3'), 8);
+      expect(jep('1<2 && 2<1'), 0);
+      expect(jep('1<2 || 2<1'), 1);
+      expect(jep('!0'), 1);
+      expect(jep('3>=3'), 1);
+      expect(jep('3!=3'), 0);
+      expect(jep('-2+5'), 3);
+    });
+
+    test('names with dots and digits go to the term lookup; an unknown one makes it no JEP', () {
+      expect(jep('EQ.IS.CONSUMABLE.0.QTY>0', terms: {'EQ.IS.CONSUMABLE.0.QTY': 2}), 1);
+      expect(jep('AC.Armor>0'), isNull);
+    });
+
+    test('functions: all lower or all upper case; var reads a variable; count its call\'s text', () {
+      expect(jep('var("CMD")!=VAR("CMD_Trip")', terms: {'CMD': 5, 'CMD_Trip': 7}), 1);
+      expect(jep('Var("CMD")'), isNull);
+      expect(jep('IF(1>0,4,5)'), 4);
+      expect(jep('if(0,4,5)'), 5);
+      expect(jep('max(1,7,3)+MIN(2,1)'), 8);
+      expect(jep('floor(2.5)+ceil(2.5)'), 5);
+      expect(jep('count("A","TYPE=x")>2'), 1);
+      expect(jep('count("B")'), isNull);
+      expect(jep('nosuch(1)'), isNull);
+    });
+
+    test('anything JEP cannot read is null: a colon, brackets, text left over', () {
+      expect(jep('VAR.IF(1>0,1,0):1'), isNull);
+      expect(jep('COUNT[EQTYPE.Weapon]>0'), isNull);
+      expect(jep('1 2'), isNull);
+      expect(jep('(1'), isNull);
+    });
+
+    test('Java Float.toString', () {
+      expect(javaFloatString(1), '1.0');
+      expect(javaFloatString(-3), '-3.0');
+      expect(javaFloatString(2.5), '2.5');
+      expect(javaFloatString(toJavaFloat(0.1)), '0.1');
+      expect(javaFloatString(1e7), '1.0E7');
+      expect(javaFloatString(0), '0.0');
     });
   });
 }

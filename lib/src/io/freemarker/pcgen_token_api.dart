@@ -192,6 +192,34 @@ class PcgenTokenContext extends FtlContext {
     return javaPcBoolean(token, value, _stubOnce);
   }
 
+  // ─── FP-212 part 3: what ExportHandler.evaluateExpression asks ─────────
+
+  /// Java PlayerCharacter.hasVariable.
+  bool hasVariable(String name) => _pc.hasVariable(name);
+
+  /// A defined variable's value (Java PlayerCharacter.getVariable).
+  double variable(String name) => _pc.getVariable(name);
+
+  /// Java hasAbilityKeyed(AbilityCategory.FEAT, key): a feat of any nature
+  /// with the key (CDOM keys ignore case).
+  bool hasFeatKeyed(String key) {
+    final k = key.toLowerCase();
+    for (final r in _abRowsFor('FEAT', const {'NORMAL', 'AUTOMATIC', 'VIRTUAL'})) {
+      if ((r.ability?.getKeyName() ?? r.key).toLowerCase() == k) return true;
+    }
+    return false;
+  }
+
+  /// Java PlayerCharacter.hasSpecialAbility: an SA of the character whose
+  /// key is [key], case ignored.
+  bool hasSpecialAbility(String key) => _pc.hasSpecialAbilityKeyed(key);
+
+  /// Java getEquipmentNamed(name) != null: an item of that name, case ignored.
+  bool hasEquipmentNamed(String name) {
+    final n = name.toLowerCase();
+    return (_data('gear') as List? ?? const []).whereType<Map>().any((g) => (g['name'] as String? ?? '').toLowerCase() == n);
+  }
+
   /// The rule of [pcboolean], for a resolved [value] of [tag].
   static bool javaPcBoolean(String tag, String value, void Function(String) stub) {
     if (value == '1.0' || value == '1' || value == 'Y') return true;
