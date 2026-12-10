@@ -30,8 +30,9 @@ import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
 import 'package:flutter_pcgen/src/io/pcg_character_io.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/data_root.dart';
 void main() {
-  final xml = ExportPatternFilter.forTemplate(ExportPatternFilter.freeMarkerName('base-xml.ftl'), 'system');
+  final xml = ExportPatternFilter.forTemplate(ExportPatternFilter.freeMarkerName('base-xml.ftl'), testDataPath('system'));
 
   test('base-xml.ftl uses rexml.lst: & " \' < > and 128-255 as entities', () {
     expect(ExportPatternFilter.freeMarkerName('/x/base-xml.ftl'), 'base-xml');
@@ -56,7 +57,7 @@ void main() {
   });
 
   test('a missing filter file filters nothing', () {
-    expect(ExportPatternFilter.forTemplate('sheet.nosuch', 'system').filterString("a'b"), "a'b");
+    expect(ExportPatternFilter.forTemplate('sheet.nosuch', testDataPath('system')).filterString("a'b"), "a'b");
   });
 
   test('encoded tokens: not math mode, not TEXT or PORTRAIT', () {
