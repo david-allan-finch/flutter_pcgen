@@ -2,6 +2,7 @@
 // token_sheet_measure.dart): the driver log, the line count, the masks and
 // the group choice.
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -73,6 +74,26 @@ void main() {
     final long = [for (var i = 0; i < 100; i++) 'l${i % 7}'];
     expect(lcsLength(long, long), 100);
     expect(lcsLength(long, long.reversed.toList()), lessThan(100));
+    // Against the plain O(n*m) table, on random lines over a small alphabet,
+    // lengths across several 32-bit words (the carry between words counts).
+    int table(List<String> a, List<String> b) {
+      var prev = List<int>.filled(b.length + 1, 0);
+      for (final x in a) {
+        final cur = List<int>.filled(b.length + 1, 0);
+        for (var k = 0; k < b.length; k++) {
+          cur[k + 1] = x == b[k] ? prev[k] + 1 : (prev[k + 1] > cur[k] ? prev[k + 1] : cur[k]);
+        }
+        prev = cur;
+      }
+      return prev[b.length];
+    }
+
+    final rnd = Random(212);
+    for (var t = 0; t < 60; t++) {
+      final a = [for (var i = 0; i < 20 + rnd.nextInt(180); i++) 'x${rnd.nextInt(4)}'];
+      final b = [for (var i = 0; i < 20 + rnd.nextInt(180); i++) 'x${rnd.nextInt(4)}'];
+      expect(lcsLength(a, b), table(a, b), reason: 'trial $t (${a.length} x ${b.length})');
+    }
   });
 
   test('token lines: the template\'s fixed text is left out; a port that copies only it scores 0 (R1 F1)', () {
