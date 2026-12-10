@@ -6,7 +6,7 @@ import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter/services.dart';
 
 import 'package:flutter_pcgen/src/core/data_set.dart';
-import 'package:flutter_pcgen/src/core/game_mode.dart' show GameMode;
+import 'package:flutter_pcgen/src/core/game_mode.dart' show GameMode, UnitSet;
 import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
 import 'package:flutter_pcgen/src/core/language.dart';
 import 'package:flutter_pcgen/src/core/pc_stat.dart';
@@ -216,12 +216,12 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
 
     int height = 0;
     try { height = (character as dynamic).getHeight() as int? ?? 0; } catch (_) {}
-    final heightStr = height > 0 ? '$height' : '';
+    final heightStr = height > 0 ? _units(character).displayHeightInUnitSet(height) : '';
     if (_heightController.text != heightStr) _heightController.text = heightStr;
 
     int weight = 0;
     try { weight = (character as dynamic).getWeight() as int? ?? 0; } catch (_) {}
-    final weightStr = weight > 0 ? '$weight' : '';
+    final weightStr = weight > 0 ? _units(character).displayWeightInUnitSet(weight) : '';
     if (_weightController.text != weightStr) _weightController.text = weightStr;
 
     String eyeColor = '';
@@ -294,18 +294,22 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
                 ]),
                 const SizedBox(height: 4),
                 Row(children: [
-                  Expanded(child: _editRow(tr('fp_sum_heightIn'), _heightController,
+                  Expanded(child: _editRow(tr('fp_sum_height0', [_heightUnit(character)]), _heightController,
                     labelWidth: 95, keyboardType: TextInputType.number,
                     onDone: (v) {
-                      final n = int.tryParse(v);
-                      if (n != null) try { (character as dynamic).setHeight(n); } catch (_) {}
+                      // FP-198b: entered in the unit set, kept in inches
+                      // (Java UnitSetWrappedReference, convertHeightFromUnitSet).
+                      final n = double.tryParse(v.trim());
+                      if (n != null) try { (character as dynamic).setHeight((n / _units(character).heightFactor).round()); } catch (_) {}
                     })),
                   const SizedBox(width: 8),
-                  Expanded(child: _editRow(tr('fp_sum_weightLb'), _weightController,
+                  Expanded(child: _editRow(tr('fp_sum_weight0', [_weightUnit(character)]), _weightController,
                     labelWidth: 95, keyboardType: TextInputType.number,
                     onDone: (v) {
-                      final n = int.tryParse(v);
-                      if (n != null) try { (character as dynamic).setWeight(n); } catch (_) {}
+                      // FP-198b: entered in the unit set, kept in pounds
+                      // (Java CharacterFacadeImpl.setWeight 1806-1811).
+                      final n = double.tryParse(v.trim());
+                      if (n != null) try { (character as dynamic).setWeight((n / _units(character).weightFactor).round()); } catch (_) {}
                     })),
                 ]),
                 const SizedBox(height: 4),
@@ -416,6 +420,26 @@ class _SummaryInfoTabState extends State<SummaryInfoTabWidget>
 
   /// The size's name from the data (DataSet.sizeName), as Java shows it.
   String _sizeLabel(String abbr) => loadedDataSet.value?.sizeName(abbr) ?? abbr;
+
+  /// FP-198b: the character's unit set (the game mode's), Imperial when none.
+  static UnitSet _units(Object? character) {
+    try {
+      return (character as dynamic).unitSet() as UnitSet? ?? GameMode.standardUnitSet;
+    } catch (_) {
+      return GameMode.standardUnitSet;
+    }
+  }
+
+  /// FP-198b: Java's Biography height and weight units (BiographyInfoPane
+  /// 453-472, GameMode.getHeightUnit / getWeightUnit 2277-2285): "inches"
+  /// for 'ftin', else the unit set's unit ("cm", "kg"). Before, "in" and
+  /// "lb" whatever the set.
+  static String _heightUnit(Object? character) {
+    final u = _units(character).heightUnit;
+    return u == 'ftin' ? 'inches' : UnitSet.shownUnit(u).trim();
+  }
+
+  static String _weightUnit(Object? character) => UnitSet.shownUnit(_units(character).weightUnit).trim();
 
   Widget _editRow(String label, TextEditingController ctrl, {
     FocusNode? focusNode,

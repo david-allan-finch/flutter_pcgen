@@ -100,10 +100,13 @@ class EqModChoice {
     switch (kind) {
       case 'NUMBER':
         // EquipmentChoice ~657: MIN..MAX, or the numbers as written.
+        // FP-198c: a set for the "already there" test; on a list it took
+        // minutes for MAGIC_COST's 1..1000000 (rsrd_equipmods.lst 558).
         final opts = [...bare];
         if (min < max || (min == max && min != 0)) {
+          final have = opts.toSet();
           for (final n in range(dropZero: skipZero, sign: !noSign)) {
-            if (!opts.contains(n)) opts.add(n);
+            if (have.add(n)) opts.add(n);
           }
         }
         return EqModChoice(kind, title, opts, const []);
