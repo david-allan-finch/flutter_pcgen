@@ -12,6 +12,11 @@
 // The Dart package name (pubspec `name: flutter_pcgen`) and the repository
 // name stay: they are not shown to the user.
 
+/// FP-211 R1: the Java PCGen release the port follows. The exported sheets'
+/// "Created using PCGen |EXPORT.VERSION|" then names it, then the app
+/// (see exportVersion in pcgen_token_api.dart).
+const String pcgenFollowedVersion = '6.09.08';
+
 /// The name the user sees: window title, About, dialog titles.
 const String appDisplayName = 'PCGenApp';
 

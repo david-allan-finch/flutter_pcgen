@@ -18,6 +18,7 @@
 // Translation of pcgen.gui2.tabs.InfoTabbedPane
 
 import 'package:flutter/material.dart';
+import 'package:flutter_pcgen/src/gui2/util/wrap_tab_bar.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
 import 'package:flutter_pcgen/src/core/game_mode.dart';
 import 'package:flutter_pcgen/src/core/system_collections.dart';
@@ -218,9 +219,9 @@ class InfoTabbedPaneState extends State<InfoTabbedPane>
           valueListenable: loadedDataSet,
           builder: (context, ds, _) {
             final gm = ds == null ? null : SystemCollections.getGameModeNamed(ds.gameModeStr);
-            return TabBar(
+            // FP-211e: wrapped onto rows, as Java's JTabbedPane.
+            return WrapTabBar(
               controller: _tabController,
-              isScrollable: true,
               tabs: _tabs.map((e) => Tab(text: e.title(gm))).toList(),
             );
           },
