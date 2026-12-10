@@ -20,6 +20,7 @@ import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/bio_set.dart';
 import 'package:flutter_pcgen/src/core/ability.dart';
 import 'package:flutter_pcgen/src/core/ability_category.dart';
+import 'package:flutter_pcgen/src/core/utils/last_group_separator.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/deity.dart';
 import 'package:flutter_pcgen/src/core/domain.dart';
@@ -227,6 +228,44 @@ class DataSet {
     return findAbility(category, sep >= 0 ? storedKey.substring(0, sep) : storedKey);
   }
 
+  /// FP-189: an ABILITY grant's item as Java's AbilityLst (228-252) and
+  /// AbilitySelection.decodeFeatSelectionChoice (121-138) read it: the
+  /// ability of that very key (a key may hold brackets, "Naturally
+  /// Something (comment)"), else the key before its last bracket group with
+  /// that group's comma-separated choices ("GivingThingy(NoChooseFeat)",
+  /// "Feat(Choice(Ride))"). Null if neither is an ability of [category].
+  (Ability, List<String>)? findDecoratedAbility(String category, String key) {
+    final a = findAbility(category, key);
+    if (a != null) return (a, const <String>[]);
+    if (!key.contains('(')) return null;
+    final choices = <String>[];
+    final String base;
+    try {
+      base = undecoratedName(key, choices);
+    } catch (_) {
+      return null; // Java: GroupingMismatchException
+    }
+    final b = findAbility(category, base);
+    return b == null ? null : (b, List<String>.unmodifiable(choices));
+  }
+
+  /// Java AbilityUtilities.getUndecoratedName: "foo (bar, baz)" is "foo",
+  /// with [specifics] ["bar", "baz"] (CoreUtility.split: by comma,
+  /// trimmed). The port's AbilityUtilities brings in code that is not
+  /// built, so the few lines are here.
+  static String undecoratedName(String name, List<String> specifics) {
+    final lgs = LastGroupSeparator(name);
+    final sub = lgs.process();
+    specifics.clear();
+    if (sub != null) specifics.addAll(sub.split(',').map((s) => s.trim()));
+    return lgs.getRoot().trim();
+  }
+
+  /// [autoGrants] without the choices.
+  List<Ability> autoGrantedAbilities(dynamic obj, [Set<String>? seen,
+          bool Function(List<String> grantPres, Ability ability)? qualifies, bool virtual = false]) =>
+      [for (final g in autoGrants(obj, seen, qualifies, virtual)) g.ability];
+
   /// The abilities [obj] grants with `ABILITY:<category>|AUTOMATIC|<key>`,
   /// each looked up in its own category (`<category>|<key>` entries of
   /// AUTO_ABILITY_REFS, generic_loader). Missing ones are skipped.
@@ -239,9 +278,11 @@ class DataSet {
   ///
   /// FP-130: with [virtual], the grants of `ABILITY:<category>|VIRTUAL|...`
   /// tokens instead (VIRTUAL_ABILITY_REFS).
-  List<Ability> autoGrantedAbilities(dynamic obj, [Set<String>? seen,
+  ///
+  /// FP-189: each with the choices its item names ([findDecoratedAbility]).
+  List<({Ability ability, List<String> choices})> autoGrants(dynamic obj, [Set<String>? seen,
       bool Function(List<String> grantPres, Ability ability)? qualifies, bool virtual = false]) {
-    final out = <Ability>[];
+    final out = <({Ability ability, List<String> choices})>[];
     List? refs;
     List? presList;
     try {
@@ -292,15 +333,16 @@ class DataSet {
           if (seen != null && seen.contains(aRef)) continue;
           if (qualifies != null && !grants.any((g) => qualifies(g, a))) continue;
           seen?.add(aRef);
-          out.add(a);
+          out.add((ability: a, choices: const <String>[]));
         }
         continue;
       }
-      final a = findAbility(cat, key);
-      if (a == null) continue;
+      final found = findDecoratedAbility(cat, key);
+      if (found == null) continue;
+      final a = found.$1;
       if (qualifies != null && !grants.any((g) => qualifies(g, a))) continue;
       seen?.add(ref);
-      out.add(a);
+      out.add((ability: a, choices: found.$2));
     }
     return out;
   }

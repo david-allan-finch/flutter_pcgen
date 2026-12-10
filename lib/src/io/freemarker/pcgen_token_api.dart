@@ -2423,8 +2423,13 @@ class PcgenTokenContext extends FtlContext {
         final id = '${cat.toUpperCase()}|${a.getKeyName().toLowerCase()}';
         // An ability both chosen and granted is one row in both lists, as
         // Java's MapToList<Ability, CNAbility> (per-worker2, 4d8b4946).
+        // FP-189: with the choices its grants gave it. A CHOOSE:NOCHOICE
+        // ability's selection is "" (Java NoChoiceManager), one association:
+        // ASSOCIATEDCOUNT 1, as Java's 35e_Dave (before, 0).
+        final ch = _pc.grantedChoicesOf(a);
+        final noChoice = a.getObject(CDOMObjectKey.getConstant<ParsedChoose>('PARSED_CHOOSE'))?.type == ChooseType.noChoice;
         (rows[id] ??= _AbRow(cat, a.getKeyName(), a))
-          ..stores.add(a.getKeyName())
+          ..stores.add(ch.isNotEmpty ? '${a.getKeyName()}|${ch.join(',')}' : noChoice ? '${a.getKeyName()}|' : a.getKeyName())
           ..storeNatures.add(nature)
           ..natures.add(nature);
       }
@@ -2575,7 +2580,7 @@ class PcgenTokenContext extends FtlContext {
       case 'NAME': return a?.getDisplayName() ?? r.key;
       case 'KEY': return a?.getKeyName() ?? r.key;
       case 'TYPE': return (a?.getTypes() ?? const <String>[]).join('.').toUpperCase();
-      case 'ASSOCIATED': return (r.associations.toList()..sort()).join(',');
+      case 'ASSOCIATED': return (_shownAssocs(r)..sort()).join(',');
       case 'ASSOCIATEDCOUNT': return r.associations.length.toString();
       case 'ASPECTCOUNT': return aspectNames.length.toString();
       // Java: SourceFormat.getFormattedString(ability, LONG (the default
@@ -2628,7 +2633,7 @@ class PcgenTokenContext extends FtlContext {
     }
     final choose = a.getObject(CDOMObjectKey.getConstant<ParsedChoose>('PARSED_CHOOSE'));
     if (choose == null) return out;
-    final assoc = r.associations;
+    final assoc = _shownAssocs(r);
     final String choice;
     if (choose.type == ChooseType.noChoice) {
       choice = assoc.length > 1 ? '${assoc.length}x' : '';
@@ -2636,6 +2641,26 @@ class PcgenTokenContext extends FtlContext {
       choice = (assoc.toList()..sort()).join(', ');
     }
     return choice.isEmpty ? out : '$out ($choice)';
+  }
+
+  /// FP-189: [r]'s choices as Java shows them. A CHOOSE:ABILITYSELECTION
+  /// choice is an AbilitySelection, whose toString (AbilitySelection
+  /// 191-203) is "Key (selection)": "NoStackChoiceFeat(Ride)" shows as
+  /// "NoStackChoiceFeat (Ride)"; a key that is itself an ability
+  /// ("Naturally Something (comment)") as it is.
+  List<String> _shownAssocs(_AbRow r) {
+    final assoc = r.associations.toList();
+    final a = r.ability, ds = _dataset;
+    final c = a?.getObject(CDOMObjectKey.getConstant<ParsedChoose>('PARSED_CHOOSE'));
+    if (ds is! DataSet || c == null || c.type != ChooseType.unknown || !c.raw.toUpperCase().startsWith('ABILITYSELECTION')) {
+      return assoc;
+    }
+    String shown(String s) {
+      final f = ds.findDecoratedAbility('FEAT', s);
+      if (f == null || f.$2.isEmpty) return s;
+      return '${DataSet.undecoratedName(s, [])} (${f.$2.join(',')})';
+    }
+    return [for (final s in assoc) shown(s)];
   }
 
   /// Java's COUNT[FEATS|FEATSAUTO|VFEATS|FEATSALL(.VISIBLE|.HIDDEN|.ALL)]
