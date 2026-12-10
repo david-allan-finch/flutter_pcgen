@@ -47,6 +47,7 @@ import 'package:flutter_pcgen/src/system/user_folders.dart';
 import 'package:flutter_pcgen/src/core/system_collections.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'support/data_root.dart';
 
 late Directory tmp;
 
@@ -61,8 +62,9 @@ Map<String, String> snapshot(String dir) {
   };
 }
 
-/// A small Java-install-like folder: the repo's real system/ folder (copied)
-/// and the 3.5e RSRD basics .pcc, under [root].
+/// A small Java-install-like folder: the real system/ folder (copied) and
+/// the 3.5e RSRD basics .pcc, under [root]; from the data root tests read
+/// (FP-215: FP_PCGEN_ROOT's checkout, else the repo).
 String scratchInstall(String name) {
   final root = p.join(tmp.path, name);
   void copyDir(String from, String to) {
@@ -77,10 +79,10 @@ String scratchInstall(String name) {
     }
   }
 
-  copyDir('system', p.join(root, 'system'));
+  copyDir(testDataPath('system'), p.join(root, 'system'));
   final pcc = File(p.join(root, 'data', '35e', 'rsrd', '_revised_system_reference_document.pcc'))
     ..parent.createSync(recursive: true);
-  File('data/35e/wizards_of_the_coast/rsrd/_revised_system_reference_document.pcc').copySync(pcc.path);
+  File(testDataPath('data/35e/wizards_of_the_coast/rsrd/_revised_system_reference_document.pcc')).copySync(pcc.path);
   for (final f in ['outputsheets', 'preview', 'docs', 'vendordata', 'homebrewdata']) {
     Directory(p.join(root, f)).createSync();
   }

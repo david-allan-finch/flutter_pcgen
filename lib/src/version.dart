@@ -15,7 +15,7 @@
 // 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 
 // Auto-updated on each commit — check this matches the running app.
-const int kBuildNumber = 177;
+const int kBuildNumber = 179;
 
 // FP-207: version 0.1 (David, 2026-12-09: "Can we start at 0.1"). pubspec.yaml
 // `version:` agrees: <major>.<minor>.<build>-<qualifier>+<build>; bump both

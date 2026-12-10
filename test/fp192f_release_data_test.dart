@@ -35,6 +35,7 @@ import 'package:path/path.dart' as p;
 import '../tool/check_release_files.dart' show listBuild;
 import '../tool/pack/stable_zip.dart';
 import '../tool/release/release_files.dart';
+import 'support/data_root.dart';
 
 /// An asset bundle holding [files] (keys as in the app).
 class _Bundle extends CachingAssetBundle {
@@ -64,13 +65,19 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('1. development and tests find the data as now', () {
+    // FP-215: by design, this pins the repository's own data/ and system/
+    // (FP-192f's rule). David's D6 removes them, which ends the rule; the
+    // test is then skipped, not failed. The lookup itself (a working folder
+    // with the data is what development finds) is pinned on temp folders by
+    // fp192a_data_folders_test.dart, group 5.
+    final repoHasData = Directory('data').existsSync() && Directory('system/gameModes').existsSync();
     test('data/ and system/ stay in the repository and are what the lookup finds', () {
       // FP-195: without FP_PCGEN_ROOT (a run may set it).
       ConfigurationSettings.environmentForTest = const {};
       addTearDown(() => ConfigurationSettings.environmentForTest = null);
-      expect(Directory('data').existsSync() && Directory('system/gameModes').existsSync(), isTrue);
+      expect(repoHasData, isTrue);
       expect(p.equals(ConfigurationSettings.getPccFilesDir(), p.join(Directory.current.path, 'data')), isTrue);
-    });
+    }, skip: repoHasData ? false : 'by design: the repository no longer carries data/ and system/ (D6)');
   });
 
   group('2. release builds carry no PCGen data', () {
@@ -133,7 +140,7 @@ void main() {
       final tips = at('system/gameModes/35e/tips.txt');
       final ogl = at('system/opengaminglicense.10a.txt');
       List<int> crlf(List<int> b) => [for (final c in b) ...(c == 10 ? [13, 10] : [c])];
-      final portFile = Directory('data').listSync(recursive: true).whereType<File>().firstWhere((f) => f.lengthSync() > 100);
+      final portFile = Directory(testDataPath('data')).listSync(recursive: true).whereType<File>().firstWhere((f) => f.lengthSync() > 100);
       final build = <String, List<int> Function()>{
         'data/flutter_assets/assets/misc/notes.txt': () => tips, // a system .txt, renamed and moved
         'data/flutter_assets/assets/misc/notes_win.txt': () => crlf(tips), // with Windows line ends
