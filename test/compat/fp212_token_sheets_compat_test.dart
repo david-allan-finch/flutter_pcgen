@@ -5,6 +5,9 @@
 //   FP_TOKEN_DATA      the data folder Java read (its settings' pccFilesPath)
 //   FP_TESTDATA        the team's testdata (java-built characters), as other sets
 //
+//   FP_TOKEN_JAVA_RUNS other Java runs' out folders, ';'-separated (run2/out,
+//                      ...): a Java line not the same in all is unstable and
+//                      left out of the main figure (Java's own variance)
 //   FP_TOKEN_SELFCHECK=template  the measure's own check (R1 F1): the port's
 //                      output is replaced by the template's fixed lines, so
 //                      the main figure (token lines) must stay near 0.
@@ -58,6 +61,13 @@ void main() {
     }
     final corpus = '${teamTestdataDir()}${Platform.pathSeparator}java-built';
     final selfCheck = Platform.environment['FP_TOKEN_SELFCHECK'] == 'template';
+    final otherRuns = [
+      for (final d in (Platform.environment['FP_TOKEN_JAVA_RUNS'] ?? '').split(';'))
+        if (d.trim().isNotEmpty) d.trim(),
+    ];
+    for (final d in otherRuns) {
+      expect(Directory(d).existsSync(), isTrue, reason: 'FP_TOKEN_JAVA_RUNS: $d not found');
+    }
     final templates = <String, String>{};
     String templateText(String path) => templates[path] ??= File(path).readAsStringSync();
     exportClock = () => DateTime.utc(2000, 1, 1); // masked in the compare as well
@@ -139,7 +149,15 @@ void main() {
           } catch (_) {
             port = null;
           }
-          final count = compareSheet(javaFile.readAsStringSync(), port, templateTextLines(templateText(template)));
+          final dirName = dir.uri.pathSegments.where((x) => x.isNotEmpty).last;
+          final others = [
+            for (final r in otherRuns)
+              for (final f in [
+                File('$r${Platform.pathSeparator}$dirName${Platform.pathSeparator}${s.stem}${Platform.pathSeparator}${s.type}${Platform.pathSeparator}${s.name}'),
+              ])
+                if (f.existsSync()) f.readAsStringSync(),
+          ];
+          final count = compareSheet(javaFile.readAsStringSync(), port, templateTextLines(templateText(template)), otherRuns: others);
           bySheet.putIfAbsent(s.rel, SheetCount.new).add(count);
           g.add(count);
           total.add(count);
@@ -151,6 +169,7 @@ void main() {
     final report = {
       'inputs': inputsLine(),
       'selfCheck': selfCheck ? 'template' : null,
+      'otherJavaRuns': otherRuns,
       'javaOut': out,
       'data': data,
       'total': total.toJson(),
@@ -164,7 +183,8 @@ void main() {
     // ignore: avoid_print
     print('FP-212 token sheets${selfCheck ? ' (SELF-CHECK: template text only)' : ''}: ${bySheet.length} sheets, '
         '${total.pairs} pairs (${total.portFailed} not exported by the port); '
-        'token lines ${total.tokenLines}: equal ${total.tokenEqual}, in order ${total.tokenOrdered}; '
+        'token lines ${total.tokenLines}: equal ${total.tokenEqual}, in order ${total.tokenOrdered} '
+        '(Java lines unstable across ${otherRuns.length + 1} runs: ${total.unstable}); '
         'all lines ${total.javaLines}: equal ${total.equal}, in order ${total.ordered}, lost ${total.lost}, added ${total.added}; '
         'Java failed $javaFailed; not opened ${notOpened.length}');
     expect(total.pairs, greaterThan(0), reason: 'no Java outputs found in $out');

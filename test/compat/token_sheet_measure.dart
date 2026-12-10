@@ -17,6 +17,10 @@
 //       (the LCS of Java's token lines and the port's lines that are not
 //       fixed text).
 //   - all lines (secondary): equal (multiset), ordered (LCS), lost, added.
+//   - unstable: Java's lines that are not the same in every Java run given
+//     (Java's own run-to-run variance: hash order of bonus parts, a weight
+//     summed in another order; see the part 0 report). They are left out of
+//     the token lines, not masked, and counted here.
 //
 // The LCS is the bit-parallel one (Allison-Dix / Hyyro): O(n*m/32), so all
 // 1,613 pairs run in seconds whatever the port writes.
@@ -92,9 +96,10 @@ Set<String> templateTextLines(String template) => {
 class SheetCount {
   int pairs = 0, portFailed = 0;
   int javaLines = 0, equal = 0, ordered = 0, lost = 0, added = 0;
-  int tokenLines = 0, tokenEqual = 0, tokenOrdered = 0;
+  int tokenLines = 0, tokenEqual = 0, tokenOrdered = 0, unstable = 0;
 
   void add(SheetCount o) {
+    unstable += o.unstable;
     pairs += o.pairs;
     portFailed += o.portFailed;
     javaLines += o.javaLines;
@@ -113,6 +118,7 @@ class SheetCount {
         'tokenLines': tokenLines,
         'tokenEqual': tokenEqual,
         'tokenOrdered': tokenOrdered,
+        'unstable': unstable,
         'javaLines': javaLines,
         'equal': equal,
         'ordered': ordered,
@@ -176,15 +182,45 @@ int lcsLength(List<String> a, List<String> b) {
   return n - ones;
 }
 
+/// The lines of [lines] that each of [others] also has (as a multiset): the
+/// lines Java wrote the same in every run; the rest are unstable.
+List<String> stableLines(List<String> lines, List<List<String>> others) {
+  if (others.isEmpty) return lines;
+  final counts = [
+    for (final o in others)
+      () {
+        final m = <String, int>{};
+        for (final l in o) {
+          m[l] = (m[l] ?? 0) + 1;
+        }
+        return m;
+      }(),
+  ];
+  final out = <String>[];
+  for (final l in lines) {
+    if (counts.every((m) => (m[l] ?? 0) > 0)) {
+      for (final m in counts) {
+        m[l] = m[l]! - 1;
+      }
+      out.add(l);
+    }
+  }
+  return out;
+}
+
 /// Java's [java] output against the port's [port] (null: the port could not
 /// export it, so every Java line is lost), with the template's fixed text
-/// [template] ([templateTextLines]).
-SheetCount compareSheet(String java, String? port, Set<String> template) {
+/// [template] ([templateTextLines]). [otherRuns]: the same sheet from other
+/// Java runs; a line not in all of them is unstable ([stableLines]) and is
+/// not a token line.
+SheetCount compareSheet(String java, String? port, Set<String> template, {List<String> otherRuns = const []}) {
   final j = sheetLines(java);
-  final jt = [for (final l in j) if (!template.contains(l)) l];
+  final stable = stableLines(j, [for (final o in otherRuns) sheetLines(o)]);
+  final jt = [for (final l in stable) if (!template.contains(l)) l];
   final c = SheetCount()
     ..pairs = 1
     ..javaLines = j.length
+    ..unstable = j.length - stable.length
     ..tokenLines = jt.length;
   if (port == null) {
     c
