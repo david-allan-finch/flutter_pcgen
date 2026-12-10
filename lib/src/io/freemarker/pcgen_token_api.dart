@@ -4119,8 +4119,8 @@ class PcgenTokenContext extends FtlContext {
       case 'DATE':    return javaLocalDateText(now);
       case 'TIME':    return javaLocalTimeText(now);
       // FP-211a: Java's PCGenPropBundle.getVersionNumber() (ExportToken 62-64),
-      // here the app's name and version from their one source (app_identity,
-      // version.dart), e.g. "PCGenApp 0.1.168-alpha". Before, a fixed
+      // here the PCGen release the port follows, then the app's name and
+      // version, from their one source (exportVersion). Before, a fixed
       // "7.0.0-alpha", so every sheet claimed a PCGen release.
       case 'VERSION': return exportVersion();
     }

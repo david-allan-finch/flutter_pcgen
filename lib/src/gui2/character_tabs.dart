@@ -89,7 +89,11 @@ class CharacterTabsState extends State<CharacterTabs>
     if (selected == null) return; // none selected (the last one was closed)
     final idx = _characters.indexOf(selected);
     if (idx >= 0 && _tabController.index != idx) {
-      _tabController.animateTo(idx);
+      // FP-211 R3: set, not animated, as Java's setSelectedIndex. An
+      // animateTo started where its ticker never completes (a test's
+      // runAsync) left indexIsChanging true for good, and every later tab
+      // tap was ignored by _onTabChanged.
+      _tabController.index = idx;
     }
   }
 

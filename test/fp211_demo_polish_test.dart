@@ -20,7 +20,19 @@ import 'package:flutter_pcgen/src/gui2/ui_text.dart';
 import 'package:flutter_pcgen/src/gui2/util/wrap_tab_bar.dart';
 import 'package:flutter_pcgen/src/io/freemarker/pcgen_token_api.dart';
 import 'package:flutter_pcgen/src/version.dart';
+import 'package:flutter_pcgen/src/persistence/lst/campaign_source_entry.dart';
+import 'package:flutter_pcgen/src/gui2/app_state.dart';
+import 'package:flutter_pcgen/src/gui2/facade/character_facade_impl.dart';
+import 'package:flutter_pcgen/src/gui2/tabs/race_info_tab.dart';
+import 'package:flutter_pcgen/src/persistence/source_file_loader.dart';
+import 'package:flutter_pcgen/src/core/data_set.dart';
+import 'package:flutter_pcgen/src/facade/core/ui_delegate.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+class _QuietDelegate implements UIDelegate {
+  @override
+  dynamic noSuchMethod(Invocation i) => null;
+}
 
 void main() {
   test('a, R1: EXPORT.VERSION is the PCGen release followed, then the app name and version, from their one source', () {
@@ -35,6 +47,48 @@ void main() {
     expect(lib.contains("'7.0.0-alpha'"), isFalse, reason: 'no fixed PCGen release in the code');
     expect(File('lib/src/io/freemarker/pcgen_token_api.dart').readAsStringSync().contains(RegExp(r'''['"]6\.09\.08''')), isFalse,
         reason: 'the release followed is the app_identity constant, not a literal in the token code');
+  });
+
+  test('a, R3: the EXPORT.VERSION token itself gives it (the token path, not only the function)', () {
+    final pc = CharacterFacadeImpl({'name': 'Token Test'});
+    final ctx = PcgenTokenContext(pc, DataSet());
+    expect(ctx.pcstring('EXPORT.VERSION'), '$pcgenFollowedVersion ($appDisplayName $kVersionString)');
+    expect(ctx.pcstring('EXPORT.VERSION'), isNotEmpty);
+  });
+
+  testWidgets('c, R3: the race info shows the automatic languages and no raw LANGBONUS line', (tester) async {
+    final tmp = Directory.systemTemp.createTempSync('fp211c_');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    late DataSet ds;
+    await tester.runAsync(() async {
+      final f = File('${tmp.path}/races.lst')
+        ..writeAsStringSync('Elfkin\tAUTO:LANG|Elvish\tLANGBONUS:TYPE=Spoken\tSIZE:M');
+      final c = Campaign()..setName('FP211c')..setKeyName('FP211c');
+      c.addToListFor(ListKey.getConstant<CampaignSourceEntry>('FILE_RACE'), CampaignSourceEntry(c, f.uri.toString()));
+      final loader = SourceFileLoader(_QuietDelegate(), [c], 'FP211c');
+      await loader.run();
+      ds = loader.getDataSetFacade()!;
+    });
+    final race = ds.races.firstWhere((r) => r.getDisplayName() == 'Elfkin');
+    expect(race.getSafeListFor(ListKey.getConstant<String>('LANG_BONUS')), isNotEmpty,
+        reason: 'the data does have a LANGBONUS, so the check bites');
+    final pc = CharacterFacadeImpl({'name': 'Lang Test', 'gameMode': 'FP211c'})..restoreFromDataset(ds);
+    currentCharacter.value = pc;
+    loadedDataSet.value = ds;
+    addTearDown(() {
+      currentCharacter.value = null;
+      loadedDataSet.value = null;
+    });
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: RaceInfoTab())));
+    await tester.pump();
+    await tester.tap(find.text('Elfkin').first);
+    await tester.pump();
+    expect(find.textContaining('Elvish', findRichText: true), findsWidgets, reason: 'the automatic language');
+    expect(find.textContaining('TYPE=', findRichText: true), findsNothing);
+    expect(find.textContaining('Bonus:', findRichText: true), findsNothing);
   });
 
   group('d: the data sets screen in plain words', () {

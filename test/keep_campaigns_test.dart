@@ -8,6 +8,7 @@ import 'dart:io';
 
 import 'package:flutter_pcgen/src/app_identity.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_pcgen/src/cdom/enumeration/list_key.dart';
 import 'package:flutter_pcgen/src/core/campaign.dart';
 import 'package:flutter_pcgen/src/core/data_set.dart';
@@ -405,11 +406,12 @@ void main() {
     late File file;
     await tester.runAsync(() async {
       final base = CharacterFileIO.saveText(character(['Key T'], await load([k])));
-      file = File(p.join(tmp.path, 'Titled.pcgft'))..writeAsStringSync(base);
+      file = File(p.join(tmp.path, 'Titled — a character file with a long name, as users give them, to fill the title bar.pcgft'))..writeAsStringSync(base);
     });
     CharacterManager.getCharacters().clearContents();
     addTearDown(() => CharacterManager.getCharacters().clearContents());
-    tester.view.physicalSize = const Size(1600, 1200);
+    // FP-211 R3: Java's default frame; the long title must not overflow.
+    tester.view.physicalSize = const Size(1060, 725);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final key = GlobalKey<PCGenFrameState>();
@@ -427,7 +429,9 @@ void main() {
     expect(sel, isNotNull, reason: 'the loaded sources are the current selection');
     expect(sel!.getCampaigns().map((c) => c.getKeyName()), ['Key T']);
     expect(sel.toString(), '$_mode Mode', reason: 'in_source_gamemode, as Java FacadeFactory 410-413');
-    expect(find.textContaining('Titled.pcgft - $_mode Mode - '), findsOneWidget);
+    expect(find.textContaining('to fill the title bar.pcgft - $_mode Mode - '), findsOneWidget);
+    expect(tester.renderObject<RenderParagraph>(find.byKey(const Key('frame_title'))).didExceedMaxLines, isTrue,
+        reason: 'the long title is cut with an ellipsis');
 
     frame.unloadSources();
     await tester.pump();
@@ -484,8 +488,15 @@ void main() {
     expect(shown(), ['$modeB Mode', 'Key B']);
     expect(find.textContaining('B.pcgft - $modeB Mode - '), findsOneWidget);
 
-    frame.setCharacter(a); // A's tab
+    // A's tab, tapped (FP-211 R3): the character switches when the tab
+    // animation ends (TabController notifies again, indexIsChanging false).
+    final labels = find.byWidgetPredicate((w) => w.runtimeType.toString() == '_CharacterTabLabel');
+    expect(labels, findsNWidgets(2));
+    await tester.tap(find.descendant(of: labels.first, matching: find.byType(Text)).first);
     await tester.pump();
+    expect(identical(currentCharacter.value, a), isFalse, reason: 'not yet: the tab is still animating');
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(identical(currentCharacter.value, a), isTrue, reason: "the tap selects A's tab");
     expect(shown(), ['$_mode Mode', 'Key A'], reason: "A's own sources, not the last load's");
     expect(find.textContaining('A.pcgft - $_mode Mode - '), findsOneWidget);
     await tester.pumpWidget(const SizedBox());

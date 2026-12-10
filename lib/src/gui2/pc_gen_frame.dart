@@ -947,7 +947,16 @@ class PCGenFrameState extends State<PCGenFrame> {
                 children: [
                   Image.asset('assets/images/pcgen_logo.png', height: 28, width: 28),
                   const SizedBox(width: 8),
-                  Text(_title ?? appTitle), // FP-207 R1: name and version
+                  // FP-207 R1: name and version. FP-211 R3: Java's longer title
+                  // (file - sources - app) is cut with an ellipsis, never
+                  // overflowing the menu bar.
+                  Flexible(
+                    child: Text(_title ?? appTitle,
+                        key: const Key('frame_title'),
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis),
+                  ),
                 ],
               ),
               actions: [
