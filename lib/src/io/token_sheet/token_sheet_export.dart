@@ -6,11 +6,12 @@
 // the same one the .ftl sheets use): in Java, the .ftl pcstring goes through
 // this same ExportHandler.replaceToken (CharacterExportAction.java:50).
 //
-// Part 1 (this file so far) is the engine's core: the template read and split
-// as Java's, the FOR/IIF tree, the root loop, each line's text and tokens,
-// the output filter and Java's own tokens of the engine. Not yet (later
-// parts; they write nothing until then):
-//   - a multi-line FOR (part 2) and a one-line |FOR.| / |DFOR.| (part 2);
+// Part 1 is the engine's core: the template read and split as Java's, the
+// FOR/IIF tree, the root loop, each line's text and tokens, the output filter
+// and Java's own tokens of the engine. Part 2: the FOR blocks and the
+// one-line |FOR.| / |DFOR.| tokens, with their bounds (getVarValue) and the
+// list tokens' "no more items" (TokenLoopState). Not yet (later parts; they
+// write nothing until then):
 //   - IIF blocks and |OIF(| (part 3);
 //   - math mode and ${...} (part 4a), the %filter tokens (part 4b);
 //   - party sheets (part 6).
@@ -71,8 +72,10 @@ class TokenSheetExport {
 
   /// [pc] through the template (Java PCGenExportHandler.write(PlayerCharacter)).
   String character(CharacterFacadeImpl pc, {dynamic dataset}) {
-    final run = _Run(PcgenTokenContext(pc, dataset)
-      ..outputFilter = ExportPatternFilter.forTemplate(p.basename(templatePath), ConfigurationSettings.getSystemsDir()));
+    final ctx = PcgenTokenContext(pc, dataset)
+      ..outputFilter = ExportPatternFilter.forTemplate(p.basename(templatePath), ConfigurationSettings.getSystemsDir());
+    final run = _Run(ctx);
+    ctx.loop = run.state;
     final root = parse(File(templatePath).readAsStringSync());
     // PCGenExportHandler.java:60-72.
     run.loopVariables[null] = '0';
@@ -205,10 +208,23 @@ class TokenSheetExport {
 class _Run {
   _Run(this.ctx);
   final PcgenTokenContext ctx;
-  final StringBuffer out = StringBuffer();
+  StringBuffer out = StringBuffer();
+
+  /// A loop longer than this is cut (Java would run on; a bound gone wrong,
+  /// such as a step of 0 or a huge max, would hang the export).
+  static const maxIterations = 100000;
 
   final Map<Object?, Object> loopVariables = {};
-  bool existsOnly = false, noMoreItems = false;
+  final Map<Object?, Object> loopParameters = {};
+
+  /// existsOnly, noMoreItems and checkBefore, shared with the list tokens.
+  final TokenLoopState state = TokenLoopState();
+  bool get existsOnly => state.existsOnly;
+  set existsOnly(bool v) => state.existsOnly = v;
+  bool get noMoreItems => state.noMoreItems;
+  set noMoreItems(bool v) => state.noMoreItems = v;
+  bool get checkBefore => state.checkBefore;
+  set checkBefore(bool v) => state.checkBefore = v;
   bool canWrite = true; // ExportHandler.java:152
   bool manualWhitespace = false;
   bool skipMath = false;
@@ -224,26 +240,214 @@ class _Run {
   /// FileAccess.encodeWrite: through the template's output filter.
   void encodeWrite(String s) => write(ctx.outputFilter.filterString(s));
 
-  /// ExportHandler.loopFOR (821).
+  /// ExportHandler.loopFOR (821). A step of 0 runs once (Java would hang).
   void loopFor(TokenForNode node, int start, int end, int step) {
+    var n = 0;
     for (var x = start; step < 0 ? x >= end : x <= end; x += step) {
       if (processLoop(node, x)) break;
+      if (step == 0 || ++n >= maxIterations) break;
     }
   }
 
-  /// ExportHandler.processLoop (842). A nested multi-line FOR and an IIF
-  /// block are parts 2 and 3: nothing is written for them yet.
+  /// ExportHandler.processLoop (842). An IIF block is part 3: nothing is
+  /// written for it yet.
   bool processLoop(TokenForNode node, int index) {
     loopVariables[node.variable] = index;
     for (final child in node.children) {
-      if (child is TokenForNode || child is TokenIifNode) continue; // parts 2, 3
-      final line = child as String;
-      noMoreItems = false;
-      replaceLine(line);
-      if (canWrite && !manualWhitespace) out.write(TokenSheetExport.lineSeparator);
-      if (existsOnly && noMoreItems) return true;
+      if (child is TokenForNode) {
+        final v = child.variable;
+        loopVariables[v] = 0;
+        existsOnly = child.exists;
+        String bound(String s) => replaceVariables(replaceVariables(s, loopParameters), loopVariables);
+        final varMin = getVarValue(bound(child.min));
+        final varMax = getVarValue(bound(child.max));
+        final varStep = getVarValue(bound(child.step));
+        loopParameters['$v!MIN'] = varMin;
+        loopParameters['$v!MAX'] = varMax;
+        loopParameters['$v!STEP'] = varMax; // sic: ExportHandler.java:868
+        loopFor(child, varMin, varMax, varStep);
+        loopParameters.remove('$v!MIN');
+        loopParameters.remove('$v!MAX');
+        loopParameters.remove('$v!STEP');
+        existsOnly = node.exists;
+        loopVariables.remove(v);
+      } else if (child is TokenIifNode) {
+        continue; // part 3
+      } else {
+        final line = replaceVariables(replaceVariables(child as String, loopParameters), loopVariables);
+        noMoreItems = false;
+        replaceLine(line);
+        if (canWrite && !manualWhitespace) out.write(TokenSheetExport.lineSeparator);
+        if (existsOnly && noMoreItems) return true;
+      }
     }
     return false;
+  }
+
+  /// ExportHandler.replaceVariables (391): each key's text replaced by its
+  /// value, the longest keys first, then in String order (VariableComparator).
+  static String replaceVariables(String expr, Map<Object?, Object> variables) {
+    final keys = [for (final k in variables.keys) if (k != null) k.toString()]
+      ..sort((a, b) => a.length != b.length ? b.length - a.length : a.compareTo(b));
+    for (final k in keys) {
+      expr = expr.replaceAll(k, variables[k].toString());
+    }
+    return expr;
+  }
+
+  /// ExportHandler.getVarValue (229): STRLEN[token] made the length of the
+  /// token's output, ${...} unwrapped (';' -> ','), then the value as
+  /// Java's getVariableValue(...).intValue(). The terms of the formula are
+  /// the port's own values (pcvar); COUNT[EQ...] is the resolver's COUNT.
+  int getVarValue(String varString) {
+    var v = _stringLengths(varString);
+    if (varString.startsWith(r'${') && varString.endsWith('}')) {
+      v = varString.substring(2, varString.length - 1).replaceAll(';', ',');
+    }
+    final d = _Formula(v, ctx.pcvar).value();
+    if (d.isNaN) return 0;
+    if (d.isInfinite) return d > 0 ? 0x7fffffff : -0x80000000;
+    return d.truncate();
+  }
+
+  /// processStringLengthTokens (301).
+  String _stringLengths(String s) {
+    var i = s.indexOf('STRLEN[');
+    while (i >= 0) {
+      final close = s.indexOf(']', i + 7);
+      if (close >= 0) {
+        final saved = out;
+        out = StringBuffer();
+        replaceToken(s.substring(i + 7, close));
+        final n = out.length;
+        out = saved;
+        s = '${s.substring(0, i)}$n${s.substring(close + 1)}';
+      }
+      i = s.indexOf('STRLEN[', i + 1);
+    }
+    return s;
+  }
+
+  /// processLoopToken (1790) and replaceTokenForDfor (2521): a one-line
+  /// |FOR.min,max,step,text,start,end,exists| or |DFOR.min,max,step,
+  /// lineMax,lineStep,text,start,end,exists|.
+  void forToken(String aString) {
+    maxLength = -1;
+    existsOnly = false;
+    noMoreItems = false;
+    checkBefore = false;
+    _dfor(aString);
+    existsOnly = false;
+    noMoreItems = false;
+  }
+
+  void _dfor(String aString) {
+    final isDforToken = aString.startsWith('DFOR.');
+    final toks = javaTokenize(aString.substring(isDforToken ? 5 : 4), ',');
+    var t = 0;
+    var cMin = 0, cMax = 100, cStep = 1, cStepLine = 1, cStepLineMax = 0;
+    var cString = '', cStartLineString = '', cEndLineString = '';
+    var isDFor = false;
+    var i = 0;
+    while (t < toks.length) {
+      final tokA = toks[t++];
+      switch (i) {
+        case 0:
+          cMin = getVarValue(tokA);
+        case 1:
+          cMax = getVarValue(tokA);
+        case 2:
+          cStep = getVarValue(tokA);
+          if (isDforToken) {
+            isDFor = true;
+            cStepLineMax = t < toks.length ? getVarValue(toks[t++]) : 0;
+            cStepLine = t < toks.length ? getVarValue(toks[t++]) : 0;
+          }
+        case 3:
+          cString = tokA;
+        case 4:
+          cStartLineString = tokA;
+        case 5:
+          cEndLineString = tokA;
+        case 6:
+          existsOnly = tokA != '0';
+          if (tokA == '2') checkBefore = true;
+        default:
+          break; // Java logs too many parameters
+      }
+      i++;
+    }
+    String special(String s) => switch (s) {
+          'COMMA' => ',',
+          'NONE' => '',
+          'CRLF' => TokenSheetExport.lineSeparator,
+          _ => s,
+        };
+    cStartLineString = special(cStartLineString);
+    cEndLineString = special(cEndLineString);
+
+    var iStart = cMin;
+    var x = 0;
+    var guard = 0;
+    while (iStart < cMax) {
+      if (++guard > maxIterations) return;
+      if (x == 0) write(cStartLineString);
+      x++;
+      var iNow = iStart;
+      if (!isDFor) cStepLineMax = iNow + cStep;
+      if (cStepLineMax > cMax && !isDFor) cStepLineMax = cMax;
+      var inner = 0;
+      while (iNow < cStepLineMax || (isDFor && iNow < cMax)) {
+        if (++inner > maxIterations) return;
+        var insideToken = cString.startsWith(csheetTag2);
+        final parts = javaTokenize(cString, csheetTag2);
+        var j = 0;
+        for (final eString in parts) {
+          var gString = '';
+          var hString = eString;
+          var index = 0;
+          // A '%' (not the first character) followed by '.' or at the end
+          // is the loop index (2653-2677, with Java's eString bound).
+          while (hString.indexOf('%', index) > 0) {
+            index = hString.indexOf('%', index);
+            if (index < hString.length - 1 && hString[index + 1] != '.') {
+              index++;
+              continue;
+            }
+            final fString = hString.substring(0, index);
+            if (index + 1 < eString.length) gString = hString.substring(index + 1);
+            hString = '$fString$iNow$gString';
+          }
+          if (eString == '%0' || eString == '%1') {
+            write('${iNow + int.parse(eString.substring(1))}');
+          } else if (insideToken) {
+            replaceToken(hString);
+          } else {
+            final oldSkipMath = skipMath;
+            skipMath = true;
+            replaceToken(hString);
+            skipMath = oldSkipMath;
+          }
+          if (checkBefore && noMoreItems) {
+            iNow = cMax;
+            iStart = cMax;
+            if (j == 0) existsOnly = false;
+            break;
+          }
+          ++j;
+          insideToken = !insideToken;
+        }
+        iNow += cStepLine;
+        if (cStepLine == 0) break;
+      }
+      if (cStepLine > 0 || (cStepLine == 0 && x == cStep) || existsOnly == noMoreItems) {
+        write(cEndLineString);
+        x = 0;
+        if (existsOnly && noMoreItems) return;
+      }
+      iStart += cStep;
+      if (cStep <= 0) return; // Java would hang
+    }
   }
 
   /// ExportHandler.replaceLine (1451): the text between pipes is a token,
@@ -297,13 +501,20 @@ class _Run {
           maxLength = n;
         }
       }
-      final first = javaTokenize(token, '.,').firstOrNull ?? '';
+      final firstOrNull = javaTokenize(token, '.,').firstOrNull;
+      // A token of only '.' and ',': Java's nextToken throws; it logs and
+      // writes nothing (review N1).
+      if (firstOrNull == null) {
+        maxLength = -1;
+        return;
+      }
+      final first = firstOrNull;
       var test = token;
       if (test.contains(',')) test = test.substring(0, test.indexOf(','));
       if (test.contains('~')) test = test.substring(0, test.indexOf('~'));
       if (token.startsWith('FOR.') || token.startsWith('DFOR.')) {
-        maxLength = -1;
-        return; // part 2
+        forToken(token);
+        return;
       } else if (token.startsWith('OIF(')) {
         // part 3
       } else if (_math(test) && !skipMath) {
@@ -365,5 +576,106 @@ class _Run {
         return;
     }
     write(ctx.pcstring(token));
+    if (state.stopWriting) {
+      state.stopWriting = false;
+      canWrite = false; // WeaponToken with checkBefore (setCanWrite(false))
+    }
+  }
+}
+
+/// A bound's formula as Java's getVariableValue works it out: numbers,
+/// + - * / and parentheses (with a .INTVAL or .TRUNC after one cut to a whole
+/// number), the other terms (COUNT[...], tokens, count(...)) the port's
+/// values through [term].
+class _Formula {
+  _Formula(this.s, this.term);
+  final String s;
+  final double Function(String) term;
+  int i = 0;
+
+  double value() {
+    try {
+      final v = _sum();
+      return i < s.length ? double.nan : v;
+    } catch (_) {
+      return double.nan;
+    }
+  }
+
+  void _skip() {
+    while (i < s.length && s[i] == ' ') {
+      i++;
+    }
+  }
+
+  double _sum() {
+    var v = _product();
+    for (_skip(); i < s.length && (s[i] == '+' || s[i] == '-'); _skip()) {
+      final op = s[i++];
+      final r = _product();
+      v = op == '+' ? v + r : v - r;
+    }
+    return v;
+  }
+
+  double _product() {
+    var v = _unary();
+    for (_skip(); i < s.length && (s[i] == '*' || s[i] == '/'); _skip()) {
+      final op = s[i++];
+      final r = _unary();
+      v = op == '*' ? v * r : v / r;
+    }
+    return v;
+  }
+
+  double _unary() {
+    _skip();
+    if (i < s.length && (s[i] == '-' || s[i] == '+')) {
+      final neg = s[i++] == '-';
+      final v = _unary();
+      return neg ? -v : v;
+    }
+    if (i < s.length && s[i] == '(') {
+      i++;
+      final v = _sum();
+      _skip();
+      if (i >= s.length || s[i] != ')') throw const FormatException('no )');
+      i++;
+      for (final suffix in const ['.INTVAL', '.TRUNC']) {
+        if (s.startsWith(suffix, i)) {
+          i += suffix.length;
+          return v.truncateToDouble();
+        }
+      }
+      return v;
+    }
+    return _atom();
+  }
+
+  /// A number, or a term up to the next operator at depth 0 (brackets,
+  /// parentheses and quotes kept whole: COUNT[...], count("A","B")).
+  double _atom() {
+    final start = i;
+    var depth = 0;
+    String? quote;
+    while (i < s.length) {
+      final c = s[i];
+      if (quote != null) {
+        if (c == quote) quote = null;
+      } else if (c == '"' || c == "'") {
+        quote = c;
+      } else if (c == '[' || c == '(') {
+        depth++;
+      } else if (c == ']' || c == ')') {
+        if (depth == 0) break;
+        depth--;
+      } else if (depth == 0 && '+-*/ '.contains(c)) {
+        break;
+      }
+      i++;
+    }
+    final t = s.substring(start, i);
+    if (t.isEmpty) throw const FormatException('no term');
+    return double.tryParse(t) ?? term(t);
   }
 }

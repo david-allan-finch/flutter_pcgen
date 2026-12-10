@@ -111,9 +111,65 @@ void main() {
       expect(TokenSheetExport(f.path).character(character('A&B')), '<b>A&amp;B</b>$nl');
     });
 
-    test('not yet (later parts) writes nothing: a FOR/IIF block, a one-line FOR, math, a %filter', () {
-      expect(export('a\n|FOR,%i,0,1,1,0|\nx\n|ENDFOR|\n|IIF(1)|\ny\n|ENDIF|\nb\n'), 'a${nl}b$nl');
-      expect(export('[|FOR.0,1,1,X,,0|][|NAME+1|][|%SPELLLISTBOOK0|]\n'), '[][][]$nl');
+    test('not yet (later parts) writes nothing: an IIF block, math, a %filter', () {
+      expect(export('a\n|IIF(1)|\ny\n|ENDIF|\nb\n'), 'a${nl}b$nl');
+      expect(export('[|NAME+1|][|%SPELLLISTBOOK0|]\n'), '[][]$nl');
+    });
+
+    test('a token of only "." or "," writes nothing (Java nextToken throws; review N1)', () {
+      expect(export('[|.,|][|.|]\n'), '[][]$nl');
+    });
+  });
+
+  group('FOR blocks (ExportHandler processLoop, loopFOR, replaceVariables; part 2)', () {
+    test('each pass writes the lines with the variable replaced; nested loops see the outer one', () {
+      expect(export('|FOR,%i,0,2,1,0|\n<%i>\n|ENDFOR|\n'), '<0>$nl<1>$nl<2>$nl');
+      expect(export('|FOR,%i,3,1,-1,0|\n%i\n|ENDFOR|\n'), '3${nl}2${nl}1$nl', reason: 'a negative step counts down');
+      expect(export('|FOR,%i,1,2,1,0|\n|FOR,%j,0,%i,1,0|\n%j/%j!MAX/%j!STEP\n|ENDFOR|\n|ENDFOR|\n'),
+          ['0/1/1', '1/1/1', '0/2/2', '1/2/2', '2/2/2'].map((l) => '$l$nl').join(),
+          reason: '%j!MAX is the bound; %j!STEP is the max too, as Java (sic, line 868)');
+    });
+
+    test('the longest variable is replaced first (VariableComparator)', () {
+      expect(export('|FOR,%i,0,0,1,0|\n|FOR,%ii,5,5,1,0|\n%ii-%i\n|ENDFOR|\n|ENDFOR|\n'), '5-0$nl');
+    });
+
+    test('bounds: formulas with STRLEN[], parentheses, .INTVAL; whole numbers by truncation', () {
+      // Jo: STRLEN[NAME] is 2, so ((7-2)).INTVAL/2 = 2.5 -> 2.
+      expect(export('|FOR,%i,0,((7-STRLEN[NAME])).INTVAL/2,1,0|\n%i\n|ENDFOR|\n'), '0${nl}1${nl}2$nl');
+      expect(export('|FOR,%i,0,2*3-(1+1)*2,1,0|\n%i\n|ENDFOR|\n'), '0${nl}1${nl}2$nl', reason: 'precedence');
+    });
+
+    test('exists: a list token at its last item, or past it, stops the loop (SkillToken)', () {
+      // Jo has no skills: SKILL.0 is past the end.
+      expect(export('|FOR,%s,0,10,1,1|\n[|SKILL.%s|]\n|ENDFOR|\nend\n'), '[]${nl}end$nl');
+      expect(export('|FOR,%s,0,2,1,0|\n[|SKILL.%s|]\n|ENDFOR|\n'), '[]$nl[]$nl[]$nl', reason: 'exists 0: every pass');
+    });
+
+    test('a step of 0 runs once instead of hanging', () {
+      expect(export('|FOR,%i,0,5,0,0|\n%i\n|ENDFOR|\n'), '0$nl');
+    });
+  });
+
+  group('one-line FOR. and DFOR. tokens (replaceTokenForDfor; part 2)', () {
+    test('FOR.min,max,step,text,start,end,exists: start and end around each pass; %0 and %1', () {
+      expect(export('|FOR.0,3,1,[\\%0\\],<,>,0|\n'), '<[0]><[1]><[2]>$nl');
+      expect(export('|FOR.0,2,1,\\%1\\,NONE,COMMA,0|\n'), '1,2,$nl');
+    });
+
+    test('a % at the end of a token is the index', () {
+      expect(export('|FOR.0,2,1,\\NAME%\\,NONE,NONE,0|\n'), 'NAME0NAME1$nl',
+          reason: 'NAME0 is no token Java knows: written as its text');
+      expect(export('|FOR.0,2,1,\\SUB1.NAME%\\,NONE,NONE,0|\n'), 'NN$nl', reason: 'SUBn cuts whatever is written');
+    });
+
+    test('exists 1: stops at the first missing item, after its end text', () {
+      expect(export('|FOR.0,10,1,\\SKILL.%\\,NONE,;,1|\n'), ';$nl');
+    });
+
+    test('DFOR: columns down, rows across, as Java', () {
+      // min 0, max 4, step 2, line max 4, line step 2: rows 0 and 2.
+      expect(export('|DFOR.0,4,2,4,2,\\%0\\,(,),0|\n'), '(02)(2)$nl');
     });
   });
 }

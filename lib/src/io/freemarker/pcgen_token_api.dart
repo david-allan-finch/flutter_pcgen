@@ -70,8 +70,29 @@ String javaLocalTimeText(DateTime t) {
   return sb.toString();
 }
 
+/// FP-212: the token-sheet engine's loop state, which Java's list tokens
+/// read and set through their ExportHandler (getExistsOnly, setNoMoreItems,
+/// getCheckBefore, setCanWrite). The .ftl path has none.
+class TokenLoopState {
+  bool existsOnly = false, noMoreItems = false, checkBefore = false;
+
+  /// Set by a token to stop the writing (WeaponToken with checkBefore).
+  bool stopWriting = false;
+}
+
 class PcgenTokenContext extends FtlContext {
   final CharacterFacadeImpl _pc;
+
+  /// The token-sheet engine's loop state (FP-212); null on the .ftl path.
+  TokenLoopState? loop;
+
+  /// Java SkillToken / WeaponToken / AbilityToken: at the list's last item,
+  /// or past it, a FOR that stops at the first missing item is told there are
+  /// no more ([idx] >= [length] - 1, when the loop asks for it).
+  void _lastOrPast(int idx, int length) {
+    final l = loop;
+    if (l != null && l.existsOnly && (idx < 0 || idx >= length - 1)) l.noMoreItems = true;
+  }
   final dynamic _dataset; // loaded DataSet
 
   // Stat key order used by the stat export tokens
@@ -916,6 +937,7 @@ class PcgenTokenContext extends FtlContext {
     final idx = int.tryParse(parts[1]);
     if (idx == null) return '';
     final skills = _allSkills();
+    _lastOrPast(idx, skills.length); // SkillToken.java:138
     if (idx >= skills.length) return '';
     final sk = skills[idx];
     final skName = sk['name'] as String? ?? '';
@@ -1058,7 +1080,12 @@ class PcgenTokenContext extends FtlContext {
     final idx = int.tryParse(parts[1]);
     if (idx == null) return '';
     final weapons = _equippedWeapons();
-    if (idx >= weapons.length) return '';
+    _lastOrPast(idx, weapons.length); // WeaponToken.java:180, 186
+    if (idx >= weapons.length) {
+      final l = loop;
+      if (l != null && l.existsOnly && l.checkBefore) l.stopWriting = true; // :189
+      return '';
+    }
     final w = weapons[idx];
     // Java WeaponToken (FP-74 point 6): NAME and OUTPUTNAME the output name,
     // LONGNAME the name with its modified name ("Claw (Natural/Primary)"),
@@ -2126,6 +2153,7 @@ class PcgenTokenContext extends FtlContext {
     final idx = int.tryParse(parts[1]);
     if (idx == null) return '';
     final entries = _skillSitEntries();
+    _lastOrPast(idx, entries.length); // SkillSitToken.java:111
     if (idx < 0 || idx >= entries.length) return '';
     final e = entries[idx];
     final sk = e.sk;
@@ -2537,6 +2565,7 @@ class PcgenTokenContext extends FtlContext {
       }
       return true;
     }).toList();
+    _lastOrPast(index, rows.length); // AbilityToken.java:501, 593
     if (index < 0 || index >= rows.length) return '';
     return _abField(rows[index], field);
   }
@@ -3738,7 +3767,10 @@ class PcgenTokenContext extends FtlContext {
       idx   = int.tryParse(parts[1]);
       field = parts.length > 2 ? parts[2] : 'NAME';
     }
-    if (idx == null || idx >= equipped.length) return '';
+    if (idx == null || idx >= equipped.length) {
+      loop?.noMoreItems = true; // ArmorToken.java:244 (whatever existsOnly)
+      return '';
+    }
     return _gearField(equipped[idx], field);
   }
 
