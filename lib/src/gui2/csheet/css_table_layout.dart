@@ -10,7 +10,7 @@
 
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
@@ -268,8 +268,14 @@ class RenderCssTable extends RenderBox
       c.layout(BoxConstraints.tightFor(width: colX[colEnd] - colX[pd.col], height: rowY[rowEnd] - rowY[pd.row]));
       pd.offset = Offset(colX[pd.col], rowY[pd.row]);
     }
+    columnWidths = List.unmodifiable(cols);
     size = _size(constraints, cols, rows);
   }
+
+  /// The column widths of the last layout; their sum is wider than [size]
+  /// only when the columns' minimums do not fit (the table overflows).
+  @visibleForTesting
+  List<double> columnWidths = const [];
 
   @override
   void paint(PaintingContext context, Offset offset) {
